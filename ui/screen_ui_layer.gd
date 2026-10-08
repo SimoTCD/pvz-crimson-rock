@@ -2,46 +2,54 @@ extends CanvasLayer
 
 ## 屏幕 UI 层：固定在画面上、不随镜头移动的界面元素（HUD、按钮、调试读数）。
 ##
-## ── 清晰度原理 ──────────────────────────────────────────────
-## UI 文字**不使用 SubViewport**，就是普通的 Label；文字清晰与否取决于
-## **根窗口的缩放方式**，见 scenes/main.gd 的 _setup_display()：
+## ── 文字为什么清晰 ──────────────────────────────────────────
+## 取决于**根窗口的缩放方式**，见 scenes/main.gd 的 _setup_display()：
+##   缩放方式是 CANVAS_ITEMS 时，渲染缓冲是真正的窗口像素尺寸，画布按整数倍绘制，
+##   因此字号 8 的文字由引擎以 8 x 世界倍数 像素栅格化后 1:1 落到屏幕上。
+##   （若用 stretch/mode="viewport"，整幅画面会先被压进 448x242 的虚拟画布，
+##     文字只能在 448x242 上栅格化再放大，必定发虚 —— 实测无解。）
 ##
-##   本层直接画在 CanvasLayer 上，坐标就是虚拟画布坐标；文字最终清晰的原因是
-##   缩放方式是 CANVAS_ITEMS：渲染缓冲是真正的窗口像素尺寸，画布按整数倍绘制，
-##   因此字号 8 的文字由引擎以 8 x zoom 像素栅格化后 1:1 落到屏幕上。
-##   （若改回 stretch/mode="viewport"，整幅画面会先被压进 448x242 的虚拟画布，
-##     文字就只能在 448x242 的分辨率上栅格化，再放大必定发虚 —— 实测无解。）
+## 实测排除过的路线（不要重复）：
+##   - SubViewport 承载 HUD 再作为纹理贴出 —— 更糊；
+##   - Viewport.oversampling / FontFile.oversampling 手写倍率 —— 在 viewport 模式下无效；
+##   - 把 Label 放进虚拟画布且字号不放大 —— 会糊。
 ##
-## 实测历史（避免重复踩坑）：
-##   - 用 SubViewport 把 HUD 画在高分辨率画布上、再作为纹理贴出 —— 实测**更糊**。
-##   - 用 Viewport.oversampling / FontFile.oversampling 放大字体栅格化倍率 ——
-##     在 viewport 模式下**完全无效**（字体再大也只能被压回 448x242 的画布）。
-##   - 直接把 Label 放进虚拟画布、字号不放大 —— 会糊（小字号被放大）。
+## ── 坐标 ────────────────────────────────────────────────────
+##   本层坐标 = **虚拟画布坐标**（与玩法一致）。位置直接写虚拟坐标。
+##   HUD 的位置会随世界倍数一起被放大（这是想要的：HUD 跟着屏幕布局走）。
 ##
-## ── 坐标约定 ────────────────────────────────────────────────
-##   本层坐标 = **虚拟画布坐标**（与玩法一致）。文字位置直接写虚拟坐标即可。
+## ── 字号与 GUI 缩放 ─────────────────────────────────────────
+##   字的**大小**只由 gui_scale 决定，**与世界倍数无关**。
+##   这样世界在 3/4/5 倍之间切换时，文字物理大小保持恒定，不会变成"倍数的平方"。
+##   将来做"玩家分别设置世界与 GUI 缩放"时，只需调用 set_gui_scale()。
 ##
 ## ── 用法 ────────────────────────────────────────────────────
 ##   var screen_ui = ScreenUiLayer.new()
 ##   add_child(screen_ui)
-##   screen_ui.set_zoom(4.0)
 ##   var label := screen_ui.make_label()
 ##   label.position = Vector2(3, 2)
 ##   screen_ui.add_child(label)
 
-## 参考倍数下的排版字号（单位：虚拟像素，最终屏幕上会再乘放大倍数）
+## 基准字号。屏幕上最终字号 = 本值 x 世界倍数 x gui_scale。
+## 例：世界 4 倍、gui_scale = 1 时，字号 8 -> 屏幕 32px。
 const FONT_SIZE_BODY := 8
 const FONT_SIZE_SMALL := 6
-
-## 参考放大倍数
-const REFERENCE_ZOOM := 4.0
 
 const COLOR_TEXT := Color(1, 1, 1)
 const COLOR_TEXT_OUTLINE := Color(0, 0, 0)
 
-var zoom: float = REFERENCE_ZOOM
-
-var _font: FontFile = null
+## GUI 增量缩放，与世界倍数解耦。
+##
+## ── 必须理解的根本约束 ──────────────────────────────────────
+##   HUD 的文字画在虚拟画布坐标系里，而虚拟画布会被世界倍数整体放大。
+##   所以屏幕上的字号 = 基准字号 x 世界倍数 x gui_scale。
+##   世界倍数那一项是**无法去掉**的——它就是像素放大的定义；除非把 GUI 挪到
+##   不经过虚拟画布的另一套渲染管线（代价很大，且会打破"UI 与世界坐标系一致"）。
+##
+##   因此本值的作用是：**在不改世界倍数的前提下微调 GUI 大小**。
+##   玩家将来若要"世界 3 倍 + GUI 看起来像 4 倍"，就设
+##   gui_scale = 4/3 ≈ 1.333，字号会随之放大到等效尺寸。
+var gui_scale: float = 1.0
 
 
 func _init() -> void:
@@ -49,14 +57,16 @@ func _init() -> void:
 	follow_viewport_enabled = false
 
 
-func _ready() -> void:
-	_build_font()
+## 设置 GUI 缩放倍率。已存在的标签会立即刷新字号。
+func set_gui_scale(value: float) -> void:
+	gui_scale = maxf(0.01, value)
+	_refresh_all_labels()
 
 
-## 由 Battle 在缩放变化后调用。字号需要随倍数重算，调用方应重新 make_label 或
-## 调用 refresh_label()。
-func set_zoom(value: float) -> void:
-	zoom = maxf(0.01, value)
+## 兼容旧调用名：世界倍数变化时 Battle 会调用它。
+## 世界倍数**不影响字号**（只影响 HUD 位置，由坐标系自动处理），因此这里是空操作。
+func set_zoom(_world_zoom: float) -> void:
+	pass
 
 
 ## 虚拟坐标（与玩法一致，直接写即可）
@@ -64,10 +74,9 @@ func px(virtual_pos: Vector2) -> Vector2:
 	return virtual_pos
 
 
-## 参考字号 -> 实际字号（虚拟画布内的字号；屏幕上会再乘放大倍数）。
-## 参考倍数下即为原字号。
+## 基准字号 -> 画布内字号（屏幕上还会再乘世界倍数）。
 func font_size(base_size: int) -> int:
-	return maxi(1, int(round(float(base_size) * zoom / REFERENCE_ZOOM)))
+	return maxi(1, int(round(float(base_size) * gui_scale)))
 
 
 ## 创建一个统一风格的文本标签。
@@ -75,8 +84,8 @@ func make_label(base_size: int = FONT_SIZE_BODY) -> Label:
 	var size := font_size(base_size)
 	var label := Label.new()
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if _font != null:
-		label.add_theme_font_override("font", _font)
+	# 记住基准字号，便于 gui_scale 变化时刷新
+	label.set_meta("base_font_size", base_size)
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_color_override("font_color", COLOR_TEXT)
 	label.add_theme_color_override("font_outline_color", COLOR_TEXT_OUTLINE)
@@ -88,19 +97,14 @@ func make_label(base_size: int = FONT_SIZE_BODY) -> Label:
 func refresh_label(label: Label, base_size: int = FONT_SIZE_BODY) -> void:
 	if label == null:
 		return
+	if not label.has_meta("base_font_size"):
+		label.set_meta("base_font_size", base_size)
 	label.add_theme_font_size_override("font_size", font_size(base_size))
 
 
-## 取一份默认字体的独立副本，供 UI 使用。
-##
-## 说明（实测结论，避免再做无用功）：
-##   - FontFile **没有** set_texture_filter 方法，这里无法（也不需要）单独改字体过滤。
-##     文字清晰靠的是"按屏幕尺寸栅格化 + 1:1 绘制"，不是过滤方式。
-##   - FontFile.oversampling 保持 0（= 自动）。引擎会自动用根视口的 oversampling
-##     （CANVAS_ITEMS 模式下等于整数放大倍数，4 倍时为 4），字号 8 -> 按 32px 栅格化。
-##     手动写死这个值反而会在切换倍率时失配。
-func _build_font() -> void:
-	var fallback := ThemeDB.fallback_font
-	if fallback == null:
-		return
-	_font = fallback.duplicate() as FontFile
+func _refresh_all_labels() -> void:
+	for child in get_children():
+		if child is Label:
+			var label := child as Label
+			var base: int = label.get_meta("base_font_size", FONT_SIZE_BODY)
+			label.add_theme_font_size_override("font_size", font_size(base))

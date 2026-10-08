@@ -81,3 +81,63 @@ The developer does not need extensive programming tutorials unless requested.
 Use plain language when explaining technical issues.
 
 When technical terminology is necessary, briefly explain what it means in the context of this project.
+
+## Session handoff and context economy
+
+### Write conclusions into the docs, not into the chat
+
+**At the end of every work session, write the conclusions and decisions into
+`docs/GAME_DESIGN_DETAILED.md`.** Only the parts worth keeping — but do write them.
+
+Rationale: the conversation history is not a reliable or cheap form of project memory.
+It is long, it contains dead ends, and it is expensive to carry into a new session.
+The documentation is the project's memory. A new session only needs to read
+`GAME_DESIGN_DETAILED.md` (plus `PROJECT_RULES.md` and the code) to be fully productive.
+
+What belongs in `GAME_DESIGN_DETAILED.md` at the end of a session:
+
+- **Confirmed rules and decisions** (with the reason, so they are not re-litigated).
+- **Measured facts** from real tests (numbers, not impressions).
+- **Approaches that were tried and rejected**, one line each, with the reason.
+  This is the highest-value content: it stops the next session from repeating the work.
+- **Changes to the implementation state** (section 16).
+- **New open questions** for the project owner.
+
+What does **not** belong there:
+
+- Narrated step-by-step history of the session.
+- Code that already exists in the repository.
+- Anything that is really just chatter.
+
+### Keep each session focused
+
+- **One task per session.** Finish it, write the conclusions to the docs, then start a new
+  session for the next task. Do not let unrelated work accumulate in one conversation.
+- **Do not paste long logs, screenshots, or file dumps into the conversation.** Write them to
+  files and report only the conclusion. Verification output belongs in the terminal and in
+  the docs, not in the chat.
+- **Report only what changed and why**: files touched, reason, how to verify, assumptions,
+  unresolved issues. Do not restate the process.
+- **When handing off, hand off by document, not by conversation.** The handoff prompt should
+  point at `GAME_DESIGN_DETAILED.md` and the code, not summarize the whole history.
+
+### Verification and safety
+
+- **Prefer headless verification.** Use
+  `Godot_v4.7-stable_win64_console.exe --headless --path <project>`. For geometry and numeric
+  questions, printing measured values is usually more reliable and cheaper than taking
+  screenshots.
+- **Do experiments in a temporary copy of the project**, never in the working project.
+- **If a GUI instance must be launched**: launch exactly one, remember its PID, set an explicit
+  timeout, and kill only that PID. **Never** clean up by process name such as
+  `Get-Process -Name "Godot*" | Stop-Process` — this has already killed the project owner's
+  running Godot editor once.
+- On this machine PowerShell is **5.1**: no ternary operator (`?:`), and never rewrite source
+  files containing Chinese text with `Get-Content -Raw` + `Set-Content` (it corrupts them to
+  mojibake). Use `[System.IO.File]::WriteAllText($p, $t, (New-Object System.Text.UTF8Encoding($false)))`.
+
+### Documentation hygiene
+
+- `GAME_DESIGN_DETAILED.md` records **confirmed** rules only. Anything not yet decided goes in
+  its "open questions" section — never present a guess as a rule.
+- Keep a change log at the end of that document; one line per session is enough.

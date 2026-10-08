@@ -4,9 +4,9 @@ extends Node2D
 ##
 ## 当前阶段（第 1 个实现任务）只做骨架：
 ##   1. 建立 Camera2D，使画面永远对准庭院中心；
-##   2. 根据实际可见的虚拟画布尺寸摆放庭院各分区；
+##   2. 摆放庭院各分区（房屋 / 小推车通道 / 草坪 / 迷雾区）；
 ##   3. 建立逻辑网格与各层容器；
-##   4. 挂上 UI 层（文字清晰）与临时调试叠层。
+##   4. 挂上 UI 层（世界 UI + 屏幕 UI）与临时调试叠层。
 ##
 ## 尚未实现（后续任务按顺序接入，接入位置已用 SECTION 标出）：
 ##   - 植物放置 / 铲子 / 融合
@@ -58,7 +58,6 @@ func _build_nodes() -> void:
 	camera = Camera2D.new()
 	camera.name = "Camera"
 	camera.position = GameConstants.YARD_CENTER
-	camera.anchor_mode = Camera2D.ANCHOR_MODE_DRAG_CENTER
 	camera.enabled = true
 	add_child(camera)
 	camera.make_current()
@@ -100,37 +99,36 @@ func _build_nodes() -> void:
 	debug_paint.setup(grid_manager.grid)
 	add_child(debug_paint)
 
-	# UI 层：文字按物理像素渲染，不随像素缩放被放大
+	# 世界 UI：贴庭院的界面元素（植物卡槽等），用世界坐标
 	ui_layer = UiLayer.new()
 	ui_layer.name = "UiLayer"
 	add_child(ui_layer)
 
-	# 屏幕 HUD 层：不随镜头移动，用于固定在画面上的元素（HUD、调试读数）。
-	# 必须在 DebugOverlay 之前创建，因为调试读数挂在它上面。
+	# 屏幕 UI：固定在画面上的元素（HUD、按钮），内部走 SubViewport 保证文字清晰。
+	# 必须在 DebugOverlay 之前创建，因为调试读数挂在它的 HUD 上。
 	screen_ui_layer = ScreenUiLayer.new()
 	screen_ui_layer.name = "ScreenUiLayer"
-	screen_ui_layer.setup(ui_layer)
 	add_child(screen_ui_layer)
 
 	debug_overlay = DebugOverlay.new()
 	debug_overlay.name = "DebugOverlay"
 	# 注意顺序：必须先在 add_child() 之前 setup()。
-	# add_child() 会立即触发子节点的 _ready()，而 _ready() 需要用到 grid 与 ui_layer。
-	debug_overlay.setup(grid_manager.grid, ui_layer, screen_ui_layer)
+	# add_child() 会立即触发子节点的 _ready()，而 _ready() 需要用到 grid 与 UI 层。
+	debug_overlay.setup(grid_manager.grid, screen_ui_layer)
 	debug_overlay.mode_changed.connect(_on_debug_mode_changed)
 	add_child(debug_overlay)
 
 
 func _apply_layout() -> void:
-	# 固定布局：所有分区的位置由 GameConstants 直接给出，与窗口大小无关。
+	# 固定布局：各分区位置由 GameConstants 直接给出，与窗口大小无关。
 	# 这样"草坪位置固定"这一已确认要求天然成立，也不会因为窗口变化而漂移。
 	var lawn_origin := Vector2(GameConstants.LAWN_ORIGIN_X, GameConstants.LAWN_ORIGIN_Y)
 	grid_manager.configure(lawn_rows, lawn_cols, lawn_origin)
-	_on_debug_mode_changed(debug_overlay.mode)
+	_on_debug_mode_changed(debug_overlay.mode if debug_overlay != null else GameConstants.DEBUG_MODE_FULL)
 
-	# 摄像机对准庭院中心：切换放大倍数时会"以庭院为中心缩放"，
-	# 而不是固定看向虚拟画布左上角。
-	camera.position = GameConstants.YARD_CENTER
+	# 摄像机对准庭院中心。
+	if camera != null:
+		camera.position = GameConstants.YARD_CENTER
 
 	_update_ui_zoom()
 
@@ -140,12 +138,13 @@ func _update_ui_zoom() -> void:
 	var zoom: float = viewport.get_screen_transform().get_scale().x
 	if zoom <= 0.0:
 		zoom = 1.0
-	ui_layer.set_zoom(zoom)
 	screen_ui_layer.set_zoom(zoom)
-	debug_overlay.set_zoom(zoom)
-	# 世界 UI 用世界坐标摆放（与玩法一致），因此交给它"世界 -> 视口"的变换。
-	# 屏幕 UI 不设置变换，坐标即虚拟画布坐标，始终贴在画面左上角。
-	ui_layer.set_world_transform(viewport.get_canvas_transform())
+	if debug_overlay != null:
+		debug_overlay.set_zoom(zoom)
+	if ui_layer != null:
+		ui_layer.set_zoom(zoom)
+		# 世界 UI 用世界坐标摆放，因此交给它"世界 -> 视口"的变换。
+		ui_layer.set_world_transform(viewport.get_canvas_transform())
 
 
 func _canvas_size() -> Vector2:
@@ -153,9 +152,6 @@ func _canvas_size() -> Vector2:
 
 
 ## 临时调试交互：点击草坪格子切换占用状态。
-## 用 _input 而不是 _unhandled_input：本阶段没有真正的 UI 按钮需要优先拦截，
-## 用 _input 可以避免"事件被某个 Control 吞掉导致点击无效"这类问题。
-## 将来实现真正的种植交互时，应改为在 UI 响应之后处理。
 func _input(event: InputEvent) -> void:
 	if not _click_debug_enabled:
 		return
@@ -164,12 +160,7 @@ func _input(event: InputEvent) -> void:
 	var mouse_event := event as InputEventMouseButton
 	if not mouse_event.pressed or mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	# 必须使用**事件自带的坐标**（画布坐标），不能用 get_mouse_position()：
-	# 后者是当前鼠标位置，与本次点击可能不一致（快速移动、触摸、模拟输入等）。
-	var viewport := get_viewport()
-	var world_pos: Vector2 = viewport.get_canvas_transform().affine_inverse() \
-		* mouse_event.position
-	var cell: Vector2i = grid_manager.grid.world_to_cell(world_pos)
+	var cell: Vector2i = grid_manager.grid.world_to_cell(_event_world_position(mouse_event))
 	if cell.x < 0:
 		return
 	# 临时行为：点击切换占用状态，供开发者确认占用系统与坐标换算正确。
@@ -180,8 +171,22 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## 把鼠标事件的坐标换算成世界坐标。
+##
+## 关键：Godot 交付给 _input 的鼠标事件，其 position 是**窗口坐标**
+## （不是虚拟画布坐标）。实测：输入系统并不按画布缩放折算它。
+## 因此必须先用 screen_transform 反变换到虚拟画布坐标，再用 canvas_transform
+## 反变换到世界坐标。少任何一步，点击位置都会算错（这是之前点击无效的原因）。
+func _event_world_position(mouse_event: InputEventMouseButton) -> Vector2:
+	var viewport := get_viewport()
+	var virtual_pos: Vector2 = \
+		viewport.get_screen_transform().affine_inverse() * mouse_event.position
+	return viewport.get_canvas_transform().affine_inverse() * virtual_pos
+
+
 func _on_debug_mode_changed(new_mode: int) -> void:
-	grid_manager.set_debug_visible(new_mode != GameConstants.DEBUG_MODE_OFF)
+	if grid_manager != null:
+		grid_manager.set_debug_visible(new_mode != GameConstants.DEBUG_MODE_OFF)
 	# 分区色块在"完整"与"仅布局"两种模式下都显示，关闭时隐藏
 	if debug_paint != null:
 		debug_paint.visible = new_mode != GameConstants.DEBUG_MODE_OFF

@@ -1,18 +1,19 @@
 extends CanvasLayer
 
-## 临时调试叠层（文字读数部分）。
+## 临时调试叠层（文字读数 + 按键）。
 ##
 ## 正式版本应当整体移除或默认关闭
 ## （docs/GAME_DESIGN_DETAILED.md 12.5：每个实现任务都要带调试开关）。
 ##
 ## 分工：
-##   - 色块、网格、框线：由 ui/debug_paint.gd 画在**世界坐标**上（会被像素放大）；
-##   - 文字读数：本层负责，挂在 screen_ui_layer 上（固定在画面，字号随倍数放大）；
+##   - 色块、网格、框线：ui/debug_paint.gd，画在**世界坐标**上；
+##   - 文字读数：本层负责，挂在 screen_ui_layer 的 HUD 里（SubViewport 渲染，清晰）；
 ##   - 按键：本层负责。
 ##
 ## 按键：
+##   ESC         退出游戏
 ##   F1          循环切换调试模式：完整 -> 仅布局 -> 关闭
-##   1 / 2 / 3   基准画布 -> 约 3 倍 / 4 倍 / 5 倍放大
+##   1 / 2 / 3   切换放大倍数：3 倍 / 4 倍 / 5 倍
 
 const GameConstants = preload("res://core/game_constants.gd")
 
@@ -22,15 +23,14 @@ var mode: int = GameConstants.DEBUG_MODE_FULL
 signal mode_changed(new_mode: int)
 
 var _grid = null
-var _ui = null
 var _screen_ui = null
 var _label: Label = null
 var _zoom: float = 1.0
+var _zoom_note: String = ""
 
 
-func setup(grid, ui_layer, screen_ui_layer) -> void:
+func setup(grid, screen_ui_layer) -> void:
 	_grid = grid
-	_ui = ui_layer
 	_screen_ui = screen_ui_layer
 
 
@@ -38,35 +38,43 @@ func _ready() -> void:
 	layer = 90
 	_label = _screen_ui.make_label()
 	_label.name = "Readout"
-	_label.position = Vector2(3, 2)
-	_screen_ui.add_child(_label)
+	_label.position = _screen_ui.vp(Vector2(3, 2))
+	_screen_ui.hud_root.add_child(_label)
 	_apply_mode()
 
 
 ## 由 Battle 在缩放变化时调用。
 func set_zoom(value: float) -> void:
 	_zoom = maxf(0.01, value)
-	if _label != null and _ui != null:
-		_label.add_theme_font_size_override("font_size", _ui.font_size(_ui.FONT_SIZE_BODY))
+	_refresh_font()
+
+
+func _refresh_font() -> void:
+	if _label != null and _screen_ui != null:
+		_label.add_theme_font_size_override(
+			"font_size", _screen_ui.font_size(_screen_ui.FONT_SIZE_BODY))
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key_event := event as InputEventKey
+	# 同时兼容主键盘数字键与小键盘数字键
 	match key_event.physical_keycode:
+		KEY_ESCAPE:
+			get_tree().quit()
 		KEY_F1:
 			mode = (mode + 1) % GameConstants.DEBUG_MODE_COUNT
 			_apply_mode()
 			get_viewport().set_input_as_handled()
-		KEY_1:
-			_set_canvas(GameConstants.CANVAS_ZOOM_3X)
+		KEY_1, KEY_KP_1:
+			_set_zoom_target(3)
 			get_viewport().set_input_as_handled()
-		KEY_2:
-			_set_canvas(GameConstants.CANVAS_ZOOM_4X)
+		KEY_2, KEY_KP_2:
+			_set_zoom_target(4)
 			get_viewport().set_input_as_handled()
-		KEY_3:
-			_set_canvas(GameConstants.CANVAS_ZOOM_5X)
+		KEY_3, KEY_KP_3:
+			_set_zoom_target(5)
 			get_viewport().set_input_as_handled()
 
 
@@ -76,10 +84,6 @@ func _process(_delta: float) -> void:
 	if _label != null:
 		_label.text = _build_text()
 
-
-# ---------------------------------------------------------------------------
-# 数值
-# ---------------------------------------------------------------------------
 
 func _base_canvas() -> Vector2i:
 	return Vector2i(
@@ -112,7 +116,7 @@ func _build_text() -> String:
 	var integral := _is_int(scale.x) and _is_int(scale.y)
 
 	var lines: Array[String] = []
-	lines.append("PvZCR debug  F1=%s  [1]3x [2]4x [3]5x" % _mode_name())
+	lines.append("PvZCR debug  ESC=quit  F1=%s  [1]3x [2]4x [3]5x" % _mode_name())
 	lines.append("base %dx%d   zoom %.2f (integer=%s)" % [
 		base.x, base.y, scale.x, "YES" if integral else "NO"])
 	lines.append("visible %.0fx%.0f  occupied %.0fx%.0f @%d,%d" % [
@@ -129,15 +133,20 @@ func _build_text() -> String:
 
 
 func _mouse_cell_text() -> String:
-	# CanvasLayer 不是 CanvasItem，没有 get_global_mouse_position()，
-	# 因此用画布变换把鼠标位置换算到世界坐标。
 	var viewport := get_viewport()
 	var world_pos: Vector2 = viewport.get_canvas_transform().affine_inverse() \
-		* viewport.get_mouse_position()
+		* _virtual_mouse()
 	var cell: Vector2i = _grid.world_to_cell(world_pos)
 	if cell.x < 0:
 		return "outside lawn  world (%.0f, %.0f)" % [world_pos.x, world_pos.y]
 	return "row %d, col %d  world (%.0f, %.0f)" % [cell.x, cell.y, world_pos.x, world_pos.y]
+
+
+## 鼠标当前位置，换算到"虚拟画布坐标"。
+## get_mouse_position() 给出的是窗口坐标，需用 screen_transform 反变换。
+func _virtual_mouse() -> Vector2:
+	var viewport := get_viewport()
+	return viewport.get_screen_transform().affine_inverse() * viewport.get_mouse_position()
 
 
 func _mode_name() -> String:
@@ -161,10 +170,42 @@ func _apply_mode() -> void:
 	mode_changed.emit(mode)
 
 
+## 切换到"目标放大倍数"。
+##
+## 为什么不是写死基准分辨率：放大倍数 = floor(窗口尺寸 / 基准分辨率)，
+## 而窗口尺寸因显示器与窗口模式而异。写死的基准在某些机器上会掉一档。
+## 因此这里按当前窗口反推需要的基准高度，并取一个能达到目标倍数的较大值
+## （基准越大，画面里的可见范围越大）。达不到目标倍数时不报错，
+## 而是取能达到的最大倍数并在读数里提示。
+func _set_zoom_target(target_zoom: int) -> void:
+	var window := DisplayServer.window_get_size()
+
+	# 目标倍数下允许的最大基准高度（留 2 像素余量，避免卡在边界时掉档）
+	var new_height := int(window.y / target_zoom) - 2
+	# 但必须容得下最大庭院（6 行草坪 + 顶部预留），否则草坪会被挤出画面。
+	# 若目标倍数放不下，就退到能满足庭院的最大倍数。
+	var yard_min_height := 6 * 32 + 32
+	if new_height < yard_min_height:
+		target_zoom = maxi(1, int(window.y / yard_min_height))
+		new_height = int(window.y / target_zoom) - 2
+	if new_height < yard_min_height:
+		new_height = yard_min_height
+
+	# 基准宽度按 16:9 设计比例推算，宽度取偶数。
+	# 不能用"当前基准宽"来推，否则连续切换倍率会不断把基准放大（实测会三级掉档）。
+	var new_width := int(round(float(new_height) * 16.0 / 9.0))
+	if new_width % 2 == 1:
+		new_width += 1
+
+	_zoom_note = "target %dx -> base %dx%d (window %dx%d)" % [
+		target_zoom, new_width, new_height, window.x, window.y]
+	_set_canvas(Vector2i(new_width, new_height))
+
+
 func _set_canvas(size: Vector2i) -> void:
 	# 运行时切换基准分辨率：需要在下一帧生效，因此用 deferred。
 	# 切换后 Battle 会收到 size_changed 并重新计算 UI 缩放。
 	ProjectSettings.set_setting("display/window/size/viewport_width", size.x)
 	ProjectSettings.set_setting("display/window/size/viewport_height", size.y)
 	get_viewport().set_deferred("content_scale_size", size)
-	print("[debug] base canvas -> %d x %d" % [size.x, size.y])
+	print("[debug] %s" % _zoom_note)

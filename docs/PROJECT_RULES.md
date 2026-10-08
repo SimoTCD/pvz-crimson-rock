@@ -27,8 +27,7 @@ The programming architecture should therefore prioritize:
 
 Do not introduce unnecessary complexity.
 
-Do not use C#.
-Do not use C++.
+It is not recommended to use C# or C++. Use them only when it is necessary and agreed by the project owner.
 Do not introduce external plugins unless explicitly requested.
 
 Prefer GDScript and built-in Godot features.

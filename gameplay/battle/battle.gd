@@ -105,8 +105,9 @@ func _build_nodes() -> void:
 	ui_layer.name = "UiLayer"
 	add_child(ui_layer)
 
-	# 屏幕 UI：固定在画面上的元素（HUD、按钮），内部走 SubViewport 保证文字清晰。
-	# 必须在 DebugOverlay 之前创建，因为调试读数挂在它的 HUD 上。
+	# 屏幕 UI：固定在画面上的元素（HUD、按钮）。
+	# 文字清晰靠根窗口用 CANVAS_ITEMS 缩放（见 scenes/main.gd 的 _setup_display()），
+	# 本层不使用 SubViewport。必须在 DebugOverlay 之前创建，因为调试读数挂在它上面。
 	screen_ui_layer = ScreenUiLayer.new()
 	screen_ui_layer.name = "ScreenUiLayer"
 	add_child(screen_ui_layer)

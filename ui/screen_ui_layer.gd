@@ -2,16 +2,20 @@ extends CanvasLayer
 
 ## 屏幕 UI 层：固定在画面上、不随镜头移动的界面元素（HUD、按钮、调试读数）。
 ##
-## ── 清晰度原理（当前采用的方案）──────────────────────────────
-## UI 文字**不使用 SubViewport**，而是直接画在本 CanvasLayer 上，并：
-##   1. 字号按放大倍数放大（zoom=4 时用 32px 而不是 8px）；
-##   2. 关闭该字体的最近邻过滤（工程默认纹理过滤是 Nearest，那是给美术资源用的）。
+## ── 清晰度原理 ──────────────────────────────────────────────
+## UI 文字**不使用 SubViewport**，就是普通的 Label；文字清晰与否取决于
+## **根窗口的缩放方式**，见 scenes/main.gd 的 _setup_display()：
 ##
-## 这样字体是以"大字号"栅格化的，再随虚拟画布整幅放大，边缘保持清晰。
+##   本层直接画在 CanvasLayer 上，坐标就是虚拟画布坐标；文字最终清晰的原因是
+##   缩放方式是 CANVAS_ITEMS：渲染缓冲是真正的窗口像素尺寸，画布按整数倍绘制，
+##   因此字号 8 的文字由引擎以 8 x zoom 像素栅格化后 1:1 落到屏幕上。
+##   （若改回 stretch/mode="viewport"，整幅画面会先被压进 448x242 的虚拟画布，
+##     文字就只能在 448x242 的分辨率上栅格化，再放大必定发虚 —— 实测无解。）
 ##
 ## 实测历史（避免重复踩坑）：
-##   - 用 SubViewport 把 HUD 画在高分辨率画布上、再作为纹理贴出 —— 实测**更糊**，
-##     因为纹理在合成时又经过一次过滤。该方案已废弃。
+##   - 用 SubViewport 把 HUD 画在高分辨率画布上、再作为纹理贴出 —— 实测**更糊**。
+##   - 用 Viewport.oversampling / FontFile.oversampling 放大字体栅格化倍率 ——
+##     在 viewport 模式下**完全无效**（字体再大也只能被压回 448x242 的画布）。
 ##   - 直接把 Label 放进虚拟画布、字号不放大 —— 会糊（小字号被放大）。
 ##
 ## ── 坐标约定 ────────────────────────────────────────────────
@@ -25,7 +29,7 @@ extends CanvasLayer
 ##   label.position = Vector2(3, 2)
 ##   screen_ui.add_child(label)
 
-## 参考倍数下的排版字号
+## 参考倍数下的排版字号（单位：虚拟像素，最终屏幕上会再乘放大倍数）
 const FONT_SIZE_BODY := 8
 const FONT_SIZE_SMALL := 6
 
@@ -60,7 +64,8 @@ func px(virtual_pos: Vector2) -> Vector2:
 	return virtual_pos
 
 
-## 参考字号 -> 实际字号（虚拟画布内的字号，会随整幅放大）
+## 参考字号 -> 实际字号（虚拟画布内的字号；屏幕上会再乘放大倍数）。
+## 参考倍数下即为原字号。
 func font_size(base_size: int) -> int:
 	return maxi(1, int(round(float(base_size) * zoom / REFERENCE_ZOOM)))
 
@@ -86,11 +91,16 @@ func refresh_label(label: Label, base_size: int = FONT_SIZE_BODY) -> void:
 	label.add_theme_font_size_override("font_size", font_size(base_size))
 
 
-## 默认字体克隆一份并开启纹理过滤（工程默认是 Nearest，那是给美术资源用的）。
+## 取一份默认字体的独立副本，供 UI 使用。
+##
+## 说明（实测结论，避免再做无用功）：
+##   - FontFile **没有** set_texture_filter 方法，这里无法（也不需要）单独改字体过滤。
+##     文字清晰靠的是"按屏幕尺寸栅格化 + 1:1 绘制"，不是过滤方式。
+##   - FontFile.oversampling 保持 0（= 自动）。引擎会自动用根视口的 oversampling
+##     （CANVAS_ITEMS 模式下等于整数放大倍数，4 倍时为 4），字号 8 -> 按 32px 栅格化。
+##     手动写死这个值反而会在切换倍率时失配。
 func _build_font() -> void:
 	var fallback := ThemeDB.fallback_font
 	if fallback == null:
 		return
 	_font = fallback.duplicate() as FontFile
-	if _font != null and _font.has_method("set_texture_filter"):
-		_font.call("set_texture_filter", true)

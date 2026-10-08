@@ -7,7 +7,7 @@ extends CanvasLayer
 ##
 ## 分工：
 ##   - 色块、网格、框线：ui/debug_paint.gd，画在**世界坐标**上；
-##   - 文字读数：本层负责，挂在 screen_ui_layer 的 HUD 里（SubViewport 渲染，清晰）；
+##   - 文字读数：本层负责，挂在 screen_ui_layer 里（按屏幕尺寸栅格化，清晰）；
 ##   - 按键：本层负责。
 ##
 ## 按键：

@@ -128,9 +128,12 @@ func _apply_layout() -> void:
 	grid_manager.configure(lawn_rows, lawn_cols, lawn_origin)
 	_on_debug_mode_changed(debug_overlay.mode if debug_overlay != null else GameConstants.DEBUG_MODE_FULL)
 
-	# 摄像机对准庭院中心。
+	# 摄像机对准**庭院外框**（黄框）的中心。
+	# 庭院矩形与 ui/debug_paint.gd 画的黄框出自同一个函数，因此
+	# "画出来的框"与"居中的基准"不可能再对不上（见 GameConstants.yard_rect_for）。
 	if camera != null:
-		camera.position = GameConstants.YARD_CENTER
+		var lawn := Rect2(lawn_origin, grid_manager.grid.pixel_size())
+		camera.position = GameConstants.yard_rect_for(lawn).get_center()
 
 	_update_ui_zoom()
 

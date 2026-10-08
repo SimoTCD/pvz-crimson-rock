@@ -70,7 +70,8 @@ func _build_nodes() -> void:
 
 	grid_manager = GridManager.new()
 	grid_manager.name = "GridManager"
-	grid_manager.z_index = GameConstants.Z_LAWN
+	# 高于调试分区绘制，保证点击后的占用标记可见
+	grid_manager.z_index = GameConstants.Z_DEBUG_GRID
 	add_child(grid_manager)
 
 	# SECTION: 植物层（后续任务在此生成植物）
@@ -160,7 +161,14 @@ func _input(event: InputEvent) -> void:
 	var mouse_event := event as InputEventMouseButton
 	if not mouse_event.pressed or mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	var cell: Vector2i = grid_manager.grid.world_to_cell(_event_world_position(mouse_event))
+	var world_pos := _event_world_position(mouse_event)
+	var cell: Vector2i = grid_manager.grid.world_to_cell(world_pos)
+	# 无论是否点中草坪，都在读数里记一笔：用于确认"程序有没有收到点击"。
+	if debug_overlay != null:
+		if cell.x < 0:
+			debug_overlay.note_click("missed  world(%.0f,%.0f)" % [world_pos.x, world_pos.y])
+		else:
+			debug_overlay.note_click("cell(%d,%d)" % [cell.x, cell.y])
 	if cell.x < 0:
 		return
 	# 临时行为：点击切换占用状态，供开发者确认占用系统与坐标换算正确。
@@ -173,15 +181,15 @@ func _input(event: InputEvent) -> void:
 
 ## 把鼠标事件的坐标换算成世界坐标。
 ##
-## 关键：Godot 交付给 _input 的鼠标事件，其 position 是**窗口坐标**
-## （不是虚拟画布坐标）。实测：输入系统并不按画布缩放折算它。
-## 因此必须先用 screen_transform 反变换到虚拟画布坐标，再用 canvas_transform
-## 反变换到世界坐标。少任何一步，点击位置都会算错（这是之前点击无效的原因）。
+## 实测（Godot 4.7，viewport 拉伸模式，窗口与全屏都验证过）：
+##   交付给 _input 的鼠标事件，其 position **已经是虚拟画布坐标**，
+##   输入系统已经按画布缩放折算过了（例如 4 倍放大时，物理 864 -> 事件 254）。
+##   因此这里**只能做一次** canvas_transform 反变换。
+##
+## 反例（曾经的 bug）：若再做一次 screen_transform 反变换，坐标会被多除一次缩放，
+##   结果永远落在网格外，表现为"点击完全没反应"。
 func _event_world_position(mouse_event: InputEventMouseButton) -> Vector2:
-	var viewport := get_viewport()
-	var virtual_pos: Vector2 = \
-		viewport.get_screen_transform().affine_inverse() * mouse_event.position
-	return viewport.get_canvas_transform().affine_inverse() * virtual_pos
+	return get_viewport().get_canvas_transform().affine_inverse() * mouse_event.position
 
 
 func _on_debug_mode_changed(new_mode: int) -> void:

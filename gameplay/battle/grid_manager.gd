@@ -23,7 +23,8 @@ const GameConstants = preload("res://core/game_constants.gd")
 const Grid = preload("res://core/grid.gd")
 
 ## 占用格子的调试显示颜色
-const COLOR_OCCUPIED := Color(1.0, 1.0, 1.0, 0.55)
+## 占用格子的调试显示颜色。用高亮青色，容易被看见（调试用，不是美术）。
+const COLOR_OCCUPIED := Color(0.35, 1.0, 1.0, 0.85)
 
 var grid = Grid.new()
 

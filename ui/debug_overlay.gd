@@ -27,6 +27,8 @@ var _screen_ui = null
 var _label: Label = null
 var _zoom: float = 1.0
 var _zoom_note: String = ""
+var _click_total: int = 0
+var _click_note: String = "none"
 
 
 func setup(grid, screen_ui_layer) -> void:
@@ -38,8 +40,8 @@ func _ready() -> void:
 	layer = 90
 	_label = _screen_ui.make_label()
 	_label.name = "Readout"
-	_label.position = _screen_ui.vp(Vector2(3, 2))
-	_screen_ui.hud_root.add_child(_label)
+	_label.position = Vector2(3, 2)
+	_screen_ui.add_child(_label)
 	_apply_mode()
 
 
@@ -51,8 +53,7 @@ func set_zoom(value: float) -> void:
 
 func _refresh_font() -> void:
 	if _label != null and _screen_ui != null:
-		_label.add_theme_font_size_override(
-			"font_size", _screen_ui.font_size(_screen_ui.FONT_SIZE_BODY))
+		_screen_ui.refresh_label(_label)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -116,7 +117,7 @@ func _build_text() -> String:
 	var integral := _is_int(scale.x) and _is_int(scale.y)
 
 	var lines: Array[String] = []
-	lines.append("PvZCR debug  ESC=quit  F1=%s  [1]3x [2]4x [3]5x" % _mode_name())
+	lines.append("PvZCR debug r5  ESC=quit  F1=%s  [1]3x [2]4x [3]5x" % _mode_name())
 	lines.append("base %dx%d   zoom %.2f (integer=%s)" % [
 		base.x, base.y, scale.x, "YES" if integral else "NO"])
 	lines.append("visible %.0fx%.0f  occupied %.0fx%.0f @%d,%d" % [
@@ -129,6 +130,7 @@ func _build_text() -> String:
 	lines.append("grid %dx%d @32px origin=(%.0f,%.0f)" % [
 		_grid.cols, _grid.rows, _grid.origin.x, _grid.origin.y])
 	lines.append("mouse %s" % _mouse_cell_text())
+	lines.append("clicks %d  last: %s" % [_click_total, _click_note])
 	return "\n".join(lines)
 
 
@@ -157,6 +159,12 @@ func _mode_name() -> String:
 			return "layout"
 		_:
 			return "off"
+
+
+## 由 Battle 在收到一次点击时调用，用于在读数里显示"程序到底有没有收到点击"。
+func note_click(info: String) -> void:
+	_click_total += 1
+	_click_note = info
 
 
 func _is_int(value: float) -> bool:

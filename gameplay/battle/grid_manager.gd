@@ -1,0 +1,100 @@
+extends Node2D
+
+## 草坪网格的运行时管理者。
+##
+## 职责：
+##   1. 持有 Grid（坐标换算）与"哪些格子被占用"的状态；
+##   2. 向外提供查询与占用的接口；
+##   3. 调试模式下把占用状态画出来。
+##
+## 明确不做的事：
+##   - 不生成植物或僵尸（那是后续任务）
+##   - 不处理鼠标输入与种植规则（那是后续任务）
+##   - 不知道阳光、波次、融合的存在
+##
+## 占用状态存放在以 Vector2i(行, 列) 为键的字典里，值是该格上的实体引用（可以为 null）。
+## 之所以不用二维数组：字典天然支持任意行数/列数，不需要"先建满再填"，也不怕越界。
+##
+## 实现约定：不使用 class_name，一律通过
+##   const GridManager = preload("res://gameplay/battle/grid_manager.gd")
+## 引用。
+
+const GameConstants = preload("res://core/game_constants.gd")
+const Grid = preload("res://core/grid.gd")
+
+## 占用格子的调试显示颜色
+const COLOR_OCCUPIED := Color(1.0, 1.0, 1.0, 0.55)
+
+var grid = Grid.new()
+
+var _occupants: Dictionary = {}
+var _show_debug: bool = false
+
+
+## 由 Battle 在运行时调用。行列数来自外部，因此支持不同地图尺寸。
+func configure(rows: int, cols: int, origin: Vector2) -> void:
+	grid.configure(rows, cols, origin)
+	_occupants.clear()
+	queue_redraw()
+
+
+func set_debug_visible(enabled: bool) -> void:
+	_show_debug = enabled
+	queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 占用查询
+# ---------------------------------------------------------------------------
+
+func is_free(row: int, col: int) -> bool:
+	return grid.is_valid_cell(row, col) and not _occupants.has(Vector2i(row, col))
+
+
+func is_occupied(row: int, col: int) -> bool:
+	return _occupants.has(Vector2i(row, col))
+
+
+## 占用某格。返回 false 表示该格非法或已被占用。
+func occupy(row: int, col: int, entity: Node = null) -> bool:
+	if not grid.is_valid_cell(row, col):
+		return false
+	var key := Vector2i(row, col)
+	if _occupants.has(key):
+		return false
+	_occupants[key] = entity
+	queue_redraw()
+	return true
+
+
+## 释放某格。返回被释放的实体（没有则返回 null）。
+func free_cell(row: int, col: int) -> Node:
+	var key := Vector2i(row, col)
+	if not _occupants.has(key):
+		return null
+	var entity: Node = _occupants[key]
+	_occupants.erase(key)
+	queue_redraw()
+	return entity
+
+
+func get_occupant(row: int, col: int) -> Node:
+	return _occupants.get(Vector2i(row, col), null)
+
+
+func occupied_count() -> int:
+	return _occupants.size()
+
+
+# ---------------------------------------------------------------------------
+# 绘制（仅调试）
+# ---------------------------------------------------------------------------
+
+func _draw() -> void:
+	if not _show_debug:
+		return
+	var cell := float(GameConstants.CELL_SIZE)
+	for key in _occupants.keys():
+		var grid_cell: Vector2i = key
+		var top_left: Vector2 = grid.cell_to_world(grid_cell.x, grid_cell.y)
+		draw_rect(Rect2(top_left, Vector2(cell, cell)), COLOR_OCCUPIED)

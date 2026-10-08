@@ -127,8 +127,9 @@ func _build_text() -> String:
 		window.x, window.y, left_bar, right_bar, top_bar, bottom_bar, bar_ratio * 100.0])
 	lines.append("camera (%.0f,%.0f)  yard center (%.0f,%.0f)" % [
 		camera_pos.x, camera_pos.y, GameConstants.YARD_CENTER.x, GameConstants.YARD_CENTER.y])
-	lines.append("grid %dx%d @32px origin=(%.0f,%.0f)" % [
+	lines.append("grid %d 列 x %d 行 @32px origin=(%.0f,%.0f)" % [
 		_grid.cols, _grid.rows, _grid.origin.x, _grid.origin.y])
+	lines.append("地格坐标(x,y)：左上=(0,0)  右=+x  下=+y")
 	lines.append("mouse %s" % _mouse_cell_text())
 	lines.append("clicks %d  last: %s" % [_click_total, _click_note])
 	return "\n".join(lines)
@@ -141,7 +142,7 @@ func _mouse_cell_text() -> String:
 	var cell: Vector2i = _grid.world_to_cell(world_pos)
 	if cell.x < 0:
 		return "outside lawn  world (%.0f, %.0f)" % [world_pos.x, world_pos.y]
-	return "row %d, col %d  world (%.0f, %.0f)" % [cell.x, cell.y, world_pos.x, world_pos.y]
+	return "cell x %d, y %d  world (%.0f, %.0f)" % [cell.x, cell.y, world_pos.x, world_pos.y]
 
 
 ## 鼠标当前位置，换算到"虚拟画布坐标"。

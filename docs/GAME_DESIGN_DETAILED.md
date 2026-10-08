@@ -28,6 +28,27 @@
 | 草坪网格上限 | 最多 **6 横行** | 已确认 |
 | 网格尺寸来源 | 由地图/关卡数据提供，**不写死** | 已确认 |
 
+#### 1.1.1 地格坐标的命名规则（已确认，第 9 轮）
+
+> **左上角的格子是 `(0, 0)`；`x` 是"列"，向右增加；`y` 是"行"，向下增加。**
+
+- 在 5 横行 × 9 竖列的草坪里：
+  左上角 `(0,0)`、右上角 `(8,0)`、左下角 `(0,4)`、
+  **最右下角 `(8,4)`**、**最中间 `(4,2)`**。
+- 方向与世界像素坐标**一致**（都是右为 `+x`、下为 `+y`），只是单位是"格"而不是像素。
+- **网格尺寸的写法是"行 × 列"**（5 横行 × 9 竖列），与地格坐标 `(x, y)` 的书写顺序**相反**。
+  书写时务必带上"行 / 列"字样（例如"9 列 x 5 行"），避免歧义。
+- 落在草坪之外时，`Grid.world_to_cell()` 返回 `Grid.INVALID_CELL` = `(-1, -1)`。
+- 实现位置：`core/grid.gd`（`world_to_cell()` / `cell_to_world()` / `cell_center()` /
+  `is_valid_cell()`）与 `gameplay/battle/grid_manager.gd`（`is_free()` / `occupy()` /
+  `free_cell()` / `is_occupied()` / `get_occupant()`），参数一律是 `(x, y)`；
+  占用状态的字典键是 `Vector2i(x, y)`。
+- 调试读数里，鼠标所在格与最后一次点击的格子都按 `(x, y)` 显示，
+  并有一行图例 `地格坐标(x,y)：左上=(0,0)  右=+x  下=+y`。
+
+> **历史（第 9 轮之前）**：`world_to_cell()` 曾返回 `Vector2i(行, 列)`（即 `.x` 是行、`.y` 是列），
+> 调试读数也按"row, col"打印，与上面的规则正好相反，已全部改正。
+
 ### 1.2 画面基准分辨率
 
 | 项目 | 值 | 状态 |
@@ -771,6 +792,7 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 第 6 轮 | ① **真正修复 UI 文字模糊**：查明第 5 轮的 SubViewport 方案无效（反而更糊），根因是 `stretch/mode="viewport"` 让整幅画面只能在 448×242 上栅格化；改为在 `scenes/main.gd` 启动时把根窗口缩放方式设为 `CANVAS_ITEMS`（不动 `project.godot`）。基准分辨率、整数缩放、`expand`、UI 坐标、鼠标坐标全部不变，只有文字改由引擎按屏幕尺寸栅格化；② 实测排除 `Viewport.oversampling` / `FontFile.oversampling` 两条无效路线并记入 1.8 与 16.4；③ 记录新方案的代价：美术资源的绘制位置必须落在整数虚拟像素上 |
 | 第 7 轮 | ① 查明**鼠标事件坐标**的真实语义（`event.position` 交到 `_input` 时已是虚拟画布坐标，只需一次反变换），记入 16.6；② 新增 16.7「已排除的做法」清单，避免后续重复探索；③ 查明**庭院黄框未居中**的原因：`YARD_CENTER` 实际是草坪中心而非庭院几何中心（待修复，见 14.1 第 6 项）；④ 修正 16.3 节号与 16.5 任务顺序（阳光系统应当先做）；⑤ 补全阳光系统的已确认参数（溢出结转、初始值、固定随机种子、无绝对上限、1 物理步 = 1 厘秒）；⑥ 记录 GUI 缩放与世界倍数当前仍耦合（待解耦，见 14.1 第 7 项） |
 | 第 8 轮 | ① **修复庭院黄框不居中**：根因是草坪原点由"庭院中心 − 草坪尺寸的一半"反推时**漏算顶部预留区 32px**，黄框几何中心因此比摄像机中心高 16 虚拟像素（3 倍下 48 物理像素）；改为由**庭院矩形**反推草坪原点，并新增 `GameConstants.yard_rect_for()`，让"画黄框"（`ui/debug_paint.gd`）与"摄像机对准"（`gameplay/battle/battle.gd`）共用**唯一**定义，摄像机改为对准庭院矩形中心；② 无头实测（真实战斗场景）确认不变量"黄框中心 == 摄像机居中点"由 (0,−16) 变为 (0,0)；1920×1080 物理边距 3 倍 336/336/252/252、4 倍 128/128/156/156，全部居中，且 **4 倍下庭院并未被裁**（可见虚拟范围 480×270 > 庭院 416×192，原任务书中的担心不成立）；修复前的推算 336/336/204/300 与业主实机 334/334/204/296 吻合，验证了推算链路；③ 记录"只改 `YARD_CENTER` 数值无效"等已排除做法、以及"无头模式无法实测物理边距（窗口尺寸恒为 0）"这一工程限制，记入 16.9；④ 把从未被使用的 `HOUSE_WIDTH = -32` 换成语义明确的 `HOUSE_VISIBLE_WIDTH = 32`；⑤ 调试用的"基准画布框"由黄色改为**蓝色**，以免与代表庭院的黄框混淆；结论记入 1.4、14.1 第 6/8 项与 16.9 |
+| 第 9 轮 | ① **统一地格坐标语义**：`Grid.world_to_cell()` 此前返回 `Vector2i(行, 列)`（`.x` 是行、`.y` 是列），调试读数也按 "row, col" 打印，与直觉相反；现规定并实测 **左上角 `(0,0)`、`x` = 列向右增加、`y` = 行向下增加**，5 横行 9 竖列下最右下角是 `(8,4)`、最中间是 `(4,2)`，方向与世界像素坐标一致；该规则贯彻到 `core/grid.gd`、`gameplay/battle/grid_manager.gd` 的**全部接口与占用字典键**（`Vector2i(x, y)`），而不是只在打印时对调顺序（后者已列入 16.7 的排除清单）；② 新增 `Grid.INVALID_CELL = (-1,-1)` 常量；③ 调试读数新增图例行 `地格坐标(x,y)：左上=(0,0)  右=+x  下=+y`，grid 行改写为 `9 列 x 5 行` 以免与坐标书写顺序混淆，鼠标行改为 `cell x .., y ..`；④ 规则写入新增的 **1.1.1 节**，并说明"网格尺寸按行 × 列书写"与坐标顺序相反；⑤ 无头端到端实测通过（失败 0 项）：45 个格子"中心 ↔ 坐标"往返全部一致，伪造点击后读数最后一行分别为 `cell(0,0)`、`cell(4,2)`、`cell(8,4)`、`cell(8,0)`、`cell(0,4)` |
 
 ---
 
@@ -819,10 +841,12 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 
 ### 16.3 后续任务的接入点
 
-- `GridManager.is_free(row, col)` / `occupy(row, col, entity)` / `free_cell(row, col)` / `get_occupant(row, col)`
-- `Grid.cell_to_world(row, col)` / `cell_center(row, col)` / `world_to_cell(pos)` / `is_valid_cell(row, col)`
+- `GridManager.is_free(x, y)` / `occupy(x, y, entity)` / `free_cell(x, y)` / `get_occupant(x, y)` /
+  `is_occupied(x, y)`（地格坐标 `(x, y)` 见 1.1.1）
+- `Grid.cell_to_world(x, y)` / `cell_center(x, y)` / `world_to_cell(pos) -> Vector2i(x, y)` /
+  `is_valid_cell(x, y)` / `INVALID_CELL`（落在草坪外时的返回值 `(-1, -1)`）
 - `Battle` 中的 `plant_layer` / `zombie_layer` / `sun_layer` / `fog_layer` 容器节点
-- `Battle.lawn_rows` / `Battle.lawn_cols`（将来由关卡数据赋值）
+- `Battle.lawn_rows` / `Battle.lawn_cols`（将来由关卡数据赋值；注意这是**尺寸**的行、列，不是地格坐标）
 - `Battle._event_world_position(event)`（鼠标事件 → 世界坐标，见 16.6）
 
 ### 16.4 UI 分层结构（第 3 轮新增）
@@ -905,6 +929,8 @@ world = get_viewport().get_canvas_transform().affine_inverse() * event.position
 | `run/main_scene` 直接指向 `.gd` 脚本 | 加载失败，**必须是 `.tscn`** |
 | `SubViewport` 设置 `content_scale_mode` | 报错：该属性属于 `Window`，`SubViewport` 没有 |
 | `FontFile.set_texture_filter()` | 方法**不存在**（写 `has_method` 判断恒为 false，是死代码） |
+| 只在调试读数里把 `(行, 列)` 对调成 `(x, y)` 显示 | **已排除（第 9 轮）**：屏幕显示与内部 API 会变成两套相反的语义，迟早再错一次。正确做法是把"地格坐标 = (x, y)"贯彻到 `core/grid.gd` 与 `gameplay/battle/grid_manager.gd` 的接口（见 1.1.1） |
+| 用 `Viewport.push_input()` 送鼠标移动事件来伪造无头模式下的鼠标位置 | **无效**：根窗口的 `get_mouse_position()` 取自 DisplayServer，无头模式下不会因此更新（返回 (0,0)）。要验证依赖鼠标位置的格式化代码，只能在临时副本里给"鼠标坐标来源"打桩（第 9 轮的做法） |
 
 ### 16.8 验证与调试的工程注意事项（第 7 轮补充）
 

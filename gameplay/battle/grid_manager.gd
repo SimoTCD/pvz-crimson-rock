@@ -12,7 +12,8 @@ extends Node2D
 ##   - 不处理鼠标输入与种植规则（那是后续任务）
 ##   - 不知道阳光、波次、融合的存在
 ##
-## 占用状态存放在以 Vector2i(行, 列) 为键的字典里，值是该格上的实体引用（可以为 null）。
+## 占用状态存放在以地格坐标 Vector2i(x, y) 为键的字典里，值是该格上的实体引用（可以为 null）。
+## 地格坐标的约定：左上角是 (0,0)，x 是"列"向右增加，y 是"行"向下增加（见 core/grid.gd）。
 ## 之所以不用二维数组：字典天然支持任意行数/列数，不需要"先建满再填"，也不怕越界。
 ##
 ## 实现约定：不使用 class_name，一律通过
@@ -32,7 +33,8 @@ var _occupants: Dictionary = {}
 var _show_debug: bool = false
 
 
-## 由 Battle 在运行时调用。行列数来自外部，因此支持不同地图尺寸。
+## 由 Battle 在运行时调用。**行列数**（不是地格坐标）来自外部，因此支持不同地图尺寸。
+## 注意参数顺序是"行 × 列"，与地格坐标 (x, y) 的书写顺序相反。
 func configure(rows: int, cols: int, origin: Vector2) -> void:
 	grid.configure(rows, cols, origin)
 	_occupants.clear()
@@ -48,19 +50,19 @@ func set_debug_visible(enabled: bool) -> void:
 # 占用查询
 # ---------------------------------------------------------------------------
 
-func is_free(row: int, col: int) -> bool:
-	return grid.is_valid_cell(row, col) and not _occupants.has(Vector2i(row, col))
+func is_free(x: int, y: int) -> bool:
+	return grid.is_valid_cell(x, y) and not _occupants.has(Vector2i(x, y))
 
 
-func is_occupied(row: int, col: int) -> bool:
-	return _occupants.has(Vector2i(row, col))
+func is_occupied(x: int, y: int) -> bool:
+	return _occupants.has(Vector2i(x, y))
 
 
 ## 占用某格。返回 false 表示该格非法或已被占用。
-func occupy(row: int, col: int, entity: Node = null) -> bool:
-	if not grid.is_valid_cell(row, col):
+func occupy(x: int, y: int, entity: Node = null) -> bool:
+	if not grid.is_valid_cell(x, y):
 		return false
-	var key := Vector2i(row, col)
+	var key := Vector2i(x, y)
 	if _occupants.has(key):
 		return false
 	_occupants[key] = entity
@@ -69,8 +71,8 @@ func occupy(row: int, col: int, entity: Node = null) -> bool:
 
 
 ## 释放某格。返回被释放的实体（没有则返回 null）。
-func free_cell(row: int, col: int) -> Node:
-	var key := Vector2i(row, col)
+func free_cell(x: int, y: int) -> Node:
+	var key := Vector2i(x, y)
 	if not _occupants.has(key):
 		return null
 	var entity: Node = _occupants[key]
@@ -79,8 +81,8 @@ func free_cell(row: int, col: int) -> Node:
 	return entity
 
 
-func get_occupant(row: int, col: int) -> Node:
-	return _occupants.get(Vector2i(row, col), null)
+func get_occupant(x: int, y: int) -> Node:
+	return _occupants.get(Vector2i(x, y), null)
 
 
 func occupied_count() -> int:
@@ -96,6 +98,6 @@ func _draw() -> void:
 		return
 	var cell := float(GameConstants.CELL_SIZE)
 	for key in _occupants.keys():
-		var grid_cell: Vector2i = key
-		var top_left: Vector2 = grid.cell_to_world(grid_cell.x, grid_cell.y)
+		var cell_xy: Vector2i = key
+		var top_left: Vector2 = grid.cell_to_world(cell_xy.x, cell_xy.y)
 		draw_rect(Rect2(top_left, Vector2(cell, cell)), COLOR_OCCUPIED)

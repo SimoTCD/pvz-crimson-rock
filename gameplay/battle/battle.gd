@@ -166,6 +166,8 @@ func _input(event: InputEvent) -> void:
 	if not mouse_event.pressed or mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var world_pos := _event_world_position(mouse_event)
+	# 地格坐标 (x, y)：左上角 (0,0)，x 向右增加，y 向下增加（见 core/grid.gd）。
+	# 点不中草坪时 world_to_cell() 返回 INVALID_CELL = (-1,-1)。
 	var cell: Vector2i = grid_manager.grid.world_to_cell(world_pos)
 	# 无论是否点中草坪，都在读数里记一笔：用于确认"程序有没有收到点击"。
 	if debug_overlay != null:

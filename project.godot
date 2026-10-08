@@ -27,6 +27,9 @@ window/stretch/scale_mode="integer"
 
 [physics]
 
+; 1 物理步 = 1 厘秒（cs）：阳光等按物理步推进的系统可直接用整数累加。
+; 已确认决定，见 docs/GAME_DESIGN_DETAILED.md 4.8。
+common/physics_ticks_per_second=100
 3d/physics_engine="Jolt Physics"
 
 [rendering]

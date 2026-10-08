@@ -8,9 +8,10 @@ extends Node2D
 ##   3. 建立逻辑网格与各层容器；
 ##   4. 挂上 UI 层（世界 UI + 屏幕 UI）与临时调试叠层。
 ##
+## 已实现：骨架 + 阳光资源系统（core/sun_energy.gd + ui/sun_hud.gd）。
+##
 ## 尚未实现（后续任务按顺序接入，接入位置已用 SECTION 标出）：
 ##   - 植物放置 / 铲子 / 融合
-##   - 阳光资源
 ##   - 僵尸与波次
 ##   - 胜负判定
 ##   - 存档
@@ -26,6 +27,8 @@ const DebugOverlay = preload("res://ui/debug_overlay.gd")
 const DebugPaint = preload("res://ui/debug_paint.gd")
 const UiLayer = preload("res://ui/ui_layer.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+const SunEnergy = preload("res://core/sun_energy.gd")
+const SunHud = preload("res://ui/sun_hud.gd")
 
 ## 本关卡的网格尺寸。将来由关卡数据提供；现在先用首批默认值。
 var lawn_rows: int = GameConstants.LAWN_ROWS_DEFAULT
@@ -41,15 +44,29 @@ var ui_layer = null
 var screen_ui_layer = null
 var debug_overlay = null
 var debug_paint = null
+## 阳光资源系统（纯逻辑，见 core/sun_energy.gd）
+var sun_energy = null
+## 阳光 HUD（挂在屏幕 UI 层上）
+var sun_hud = null
 
 ## 仅在调试模式下生效：点击格子可以切换占用状态，用于验证网格占用系统。
 var _click_debug_enabled: bool = true
 
 
 func _ready() -> void:
+	_setup_sun()
 	_build_nodes()
 	_apply_layout()
 	get_viewport().size_changed.connect(_apply_layout)
+
+
+## 建立阳光资源系统。
+##
+## 关卡数据（初始阳光数 / 初始进度 / 自然增长速率 / 随机种子）将来由关卡提供，
+## 现在全部使用全局默认值：初始阳光 5、进度 0、白天速率 +4/厘秒、固定种子。
+func _setup_sun() -> void:
+	sun_energy = SunEnergy.new()
+	sun_energy.configure()
 
 
 func _build_nodes() -> void:
@@ -81,7 +98,8 @@ func _build_nodes() -> void:
 	add_child(plant_layer)
 
 	# SECTION: 小推车层（预留，本期不实现任何内容）
-	# SECTION: 阳光层（后续任务在此生成阳光掉落物）
+	# SECTION: 阳光层（预留：PvZCR 的阳光直接进 bank、不落场，
+	# 本容器留给将来可能出现的场上的阳光实体）
 	sun_layer = Node2D.new()
 	sun_layer.name = "SunLayer"
 	sun_layer.z_index = GameConstants.Z_FOREGROUND
@@ -111,6 +129,13 @@ func _build_nodes() -> void:
 	screen_ui_layer = ScreenUiLayer.new()
 	screen_ui_layer.name = "ScreenUiLayer"
 	add_child(screen_ui_layer)
+
+	# 阳光 HUD（阳光数 + 进度条）。挂在屏幕 UI 层上，坐标 = 虚拟画布坐标。
+	# 同样必须先在 add_child() 之前 setup()。
+	sun_hud = SunHud.new()
+	sun_hud.name = "SunHud"
+	sun_hud.setup(sun_energy, screen_ui_layer)
+	screen_ui_layer.add_child(sun_hud)
 
 	debug_overlay = DebugOverlay.new()
 	debug_overlay.name = "DebugOverlay"
@@ -207,7 +232,11 @@ func _on_debug_mode_changed(new_mode: int) -> void:
 		debug_paint.refresh()
 
 
-func _process(_delta: float) -> void:
-	# 当前阶段没有需要每帧更新的战斗逻辑。
-	# 保留本函数是为了让后续任务的接入位置明确；若将来仍无内容，可删除。
-	pass
+func _physics_process(_delta: float) -> void:
+	# 阳光进度按物理步推进。
+	#
+	# 为什么是 tick(1) 而不是用 delta 换算：工程已把 physics_ticks_per_second
+	# 从 60 改成 100（已确认决定，见设计文档 4.8），因此 **1 物理步 = 1 厘秒**，
+	# 直接用整数 1 累加即可，全程整数运算且不受帧率波动影响。
+	if sun_energy != null:
+		sun_energy.tick(1)

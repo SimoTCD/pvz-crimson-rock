@@ -103,8 +103,15 @@ func refresh_label(label: Label, base_size: int = FONT_SIZE_BODY) -> void:
 
 
 func _refresh_all_labels() -> void:
-	for child in get_children():
+	# 递归：HUD 里的文字可能挂在子控件（如 ui/sun_hud.gd 的 Control）下面，
+	# 只遍历直接子节点会漏掉它们。
+	_refresh_labels_in(self)
+
+
+func _refresh_labels_in(node: Node) -> void:
+	for child in node.get_children():
 		if child is Label:
 			var label := child as Label
 			var base: int = label.get_meta("base_font_size", FONT_SIZE_BODY)
 			label.add_theme_font_size_override("font_size", font_size(base))
+		_refresh_labels_in(child)

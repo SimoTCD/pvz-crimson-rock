@@ -117,7 +117,7 @@ func _build_text() -> String:
 	var integral := _is_int(scale.x) and _is_int(scale.y)
 
 	var lines: Array[String] = []
-	lines.append("PvZCR debug r5  ESC=quit  F1=%s  [1]3x [2]4x [3]5x" % _mode_name())
+	lines.append("PvZCR debug r5  ESC=quit  F1=%s  [1]3x [2]4x [3]5x  sun F2/Z/X" % _mode_name())
 	lines.append("base %dx%d   zoom %.2f (integer=%s)" % [
 		base.x, base.y, scale.x, "YES" if integral else "NO"])
 	lines.append("visible %.0fx%.0f  occupied %.0fx%.0f @%d,%d" % [

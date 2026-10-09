@@ -18,6 +18,8 @@ extends Node
 
 const GameConstants = preload("res://core/game_constants.gd")
 const BattleScene = preload("res://gameplay/battle_scene.gd")
+## `--stage-demo` 直接生成植物实体时要用（绕开种植规则，见 `_stage_plant`）
+const Plant = preload("res://gameplay/entities/plant.gd")
 const Planting = preload("res://gameplay/battle/planting.gd")
 
 ## 调试里默认生成的僵尸数据文件（按 2.1 的命名：文件名 = ID）
@@ -43,6 +45,8 @@ func setup(grid_manager, zombie_manager, level: Resource) -> void:
 func auto_spawn_if_requested() -> void:
 	if _arg_present("--spawn-zombies"):
 		spawn_one_per_row()
+	elif _arg_present("--stage-demo"):
+		_stage_demo()
 	elif _arg_present("--attack-demo"):
 		_attack_demo()
 
@@ -112,6 +116,159 @@ func clear() -> void:
 		_zombie_manager.clear_all()
 	_spawned = false
 	print("[debug] zombies cleared")
+
+
+# ---------------------------------------------------------------------------
+# 场景演示：一屏之内看到本轮所有新表现
+# ---------------------------------------------------------------------------
+
+## 摆一个"一眼能验证第 17 轮全部改动"的场景（`-- --stage-demo`）。
+##
+## 摆什么（都在同一屏里，便于截图核对）：
+##   第 0 行：豌豆射手（0,0）              + 一只僵尸从右侧走来（验证子弹与伤害数字）
+##   第 1 行：土豆地雷（0,1）              + 一只僵尸在相邻格（验证 15 秒准备倒计时）
+##   第 2 行：冰冻生菜（0,2）              + 一只僵尸紧挨着（验证前摇 + 亡语爆炸 + 冻结染色）
+##   第 3 行：寒冰射手（0,3）              + 一只僵尸（验证冰豌豆的寒冷染色 #639bff）
+##   第 4 行：向日葵（0,4）                （验证 7.5 秒后第一次产阳光）
+##
+## 为什么需要这个入口：`--attack-demo` 只摆平射那一行，而本轮新增的
+## "准备倒计时""冻结/寒冷染色""亡语爆炸"都需要**特定距离**的敌人才看得出来。
+func _stage_demo() -> void:
+	if _grid_manager == null or _zombie_manager == null:
+		return
+	clear()
+	var planting = _find_planting()
+	if planting == null:
+		push_error("场景演示：找不到 planting（战斗场景接线有问题），植物不会被种下")
+		return
+	var grid = _grid_manager.grid
+	# 先给足阳光，免得演示因买不起而少摆东西（纯调试，不走真实产出流程）。
+	#
+	# ⚠ 第 17 轮实测的坑：以前写的是"补到 40 就够"（`while sun.sun < 40`），
+	#   但它假定了"`sun.sun` 在开始时很小"。实际是**这一局已经花掉了不少**，
+	#   于是补到 40 之后又被一株株扣掉，后面的植物就报 `not_enough_sun`
+	#   —— 而且 `planting.plant()` 失败时只返回 null、**不打印任何东西**，
+	#   截图里看起来就像"植物没渲染出来"（真实原因是根本没种下）。
+	#   现在按"本场景要花的总额"补足，并且每次种植都报告结果（见 `_stage_plant`）。
+	var sun = _find_sun_energy(planting)
+	var budget := 60
+	if sun != null:
+		if sun.sun < budget:
+			sun.gain(budget - sun.sun)
+		print("[debug-stage] sun topped up to %d (budget %d)" % [sun.sun, budget])
+	else:
+		push_error("场景演示：拿不到 sun_energy，可能因买不起而少摆植物")
+
+	# 0 行：豌豆射手 + 远处来敌
+	_stage_plant(planting, "peashooter", Vector2i(0, 0))
+	# 1 行：土豆地雷
+	_stage_plant(planting, "potatomine", Vector2i(0, 1))
+	# 2 行：冰冻生菜
+	_stage_plant(planting, "iceberglettuce", Vector2i(0, 2))
+	# 3 行：寒冰射手
+	_stage_plant(planting, "snowpea", Vector2i(0, 3))
+	# 4 行：向日葵
+	_stage_plant(planting, "sunflower", Vector2i(0, 4))
+
+	# 纯调试：让地雷立刻准备好，这样开局几秒就能看到"爆炸 + 冻结"。
+	# 传 `--stage-demo-slow` 则保留业主规格里的 15 秒准备时间（用来核对倒计时显示）。
+	if not _arg_present("--stage-demo-slow"):
+		var forced := _force_ready_mines(planting)
+		print("[debug] stage demo: forced %d mine(s) ready (skip the 15s arming)" % forced)
+	# 诊断（临时，随本文件一起删除）：把关键实例的状态打出来，
+	# 便于在"实机看到的"与"无头测试断言的"之间对上账。
+	for plant in planting.plants():
+		print("[debug-stage] plant=%s cell=%s armed=%s hp=%d deathrattle=%s" % [
+			str(plant.data.id), str(plant.cell), str(plant.armed), plant.health,
+			str(plant.data.has_on_death_effects())])
+
+	var zombie_data := _load_zombie(ZOMBIE_ID)
+	if zombie_data != null:
+		# 第 0 行：放在第 4 格（离豌豆射手几格，子弹要飞一会儿 -> 看得到伤害数字）
+		_zombie_manager.spawn(zombie_data, 0, grid.cell_center(4, 0).x)
+		# 第 1 行：放在**相邻格**（1,1），地雷的 48x32 与该僵尸身体重叠
+		_zombie_manager.spawn(zombie_data, 1, grid.cell_center(1, 1).x)
+		# 第 2 行：放在**相邻格**（1,2）。陷阱的触发范围就是那 48x32 的爆炸范围，
+		#   敌人走进来才会引爆（前摇 0.5 秒 -> 亡语炸开），因此必须放得够近，
+		#   否则演示里只会看到"僵尸一直往前走、生菜没炸"。
+		_zombie_manager.spawn(zombie_data, 2, grid.cell_center(1, 2).x)
+		# 第 3 行：放远一点，让冰豌豆飞过去命中（看到寒冷染色）
+		_zombie_manager.spawn(zombie_data, 3, grid.cell_center(3, 3).x)
+	_spawned = true
+	print("[debug] stage demo ready: peashooter/mine/lettuce/snowpea/sunflower + 4 zombies")
+	if _arg_present("--demo-report"):
+		print("[debug] stage plant report: %s" % planting_report(planting))
+
+
+## `--stage-demo` 用的种植入口：**直接生成植物实例**，绕开种植规则。
+##
+## ── 为什么不用 `planting.plant()`（第 17 轮实测的教训）──────────
+##   那条路要过五道校验，其中"阳光够不够"取决于这一局已经花掉多少：
+##   实测只种下了前两株，后面三株报 `not_enough_sun`，而
+##   **`planting.plant()` 失败时只返回 null、不打印任何东西** ——
+##   截图里看起来就像"植物没渲染出来"，真正的原因却是根本没能种下。
+##
+##   而这个入口的目的是"摆出一个特定的、可复现的场景"，不该受经济系统影响。
+##   因此这里直接建实体、登记格位、接好信号，与 `planting.plant()` 成功后的
+##   结果状态一致（格位已占、`died` 已连、阳光系统已注入）。
+##   **这是纯调试手段**（G4 阶段随本文件一起删除）。
+func _stage_plant(planting, id: String, cell: Vector2i):
+	var data := _load_plant(id)
+	if data == null:
+		print("[debug-stage] %s: data missing" % id)
+		return null
+	if _grid_manager.is_occupied(cell.x, cell.y):
+		print("[debug-stage] %s at %s -> SKIPPED (cell occupied)" % [id, str(cell)])
+		return null
+	var plant = Plant.new()
+	plant.name = "StagePlant_%s_%d_%d" % [id, cell.x, cell.y]
+	plant.position = _grid_manager.grid.cell_center(cell.x, cell.y)
+	# ⚠ `setup()` 必须在 `add_child()` 之前（工程既有约定：add_child 会立刻触发 _ready）
+	plant.setup(data, cell)
+	# 加到**种植管理器自己用的那一层**上（而不是再去场景里找一次 —— 那条路要经过
+	# `battle.get("plant_layer")`，第 17 轮实测在这里返回过 null，
+	# 导致"植物一株都没加进去"且只有一句日志）。
+	var layer = planting.plant_layer() if planting.has_method("plant_layer") else null
+	if layer == null:
+		print("[debug-stage] %s: no plant layer" % id)
+		return null
+	layer.add_child(plant)
+	plant.attach_sun_energy(_find_sun_energy(planting))
+	_grid_manager.occupy(cell.x, cell.y, plant)
+	# 与种植管理器一样：把"新植物"登记进 planting 的列表，
+	# 这样 `planting.plants()` 能列出它、`_force_ready_mines()` 也能找到它。
+	if planting.has_method("register_external_plant"):
+		planting.register_external_plant(plant)
+	print("[debug-stage] plant %s at %s -> ok (direct, bypassing the economy)" % [id, str(cell)])
+	return plant
+
+
+## 找到植物层（`--stage-demo` 直接加植物时要往它里面加）
+func _find_plant_layer():
+	var battle = BattleScene.find_battle(self)
+	if battle == null:
+		return null
+	var layer = battle.get("plant_layer")
+	if layer is Node:
+		return layer
+	return null
+
+
+## 由 `--stage-demo` 用来"跳过准备时间"：把**土豆地雷**直接设为已准备好。
+##
+## 为什么需要：业主的规格是种下后 15 秒才准备好，而实机截图不能等 15 秒
+## （等下去僵尸早就把地雷啃掉了，看到的是"地雷没了"而不是"地雷炸了"）。
+## 这是**纯调试**手段，只改这一个实例的运行时状态，不动数据。
+func _force_ready_mines(planting) -> int:
+	var count := 0
+	for plant in planting.plants():
+		if plant == null or not is_instance_valid(plant):
+			continue
+		if plant.data != null and plant.data.has_arming():
+			plant.armed = true
+			plant.arm_remaining_cs = 0
+			count += 1
+	return count
 
 
 # ---------------------------------------------------------------------------
@@ -196,7 +353,11 @@ func _find_planting():
 
 
 func _find_sun_energy(_planting):
-	return BattleScene.find_owner(self, "sun_energy")
+	# ⚠ 阳光系统是 **RefCounted**（`core/sun_energy.gd`），不是节点，
+	#   所以不能走"按接口在场景树里找节点"那条路（`Battle` 自己并没有
+	#   `can_afford()`，它只是**持有**一个具备该方法的对象）。
+	#   必须用 `find_value()` 把那个属性的**值**取出来。
+	return BattleScene.find_value(self, "sun_energy")
 
 
 func _arg_present(flag: String) -> bool:

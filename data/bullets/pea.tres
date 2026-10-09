@@ -1,0 +1,20 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/bullet_data.gd" id="1_bullet_data"]
+
+[resource]
+script = ExtResource("1_bullet_data")
+id = &"pea"
+name_key = "name.bullet.pea"
+design_note = "普通豌豆子弹（业主第 17 轮的口述规格）：命中一个敌人后消失，对其造成 20 钝击伤害。只有一项伤害（业主的设计原则：一颗子弹尽可能只造成一种伤害）。没有任何命中效应：伤害本身不附加状态 —— 这是第 17 轮确立的原则（见 core/damage_types.gd 的契约）。外观 6x6 黄色，与 12.6 的子弹类别预设一致；display_color 与伤害类型的亮色是两件事，见字段注释。"
+damages = Array[Dictionary]([{
+"amount": 20,
+"damage_type": &"bludgeoning",
+"resistance_penetration": 0
+}])
+on_hit = 0
+pierce_count = 1
+on_hit_effects = Array[Dictionary]([])
+body_size = Vector2(6, 6)
+display_color = Color(1, 0.9, 0.3, 1)
+show_name = false

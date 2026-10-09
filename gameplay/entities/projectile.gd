@@ -1,91 +1,100 @@
 extends Node2D
 
-## 平射子弹（路线图 D4）。
+## 子弹实体（路线图 D4；第 17 轮按业主的模型重做）。
 ##
-## ── 设计取向：子弹是一个"会飞的伤害包" ────────────────────────
-##   子弹**不认识植物，也不认识僵尸的类**。它只知道自己要送出去的是：
-##     damage / damage_type / resistance_penetration / 附加状态
-##   以及"打中之后做什么"。目标那边只要提供 `take_damage()` 就算合格
-##   （与 `gameplay/entities/plant.gd` 被啃时的约定一致）。
+## ── 第 17 轮的核心改动：子弹**自己**定义伤害与命中效应 ────────
+##   业主原话：
+##   > 子弹的伤害可以由子弹本身决定。一颗子弹在被发射时，如果没有被指定伤害，
+##   > 那么子弹造成自己原本的伤害（由子弹实例自己去定义）……
+##   > 如果有指定，那么覆写。
 ##
-##   这样做的好处：12.4 要求攻击形态可复用。将来做"投掷"（cabbage-pult）时，
-##   可以复用同一个子弹（只改飞行方式），而不必新写一个"卷心菜专用子弹"；
-##   "打中之后做什么"（范围伤害、附加状态、穿透多目标）也都能靠数据表达。
+##   落地点：本实体持有一份 `core/data/bullet_data.gd`，
+##   伤害、命中状态、命中后做什么全部读它。
+##   发射者（植物）只提供 **速度**、**出生位置** 与 **前缘方向**。
 ##
-## ── 飞行与命中 ──────────────────────────────────────────────
-##   - 沿**所在行**向右飞（僵尸从右边来，植物朝右打）；
-##   - 每个物理步按 `speed_px_per_cs` × 厘秒数前进；
-##   - 命中判定用**矩形相交**（子弹的 box 与僵尸的 `box_size()`），
-##     而不是"x 谁大谁小"：僵尸比一格高、子弹也有自己的宽度，
-##     用矩形相交才能在同一个物理步里跨过多格时也不漏判。
-##   - 飞出草坪右边缘即自行销毁。
+##   `spec` 字典里可以带 `"damages"` 来**覆写**子弹自带的伤害
+##   （业主允许，但原则上不要这么做）。
 ##
-## ── 命中的选取顺序（一处实现细节，文档没规定）────────────────
-##   同一物理步里可能与多个僵尸相交（例如两个僵尸挨在一起）。
-##   取**最靠左的那个**（即最深入草坪、最接近植物的那个）——这与"子弹从右往左
-##   依次撞上"的直觉一致，也让"一发子弹只打一个目标"的行为可以预测。
-##   已登记为待业主确认（见 16.15）；要做"穿透多个目标"时把 `_consume_on_hit`
-##   改成计数即可。
+## ── 命中后的顺序（有意如此）─────────────────────────────────
+##   1. 先把"被命中的那个目标"的信息交给 `core/effects.gd`；
+##   2. 由它先结算伤害、再赋予状态（基础伤害 -> 直接状态 -> 其它效应如爆炸）；
+##   3. 最后按 `on_hit` 决定自己是否消失。
+##   这样"命中 -> 造成什么"只有一份实现，子弹与爆炸共用。
+##
+## ── 飞行与命中判定 ──────────────────────────────────────────
+##   - 沿**所在行**向右飞（敌人从右边来，植物朝右打）；
+##   - 每步按 `speed_px_per_cs` × 厘秒数前进；
+##   - 用**扫掠**判定（把目标矩形按自己的半宽向外扩张，再判断本步的 x 位移区间
+##     是否与它相交），避免单步位移大于目标宽度时"穿过"敌人而不命中。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
 const PlaceholderVisual = preload("res://gameplay/placeholder_visual.gd")
-const EntityStatus = preload("res://core/entity_status.gd")
+const Effects = preload("res://core/effects.gd")
+const DamageTypes = preload("res://core/damage_types.gd")
+const BattleScene = preload("res://gameplay/battle_scene.gd")
 
-## 打中了某个目标（参数：自己、目标）。供调试读数使用。
+## 打中了某个目标（参数：自己、目标）
 signal hit(projectile, target)
+## 命中的**全部结算结果**（参数：自己、`core/effects.gd` 返回的结果数组）。
+## 供调试读数与自测使用——自测要能验证"这一发打出了什么"。
+signal resolved(projectile, results: Array)
 
-## 命中的缺省飞行速度（**虚拟像素 / 厘秒**）。约 3 格/秒。
-## 由 `PlantData.projectile_speed_px_per_cs` 覆写（0 = 用本值）。
+## 缺省飞行速度（**虚拟像素 / 厘秒**）。约 3 格/秒。
+## 由 `PlantData.bullet_speed_px_per_cs` 覆写（0 = 用本值）。
 const DEFAULT_SPEED_PX_PER_CS := 0.96
-
-## 弹体尺寸的缺省值（虚拟像素）。由 `PlantData.projectile_size` 覆写。
+## 弹体尺寸的缺省值（虚拟像素）。由 `BulletData.body_size` 覆写。
 const DEFAULT_SIZE := Vector2(6, 6)
 
-## 每次命中只打一个目标（见文件头"命中的选取顺序"）
-const PIERCE_COUNT := 1
+## 这一发用的子弹数据（`BulletData`）
+var bullet_data: Resource = null
+## **本发实际使用的伤害列表**（缺省 = 子弹自带的；被 `spec` 覆写时用覆写的）
+var damages: Array[Dictionary] = []
+## 命中后要赋予**被命中者**的状态（来自子弹数据）
+var on_hit_statuses: Array[Dictionary] = []
+## 命中后的其它效应（目前只有爆炸；来自子弹数据）
+var on_hit_effects: Array[Dictionary] = []
 
-var damage: int = 0
-var damage_type: StringName = &""
-var resistance_penetration: int = 0
 var speed_px_per_cs: float = DEFAULT_SPEED_PX_PER_CS
 var box_size: Vector2 = DEFAULT_SIZE
 
-## 附加状态（`core/entity_status.gd` 的取值）与持续厘秒。0 / 0 = 不附加。
-var status_kind: int = EntityStatus.NONE
-var status_duration_cs: int = 0
-
 var row: int = -1
+## 谁发射的（将来的"伤害归属"、成就统计之类会用到；现在只用于"不要把发射者自己炸到"）
+var source = null
+## 已经命中过几次（`on_hit = PIERCE` 时可能多于 1）
+var hits: int = 0
+
 var _x: float = 0.0
-## 剩余可命中次数（由 PIERCE_COUNT 初始化）
-var _pierce_left: int = PIERCE_COUNT
+var _pierce_left: int = 1
 var _dead: bool = false
 var _visual = null
 
 
 ## 在 `add_child()` **之前**调用：把"这一发是什么"一次说清。
 ##
-## `spec` 是一张小字典（由发射者按 `PlantData` 组装），键：
-##   damage / damage_type / resistance_penetration / speed_px_per_cs /
-##   box_size / status_kind / status_duration_cs
-## 缺哪个就用本类的缺省值，因此调用方可以只给关心的字段。
-func setup(row_index: int, spec: Dictionary) -> void:
+## `spec` 里可以带（全部可选）：
+##   - `damages`：**覆写**子弹自带的伤害（业主允许，但原则上别用）；
+##   - `speed_px_per_cs`：飞行速度（0 或缺失 = 用 `DEFAULT_SPEED_PX_PER_CS`）；
+##   - `source`：发射者。
+func setup(row_index: int, data: Resource, spec: Dictionary) -> void:
 	row = row_index
-	damage = int(spec.get("damage", 0))
-	damage_type = spec.get("damage_type", &"")
-	resistance_penetration = int(spec.get("resistance_penetration", 0))
+	bullet_data = data
+	if bullet_data != null:
+		damages = bullet_data.normalized_damages()
+		on_hit_statuses = bullet_data.status_effects()
+		on_hit_effects = bullet_data.explosion_effects()
+		box_size = bullet_data.body_size
+		_pierce_left = maxi(1, bullet_data.pierce_count)
+	# 覆写（业主允许："如果有指定，那么覆写"）
+	if spec.has("damages"):
+		damages = _normalize_overridden_damages(spec["damages"])
 	var speed := float(spec.get("speed_px_per_cs", 0.0))
 	speed_px_per_cs = speed if speed > 0.0 else DEFAULT_SPEED_PX_PER_CS
-	var size: Vector2 = spec.get("box_size", DEFAULT_SIZE)
-	box_size = size if size != Vector2.ZERO else DEFAULT_SIZE
-	status_kind = int(spec.get("status_kind", EntityStatus.NONE))
-	status_duration_cs = int(spec.get("status_duration_cs", 0))
-	_pierce_left = PIERCE_COUNT
+	source = spec.get("source", null)
 	_build_visual()
 
 
-## 在 `add_child()` **之后**调用：定坐标（理由见 `gameplay/entities/zombie.gd` 的
-## `configure_after_add()` 注释：`add_child()` 会立刻触发 `_ready()`）。
+## 在 `add_child()` **之后**调用：定坐标。
 func configure_after_add(x: float, y: float) -> void:
 	_x = x
 	position = Vector2(x, y)
@@ -99,7 +108,11 @@ func is_alive() -> bool:
 	return not _dead
 
 
-## 这一发是否还应该继续飞
+## 碰撞箱（占位图形尺寸也用它）
+func box_size_or_default() -> Vector2:
+	return box_size
+
+
 func _is_spent() -> bool:
 	return _dead or _pierce_left <= 0
 
@@ -110,24 +123,11 @@ func _is_spent() -> bool:
 
 ## 推进 `cs` 厘秒，并检测命中。
 ##
-## `targets` 是**同一行**上"活着的僵尸节点"列表（由管理器筛好再传进来，
-## 子弹自己不去判断行、也不认识僵尸管理器）。
-## 每个目标必须提供：`is_alive()` / `x()` / `box_size()` / `take_damage()` /
+## `targets` 是**同一行**上"活着的敌人"列表（由管理器筛好再传进来）。
+## 每个目标需要有：`is_alive()` / `position` / `box_size()` / `take_damage()`，
 ## 可选 `apply_status()`。
 ##
 ## `lawn_right_x` 是草坪右边缘的世界 x：飞过它就销毁。
-##
-## ── 命中判定用"扫掠"而不是"步末一次相交"（第 16 轮补的保险）──────
-##   本步从 `_x` 飞到 `_x + step`，若只检查**步末**那一个位置，那么当单步位移
-##   大于目标宽度时子弹会**直接穿过**僵尸而不命中（术语叫隧穿 / tunneling）。
-##   当前数值下不会发生（1 物理步 = 1 厘秒，最快的子弹 0.96 像素/步，远小于
-##   僵尸 18 像素的宽度），因此这是**为将来留的保险**：
-##     - 业主把子弹速度调大到每步 > 18 像素时；
-##     - 或将来出现"加速子弹 / 倍速播放"把多步合并成一步时。
-##   做法：把目标矩形在 x 方向**向外扩张子弹半宽**，再判断
-##   `[_x, _x + step]` 这段区间是否与扩张后的矩形相交。
-##   因为子弹与僵尸都在同一行、都做水平移动，x 方向的一维区间判据就已经等价于
-##   二维 AABB 扫掠相交，不必写完整的多边形相交。
 func advance(cs: int, targets: Array, lawn_right_x: float) -> void:
 	if cs <= 0 or _is_spent():
 		return
@@ -137,7 +137,7 @@ func advance(cs: int, targets: Array, lawn_right_x: float) -> void:
 
 	var victim = _first_hit_swept(targets, x_from)
 	if victim != null:
-		_apply_hit(victim)
+		_apply_hit(victim, targets)
 		return
 
 	if _x - box_size.x * 0.5 > lawn_right_x:
@@ -145,28 +145,38 @@ func advance(cs: int, targets: Array, lawn_right_x: float) -> void:
 
 
 func describe() -> String:
-	return "row=%d x=%.1f dmg=%d/%s pierce=%d" % [
-		row, _x, damage, str(damage_type), _pierce_left]
+	return "row=%d x=%.1f bullet=%s pierce=%d hits=%d" % [
+		row, _x, str(bullet_data.id) if bullet_data != null else "?",
+		_pierce_left, hits]
 
 
 # ---------------------------------------------------------------------------
 # 内部
 # ---------------------------------------------------------------------------
 
-## 命中的碰撞箱：以自身中心为基准（与占位图形一致）
+## 把"覆写用的伤害列表"规范化成内部格式（与 `BulletData.normalized_damages()` 同构）。
+func _normalize_overridden_damages(entries) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for entry in entries:
+		if entry is Dictionary:
+			result.append({
+				"amount": int(entry.get("amount", 0)),
+				"damage_type": entry.get("damage_type", &""),
+				"resistance_penetration": int(entry.get("resistance_penetration", 0)),
+			})
+	return result
+
+
 func _rect() -> Rect2:
 	return Rect2(Vector2(_x - box_size.x * 0.5, position.y - box_size.y * 0.5), box_size)
 
 
 func _target_rect(target) -> Rect2:
 	var size: Vector2 = target.box_size()
-	var center: Vector2 = target.position
-	return Rect2(center - size * 0.5, size)
+	return Rect2(target.position - size * 0.5, size)
 
 
-## 找出本步**扫掠**过程中相交的僵尸里**最靠左**的那个（见文件头"命中的选取顺序"）。
-##
-## `x_from` 是这一步开始前的位置，`_x` 是这一步结束后的位置。
+## 找出本步**扫掠**过程中相交的敌人里**最靠左**的那个（最深入草坪、最接近发射者）。
 func _first_hit_swept(targets: Array, x_from: float):
 	var best = null
 	var best_x := INF
@@ -175,20 +185,20 @@ func _first_hit_swept(targets: Array, x_from: float):
 	for target in targets:
 		if target == null or not is_instance_valid(target):
 			continue
-		if not target.is_alive():
+		if target.has_method("is_alive") and not target.is_alive():
 			continue
 		if _swept_overlaps(target, travel_min, travel_max):
-			var tx: float = target.x()
+			var tx: float = target.position.x
 			if tx < best_x:
 				best_x = tx
 				best = target
 	return best
 
 
-## 本步的 x 位移区间是否与目标相交（把目标在 x 方向向外扩张子弹半宽）。
+## 本步的 x 位移区间是否与目标相交（把目标在 x 方向向外扩张自己的半宽）。
 ##
-## y 方向**不**判：子弹与目标都在同一行、都只做水平移动，因此行内的一维区间
-## 判据已经涵盖二维 AABB 扫掠相交。目标比自己高很多也不影响（它本来就该被打中）。
+## y 方向**不**判：子弹与目标都在同一行、都只做水平移动，
+## 因此行内的一维区间判据已经涵盖二维 AABB 扫掠相交。
 func _swept_overlaps(target, travel_min: float, travel_max: float) -> bool:
 	var target_rect := _target_rect(target)
 	var half_width: float = box_size.x * 0.5
@@ -197,28 +207,35 @@ func _swept_overlaps(target, travel_min: float, travel_max: float) -> bool:
 	return travel_max >= left and travel_min <= right
 
 
-func _apply_hit(target) -> void:
-	# 1) 伤害（走目标自己的 take_damage，因此抗性 / 易伤 / 免疫在那边结算）
-	target.take_damage(damage, damage_type, resistance_penetration)
-	# 2) 附加状态（寒冷 / 冻结）
-	if status_kind != EntityStatus.NONE and status_duration_cs > 0:
-		if target.has_method("apply_status"):
-			target.apply_status(status_kind, status_duration_cs)
-	_pierce_left -= 1
+## 命中一个目标：把结算交给 `core/effects.gd`（伤害 -> 状态 -> 其它效应）。
+func _apply_hit(target, targets: Array) -> void:
+	var results := Effects.resolve_hit_effects(
+		target, target.position, damages, on_hit_statuses, on_hit_effects, targets)
+	hits += 1
 	hit.emit(self, target)
-	if _pierce_left <= 0:
+	resolved.emit(self, results)
+	_pierce_left -= 1
+	if _should_vanish_on_hit():
 		_destroy()
+
+
+## 命中后是否消失。第 17 轮只有 `VANISH` 一种在用的行为
+## （`PIERCE` / `EXPLODE` 留给将来：前者靠 `pierce_count` 已经能表达，
+##  后者应当写成子弹的一个命中效应而不是新行为）。
+func _should_vanish_on_hit() -> bool:
+	if bullet_data == null:
+		return true
+	return bullet_data.on_hit == bullet_data.OnHit.VANISH or _pierce_left <= 0
 
 
 func _build_visual() -> void:
 	_visual = PlaceholderVisual.new()
 	_visual.name = "Visual"
-	# 子弹不显示名字（12.6：`CATEGORY_PROJECTILE` 的预设 show_text = false）
+	# 子弹不显示名字（12.6 的子弹类别预设 show_text = false）
 	_visual.configure(PlaceholderVisual.CATEGORY_PROJECTILE, "", box_size)
-	if status_kind == EntityStatus.FROZEN:
-		_visual.fill_color = PlaceholderVisual.FROZEN_COLOR
-	elif status_kind == EntityStatus.CHILLED:
-		_visual.fill_color = PlaceholderVisual.CHILLED_COLOR
+	# 颜色来自**子弹数据**（业主已确认：子弹的外观色与伤害类型的颜色是两件事）
+	if bullet_data != null:
+		_visual.fill_color = bullet_data.display_color
 	add_child(_visual)
 
 

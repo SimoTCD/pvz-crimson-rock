@@ -1,56 +1,205 @@
 extends RefCounted
 
-## 伤害类型的**唯一清单**。
+## 伤害类型的**唯一清单**（第 17 轮按 Project Owner 的正式清单重写）。
 ##
-## 为什么单独成一个文件：设计文档 13 节要求"伤害类型清单不得写死在散落的脚本里"
-## （将来要能增删）。所有引用伤害类型的地方都从这里取常量。
+## ⚠⚠ **除非 Project Owner 明确要求或批准，否则不要更改或增删这个列表。**
+##     这条原则由业主指定，已写入设计文档（见 3.2 与 17.x）。
+##     所有引用伤害类型的地方都从这里取常量 —— 代码里**不得**出现伤害类型的字面串。
 ##
-## ── 第 13 轮修正（重要）────────────────────────────────────
-##   伤害类型指的是"**造成的是哪种伤害**"，即《龙与地下城》那种分类
-##   （钝击 / 穿刺 / 火焰 / 寒冷 …）。
-##   **平射 / 投掷 / 近战 / 范围 不是伤害类型**，它们是"**伤害被造成的方式**"
-##   （攻击形态），见 `core/data/plant_data.gd` 的 `AttackForm` 与文档 3.2。
+## ── 与"攻击形态"的关系（第 13 轮确立，不变）────────────────
+##   伤害类型 = "**造成的是哪种**伤害"（D&D 那种分类），本文件管这个。
+##   平射 / 投掷 / 近战 / 范围 = "**伤害是怎么送出去的**"（攻击形态），
+##   见 `core/attack_form.gd`。两者互相独立、可以任意组合。
 ##   例：豌豆射手打出的是"**由平射方式造成的**、**钝击类型**的伤害"。
 ##
-## ⚠ 完整清单仍是**未定事项**（14.2 第 6 项）：下面是一套**起步清单**，
-##   其中钝击 / 穿刺 / 火焰 / 寒冷是 Project Owner 第 13 轮点名的，
-##   斩击是同族里最常用的第三种物理类型（一并放进来便于将来使用）。
-##   业主给出正式清单后，**只改本文件**。
+## ── 契约（业主指定，实现必须遵守）──────────────────────────
+##   1. **伤害本身不造成、也不解除任何状态**（第 17 轮确立）。
+##      是否造成状态由**效应本身**定义：一次攻击、一颗子弹、一场爆炸……
+##      唯一看起来像例外的"受到火焰伤害时解除寒冷/冻结"，实际上是
+##      **由状态自己定义**的（见 `core/entity_status.gd`），不是火焰伤害的规则。
+##   2. **未指定伤害类型的伤害 = 无类型（`TYPELESS`）**。
+##      读取伤害类型的代码必须把空值当作 `TYPELESS`，见 `normalize()`。
+##   3. 每个类型有两套颜色常量（**亮色 bright / 暗色 dark**），
+##      当前全部暂定为纯白 / 纯黑，业主会自行按类型逐一修改。
+##      **改颜色只改本文件，不要改别处。**
 ##
-## 实现约定：不使用 class_name，一律通过
-##   const DamageTypes = preload("res://core/damage_types.gd")
-## 引用。
+## ── 命名 ────────────────────────────────────────────────────
+##   中文名走国际化键（11.1），键的规则与工程其它地方一致：
+##   `name.damage_type.<token>`。译文在 `translations/strings.csv`。
+##
+## ── 存储形式 ────────────────────────────────────────────────
+##   数据文件（`.tres`）里存的是 **StringName**（如 `&"bludgeoning"`），
+##   不存序号。这样增删类型不会因为"序号变了"而让旧数据静默指错类型。
+##
+## 实现约定：不使用 class_name，一律通过 preload 引用。
 
 # ---------------------------------------------------------------------------
-# 物理类型（D&D 的三种物理伤害）
+# 伤害类型（**按英文名的字母顺序排列**，业主指定）
 # ---------------------------------------------------------------------------
 
 const BLUDGEONING := &"bludgeoning"   ## 钝击
-const PIERCING := &"piercing"         ## 穿刺
-const SLASHING := &"slashing"         ## 斩击
-
-# ---------------------------------------------------------------------------
-# 能量类型
-# ---------------------------------------------------------------------------
-
+const COLD := &"cold"                 ## 冰霜
+const CORROSION := &"corrosion"       ## 腐蚀
+const EXPLOSION := &"explosion"       ## 爆炸
 const FIRE := &"fire"                 ## 火焰
-const COLD := &"cold"                 ## 寒冷（造成**寒冷状态**的伤害，见下）
-const FROST := &"frost"               ## 冰霜（造成**冻结状态**的伤害）
+const FORCE := &"force"               ## 力场
+const LIGHTNING := &"lightning"       ## 闪电
+const NECROTIC := &"necrotic"         ## 暗蚀
+const PUNCTURING := &"puncturing"     ## 穿刺
+const POISON := &"poison"             ## 毒素
+const PSYCHIC := &"psychic"           ## 心灵
+const RADIANT := &"radiant"           ## 光耀
+const SONIC := &"sonic"               ## 音波
+const TYPELESS := &"typeless"         ## 无类型
 
-## 全部已知类型（供校验与调试显示）
-const ALL: Array[StringName] = [BLUDGEONING, PIERCING, SLASHING, FIRE, COLD, FROST]
+## 全部已知类型（校验 / 遍历 / 调试显示用）。**顺序 = 字母顺序**。
+const ALL: Array[StringName] = [
+	BLUDGEONING,
+	COLD,
+	CORROSION,
+	EXPLOSION,
+	FIRE,
+	FORCE,
+	LIGHTNING,
+	NECROTIC,
+	PUNCTURING,
+	POISON,
+	PSYCHIC,
+	RADIANT,
+	SONIC,
+	TYPELESS,
+]
 
-## ── `cold` 与 `frost` 为什么要分开（第 16 轮新增）──────────────
-##   设计文档 14.2 第 11 项把"冻结与寒冷的区别"列为**未定**。第 16 轮按
-##   Project Owner 的指示"先按原版 PvZ 的经典行为做一版"实现，于是：
-##     - **寒冷状态** = 减速（移动与啃食都变慢，见 `core/entity_status.gd`）；
-##     - **冻结状态** = 完全停止（移动与啃食都停）。
-##   两者是**状态**，与"造成了多少点伤害"是两件事。伤害类型里同时给出两个取值，
-##   是为了让"这一发子弹属于哪一类"（寒冰射手打寒冷、冰冻生菜打冻结）能被抗性、
-##   易伤、免疫这些字段区分开——否则一个僵尸对"冰系"免疫时没法只免疫其中一种。
-##   ⚠ 业主可以不要 `frost`：那就把冰冻生菜的 `damage_type` 改成 `cold`，并删掉本行。
+## 英文记号（打印、日志、`.tres` 里用；**不要**拿去显示给玩家）
+## 之所以与常量值相同也要单列一张表：将来若要"常量名与存储值不同"时不必改调用方，
+## 而且 `ALL` 的遍历顺序与显示顺序需要分开控制。
+const TOKENS := {
+	BLUDGEONING: "bludgeoning",
+	COLD: "cold",
+	CORROSION: "corrosion",
+	EXPLOSION: "explosion",
+	FIRE: "fire",
+	FORCE: "force",
+	LIGHTNING: "lightning",
+	NECROTIC: "necrotic",
+	PUNCTURING: "puncturing",
+	POISON: "poison",
+	PSYCHIC: "psychic",
+	RADIANT: "radiant",
+	SONIC: "sonic",
+	TYPELESS: "typeless",
+}
+
+## 玩家可见的名字走国际化键（11.1）。键形如 `name.damage_type.fire`。
+const NAME_KEYS := {
+	BLUDGEONING: "name.damage_type.bludgeoning",
+	COLD: "name.damage_type.cold",
+	CORROSION: "name.damage_type.corrosion",
+	EXPLOSION: "name.damage_type.explosion",
+	FIRE: "name.damage_type.fire",
+	FORCE: "name.damage_type.force",
+	LIGHTNING: "name.damage_type.lightning",
+	NECROTIC: "name.damage_type.necrotic",
+	PUNCTURING: "name.damage_type.puncturing",
+	POISON: "name.damage_type.poison",
+	PSYCHIC: "name.damage_type.psychic",
+	RADIANT: "name.damage_type.radiant",
+	SONIC: "name.damage_type.sonic",
+	TYPELESS: "name.damage_type.typeless",
+}
 
 
-## 该类型是否在清单里。数据文件写错字时应当能被发现。
+# ---------------------------------------------------------------------------
+# 颜色常量：亮色 / 暗色（第 17 轮新增）
+# ---------------------------------------------------------------------------
+##
+## ⚠ **目前全部暂定为纯白 / 纯黑**，业主会自行按类型逐个修改。
+##   改这里就是改全局 —— 伤害数字、将来的特效与 UI 都读这两张表。
+##
+## ── 两个颜色各自拿来做什么（当前与预期的用途）────────────────
+##   - **亮色 bright**：**伤害数字**的颜色（第 17 轮，业主指定
+##     "颜色由伤害类型来控制，使用该伤害类型对应的浅色"）。
+##     将来的伤害特效（火花、冰雾…）也应当以它为主色。
+##   - **暗色 dark**：留给"需要比亮色更沉"的场合——例如伤害数字的
+##     投影/衬底、血条上的分段颜色、状态图标底色。目前还没有使用者，
+##     业主下一轮给具体色值后即可直接用上（先定义好，避免到时再翻代码）。
+##
+## ── 为什么用 `Color` 而不是裸十六进制字符串 ──────────────────
+##   引擎的绘制 API 全部收 `Color`。`Color("#ffffff")` 支持十六进制字面量，
+##   所以业主在文档/注释里看到的就是 `#rrggbb`，改起来与写十六进制一样方便，
+##   又不必在每个使用点做一次解析。
+const BRIGHT_DEFAULT := Color("#ffffff")
+const DARK_DEFAULT := Color("#000000")
+
+const BRIGHT_COLORS := {
+	BLUDGEONING: BRIGHT_DEFAULT,
+	COLD: BRIGHT_DEFAULT,
+	CORROSION: BRIGHT_DEFAULT,
+	EXPLOSION: BRIGHT_DEFAULT,
+	FIRE: BRIGHT_DEFAULT,
+	FORCE: BRIGHT_DEFAULT,
+	LIGHTNING: BRIGHT_DEFAULT,
+	NECROTIC: BRIGHT_DEFAULT,
+	PUNCTURING: BRIGHT_DEFAULT,
+	POISON: BRIGHT_DEFAULT,
+	PSYCHIC: BRIGHT_DEFAULT,
+	RADIANT: BRIGHT_DEFAULT,
+	SONIC: BRIGHT_DEFAULT,
+	TYPELESS: BRIGHT_DEFAULT,
+}
+
+const DARK_COLORS := {
+	BLUDGEONING: DARK_DEFAULT,
+	COLD: DARK_DEFAULT,
+	CORROSION: DARK_DEFAULT,
+	EXPLOSION: DARK_DEFAULT,
+	FIRE: DARK_DEFAULT,
+	FORCE: DARK_DEFAULT,
+	LIGHTNING: DARK_DEFAULT,
+	NECROTIC: DARK_DEFAULT,
+	PUNCTURING: DARK_DEFAULT,
+	POISON: DARK_DEFAULT,
+	PSYCHIC: DARK_DEFAULT,
+	RADIANT: DARK_DEFAULT,
+	SONIC: DARK_DEFAULT,
+	TYPELESS: DARK_DEFAULT,
+}
+
+
+# ---------------------------------------------------------------------------
+# 查询
+# ---------------------------------------------------------------------------
+
+## 该类型是否在清单里。数据文件写错字时应当能被发现（自测会查）。
 static func is_known(damage_type: StringName) -> bool:
 	return ALL.has(damage_type)
+
+
+## **把"未定义"归一成无类型**（业主指定：未定义伤害类型的伤害 = 无类型伤害）。
+##
+## 所有读取伤害类型的地方都应当先过这个函数，而不是用 `if damage_type == &""`：
+## 这样"空值"与"拼错的类型名"都会被归到无类型，不会静默变成"没有类型概念"的伤害。
+static func normalize(damage_type: StringName) -> StringName:
+	if damage_type == &"" or not is_known(damage_type):
+		return TYPELESS
+	return damage_type
+
+
+## 该类型的**亮色**（伤害数字的颜色）。未知类型退回无类型的亮色。
+static func bright_color(damage_type: StringName) -> Color:
+	return BRIGHT_COLORS.get(normalize(damage_type), BRIGHT_DEFAULT)
+
+
+## 该类型的**暗色**。未知类型退回无类型的暗色。
+static func dark_color(damage_type: StringName) -> Color:
+	return DARK_COLORS.get(normalize(damage_type), DARK_DEFAULT)
+
+
+## 玩家可见的名字的国际化键
+static func name_key(damage_type: StringName) -> String:
+	return NAME_KEYS.get(normalize(damage_type), NAME_KEYS[TYPELESS])
+
+
+## 调试显示用（英文记号），不要用于玩家界面
+static func describe(damage_type: StringName) -> String:
+	return String(TOKENS.get(normalize(damage_type), TOKENS[TYPELESS]))

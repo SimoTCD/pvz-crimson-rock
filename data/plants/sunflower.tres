@@ -6,7 +6,8 @@
 script = ExtResource("1_plant_data")
 id = &"sunflower"
 name_key = "name.plant.sunflower"
-design_note = "第 16 轮实现产阳光（路线图 D5）。机制：每 2400 厘秒（24 秒）把 25 点**阳光进度**加进进度条（等价于把自然增长提前拿到手），详见 core/data/plant_data.gd 的「阳光产出」一节。数值取自原版 PvZ 向日葵（50 阳光 / 每 24 秒产出 25 阳光）；阳光按本作比例折算：原版 50 -> 本作 2，因此本文件的 cost = 2 与 .tres 里的历史占位值一致。⚠ 仍待业主确认的两点：① 产出是否应该走「加进度」而不是「直接加 1 个阳光」；② 第一次产出是否要等满 24 秒（现按原版=要等，见 sun_first_produce_immediate 缺省 false）。没有攻击，attack_form 保持缺省 none。"
+design_note = "第 17 轮按业主的新阳光机制重做。① **一个完整生产周期 15 秒**（sun_produce_interval_cs = 1500），**每次生产 1 阳光**（sun_produce_amount = 1，直接加到 sun bank，不需要手动收集）；② 种下时**不从周期的 0 开始计时**，而是从 sun_produce_initial_progress（缺省 0.5）开始 —— 因此第一次在 **7.5 秒**后产出，之后每 15 秒一次。③ 阳光数量用 int 直接指定，将来「阳光菇」长大后可以把它改成 2。数值：50 阳光（本作 2，按「原版 25 = 本作 1」的比例）；冷却用字段表缺省值 5 秒（业主第 17 轮的缺省）。没有攻击，attack_form 保持缺省 none。"
 cost = 2
-sun_produce_amount = 25
-sun_produce_interval_cs = 2400
+sun_produce_amount = 1
+sun_produce_interval_cs = 1500
+sun_produce_initial_progress = 0.5

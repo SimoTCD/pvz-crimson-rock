@@ -6,15 +6,22 @@
 script = ExtResource("1_plant_data")
 id = &"potatomine"
 name_key = "name.plant.potatomine"
-design_note = "第 16 轮实现状态与触发（路线图 D8；14.2 第 10 项仍待业主确认）。**参照原版 PvZ 土豆地雷的部分**：① 种下后要等 14 秒「武装」（原版 15 秒，本作改短 1 秒以便测试，可随时改回）；② 武装完成后，同一行**正前方 1 格**内有僵尸就引爆；③ 爆炸后自己消失。**本作自定的部分**：① 伤害 1800（原版对普通僵尸是必杀，本作按「必定炸死 200~500 血的目标」定，等于必杀），伤害类型取火焰（原版没有伤害类型概念，属本作 D&D 式分类，14.2 第 6 项未定）；② area_radius_cells = 1 -> 爆炸覆盖 3x3（格距 <= 1）。原版土豆地雷基本只打「踩到它的那一只」，本作取 3x3 是为了容忍僵尸的落点误差（僵尸按**前缘**进格，身体中心常在相邻格；实测把范围写成「只打自己这一格」时地雷永远炸不到东西）。注意 area_radius_cells 有**下限 1**，填 0 与填 1 等价，详见 core/data/plant_data.gd 的字段说明；③ 未武装时被僵尸啃死**不会**爆炸（原版行为；实现上是因为本植物只声明了 contact_trigger，而它在未武装时不触发）。④ **只声明 contact_trigger，不声明 area_effect**：地雷的「武装延迟」由 contact_trigger 计时；第 16 轮曾经两个都挂，结果地雷有了两条独立触发路径、时间一到就在没有任何僵尸的情况下自爆（无头自测抓到，见 gameplay/plant_behaviors/area_effect.gd 的注释）。攻击形态标为 area（范围穿透），但本植物走的是「范围效果」字段而不是子弹，见 area_effect。"
+design_note = "第 17 轮按业主给出的正式规格重做。① 种下后处于准备状态，**15 秒**后准备完毕（activation_delay_cs = 1500），名字下方会显示还需要多久；② 准备完毕后，**有敌人进入爆炸范围**时先走 **0.5 秒前摇**（pre_cast_cs = 50），随后杀死自身；③ **亡语**：制造一场爆炸，范围是**矩形** 48x32 像素（宽 1.5 格、高 1 格），以**该植物所在格的中心**为中心，范围内所有敌方生物受到 **1800 爆炸（explosion）伤害**；④ 未准备好时被啃死，亡语**照样**会炸（业主：亡语对任何死因都生效）。⚠ 48x32 这个尺寸在格子中心对齐时**恰好只覆盖一格**（相邻格中心在 ±32，而矩形只伸到 ±24），因此本效果用 **contact_by_overlap = 缺省 true**（碰撞箱重叠即命中），否则僵尸站在相邻格啃地雷时会「看起来踩上来了却炸不到」。触发范围与伤害范围是同一个 48x32 矩形。数值：25 阳光（本作 1）；冷却 20 秒（业主第 17 轮指定）。"
 cost = 1
-cooldown_cs = 3000
+cooldown_cs = 2000
 attack_form = 3
-damage_type = &"fire"
-damage = 1800
-activation_delay_cs = 1400
-area_radius_cells = 1
-area_effect = 1
-area_consumes_self = true
-contact_cells = 1
-behaviors = Array[StringName]([&"contact_trigger"])
+activation_delay_cs = 1500
+pre_cast_cs = 50
+on_death_effects = Array[Dictionary]([{
+"type": "explosion",
+"shape": 0,
+"center": 0,
+"width_px": 48.0,
+"height_px": 32.0,
+"radius_px": 0.0,
+"damage": 1800,
+"damage_type": &"explosion",
+"resistance_penetration": 0,
+"statuses": []
+}])
+behaviors = Array[StringName]([&"explode_on_contact", &"pre_cast"])

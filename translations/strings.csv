@@ -1,5 +1,23 @@
 keys,zh_CN
 name.armor.cone,路障
+name.bullet.ice_pea,冰豌豆
+name.bullet.pea,豌豆
+name.condition.chilled,寒冷
+name.condition.frozen,冻结
+name.damage_type.bludgeoning,钝击
+name.damage_type.cold,冰霜
+name.damage_type.corrosion,腐蚀
+name.damage_type.explosion,爆炸
+name.damage_type.fire,火焰
+name.damage_type.force,力场
+name.damage_type.lightning,闪电
+name.damage_type.necrotic,暗蚀
+name.damage_type.poison,毒素
+name.damage_type.psychic,心灵
+name.damage_type.puncturing,穿刺
+name.damage_type.radiant,光耀
+name.damage_type.sonic,音波
+name.damage_type.typeless,无类型
 name.level.level_1,第 1 关
 name.plant.iceberglettuce,冰冻生菜
 name.plant.peashooter,豌豆射手
@@ -27,6 +45,3 @@ ui.size.large,大型
 ui.size.medium,中型
 ui.size.small,小型
 ui.size.tiny,微型
-ui.status.chilled,寒冷
-ui.status.frozen,冻结
-ui.status.none,正常

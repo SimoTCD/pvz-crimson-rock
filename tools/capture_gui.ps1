@@ -10,6 +10,7 @@ param(
   [string]$OutPng = "",
   [int]$WaitMs = 9000,
   [string]$UserArgs = "",
+  [int]$ExtraWaitMs = 0,
   [switch]$KillAfter
 )
 
@@ -22,6 +23,9 @@ param(
 Add-Type -Namespace Win -Name Cap -MemberDefinition @'
 [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
@@ -51,6 +55,16 @@ if ($proc.HasExited) {
   exit 1
 }
 
+# Bring the window forward FIRST, then optionally let the game run longer, so the
+# extra time is spent with the game actually in front (some demos need 15s+).
+if ($ExtraWaitMs -gt 0) {
+  Start-Sleep -Milliseconds $ExtraWaitMs
+  if ($proc.HasExited) {
+    Write-Output ("PROCESS EXITED DURING EXTRA WAIT code=" + $proc.ExitCode)
+    exit 1
+  }
+}
+
 $handle = $proc.MainWindowHandle
 Write-Output ("hwnd=" + $handle)
 if ($handle -ne [IntPtr]::Zero) {
@@ -64,6 +78,40 @@ if ($handle -ne [IntPtr]::Zero) {
 
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Output ("desktop = {0}x{1}" -f $bounds.Width, $bounds.Height)
+
+# --- verify we are really capturing the game -------------------------------
+# The lawn is RGB 87,140,61. Take cheap probe shots first: the OS may refuse the
+# first SetForegroundWindow, or another window may still be on top, in which case
+# the screenshot would silently capture THAT window instead of the game.
+for ($attempt = 1; $attempt -le 6; $attempt++) {
+  $probe = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+  $pg = [System.Drawing.Graphics]::FromImage($probe)
+  $pg.CopyFromScreen($bounds.X, $bounds.Y, 0, 0, $probe.Size)
+  $pg.Dispose()
+  $hits = 0
+  for ($y = 0; $y -lt $probe.Height; $y += 8) {
+    for ($x = 0; $x -lt $probe.Width; $x += 8) {
+      $c = $probe.GetPixel($x, $y)
+      if ($c.R -eq 87 -and $c.G -eq 140 -and $c.B -eq 61) { $hits++ }
+    }
+  }
+  $probe.Dispose()
+  Write-Output ("foreground probe attempt {0}: lawn samples = {1}" -f $attempt, $hits)
+  if ($hits -gt 50) { break }
+  if ($handle -ne [IntPtr]::Zero) {
+    # Raise -> topmost -> not topmost is the usual way to force a window forward
+    # when the OS refuses a plain SetForegroundWindow (the calling process is not
+    # the foreground process, which is the normal case for a script).
+    [Win.Cap]::SetForegroundWindow($handle) | Out-Null
+    [Win.Cap]::BringWindowToTop($handle) | Out-Null
+    [Win.Cap]::SetWindowPos($handle, [IntPtr](-1), 0, 0, 0, 0, 3) | Out-Null
+    Start-Sleep -Milliseconds 200
+    [Win.Cap]::SetWindowPos($handle, [IntPtr](-2), 0, 0, 0, 0, 3) | Out-Null
+    [Win.Cap]::SetForegroundWindow($handle) | Out-Null
+  }
+  Start-Sleep -Milliseconds 900
+}
+
 $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
 $gfx = [System.Drawing.Graphics]::FromImage($bmp)
 $gfx.CopyFromScreen($bounds.X, $bounds.Y, 0, 0, $bmp.Size)

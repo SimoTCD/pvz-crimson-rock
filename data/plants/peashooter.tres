@@ -1,17 +1,16 @@
-[gd_resource type="Resource" load_steps=2 format=3]
+[gd_resource type="Resource" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+[ext_resource type="Resource" path="res://data/bullets/pea.tres" id="2_bullet"]
 
 [resource]
 script = ExtResource("1_plant_data")
 id = &"peashooter"
 name_key = "name.plant.peashooter"
-design_note = "第 16 轮实现平射攻击（路线图 D4）。数值取自原版 PvZ 豌豆射手（100 阳光 / 攻击间隔 1.4 秒 / 每发 20 伤害）；阳光按本作比例折算（原版 100 = 本作 4，见 data/plants/sunflower.tres 的说明）。攻击形态=平射（straight）、伤害类型=钝击（bludgeoning）——两者是不同概念（3.2）。生命值 300 与体型 28x28 用字段表缺省值（14.2 第 7 项，未确认）。参照原版的行为：只在同一行前方有僵尸时才发射。本作自定的数字：子弹速度 0.96 像素/厘秒（原版按格/秒描述），待业主确认。"
+design_note = "第 17 轮改：伤害与命中效应移到**子弹**里（data/bullets/pea.tres），本植物只负责「什么情况下发射」与「子弹的速度/弹道」—— 业主第 17 轮确立的职责划分。攻击形态=平射（straight，注意它与伤害类型是两个概念）。数值：100 阳光（本作 4）/ 攻击间隔 1.4 秒 / 子弹初速 0.96 像素每厘秒（初速是本作自定，业主可改）。生命值 300 与体型 28x28 用字段表缺省值；冷却用字段表缺省值 5 秒（业主第 17 轮把植物缺省冷却改成了 5 秒）。参照原版的行为：只在同一行前方有敌人时才发射。"
 cost = 4
 attack_form = 1
-damage_type = &"bludgeoning"
-damage = 20
 attack_interval_cs = 140
-projectile_size = Vector2(6, 6)
-projectile_speed_px_per_cs = 0.96
+bullet_data = ExtResource("2_bullet")
+bullet_speed_px_per_cs = 0.96
 behaviors = Array[StringName]([&"line_attack"])

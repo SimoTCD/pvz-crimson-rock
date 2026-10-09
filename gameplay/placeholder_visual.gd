@@ -55,6 +55,24 @@ var text := ""
 var font_size := 6
 var show_text := true
 
+## **名字下面那一行小字**的内容来源（第 17 轮新增）。
+##
+## 业主需要土豆地雷在名字下面显示"还需要多久准备好"：`(7.5)` 这样。
+## 那行字的内容是**活的**（每帧都可能变），因此不存字符串，
+## 而是存一个**返回字符串的 Callable**（由实体提供，例如
+## `gameplay/entities/plant.gd` 的 `visual_sub_text()`）。
+##
+## `Callable()` 为空时表示"没有第二行"。
+## 为什么不直接让实体每帧 `set_sub_text()`：那需要实体每帧都碰 UI，
+## 而"每帧要画什么"本来就该由绘制方问一次（`_draw()` 里调一次 Callable 最省）。
+var sub_text_provider := Callable()
+## 第二行的字号（比名字小一号，避免两行挤在一起）
+var sub_font_size := 5
+## 第二行与占位图形下缘的空隙（虚拟像素）
+const SUB_TEXT_BOTTOM_GAP := 2.0
+## 有第二行时，名字整体上移这么多（虚拟像素），给它腾位置
+const SUB_TEXT_NAME_LIFT := 4.0
+
 
 ## 按类别套用预设（颜色 / 字号 / 是否显示名字），并设置名字与**体型**。
 ##
@@ -134,9 +152,36 @@ func _draw() -> void:
 	if inner.size.x <= 0.0 or inner.size.y <= 0.0:
 		return
 	draw_rect(inner, fill_color, true)
-	# 3) 居中画名字（带描边、必要时换行）
+	# 3) 居中画名字（带描边、必要时换行），名字下面可能还有一行小字
 	if show_text and text != "":
 		_draw_centered_text(inner)
+	# 4) 名字下面那一行（第 17 轮：土豆地雷的"还需要多久准备好"）
+	_draw_sub_text(inner)
+
+
+## 画"名字下面那一行"。内容由 `sub_text_provider` 现场取（可能每帧都在变）。
+##
+## 位置：整块图形的**下缘内侧**、居中；同时把名字整体**上移**，
+## 给这一行腾出位置（否则两行会挤在一起、读不清 —— 第 17 轮实机截图发现的问题）。
+func _draw_sub_text(area: Rect2) -> void:
+	if not sub_text_provider.is_valid():
+		return
+	var content: String = str(sub_text_provider.call())
+	if content == "":
+		return
+	var font := Fonts.regular()
+	if font == null:
+		return
+	var width := font.get_string_size(
+		content, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size).x
+	# 下缘留 2 像素空隙，避免贴边被裁；`draw_string` 的 y 是**基线**，
+	# 所以用"下缘 - 空隙"作为基线即可让它落在最下面一行。
+	var baseline := area.end.y - SUB_TEXT_BOTTOM_GAP
+	var pos := Vector2(roundf(-width * 0.5), roundf(baseline))
+	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		sub_font_size, TEXT_OUTLINE, outline_color)
+	draw_string(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		sub_font_size, text_color)
 
 
 func _draw_centered_text(area: Rect2) -> void:
@@ -150,7 +195,11 @@ func _draw_centered_text(area: Rect2) -> void:
 		return
 	var line_height := font.get_height(font_size) + LINE_EXTRA
 	var total_height := line_height * float(lines.size())
-	var top := roundf(-total_height * 0.5)
+	# 有第二行时把名字整体上移，避免与它重叠（第 17 轮实机截图发现的问题）
+	var lift := 0.0
+	if _has_sub_text():
+		lift = SUB_TEXT_NAME_LIFT
+	var top := roundf(-total_height * 0.5 - lift)
 	for i in lines.size():
 		var line: String = lines[i]
 		var line_width := font.get_string_size(
@@ -163,6 +212,13 @@ func _draw_centered_text(area: Rect2) -> void:
 			font_size, TEXT_OUTLINE, outline_color)
 		draw_string(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1,
 			font_size, text_color)
+
+
+## 当前有没有第二行要画（`_draw_centered_text` 用它决定名字要不要上移）
+func _has_sub_text() -> bool:
+	if not sub_text_provider.is_valid():
+		return false
+	return str(sub_text_provider.call()) != ""
 
 
 ## 逐字换行：中文没有词边界，按"再加一个字会不会超宽"来断行即可。

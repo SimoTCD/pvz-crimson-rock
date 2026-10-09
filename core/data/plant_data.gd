@@ -29,7 +29,7 @@ extends "res://core/data/entity_data.gd"
 ## 缺省 0 = **未设置**（各植物的消耗差异很大，没有共同值，必须在资源里写）
 @export var cost: int = 0
 ## 种植冷却（**厘秒**；1 物理步 = 1 厘秒，见 4.8）
-@export var cooldown_cs: int = 750
+@export var cooldown_cs: int = 500
 ## 能否直接用卡牌种植（5.3：`repeater` 只能通过融合获得 -> false）
 @export var card_plantable: bool = true
 
@@ -64,15 +64,16 @@ func box_size() -> Vector2:
 ## 第 16 轮起，取值的**唯一清单**是 `core/attack_form.gd`（玩法脚本也要引用它）。
 ## ⚠ **顺序与那份清单必须完全一致**（`.tres` 里存的是序号 0 ~ 4），改序要同步改两处。
 @export_enum("none", "straight", "lob", "area", "melee") var attack_form: int = 0
-## 伤害类型（**不是**攻击形态），取值见 `core/damage_types.gd`；空 = 无攻击
-@export var damage_type: StringName = &""
-## 每次攻击的伤害值
-@export var damage: int = 0
 ## 攻击间隔（**厘秒**）。含义是"两轮攻击之间"的间隔，见 `attack_burst_gap_cs`。
+##
+## ⚠ 状态会乘它：**寒冷状态下攻击间隔 ×2**（业主第 17 轮确立的规则，
+## 见 `core/entity_status.gd` 的 `attack_interval_multiplier()`）。
 @export var attack_interval_cs: int = 0
-## **抗性穿透**：攻击时把目标的对应类型抗性削减这么多（第 13 轮新增）。
-## 只对 `damage_type` 那一种类型生效；结算公式见 core/damage.gd
-@export var resistance_penetration: int = 0
+## **前摇**（厘秒）：从"决定要出手"到"真的出手"之间的固定延迟。
+##
+##   土豆地雷 / 冰冻生菜用它做"碰到敌人后短暂前摇再自爆"（业主定为 0.5 秒 = 50 厘秒）。
+##   0 = 没有前摇。
+@export var pre_cast_cs: int = 0
 
 ## ── 一次攻击打出几发（第 16 轮新增）────────────────────────
 ## 为什么不写成"双发射手专用代码"：12.4 要求攻击形态可复用，而"连发几颗"是所有
@@ -81,13 +82,22 @@ func box_size() -> Vector2:
 ## 连发时**每发之间**的间隔（厘秒）。
 @export var attack_burst_gap_cs: int = 0
 
-## ── 子弹的外观与飞行（第 16 轮新增）────────────────────────
-## 子弹没有自己的数据资源（它只是一个"飞行中的伤害包"），尺寸与速度因此挂在发射者身上。
-## 子弹尺寸（虚拟像素；`core/game_constants.gd` 的类别预设是 6x6）
-@export var projectile_size: Vector2 = Vector2(6, 6)
+## ── 子弹（第 17 轮重做）────────────────────────────────────
+##
+## 业主第 17 轮明确了职责划分：**植物只负责发射，子弹自己定义伤害与命中效应**。
+## 因此本类**不再**保存"伤害 / 伤害类型 / 抗性穿透 / 附加状态"——
+## 那些全部搬到 `core/data/bullet_data.gd`（一份可复用的子弹资源）。
+##
+## 于是豌豆射手与寒冰射手的**行为代码完全相同**，唯一区别是本字段指向的子弹不同。
+## 唯一留在植物这边的是"飞出去的样子"里属于发射者的部分：
+## **初速度与弹道**（业主原话："子弹是什么速度、什么弹道轨迹……由寒冰射手植物本身定义"）。
+@export var bullet_data: Resource = null
 ## 子弹飞行速度（**虚拟像素 / 厘秒**，与僵尸移动同单位，见 4.8）。
 ## 0 = 用 `gameplay/entities/projectile.gd` 的缺省速度。
-@export var projectile_speed_px_per_cs: float = 0.0
+@export var bullet_speed_px_per_cs: float = 0.0
+
+## ── 平射行为的"武器"开关 ───────────────────────────────────
+## 见下面"行为开关"一节：`line_attack` 表示"按 `attack_interval_cs` 发射 `bullet_data`"。
 
 
 # ---------------------------------------------------------------------------
@@ -95,161 +105,164 @@ func box_size() -> Vector2:
 # ---------------------------------------------------------------------------
 ##
 ## 每个植物用哪几套子系统，由**数据**声明，玩法脚本不认 plant id。
-## 取值见下面 4 个常量；未知的取值会被忽略（并在调试读数 / 警告里报告）。
+## 取值见下面的常量；未知的取值会被忽略（并在调试读数 / 警告里报告）。
 ##
 ## 命名约定（实现细节，但很重要）：**开关名 = `gameplay/plant_behaviors/` 下的文件名**。
 ## `gameplay/entities/plant.gd` 按开关名去 load 同名脚本，因此"加一个新行为" =
 ## 加一个 `.gd` + 在 `.tres` 里写上它的名字，**不需要改任何分派代码**。
 ##
-## 这样做的理由：`plant.gd` 只负责"按开关装配子系统"，
-## 加一株"会平射的植物"只需要在 `.tres` 里写 `line_attack`，不用碰代码。
+## 第 17 轮把第 16 轮的 4 个开关精简/改名为 3 个：
+##   `area_effect` + `contact_trigger` + `eaten_trigger`（"三套各管一种触发时机"）
+##   -> `explode_on_contact`（碰到敌人才炸）+ `pre_cast`（前摇）；
+##   而"被啃死也要炸"由**亡语**统一负责，不再需要一个专门的开关
+##   （业主要求：亡语对**任何**死因都生效）。
 @export var behaviors: Array[StringName] = []
 
-## 平射攻击：按 `attack_interval_cs` 发射子弹（`gameplay/plant_behaviors/line_attack.gd`）。
-## 需要同时配 `attack_form = straight` 与 `damage_type` / `damage` 才有意义。
+## 平射攻击：按 `attack_interval_cs` 发射 `bullet_data`
+## （`gameplay/plant_behaviors/line_attack.gd`）。
+##
+## ⚠ 本行为**只负责发射**，看到的是"我该发子弹了"；
+##   伤害与命中效应全在子弹里（业主第 17 轮确立的职责划分）。
+##   因此豌豆射手与寒冰射手的这个开关完全一样，区别只在 `bullet_data`。
 const BEHAVIOR_LINE_ATTACK := &"line_attack"
-## 延迟后对范围生效（`gameplay/plant_behaviors/area_effect.gd`）：
-## 种下后经过 `activation_delay_cs`，按 `area_effect` 对 `area_radius_cells` 格内的僵尸
-## 造成伤害 / 冻结，然后按 `area_consumes_self` 决定是否自毁。
-## **本开关同时意味着"这个植物有武装状态"**：`activation_delay_cs > 0` 时，
-## 在这段时间里它 `armed = false`（土豆地雷未武装时不会被"碰到"触发）。
-const BEHAVIOR_AREA_EFFECT := &"area_effect"
-## 同行的僵尸靠近时触发（`gameplay/plant_behaviors/contact_trigger.gd`）：
-## 前方 `contact_cells` 格内出现僵尸就调用 `trigger_area_effect()`（土豆地雷）。
-const BEHAVIOR_CONTACT_TRIGGER := &"contact_trigger"
-## 被啃食时触发（`gameplay/plant_behaviors/eaten_trigger.gd`）：
-## 僵尸每咬一口都会调一次 `take_eaten()`；由本模块决定"咬哪一口才算触发"
-## （见 `eaten_trigger_on_damage` / `eaten_trigger_on_death`）。
-const BEHAVIOR_EATEN_TRIGGER := &"eaten_trigger"
+## 有敌人进入**爆炸范围**时触发（`gameplay/plant_behaviors/explode_on_contact.gd`）。
+##
+## 与 `pre_cast` 配合使用：本开关决定"什么时候算被触发"，
+## 触发后由 `pre_cast` 走前摇、再由亡语炸开（土豆地雷 / 冰冻生菜）。
+##
+## 判定用的是**爆炸效应本身的几何范围**（矩形 / 圆形），不是格子近似。
+const BEHAVIOR_EXPLODE_ON_CONTACT := &"explode_on_contact"
+## **前摇**：收到"要出手了"的信号后，先等 `pre_cast_cs` 厘秒再真的出手
+## （`gameplay/plant_behaviors/pre_cast.gd`）。
+##
+## 出手 = 杀死自己（`kill_self_on_pre_cast` 为 true 时），于是亡语被触发。
+## 业主："短暂前摇（暂定为 0.5 秒）后杀死自身"。
+const BEHAVIOR_PRE_CAST := &"pre_cast"
 
 ## 全部已知开关（校验 / 调试显示用）。
 ## **必须与 `gameplay/plant_behaviors/` 下的文件一一对应**——自测里有一条断言检查这件事。
 const BEHAVIOR_TOKENS: Array[StringName] = [
 	BEHAVIOR_LINE_ATTACK,
-	BEHAVIOR_AREA_EFFECT,
-	BEHAVIOR_CONTACT_TRIGGER,
-	BEHAVIOR_EATEN_TRIGGER,
+	BEHAVIOR_EXPLODE_ON_CONTACT,
+	BEHAVIOR_PRE_CAST,
 ]
 
-
-# ---------------------------------------------------------------------------
-# 阳光产出（向日葵，第 16 轮实现）
-# ---------------------------------------------------------------------------
-##
-## ⚠ **机制仍然是未定事项**（路线图 D5 / 14.2 第 7 项）。第 16 轮按业主的指示
-##   "先按原版 PvZ 的经典行为做一版"，并**改造进本作的能量条机制**（见 4.2）：
-##
-##   本作取消了"场上掉落阳光实体 + 玩家手动点击收集"。向日葵因此走
-##   **直接加阳光进度**这条路（`core/sun_energy.gd` 的 `add_progress()`），
-##   而不是直接 `sun += n`。这样做的好处（也是选它的理由）：
-##     1. **不必引入新单位**：本作阳光的价值是 1，原版的一次产出是 25，
-##        直接加 1 会让向日葵的输出被压缩成 1/25；改成"加进度"就可以用
-##        "25 点进度"精确表达原版那一次的份量；
-##     2. **与 4.9 一致**：进度满了自动 `progress -= progress_max` 并 `sun += 1`，
-##        溢出结转、重新摇上限，全部由既有系统处理，向日葵不碰 `sun`；
-##     3. **速率影响自动生效**：将来"夜晚速率 0"时，向日葵照样能产阳光
-##        （它给的是进度，不乘速率），这与原版"夜晚向日葵仍然有用"一致。
-##
-##   另一条被否掉的路：直接 `sun += 1`（每个植物自带一个"多久给 1 个阳光"的计时器）。
-##   被否的原因：它绕过了 4.4 的"上限永远是速率的整数倍"这一关键性质，
-##   会让"夜晚阳光速率 0"的关卡里向日葵变成唯一的阳光来源，
-##   从而把关卡难度完全交给向日葵的数值来定——那是一个独立的设计决定，
-##   不该由实现顺手决定。已登记为待业主确认（见 16.15）。
-##
-## 数值换算（业主 14.2 第 7 项待确认）：原版 PvZ2 向日葵 = 每 24 秒产出 25 阳光。
-## 本作取 **`sun_produce_amount` = 25 点进度**、**`sun_produce_interval_cs` = 2400**（24 秒）。
-## 在缺省的白天速率 +4/厘秒 下，这相当于每轮把进度条推进 25 点
-## （= 自然增长 6.25 秒的份量）。
-
-## 每次产出往阳光进度里加多少点。0 = 不产阳光。
-@export var sun_produce_amount: int = 0
-## 产出间隔（**厘秒**）。0 = 不产阳光。
-@export var sun_produce_interval_cs: int = 0
-## **第一次**产出是否要等一个完整间隔。
-##
-## 原版 PvZ 里向日葵种下后要等一个完整周期才产第一次阳光；本作先保持原版行为
-## （true）。若业主希望向日葵"种下就能立刻回本"，把这里改成 false 即可。
-@export var sun_first_produce_immediate: bool = false
+## 前摇结束后是否**杀死自己**（业主：土豆地雷与冰冻生菜都是"前摇后杀死自身"，
+## 然后由亡语炸开）。false = 前摇结束后做别的事（将来可能的"蓄力攻击"）。
+@export var kill_self_on_pre_cast: bool = true
 
 
 # ---------------------------------------------------------------------------
-# 状态机与范围效果（土豆地雷 / 冰冻生菜，第 16 轮新增）
+# 阳光产出
 # ---------------------------------------------------------------------------
 ##
-## ⚠ 具体状态与触发方式仍是未定事项（14.2 第 10 / 11 项）。第 16 轮按业主的指示
-##   "先按原版 PvZ 的经典行为做一版"，并把"哪些是参照原版、哪些是本作待定"
-##   写在每个 `.tres` 的 `design_note` 里。
+## ⚠ 第 17 轮**按业主的新机制重做**，字段的语义变了，说明见下面每个字段。
+##   旧机制的完整说明保留在 `core/sun_energy.gd` 的 `add_progress()` 注释里
+##   （那段注释记录了"为什么第 16 轮曾经选它"），本文件不再展开。
+##
+## 旧字段 `sun_first_produce_immediate`（第一次是否等满一个周期）已被
+## `sun_produce_initial_progress`（**从周期的哪个进度开始**）取代 ——
+## 后者更通用：业主的缺省 0.5 表示"先补半格"，1 表示"种下立刻产一次"，
+## 0 才是旧的"等满一整个周期"。
 
-## 从"种下"到"首次生效 / 武装完成"的延迟（**厘秒**）。
+
+
+
+# ---------------------------------------------------------------------------
+# 状态机与范围效果（土豆地雷 / 冰冻生菜）
+# ---------------------------------------------------------------------------
 ##
-## 两个用途，同名的理由见下：
-##   - `area_effect` 行为用它做"种下后多久生效"：土豆地雷 1400（14 秒）、
-##     冰冻生菜 0（种下即生效）；
-##   - 同一个值也被 `contact_trigger` 用作"武装耗时"（原版土豆地雷的"从土里钻出来"）。
+## ⚠ 第 17 轮把"范围效果"从一组专用字段（`area_effect` / `freeze_duration_cs`
+##   那一套）**重做成了通用的"爆炸效应"**，因为业主给出了爆炸的正式定义：
+##     爆炸只持续一瞬；范围可以是圆形（指定半径）或矩形（指定宽、高）；
+##     无论哪种都要指定中心。
+##   现在一场爆炸的全部参数都写在 `on_death_effects` / `on_plant_effects` 里，
+##   由 `core/effects.gd` 统一结算（那是唯一实现）。
+
+## 从"种下"到"武装完成（准备好）"的延迟（**厘秒**）。
 ##
-## 为什么让两者共用：原版土豆地雷的"钻出来"与"可以引爆"本来就是同一件事的两面
-## （它钻出来就是为了能炸）。若将来需要两者不等（例如"钻出来很快、但还要再等一会儿
-## 才真正能炸"），拆成两个字段即可。
+## 土豆地雷：**15 秒 = 1500**（业主第 17 轮明确："种下后处于准备状态，15 秒后准备完毕"）。
+## 其他植物一般不需要武装，保持 0。
+##
+## ⚠ 这个延迟只表示"准备好"这一件事。**"碰到敌人后短暂前摇再自爆"是另一件事**，
+##   用 `pre_cast_cs`（业主暂定 0.5 秒）。第 16 轮曾把两者混在一个字段里，
+##   第 17 轮拆开了 —— 因为土豆地雷既有准备时间、又有前摇，是两个独立的计时。
 @export var activation_delay_cs: int = 0
 
-## 范围效果允许的**格距**（上下左右 + 斜角，跨行；第 16 轮定稿）。
+## 是否在**未被触发**的情况下也可以被"打成亡语"。
 ##
-## 命中条件：`max(|Δ列|, |Δ行|) <= max(1, area_radius_cells)`
+## 第 17 轮无需此字段：亡语对**任何**死因都生效（业主要求），
+## 而"准备好之前可以被啃死"这件事天然成立（植物一直有生命值，3.1）。
+## 保留注释是为了说明"这里曾经需要一个开关，但按新规则不需要了"。
+
+## ── 亡语（deathrattle）────────────────────────────────────
 ##
-##   0 或 1 -> **3x3**（自己这一格 + 周围一圈）—— 这是下限，见下
-##   2      -> 5x5
+## 业主：**当一个生物因任何原因死亡时，其亡语效果会被触发。**
+## 因此本字段在 `gameplay/entities/plant.gd` 的 `_die()` 里被结算，
+## **对"被啃死""被打死""自己自爆"完全一样**。
 ##
-## ⚠ **下限是 1，不是 0**：地雷 / 生菜这类"踩上去才炸"的植物，至少要打到紧挨着
-##   自己那一格。因为僵尸的判定用的是**前缘**（见 `gameplay/entities/zombie.gd`），
-##   它的身体中心几乎总在相邻格，所以"只打自己这一格"实战里等于"永远打不到东西"。
-##   这个坑被无头自测抓到过两次（先写成 `<= N` 导致地雷无效，后写成 `<= N+1`
-##   导致 3x3 变成 5x5），最终定成现在这条规则。
+## 每项形如：
+##   {"type": "explosion", "shape": 0, "center": 0,
+##    "width_px": 48.0, "height_px": 32.0, "radius_px": 0.0,
+##    "damage": 1800, "damage_type": &"explosion", "resistance_penetration": 0,
+##    "statuses": [{"condition": &"chilled", "duration_cs": 1200}]}
+## 取值含义见 `core/effects.gd`（形状 / 中心的枚举与结算都在那边）。
+@export var on_death_effects: Array[Dictionary] = []
+
+## ── 种下即生效的效应（冰冻生菜按下述规则其实走"碰到敌人才自爆"）──
 ##
-## 土豆地雷 = 1（3x3），冰冻生菜 = 1（3x3，跨行）。
-@export var area_radius_cells: int = 0
+## 与 `on_death_effects` 同构，但是"种下的瞬间立刻结算一次"，
+## 用于"种下就炸"的植物（将来的樱桃炸弹）。冰冻生菜**不用**它。
+@export var on_plant_effects: Array[Dictionary] = []
 
-## **范围效果**：生效时做什么。取值见下面 4 个常量。
-## ⚠ 顺序不能改（`.tres` 存序号）：0 = 无，1 = 造成伤害，2 = 冻结，3 = 两者都做。
-@export_enum("none", "damage", "freeze", "damage_and_freeze") var area_effect: int = 0
-const AREA_EFFECT_NONE := 0
-const AREA_EFFECT_DAMAGE := 1
-const AREA_EFFECT_FREEZE := 2
-const AREA_EFFECT_DAMAGE_AND_FREEZE := 3
-
-## 生效后是否**自己消失**（土豆地雷 true、冰冻生菜 true）。
-@export var area_consumes_self: bool = false
-
-## 是否只对**同一行**的僵尸生效。
+## ── 触发方式（`explode_on_contact` 行为）────────────────────
 ##
-## 原版行为（这是"参照原版"的一部分）：土豆地雷只炸自己这一行的那一格，
-## 冰冻生菜冻结的是**周围 3x3 区域**（跨行）。因此两者都保持 false：
-##   土豆地雷靠 `area_radius_cells = 0` 已经只剩自己这一格；
-##   冰冻生菜本来就要跨行。
-## 想改成"只打同一行"就把它设成 true（会自动与半径取交集）。
-@export var area_same_row_only: bool = false
-
-## 范围效果里的**冻结**持续多久（**厘秒**）。0 = 不做冻结。
-@export var freeze_duration_cs: int = 0
-
-## ── 被啃食时触发的时机（`eaten_trigger` 行为，冰冻生菜）──────
-## 原版冰冻生菜：**被僵尸咬到的瞬间**就把对方冻住。因此缺省是"咬到就触发"。
-## 两个开关都保留是因为"被吃时/被吃死后触发"是两种不同的设计
-## （例如将来的"爆炸坚果"是**被吃掉后**才炸），实现时不必改代码。
-@export var eaten_trigger_on_damage: bool = true
-## 被啃**死**时是否也触发（若上面已经为 true，这一项没有额外作用，只是显式表达）
-@export var eaten_trigger_on_death: bool = true
-
-## ── `contact_trigger` 行为（土豆地雷）──────────────────────
-## 触发条件：同一行**前方 `contact_cells` 格**内出现活着的僵尸。
-## 1 = 只认正前方那一格（原版土豆地雷的判据）。
+## "有敌人进入爆炸范围"是触发条件。范围的几何形状**直接取自爆炸效应本身**
+## （矩形 / 圆形），因此这里不再有"格距"这种近似参数 ——
+## 第 16 轮那套 `area_radius_cells` 是"用格子近似范围"，现在有了正式的范围定义，
+## 近似没有必要，而且它曾经因为语义歧义让土豆地雷完全失效（见 16.15 ④）。
+##
+## `contact_cells` 保留为**兜底**：当植物没有配置任何爆炸效应时（数据还没写好），
+## 用"同行前方 N 格内有敌人"这种粗糙判定也能让它工作。
 @export var contact_cells: int = 1
 
-## ── 攻击（平射子弹）附加的状态 ─────────────────────────────
-## 0 = 无，1 = 寒冷，2 = 冻结。取值见 `core/entity_status.gd`。
-## ⚠ 顺序不能改：与 `EntityStatus` 的 { NONE, CHILLED, FROZEN } 一致。
-@export_enum("none", "chilled", "frozen") var projectile_status: int = 0
-## 附加状态的持续时间（**厘秒**）。0 = 只造成伤害、不附加状态。
-@export var projectile_status_duration_cs: int = 0
+## 是否只对**同一行**的敌人生效（在爆炸的几何判定之上再取一次交集）。
+## 缺省 false：爆炸是**范围**效果，本来就该跨行（冰冻生菜的 48x32 矩形会碰到上下行）。
+@export var area_same_row_only: bool = false
+
+
+# ---------------------------------------------------------------------------
+# 阳光产出（第 17 轮按业主的新机制重做）
+# ---------------------------------------------------------------------------
+##
+## ── 机制（业主第 17 轮明确）────────────────────────────────
+##   > 本作中的阳光生产是**直接增加阳光**……我认为只需要设计"每次生产的阳光数量"
+##   > （int）这一个数值就好。
+##   > 向日葵的生产应当被改成：一个完整的生产周期是 15 秒。每次生产 1 阳光。
+##   > 一株向日葵……在被种下后不从这个周期的 0 开始计时，而是从一定进度开始计时
+##   > （缺省值为 0.5）。这意味着……第一次被种下后的 7.5 秒生产一次阳光，
+##   > 之后每隔 15 秒生产一次阳光。
+##
+##   因此：`sun_produce_amount` 现在就是"**每次生产几阳光**"（不再是"进度点数"）。
+##
+## ── 旧机制的去向（业主明确要求"先不让任何东西可以使用它"）────
+##   第 16 轮的"往阳光进度条里加进度"（`core/sun_energy.gd` 的 `add_progress()`）
+##   **保留但无人使用**（本字段不再驱动它）。旧机制没有被删除，
+##   只是没有任何植物再调用它；将来若要用，只需要在新行为里接上。
+
+## **每次生产多少阳光**（业主："直接直观地指定……每次生产多少阳光"）。
+## 0 = 不生产阳光。将来的阳光菇会把它从 1 改成 2（长大了）。
+@export var sun_produce_amount: int = 0
+## 一个**完整生产周期**的长度（**厘秒**）。向日葵 = 1500（15 秒）。
+@export var sun_produce_interval_cs: int = 0
+## **第一次生产时，周期已经走过了多少**（比例 0 ~ 1）。
+##
+## 业主第 17 轮：**缺省 0.5**，即种下后先补半格进度，
+## 于是向日葵种下后 **7.5 秒**产出第一次阳光，之后每 15 秒一次。
+##
+## 0 = 从周期的起点开始（要等满一整个周期，第 16 轮的行为）；
+## 1 = 种下即立刻生产一次。
+@export_range(0.0, 1.0, 0.01) var sun_produce_initial_progress: float = 0.5
 
 
 # ---------------------------------------------------------------------------
@@ -273,36 +286,58 @@ func has_behavior(token: StringName) -> bool:
 	return behaviors.has(token)
 
 
-## 攻击是否"配置完整"（有形态、有类型、有伤害）。
+## 攻击是否"配置完整"。
 ##
-## 用途：区分"配错了"与"故意不做攻击"。缺任何一项都返回 false，
-## 并且**不会**被当成错误（向日葵就是合法的"没有攻击"）。
+## 判据（第 17 轮改）：有攻击形态、有攻击间隔、并且**有子弹**。
+## 第 16 轮的判据是"有伤害 / 伤害类型"——那两个字段已经搬到子弹里了
+## （业主：植物不覆写子弹的伤害，子弹自己定义伤害）。
 func has_attack() -> bool:
-	return attack_form != 0 and damage_type != &"" and damage > 0
+	return attack_form != 0 and attack_interval_cs > 0 and bullet_data != null
 
 
-## 会对范围造成效果吗（`area_effect` 配好了）
-func has_area_effect() -> bool:
-	return area_effect != AREA_EFFECT_NONE
-
-
-## 这个植物有"武装状态"吗（未武装时 `contact_trigger` 不触发）
+## 这个植物有"武装状态"吗（未准备好时不会被触发）
 func has_arming() -> bool:
 	return activation_delay_cs > 0
+
+
+## 有亡语效果吗（死亡时会结算 `on_death_effects`）
+func has_on_death_effects() -> bool:
+	return not on_death_effects.is_empty()
+
+
+## 种下即生效的效应吗
+func has_on_plant_effects() -> bool:
+	return not on_plant_effects.is_empty()
+
+
+## 有前摇吗（碰到敌人后先等一会儿再出手）
+func has_pre_cast() -> bool:
+	return pre_cast_cs > 0
+
+
+## 会产出阳光吗
+func produces_sun() -> bool:
+	return sun_produce_amount > 0 and sun_produce_interval_cs > 0
 
 
 ## 调试显示用的一句话描述
 func describe_behavior() -> String:
 	var parts := PackedStringArray()
 	if has_behavior(BEHAVIOR_LINE_ATTACK):
-		parts.append("line_attack x%d/%dcs" % [attack_burst_count, attack_interval_cs])
-	if sun_produce_amount > 0 and sun_produce_interval_cs > 0:
-		parts.append("sun +%d/%dcs" % [sun_produce_amount, sun_produce_interval_cs])
+		parts.append("line_attack x%d/%dcs->%s" % [
+			attack_burst_count, attack_interval_cs,
+			str(bullet_data.id) if bullet_data != null else "NO_BULLET"])
+	if produces_sun():
+		parts.append("sun +%d/%dcs start=%.2f" % [
+			sun_produce_amount, sun_produce_interval_cs, sun_produce_initial_progress])
 	if has_arming():
 		parts.append("arm %dcs" % activation_delay_cs)
-	if has_area_effect():
-		parts.append("area r=%d effect=%d freeze=%dcs" % [
-			area_radius_cells, area_effect, freeze_duration_cs])
+	if has_pre_cast():
+		parts.append("pre_cast %dcs" % pre_cast_cs)
+	if has_on_plant_effects():
+		parts.append("on_plant x%d" % on_plant_effects.size())
+	if has_on_death_effects():
+		parts.append("on_death(亡语) x%d" % on_death_effects.size())
 	if parts.is_empty():
 		return "none"
 	return ",".join(parts)

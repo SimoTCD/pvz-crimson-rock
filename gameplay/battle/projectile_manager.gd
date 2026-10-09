@@ -41,19 +41,25 @@ func setup(grid_manager_ref, layer: Node2D, zombie_manager_ref) -> void:
 # 发射
 # ---------------------------------------------------------------------------
 
-## 在 `row` 行、从世界坐标 `(x, y)` 处发射一发子弹。
+## 在 `row` 行、从世界坐标 `(x, y)` 处发射一发**指定子弹**。
 ##
-## `spec` 直接透传给 `Projectile.setup()`（键见那个文件的注释）：
-##   damage / damage_type / resistance_penetration / speed_px_per_cs /
-##   box_size / status_kind / status_duration_cs
-func fire(row: int, x: float, y: float, spec: Dictionary) -> Node:
+## `bullet_data` 是 `core/data/bullet_data.gd`（伤害与命中效应都在里面）。
+## `spec` 是可选覆写，直接透传给 `Projectile.setup()`：
+##   damages（覆写子弹自带伤害，业主允许但原则上别用）/ speed_px_per_cs / source。
+##
+## 第 17 轮把签名从"传一张参数表"改成了"传一份子弹数据"，
+## 因为业主明确要求**子弹自己定义伤害与命中效应**（植物只负责发射）。
+func fire(row: int, x: float, y: float, bullet_data: Resource, spec: Dictionary = {}) -> Node:
 	if grid_manager == null or projectile_layer == null:
+		return null
+	if bullet_data == null:
+		push_warning("发射子弹失败：bullet_data 为 null（row=%d）" % row)
 		return null
 	var projectile := Projectile.new()
 	_counter += 1
 	projectile.name = "Projectile_%d" % _counter
 	# ⚠ 与僵尸同理：setup() 在 add_child() 之前，定坐标在之后
-	projectile.setup(row, spec)
+	projectile.setup(row, bullet_data, spec)
 	projectile.position = Vector2(x, y)
 	projectile_layer.add_child(projectile)
 	projectile.configure_after_add(x, y)

@@ -29,6 +29,7 @@ const SunHud = preload("res://ui/sun_hud.gd")
 const Planting = preload("res://gameplay/battle/planting.gd")
 const ZombieManager = preload("res://gameplay/battle/zombie_manager.gd")
 const ProjectileManager = preload("res://gameplay/battle/projectile_manager.gd")
+const BattleUi = preload("res://gameplay/battle_ui.gd")
 const DebugPlaceholderSpawner = preload("res://gameplay/debug_placeholder_spawner.gd")
 const DebugZombieSpawner = preload("res://gameplay/debug_zombie_spawner.gd")
 const SeedPack = preload("res://ui/seed_pack.gd")
@@ -71,6 +72,8 @@ var zombie_manager = null
 var projectile_manager = null
 ## 临时：僵尸调试生成器（正式版本删除）
 var debug_zombie_spawner = null
+## **玩法显示层的总开关 + 伤害数字**（第 17 轮，见 gameplay/battle_ui.gd）
+var battle_ui = null
 
 
 func _ready() -> void:
@@ -221,6 +224,19 @@ func _build_nodes() -> void:
 	projectile_manager.setup(grid_manager, projectile_layer, zombie_manager)
 	add_child(projectile_manager)
 
+	# SECTION: 玩法显示层（第 17 轮）
+	# 它管三件事：生命值显示、伤害数字、卡牌冷却秒数的**开关**，
+	# 并且自己负责**画伤害数字**（画在世界坐标里，所以挂在战斗场景上而不是 UI 层）。
+	# 必须在 planting / zombie_manager 之前建立：实体建出来时会去场景里找它
+	# （生命值节点每帧问一次 `show_health`）。
+	battle_ui = BattleUi.new()
+	battle_ui.name = "BattleUi"
+	add_child(battle_ui)
+	# 把实体的伤害信号接到伤害数字上。
+	# ⚠ 这里用 `planting` / `zombie_manager` 的**信号**而不是让实体直接调 UI：
+	#   实体不知道 UI 存在，UI 可以由任何人接上，也可以没人接（无头测试就是）。
+	#   接线的位置必须在两者都建好之后，因此放在本函数末尾（见下面的连接代码）。
+
 	# SECTION: 临时调试（正式版本删除）
 	# 占位样例：F3 摆出 / 清掉，用于确认 12.6 的占位图形规范与 data/ 能否加载。
 	debug_placeholder_spawner = DebugPlaceholderSpawner.new()
@@ -240,7 +256,35 @@ func _build_nodes() -> void:
 	seed_pack = SeedPack.new()
 	seed_pack.name = "SeedPack"
 	seed_pack.setup(planting, level, sun_energy)
+	# 卡牌上的"剩余冷却秒数"要读显示开关（第 17 轮）
+	seed_pack.setup_battle_ui(battle_ui)
 	screen_ui_layer.add_child(seed_pack)
+
+	# 把"新生成的实体"接到伤害数字上（信号已在上面说明理由）
+	planting.planted.connect(_on_plant_planted)
+	zombie_manager.spawned.connect(_on_zombie_spawned)
+
+	# 调试叠层要显示这三个开关的状态与按键列表（第 17 轮）
+	debug_overlay.setup_battle_ui(battle_ui)
+
+
+## 新植物种下：把它的 `damaged` 信号接到伤害数字。
+func _on_plant_planted(plant, _data) -> void:
+	if plant != null and plant.has_signal("damaged"):
+		plant.damaged.connect(_on_creature_damaged)
+
+
+## 新僵尸生成：同上。
+func _on_zombie_spawned(zombie, _data) -> void:
+	if zombie != null and zombie.has_signal("damaged"):
+		zombie.damaged.connect(_on_creature_damaged)
+
+
+## 任何一个生物受到伤害 -> 报告给伤害数字层。
+func _on_creature_damaged(_creature, amount: int, damage_type: StringName,
+		world_pos: Vector2) -> void:
+	if battle_ui != null:
+		battle_ui.report_damage(world_pos, amount, damage_type)
 
 
 func _apply_layout() -> void:
@@ -270,6 +314,9 @@ func _update_ui_zoom() -> void:
 	screen_ui_layer.set_zoom(zoom)
 	if debug_overlay != null:
 		debug_overlay.set_zoom(zoom)
+	if battle_ui != null:
+		# 伤害数字画在世界坐标里，字号要按世界倍数反算才能在屏幕上大小稳定
+		battle_ui.set_zoom(zoom)
 	if ui_layer != null:
 		ui_layer.set_zoom(zoom)
 		# 世界 UI 用世界坐标摆放，因此交给它"世界 -> 视口"的变换。
@@ -356,3 +403,6 @@ func _physics_process(_delta: float) -> void:
 		projectile_manager.tick(1)
 	if zombie_manager != null:
 		zombie_manager.tick(1)
+	if battle_ui != null:
+		# 伤害数字的寿命按厘秒推进（第 17 轮：持续 1 秒 + 淡出 1 秒）
+		battle_ui.tick(1)

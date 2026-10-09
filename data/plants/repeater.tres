@@ -1,20 +1,19 @@
-[gd_resource type="Resource" load_steps=2 format=3]
+[gd_resource type="Resource" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+[ext_resource type="Resource" path="res://data/bullets/pea.tres" id="2_bullet"]
 
 [resource]
 script = ExtResource("1_plant_data")
 id = &"repeater"
 name_key = "name.plant.repeater"
-design_note = "第 16 轮实现「一轮连发 2 发」。**参照原版 PvZ 双发射手的部分**：① 每轮攻击打出 2 发豌豆，两发之间间隔很短（本作 15 厘秒 = 0.15 秒）；② 两轮攻击之间的间隔与豌豆射手相同（1.4 秒）；③ 单发伤害 20（与豌豆射手一致）。实现方式：数据里的 attack_burst_count = 2 + attack_burst_gap_cs，走的是**同一个** line_attack 行为——这正是 12.4「攻击形态要能复用」的验证点（没有为双发射手写一行代码）。card_plantable = false：本植物只能通过融合获得（12.1），因此不出现在卡槽里。cost = 8 是历史占位值（原版 200 阳光，按 4:1 折算应为 8）。"
+design_note = "第 17 轮改：伤害移到**子弹**里（与豌豆射手同一份 data/bullets/pea.tres），本植物只负责「一轮连发 2 发」。行为代码与豌豆射手完全相同（同一个 line_attack 行为，靠 attack_burst_count / attack_burst_gap_cs 表达连发）—— 这正是 12.4「攻击形态要能复用」与第 17 轮「植物不覆写子弹伤害」的验证点：**没有为双发射手写一行代码**。数值：200 阳光（本作 8）；两轮攻击之间 1.4 秒、同轮两发之间 0.15 秒。card_plantable = false：本植物只能通过融合获得（12.1），因此不出现在卡槽里。冷却用字段表缺省值 5 秒（业主第 17 轮的缺省）。"
 cost = 8
 card_plantable = false
 attack_form = 1
-damage_type = &"bludgeoning"
-damage = 20
 attack_interval_cs = 140
 attack_burst_count = 2
 attack_burst_gap_cs = 15
-projectile_size = Vector2(6, 6)
-projectile_speed_px_per_cs = 0.96
+bullet_data = ExtResource("2_bullet")
+bullet_speed_px_per_cs = 0.96
 behaviors = Array[StringName]([&"line_attack"])

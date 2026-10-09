@@ -1,142 +1,275 @@
 extends RefCounted
 
-## 实体**状态**（僵尸的寒冷 / 冻结）与状态效果的**唯一清单 + 唯一结算**。
+## **状态（condition）** 的唯一清单与唯一结算（第 16 轮建立，第 17 轮按业主规则重写）。
 ##
-## ── 为什么要单独一个文件 ────────────────────────────────────
-##   1. "寒冷"与"冻结"到底是**状态**还是**伤害类型**，是本轮必须一次说清的概念
-##      （设计文档 14.2 第 11 项把它列为未定）：
-##        - **状态**是"这个实体现在处于什么情况"——减速、停住、以后可能还有燃烧 / 中毒；
-##        - **伤害**是"这一次挨了多少点、属于哪一类"。
-##      两者互相独立：一发子弹可以既造成寒冷伤害、又附加寒冷状态，也可以只做其中一件。
-##      因此状态清单放这里，伤害类型清单放 `core/damage_types.gd`，**不混在一起**。
-##   2. 减速倍率、冻结行为这类规则必须有**唯一实现**，否则每种植物都会抄一遍
-##      （原版 PvZ 的经典数值是"寒冷 = 速度减半"，见下）。
+## ── 什么是状态（业主确立的术语，第 17 轮）────────────────────
+##   1. 一种生物可以同时处于**多个不同**的状态。
+##   2. **同一种状态不叠加**：要么处于该状态，要么不处于。没有"层数"。
+##   3. 状态**没有等级**，只有**持续时间**（duration）；时间到就自动解除。
+##   4. 给一个已经处于某状态的生物再次赋予该状态时，
+##      剩余时间取**两者中的较高值**，**不是相加**。
+##      例：当前剩余 500 厘秒的寒冷 + 赋予 600 厘秒的寒冷 -> 变为 600，
+##      而不是 1100。
+##   5. 赋予状态应当是一个**可以反复调用的行为（函数）**，参数包括
+##      "给哪个生物 / 什么状态 / 持续多久"。本文件的 `apply()` 就是它，
+##      并且**对所有生物通用**（植物、僵尸都是"生物"，见术语规范）。
+##   6. 同义说法（都不影响实现）：给 / 给予 / 赋予 / 施加 / 应用 / 添加 某状态。
 ##
-## ── 模型（第 16 轮确定，按 Project Owner"先按原版经典行为"的指示）──────
-##   每个实体身上有一个状态表：
-##     一个**较强状态**（冻结）的剩余厘秒数；
-##     一个**较弱状态**（寒冷）的剩余厘秒数。
-##   取"较强"的那个生效，两者的剩余时间**各自独立倒数**（原版行为：冻结结束后
-##   如果寒冷还没走完，僵尸会先"退化成减速"而不是立刻恢复全速）。
-##   同类状态再施加时**取较长的剩余时间**（不叠加、不刷新成更短）。
+## ── 状态与伤害的关系（**这是第 17 轮最重要的原则之一**）───────
+##   **伤害本身不造成、也不解除任何状态。** 是否造成状态由**效应**定义
+##   （一次攻击、一颗子弹、一场爆炸……）。
+##
+##   唯一看起来像例外的是"受到火焰伤害时解除寒冷/冻结" —— 但它的**归属地在这里**：
+##   是**状态自己**定义了"我会被火焰伤害解除"。也就是说，
+##   `core/damage.gd` 里没有一行"火焰很特别"的代码；它只是把"受到的是火焰伤害"
+##   这件事告诉状态系统，由状态系统决定要不要解除自己。见 `on_damage_taken()`。
+##   业主明确要求把这条功能写进去（即使当前测试阶段还没有造成火焰伤害的手段）。
+##
+## ── 存储形式 ────────────────────────────────────────────────
+##   一个生物身上挂一张**状态表**（`Dictionary`）：状态 -> 剩余厘秒。
+##   只放"正在生效"的状态；解除时把键删掉（而不是留一个 0），
+##   这样 `active_ids()` 直接就是答案，不必到处判 `> 0`。
 ##
 ## ── 本类不做什么 ────────────────────────────────────────────
-##   不认识僵尸与植物，也不持有任何状态：它只是"状态表 + 规则"的工具箱。
-##   持有状态的是 `gameplay/entities/zombie.gd`。
+##   不认识植物 / 僵尸 / 防具，也不持有任何状态：它只是"状态表 + 规则"的工具箱。
+##   持有状态表的是各实体（`gameplay/entities/plant.gd` / `zombie.gd`）。
 ##
-## 实现约定：不使用 class_name，一律通过
-##   const EntityStatus = preload("res://core/entity_status.gd")
-## 引用。
+## 实现约定：不使用 class_name，一律通过 preload 引用。
 
-enum { NONE, CHILLED, FROZEN }
+const DamageTypes = preload("res://core/damage_types.gd")
 
-## 状态令牌（打印、`.tres`、存档里用；不要拿去显示给玩家）
+## 状态 ID。用 StringName 而不是序号：状态会陆续增加，
+## 用名字才能保证旧数据（`.tres` / 存档）不会因为序号变化而指错状态。
+const CHILLED := &"chilled"   ## 寒冷
+const FROZEN := &"frozen"     ## 冻结
+
+## 全部已知状态（校验 / 遍历 / 调试用）
+const ALL: Array[StringName] = [CHILLED, FROZEN]
+
+## 英文记号（打印、`.tres` 下拉框用；**不要**显示给玩家）
 const TOKENS := {
-	NONE: "none",
 	CHILLED: "chilled",
 	FROZEN: "frozen",
 }
 
 ## 玩家可见的名字走国际化键（11.1）
 const NAME_KEYS := {
-	NONE: "ui.status.none",
-	CHILLED: "ui.status.chilled",
-	FROZEN: "ui.status.frozen",
+	CHILLED: "name.condition.chilled",
+	FROZEN: "name.condition.frozen",
 }
 
-## **寒冷**的减速倍率：移动速度与啃食速度都乘这个数。
+
+# ---------------------------------------------------------------------------
+# 各状态的数值规则（业主第 17 轮指定）
+# ---------------------------------------------------------------------------
 ##
-## 0.5 = "减半"，是原版 PvZ 的经典数值（寒冷状态让僵尸的一切动作慢一半）。
-## ⚠ 业主尚未确认本作的数值（14.2 第 12 项），改这里就等于改所有植物。
-const CHILLED_SPEED_MULTIPLIER := 0.5
+## 这些是**状态本身的规则**，所以放在本文件（而不是植物/僵尸的数据里）：
+## 任何生物处于寒冷，受到的待遇都一模一样。实体数据只负责
+## "我能不能被赋予这个状态"（例如将来的冰系僵尸可以免疫寒冷）。
 
-## **冻结**时是否完全停住。true = 移动与啃食都停（原版行为）。
-## 若将来要"冻结只是很强的减速"，把这里改成 false 并调整下面的倍率即可。
-const FROZEN_STOPS_COMPLETELY := true
+## 寒冷：攻击间隔 ×2（也就是攻击速度减半）
+const CHILLED_ATTACK_INTERVAL_MULTIPLIER := 2.0
+## 寒冷：移动速度 ×0.5
+const CHILLED_MOVE_SPEED_MULTIPLIER := 0.5
+## 寒冷：生产阳光的进度计时速度 ×0.5
+const CHILLED_PRODUCTION_MULTIPLIER := 0.5
 
-## 冻结时的速度倍率。0 = 完全停住（原版行为）。
-## 若把 `FROZEN_STOPS_COMPLETELY` 改成 false，就改这个值（例如 0.25 = 只剩四分之一速度）。
-const FROZEN_SPEED_MULTIPLIER := 0.0
+## 冻结：攻击间隔 ×∞ —— 表现为"完全不能进行常规行为"，
+## 所以这里不是用一个很大的数，而是靠 `can_act()` 直接拦掉（见下）。
+## 冻结：移动速度 ×0
+const FROZEN_MOVE_SPEED_MULTIPLIER := 0.0
+## 冻结：生产阳光的进度计时速度 ×0
+const FROZEN_PRODUCTION_MULTIPLIER := 0.0
+
+## **解除条件**：受到这些伤害类型时，该状态立即结束。
+##
+## ⚠ 这张表是"状态自己"的规则，**不是**伤害类型的规则 ——
+##   伤害类型本身没有任何特殊行为（见 `core/damage_types.gd` 的契约）。
+##   将来若某个状态怕别的伤害（例如"燃烧遇到冰霜就熄灭"），
+##   就在这里给它加一条，而不是去改伤害类型。
+const REMOVED_BY_DAMAGE_TYPES := {
+	CHILLED: [DamageTypes.FIRE],
+	FROZEN: [DamageTypes.FIRE],
+}
 
 
 # ---------------------------------------------------------------------------
-# 状态表：一个实体身上"冻结剩余"与"寒冷剩余"两个整数
+# 状态表
 # ---------------------------------------------------------------------------
 
-## 返回一张空状态表。`gameplay/entities/zombie.gd` 的 `_status` 就是它。
+## 一张空状态表。实体的 `status` 字段就是它。
 static func new_status() -> Dictionary:
-	return {
-		FROZEN: 0,
-		CHILLED: 0,
-	}
+	return {}
 
 
-## 施加一个状态，持续 `duration_cs` 厘秒。
+## **赋予状态**（业主说的"可以反复调用的行为"）。
 ##
-## 规则：**取较长的剩余时间**。理由（原版行为）：连续被冰冻生菜命中的僵尸
-## 不应该因为"后一次持续时间更短"而提前解冻；反过来，被短时间命中也不该缩短
-## 已有的长时间效果。
-static func apply(status: Dictionary, kind: int, duration_cs: int) -> void:
+## 参数：状态表 / 状态 ID / 持续厘秒 / （可选）状态表的持有者，仅用于调试打印。
+##
+## 规则（业主指定）：
+##   - 持续时间为 0 或负数 = **什么都不做**（不能"赋予一个 0 秒的状态"，
+##     否则状态表里会留下一个立刻该消失的键，到处都要判 `> 0`）；
+##   - 未知状态 ID 被忽略（并警告：这通常是数据写错字）；
+##   - 同一状态重复赋予 -> 剩余时间取**较高值**。
+##
+## 返回赋予后的剩余时间（便于调用方写断言与调试读数）。
+static func apply(status_table: Dictionary, condition: StringName, duration_cs: int,
+		owner = null) -> int:
 	if duration_cs <= 0:
+		return remaining(status_table, condition)
+	if not ALL.has(condition):
+		push_warning("赋予未知状态 %s（持有者：%s）；已知状态：%s" % [
+			str(condition), str(owner), str(ALL)])
+		return 0
+	var current := remaining(status_table, condition)
+	var next := maxi(current, duration_cs)
+	status_table[condition] = next
+	return next
+
+
+## **一次性赋予多个状态**（一场爆炸常常同时给冻结与寒冷，见冰冻生菜）。
+## `entries` 形如 `{状态: 厘秒}`，或 `[[状态, 厘秒], ...]`。
+static func apply_many(status_table: Dictionary, entries, owner = null) -> void:
+	if entries is Dictionary:
+		for condition in entries.keys():
+			apply(status_table, condition, int(entries[condition]), owner)
 		return
-	if kind != CHILLED and kind != FROZEN:
+	for entry in entries:
+		apply(status_table, entry[0], int(entry[1]), owner)
+
+
+## 直接解除一个状态（不看伤害类型）。返回是否真的解除过。
+static func remove(status_table: Dictionary, condition: StringName) -> bool:
+	return status_table.erase(condition)
+
+
+## 清空所有状态。
+static func clear(status_table: Dictionary) -> void:
+	status_table.clear()
+
+
+## 推进 `cs` 厘秒。到期的状态**从表里删掉**（见文件头"存储形式"）。
+##
+## 两种状态各自独立倒数：例如"冻结 6 秒 + 寒冷 12 秒"的组合，
+## 冻结结束后会**退化成寒冷**继续 6 秒，而不是立刻恢复常态
+## （这正是冰冻生菜想要的效果，业主第 17 轮明确写了预期）。
+static func tick(status_table: Dictionary, cs: int) -> void:
+	if cs <= 0 or status_table.is_empty():
 		return
-	status[kind] = maxi(int(status.get(kind, 0)), duration_cs)
+	for condition in status_table.keys():
+		var left := int(status_table[condition]) - cs
+		if left <= 0:
+			status_table.erase(condition)
+		else:
+			status_table[condition] = left
 
 
-## 推进 `cs` 厘秒。两种状态**各自独立**倒数（见文件头"模型"一节）。
-static func tick(status: Dictionary, cs: int) -> void:
-	if cs <= 0:
-		return
-	for kind in [CHILLED, FROZEN]:
-		var remaining := int(status.get(kind, 0))
-		if remaining > 0:
-			status[kind] = maxi(0, remaining - cs)
+## 剩余厘秒（不在该状态时返回 0）
+static func remaining(status_table: Dictionary, condition: StringName) -> int:
+	return int(status_table.get(condition, 0))
 
 
-## 当前**生效**的状态（冻结优先于寒冷）。
-static func active(status: Dictionary) -> int:
-	if int(status.get(FROZEN, 0)) > 0:
-		return FROZEN
-	if int(status.get(CHILLED, 0)) > 0:
-		return CHILLED
-	return NONE
+## 是否处于某状态
+static func has(status_table: Dictionary, condition: StringName) -> bool:
+	return remaining(status_table, condition) > 0
 
 
-## 当前是否完全不能行动（冻结 = 停住）。
-static func is_stopped(status: Dictionary) -> bool:
-	return active(status) == FROZEN and FROZEN_STOPS_COMPLETELY
+## 当前生效的状态列表（顺序 = `ALL` 的顺序，便于稳定打印与断言）
+static func active_ids(status_table: Dictionary) -> Array[StringName]:
+	var result: Array[StringName] = []
+	for condition in ALL:
+		if has(status_table, condition):
+			result.append(condition)
+	return result
 
 
-## 行动速度的倍率（1.0 = 正常）。移动与啃食都乘它。
-static func speed_multiplier(status: Dictionary) -> float:
-	match active(status):
-		FROZEN:
-			if FROZEN_STOPS_COMPLETELY:
-				return 0.0
-			return FROZEN_SPEED_MULTIPLIER
-		CHILLED:
-			return CHILLED_SPEED_MULTIPLIER
-		_:
-			return 1.0
+# ---------------------------------------------------------------------------
+# 状态对行为的影响
+# ---------------------------------------------------------------------------
+
+## **能不能进行常规行为**（业主："常规行为包括但不限于攻击，目前只有攻击这一种"；
+## 僵尸的啃食、植物发射子弹都算攻击）。
+##
+## 冻结 -> 不能（业主："也不能进行任何常规行为"）。
+## 寒冷 -> 能，但攻击间隔翻倍（用 `attack_interval_multiplier()`）。
+static func can_act(status_table: Dictionary) -> bool:
+	return not has(status_table, FROZEN)
 
 
-## 剩余时间（调试显示 / 断言用）
-static func remaining(status: Dictionary, kind: int) -> int:
-	return int(status.get(kind, 0))
+## **攻击间隔的倍率**（≥ 1.0）。调用方把 `attack_interval_cs` 乘上它。
+##
+## 寒冷 -> 2.0（业主："攻击间隔 ×2"）；冻结 -> 不适用（`can_act()` 已经拦住，
+## 但这里仍返回一个很大的数，方便"连间隔也不用算"的调用方直接相乘）。
+static func attack_interval_multiplier(status_table: Dictionary) -> float:
+	if has(status_table, FROZEN):
+		return INF
+	if has(status_table, CHILLED):
+		return CHILLED_ATTACK_INTERVAL_MULTIPLIER
+	return 1.0
 
 
-static func name_key(kind: int) -> String:
-	return NAME_KEYS.get(kind, NAME_KEYS[NONE])
+## **移动速度的倍率**。寒冷 -> 0.5；冻结 -> 0；常态 -> 1.0。
+static func move_speed_multiplier(status_table: Dictionary) -> float:
+	if has(status_table, FROZEN):
+		return FROZEN_MOVE_SPEED_MULTIPLIER
+	if has(status_table, CHILLED):
+		return CHILLED_MOVE_SPEED_MULTIPLIER
+	return 1.0
 
 
-## 调试显示用（英文记号 + 剩余厘秒），不要用于玩家界面
-static func describe(status: Dictionary) -> String:
+## **生产阳光的进度计时速度倍率**。寒冷 -> 0.5；冻结 -> 0；常态 -> 1.0。
+##
+## 注意它与移动速度是**两个独立的东西**（数值目前恰好都是 0.5 / 0，
+## 但是两套规则，将来可能分道扬镳：比如"冰冻的生菜不再产阳光但还能被推走"）。
+static func production_multiplier(status_table: Dictionary) -> float:
+	if has(status_table, FROZEN):
+		return FROZEN_PRODUCTION_MULTIPLIER
+	if has(status_table, CHILLED):
+		return CHILLED_PRODUCTION_MULTIPLIER
+	return 1.0
+
+
+# ---------------------------------------------------------------------------
+# 伤害与状态的交互（"解除"由状态自己定义）
+# ---------------------------------------------------------------------------
+
+## 受到一次伤害后，按**状态自己的规则**决定要不要解除。
+##
+## 这就是"受到火焰伤害时解除寒冷/冻结"的落地点：
+## `core/damage.gd` 只负责算伤害，算完把"受的是什么类型的伤害"告诉这里；
+## 至于"哪些状态怕哪种伤害"，是 `REMOVED_BY_DAMAGE_TYPES` 这张表的事。
+##
+## 返回被解除掉的状态列表（供调试读数与断言使用；空数组表示什么都没解除）。
+static func on_damage_taken(status_table: Dictionary, damage_type: StringName) -> Array[StringName]:
+	var removed: Array[StringName] = []
+	if status_table.is_empty():
+		return removed
+	var normalized := DamageTypes.normalize(damage_type)
+	for condition in status_table.keys():
+		var triggers: Array = REMOVED_BY_DAMAGE_TYPES.get(condition, [])
+		if triggers.has(normalized):
+			removed.append(condition)
+	for condition in removed:
+		status_table.erase(condition)
+	return removed
+
+
+# ---------------------------------------------------------------------------
+# 显示
+# ---------------------------------------------------------------------------
+
+static func name_key(condition: StringName) -> String:
+	return NAME_KEYS.get(condition, "")
+
+
+## 调试显示用，形如 `frozen:600,chilled:1200`；没有状态时返回 `none`。
+## 不要用于玩家界面。
+static func describe(status_table: Dictionary) -> String:
 	var parts := PackedStringArray()
-	for kind in [FROZEN, CHILLED]:
-		var remaining_cs: int = int(status.get(kind, 0))
-		if remaining_cs > 0:
-			parts.append("%s:%d" % [TOKENS[kind], remaining_cs])
+	for condition in ALL:
+		var left := remaining(status_table, condition)
+		if left > 0:
+			parts.append("%s:%d" % [TOKENS[condition], left])
 	if parts.is_empty():
-		return TOKENS[NONE]
+		return "none"
 	return ",".join(parts)

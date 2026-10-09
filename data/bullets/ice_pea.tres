@@ -1,0 +1,24 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/bullet_data.gd" id="1_bullet_data"]
+
+[resource]
+script = ExtResource("1_bullet_data")
+id = &"ice_pea"
+name_key = "name.bullet.ice_pea"
+design_note = "冰豌豆子弹（业主第 17 轮的口述规格）：命中一个敌人后消失，并制造两个效应 —— ① 造成 20 **钝击**伤害（业主原话：这里不是笔误，的确就是钝击伤害，而不是冰霜伤害）；② 给予持续 6 秒的寒冷状态。注意伤害只有一项、状态是**效应**（on_hit_effects 里的 type=status）：这正是第 17 轮的原则「伤害本身不附加任何状态，是否造成状态由效应本身定义」。外观 6x6 浅蓝（与伤害类型无关，是子弹自己的外观色）；速度由发射者（寒冰射手）决定，见 PlantData.bullet_speed_px_per_cs。"
+damages = Array[Dictionary]([{
+"amount": 20,
+"damage_type": &"bludgeoning",
+"resistance_penetration": 0
+}])
+on_hit = 0
+pierce_count = 1
+on_hit_effects = Array[Dictionary]([{
+"type": "status",
+"condition": &"chilled",
+"duration_cs": 600
+}])
+body_size = Vector2(6, 6)
+display_color = Color(0.55, 0.85, 1, 1)
+show_name = false

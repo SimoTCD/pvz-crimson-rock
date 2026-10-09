@@ -195,6 +195,29 @@ func plants() -> Array[Node]:
 	return _plants
 
 
+## **登记一株"从外部直接生成"的植物**（第 17 轮，临时调试用）。
+##
+## 为什么需要它：`gameplay/debug_zombie_spawner.gd` 的 `--stage-demo` 要摆一个
+## 可复现的特定场景，而走 `plant()` 会受"阳光够不够 / 冷却"影响
+## （实测只种下了前两株，后面三株静默失败）。
+## 因此那个入口直接建实体，再调本函数把它登记进来，这样
+## `plants()` / 布局平移 / 清场都能像正常种下的植物一样对待它。
+##
+## 正式游戏里**没有任何调用方**：真实放置一律走 `plant()`。
+## G4 阶段删除 `debug_zombie_spawner.gd` 时一并删掉本函数。
+func register_external_plant(plant) -> void:
+	if plant == null or _plants.has(plant):
+		return
+	if not plant.died.is_connected(_on_plant_died):
+		plant.died.connect(_on_plant_died)
+	_plants.append(plant)
+
+
+## 植物层的引用（临时调试用：`--stage-demo` 要往同一个层里加植物）。
+func plant_layer():
+	return _plant_layer
+
+
 ## 调试显示用
 func describe() -> String:
 	var parts := PackedStringArray()

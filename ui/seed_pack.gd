@@ -26,6 +26,7 @@ extends Control
 
 const GameConstants = preload("res://core/game_constants.gd")
 const Fonts = preload("res://core/fonts.gd")
+const TimeFormat = preload("res://core/time_format.gd")
 
 ## 布局方向（本期只实现竖排；横排只留参数，见 11.4）
 const LAYOUT_VERTICAL := 0
@@ -60,6 +61,20 @@ const SELECTED_COLOR := Color(1, 0.97, 0.55)
 
 const NAME_FONT_SIZE := 6
 const COST_FONT_SIZE := 7
+## 卡牌正中央"剩余冷却秒数"的字号与描边（第 17 轮）
+##
+## 字号刻意**小于**植物名（`NAME_FONT_SIZE` = 6）：业主的要求是"打印在**正中心**"，
+## 而这个数字经常是 "18.5" 这么宽，用 9 号会横穿整张卡、把植物名盖住。
+## 7 号既能看清、又只在中间占一小块（实测：名字在上半、数字在下半，互不遮挡）。
+const COOLDOWN_FONT_SIZE := 7
+## 黑色**外**描边的宽度（虚拟像素）。业主明确要求"黑色外描边（而非内描边）"，
+## `draw_string_outline` 正是向外扩张的描边。
+const COOLDOWN_OUTLINE := 2
+const COOLDOWN_OUTLINE_COLOR := Color("#000000")
+const COOLDOWN_TEXT_COLOR := Color("#ffffff")
+## 冷却数字所在区域的**高度比例**与**竖直偏移**：
+## 取卡片下半部（这样与画在上半部的植物名不重叠）。
+const COOLDOWN_AREA_HEIGHT_RATIO := 0.52
 ## 阳光圆的半径与距卡牌右下角的边距
 const SUN_RADIUS := 5.0
 const SUN_MARGIN := 3.0
@@ -71,6 +86,8 @@ var slots: int = GameConstants.CARD_SLOTS_DEFAULT
 var _planting = null
 var _level = null
 var _sun_energy = null
+## 玩法显示层（第 17 轮）：卡牌上的"剩余冷却秒数"要读它的开关
+var _battle_ui = null
 
 var _selected_index := -1
 var _message := ""
@@ -81,6 +98,18 @@ func setup(planting, level, sun_energy) -> void:
 	_planting = planting
 	_level = level
 	_sun_energy = sun_energy
+
+
+## 由 Battle 注入玩法显示层（第 17 轮）。
+func setup_battle_ui(battle_ui) -> void:
+	_battle_ui = battle_ui
+
+
+## 卡牌正中央要不要显示剩余冷却秒数（业主第 17 轮要求的显示开关）
+func _show_cooldown_seconds() -> bool:
+	if _battle_ui == null:
+		return false
+	return bool(_battle_ui.show_card_cooldown)
 
 
 func _ready() -> void:
@@ -236,6 +265,12 @@ func try_plant(cell: Vector2i) -> bool:
 func demo_plant_if_requested() -> void:
 	if not _demo_requested():
 		return
+	# `--stage-demo`（第 17 轮）会自己摆一套特定的场景；两个演示同时跑会互相
+	# 覆盖（实测：卡槽演示会把场景演示摆好的植物重新种一遍，截图结果无法解读）。
+	# 因此以场景演示为准。
+	if _flag_present("--stage-demo"):
+		print("[debug] skipped seed pack demo because --stage-demo is active")
+		return
 	# 调试：先补足阳光（走真实产阳光流程）
 	while _sun_energy.sun < 40:
 		_sun_energy.debug_trigger_sun()
@@ -248,8 +283,11 @@ func demo_plant_if_requested() -> void:
 
 
 func _demo_requested() -> bool:
-	return OS.get_cmdline_args().has("--demo-plant") \
-		or OS.get_cmdline_user_args().has("--demo-plant")
+	return _flag_present("--demo-plant")
+
+
+func _flag_present(flag: String) -> bool:
+	return OS.get_cmdline_args().has(flag) or OS.get_cmdline_user_args().has(flag)
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +330,10 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 	var cooldown_ratio: float = _planting.cooldown_ratio(data)
 	if cooldown_ratio > 0.0:
 		_draw_sector_mask(inner, cooldown_ratio, Color(0, 0, 0, MASK_ALPHA))
+		# 4b) 剩余冷却的**秒数**（业主第 17 轮）：白色字 + 黑色外描边，画在卡牌正中心。
+		#     可以按键隐藏（见 ui/debug_overlay.gd 的 F8）。
+		if _show_cooldown_seconds():
+			_draw_cooldown_seconds(inner, _planting.cooldown_remaining_cs(data), regular)
 
 	# 5) 不可种植遮罩：整张卡（与冷却遮罩叠加 → 更暗）
 	if not _planting.card_ready(data):
@@ -300,6 +342,34 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 	# 6) 选中态（画在最上层，保证看得见）
 	if index == _selected_index:
 		draw_rect(rect.grow(-BORDER * 0.5), SELECTED_COLOR, false, BORDER)
+
+
+## 在卡牌中心画"还需要冷却多久"（单位秒）。
+##
+## 时间格式走 `core/time_format.gd`（业主指定的那条规则：>= 10 秒取整、
+## < 10 秒取一位小数；而且明确要求"定义成一个函数"，因为别处也要用）。
+##
+## 视觉：白色字 + **黑色外描边**（业主指定"而非内描边"），
+## 因此用 `draw_string_outline`（它是向外扩张的描边）。
+## 位置：卡片**下半部**的居中——植物名已经占了上半部，两者不能挤在一起。
+func _draw_cooldown_seconds(area: Rect2, remaining_cs: int, font: Font) -> void:
+	if font == null or remaining_cs <= 0:
+		return
+	var content := TimeFormat.format_seconds(remaining_cs)
+	var size := COOLDOWN_FONT_SIZE
+	var band := Rect2(
+		area.position.x,
+		area.position.y + area.size.y * (1.0 - COOLDOWN_AREA_HEIGHT_RATIO),
+		area.size.x,
+		area.size.y * COOLDOWN_AREA_HEIGHT_RATIO)
+	var text_size := font.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
+	var pos := Vector2(
+		roundf(band.position.x + (band.size.x - text_size.x) * 0.5),
+		roundf(band.position.y + (band.size.y - font.get_height(size)) * 0.5
+			+ font.get_ascent(size)))
+	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		size, COOLDOWN_OUTLINE, COOLDOWN_OUTLINE_COLOR)
+	draw_string(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1, size, COOLDOWN_TEXT_COLOR)
 
 
 ## 卡牌内的"逆时针轮辐"遮罩：从 12 点方向开始，逆时针扫过 ratio 比例的面积。

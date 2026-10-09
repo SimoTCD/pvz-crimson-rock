@@ -14,9 +14,14 @@ extends CanvasLayer
 ##   ESC         退出游戏
 ##   F1          循环切换调试模式：完整 -> 仅布局 -> 关闭
 ##   1 / 2 / 3   切换放大倍数：3 倍 / 4 倍 / 5 倍
+##
+## 第 17 轮：**所有调试按键都会显示在屏幕上**（业主要求），
+## 与其它调试文本一起被 F1 隐藏。按键清单集中在 `_key_legend()`，
+## 加新按键时**只改那一处**，屏幕上的说明自动跟着变。
 
 const GameConstants = preload("res://core/game_constants.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+const TimeFormat = preload("res://core/time_format.gd")
 
 ## 读数与屏幕边缘的间距（虚拟像素）
 const MARGIN := 4.0
@@ -35,11 +40,18 @@ var _zoom_note: String = ""
 var _preset_note_text: String = ""
 var _click_total: int = 0
 var _click_note: String = "none"
+## 玩法显示层的开关（第 17 轮）：生命值 / 伤害数字 / 卡牌冷却秒数
+var _battle_ui = null
 
 
 func setup(grid, screen_ui_layer) -> void:
 	_grid = grid
 	_screen_ui = screen_ui_layer
+
+
+## 由 Battle 注入"玩法显示层"（第 17 轮）。它持有三个显示开关，本层负责按键切换。
+func setup_battle_ui(battle_ui) -> void:
+	_battle_ui = battle_ui
 
 
 func _ready() -> void:
@@ -103,6 +115,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			# 便于实机对比哪种画布更合适。切换会同时重算庭院布局与 UI 缩放。
 			_cycle_resolution_preset()
 			get_viewport().set_input_as_handled()
+		KEY_F8:
+			# 第 17 轮：循环切换三个"玩法显示"开关
+			# （生命值 -> 伤害数字 -> 卡牌冷却秒数 -> 全部打开 ...）
+			_cycle_display_toggles()
+			get_viewport().set_input_as_handled()
 
 
 func _process(_delta: float) -> void:
@@ -141,7 +158,8 @@ func _build_text() -> String:
 	var integral := _is_int(scale.x) and _is_int(scale.y)
 
 	var lines: Array[String] = []
-	lines.append("PvZCR debug r6  ESC=quit  F1=%s  [1]3x [2]4x [3]5x  F5=resolution  sun F2/Z/X  F3=samples" % _mode_name())
+	lines.append("PvZCR debug r7  %s" % _display_toggle_text())
+	lines.append("地格坐标(x,y)：左上=(0,0)  右=+x  下=+y")
 	lines.append("base %dx%d   zoom %.2f (integer=%s)   presets=%s" % [
 		base.x, base.y, scale.x, "YES" if integral else "NO", _preset_note()])
 	lines.append("visible %.0fx%.0f  occupied %.0fx%.0f @%d,%d  tolerance %dpx" % [
@@ -154,10 +172,65 @@ func _build_text() -> String:
 		camera_pos.x, camera_pos.y, yard_center.x, yard_center.y])
 	lines.append("grid %d 列 x %d 行 @32px origin=(%.0f,%.0f)" % [
 		_grid.cols, _grid.rows, _grid.origin.x, _grid.origin.y])
-	lines.append("地格坐标(x,y)：左上=(0,0)  右=+x  下=+y")
 	lines.append("mouse %s" % _mouse_cell_text())
 	lines.append("clicks %d  last: %s" % [_click_total, _click_note])
+	# 按键清单放在最后：它是"参考信息"，滚上去看的时候不影响前面的实时读数
+	lines.append(_key_legend())
 	return "\n".join(lines)
+
+
+## **全部调试按键的清单**（第 17 轮，业主要求显示在屏幕上）。
+##
+## 集中在一处：加按键时只改这里，屏幕上的说明自动跟上，
+## 不会出现"代码里加了按键、说明忘了写"的情况。
+##
+## 格式：每行若干条，用两个空格分隔，形如 `F1=debug mode`。
+func _key_legend() -> String:
+	var rows := [
+		"ESC=quit  F1=debug view  F2=sun numbers  F3=samples  F5=resolution",
+		"1/2/3=zoom 3x/4x/5x   Z=+sun progress   X=+1 sun   F4=(removed)",
+		"F6=zombies per row/clear  F7=zombie pair   F8=cycle display toggles",
+	]
+	return "\n".join(rows)
+
+
+## 三个"玩法显示"开关的状态（一行短文本）
+func _display_toggle_text() -> String:
+	if _battle_ui == null:
+		return "display: (n/a)"
+	return "display health=%s damage=%s cooldown=%s" % [
+		_on_off(_battle_ui.show_health),
+		_on_off(_battle_ui.show_damage_numbers),
+		_on_off(_battle_ui.show_card_cooldown)]
+
+
+func _on_off(value: bool) -> String:
+	return "on" if value else "OFF"
+
+
+## 循环切换三个显示开关。
+##
+## 为什么是"循环"而不是三个独立按键：可用功能键有限（F1~F8 已被占用大半），
+## 而这三个开关都不需要频繁切换。按三下就轮一遍，读数里随时能看到当前状态。
+##
+## 实现方式：把三个开关看成一个 3 位二进制计数器，每按一次 +1。
+## 于是顺序是：(on,on,on) -> (OFF,on,on) -> (on,OFF,on) -> (on,on,OFF) -> ...
+func _cycle_display_toggles() -> void:
+	if _battle_ui == null:
+		return
+	# 当前组合的位掩码（0 = 三个都关）
+	var mask := 0
+	if _battle_ui.show_health:
+		mask |= 1
+	if _battle_ui.show_damage_numbers:
+		mask |= 2
+	if _battle_ui.show_card_cooldown:
+		mask |= 4
+	mask = (mask + 1) % 8
+	_battle_ui.show_health = (mask & 1) != 0
+	_battle_ui.show_damage_numbers = (mask & 2) != 0
+	_battle_ui.show_card_cooldown = (mask & 4) != 0
+	print("[debug] display toggles -> %s" % _display_toggle_text())
 
 
 func _mouse_cell_text() -> String:

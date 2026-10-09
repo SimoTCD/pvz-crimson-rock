@@ -69,6 +69,61 @@ const CAPABILITIES := {
 	"__battle__": {"methods": ["zombies_in_row", "plant"], "props": []},
 }
 
+## **"值能力"**：要找的东西**不是节点**，而是某个节点上的一个属性值（普通 Object）。
+##
+## 键 = 调用方请求的名字；值 = {"props": [在该节点上要找的属性], "methods": [该值必须具备的方法]}
+##
+## ⚠ 为什么需要它（第 17 轮踩到的坑）：`sun_energy` 是 `core/sun_energy.gd` 的
+##   **RefCounted**，不是节点，所以它自己永远不会出现在场景树里。
+##   `Battle` 上有一个 `sun_energy` 属性指向它，而 `Battle` **自己并没有**
+##   `can_afford()` —— 于是"按接口在节点里找"永远找不到它，
+##   表现为"场景演示拿不到阳光、后面的植物全报 not_enough_sun"，
+##   而且**没有任何报错**（`planting.plant()` 失败时只返回 null）。
+const VALUE_CAPABILITIES := {
+	"sun_energy": {"props": ["sun_energy"], "methods": ["can_afford", "spend"]},
+}
+
+
+## **临时调试**（随本轮调试一起删除）：打印查找过程。
+
+
+## 找到 `key` 对应的**属性值**（不是节点）。用于 `VALUE_CAPABILITIES` 里登记的东西
+## —— 典型例子是 `sun_energy`：它是 RefCounted，只能通过"持有它的那个节点"拿到。
+##
+## 找不到时返回 null（调用方必须处理）。
+static func find_value(from_node, key: String):
+	var spec: Dictionary = VALUE_CAPABILITIES.get(key, {})
+	if spec.is_empty():
+		# 没登记 -> 退回"找持有同名属性的节点，再把属性的值返回"
+		var owner_node = find_owner(from_node, key)
+		if owner_node == null:
+			return null
+		return owner_node.get(key)
+	var props: Array = spec.get("props", [])
+	var methods: Array = spec.get("methods", [])
+	for property_name in props:
+		var holder = find_owner(from_node, property_name)
+		if holder == null:
+			continue
+		var value = holder.get(property_name)
+		if value == null:
+			continue
+		if _value_has_methods(value, methods):
+			return value
+	return null
+
+
+## 某个属性值是否具备要求的全部方法（值是普通 Object / RefCounted 也能用）
+static func _value_has_methods(value, methods: Array) -> bool:
+	if value == null or not is_instance_valid(value):
+		return false
+	if not (value is Object):
+		return false
+	for method_name in methods:
+		if not value.has_method(method_name):
+			return false
+	return true
+
 
 ## 从 `from_node` 出发找到**具备** `property_name` 对应能力的那个节点。
 ## 找不到时返回 null（调用方必须处理，不要假定它一定成功）。

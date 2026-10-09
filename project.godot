@@ -27,8 +27,6 @@ window/stretch/scale_mode="integer"
 
 [gui]
 
-; 全局默认字体 = 可随语言变化的字体家族链（见 core/fonts.gd 与设计文档 11.6）。
-; 运行期还会由 scenes/main.gd 按当前语言重建一次（本文件只保证启动瞬间就是对的）。
 theme/custom_font="res://theme/default_font.tres"
 
 [internationalization]

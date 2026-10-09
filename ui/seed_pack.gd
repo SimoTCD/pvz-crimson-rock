@@ -339,7 +339,8 @@ func _ray_to_rect_edge(dir: Vector2, half: Vector2) -> Vector2:
 	return dir * t
 
 
-## 在给定矩形内居中画一行文字（带描边，保证在彩色卡片上也读得清）
+## 在给定矩形内居中画一行文字
+## （文字最初设计时是带描边的，但经过实际测试发现，不带描边更加清晰易读，所以把描边相关内容注释掉了）
 func _draw_centered_text_in(rect: Rect2, text: String, font: Font, font_size: int, color: Color) -> void:
 	if font == null or text == "":
 		return
@@ -348,8 +349,8 @@ func _draw_centered_text_in(rect: Rect2, text: String, font: Font, font_size: in
 		roundf(rect.position.x + (rect.size.x - text_size.x) * 0.5),
 		roundf(rect.position.y + (rect.size.y - font.get_height(font_size)) * 0.5
 			+ font.get_ascent(font_size)))
-	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2,
-		Color(0, 0, 0, 0.55))
+	# draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2,
+	# 	Color(0, 0, 0, 0.55))
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 

@@ -117,16 +117,25 @@ static func locale() -> String:
 
 
 static func _make(weight: int) -> SystemFont:
-	var font := SystemFont.new()
-	font.font_names = _families
-	font.font_weight = weight
-	font.allow_system_fallback = true
-	# 像素风游戏：关闭抗锯齿会让小字号在 4 倍放大下更"硬"，
-	# 但中文在 6~8 号下会糊成一片，因此保留抗锯齿（1.8 已确认：UI 文字不参与像素化）。
-	font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
-	return font
+	var chain: Array[Font] = []
 
+	# 每个字体家族独立创建，避免把字体选择与字形回退混为一谈。
+	for family in _families:
+		var font := SystemFont.new()
+		font.font_names = PackedStringArray([family])
+		font.font_weight = weight
+		font.allow_system_fallback = false
+		# 像素风游戏：关闭抗锯齿会让小字号在 4 倍放大下更"硬"，
+		# 但中文在 6~8 号下会糊成一片，因此保留抗锯齿（1.8 已确认：UI 文字不参与像素化）。
+		font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+		font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
+		chain.append(font)
+
+	# 显式建立回退链：当前字体缺少字形时，尝试下一个字体。
+	for i in range(chain.size() - 1):
+		chain[i].fallbacks = [chain[i + 1]]
+
+	return chain[0] as SystemFont
 
 static func _apply_default(font: Font) -> void:
 	var theme := ThemeDB.get_default_theme()

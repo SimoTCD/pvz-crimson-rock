@@ -10,6 +10,11 @@ name.plant.sunflower,向日葵
 name.plant.wallnut,坚果墙
 name.zombie.coneheadzombie,路障僵尸
 name.zombie.zombie,普通僵尸
+ui.attack_form.area,范围穿透
+ui.attack_form.lob,投掷
+ui.attack_form.melee,近战
+ui.attack_form.none,无
+ui.attack_form.straight,平射
 ui.hud.sun,阳光 %d
 ui.planting.cell_occupied,该格已被占用
 ui.planting.cooling,冷却中
@@ -22,3 +27,6 @@ ui.size.large,大型
 ui.size.medium,中型
 ui.size.small,小型
 ui.size.tiny,微型
+ui.status.chilled,寒冷
+ui.status.frozen,冻结
+ui.status.none,正常

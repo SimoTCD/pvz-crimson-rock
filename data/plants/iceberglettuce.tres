@@ -6,7 +6,15 @@
 script = ExtResource("1_plant_data")
 id = &"iceberglettuce"
 name_key = "name.plant.iceberglettuce"
-design_note = "占位数值（未确认，见 14.2 第 7 项）。范围效果的触发方式与冻结/寒冷状态未定（14.2 第 11 项），因此伤害类型与伤害值暂时留空。其余字段用字段表缺省值（生命 300 / 冷却 750 等，见 2.5）。"
+design_note = "第 16 轮实现范围冻结（路线图 D8；14.2 第 11 项仍待业主确认）。**参照原版 PvZ 冰冻生菜的部分**：① 种下后立即生效（activation_delay_cs = 0）；② 冻结**周围 3x3** 范围内的僵尸（area_radius_cells = 1，跨行）；③ 冻结时长 5 秒 = 500 厘秒（原版 5 秒）；④ 冻结期间僵尸完全停止（core/entity_status.gd 的 FROZEN_STOPS_COMPLETELY）；⑤ 生效后自己消失（原版被吃掉，本作同时支持「被咬到时触发」，见 behaviors 里的 eaten_trigger）。**本作自定的部分**：① 不造成伤害（area_effect = 2 只冻结；原版冰冻生菜也不造成伤害）；② 触发方式同时支持「种下即生效」与「被啃食时生效」两条路（area_effect 模块 + eaten_trigger 模块），业主可任选其一或都留。cost = 1 与 cooldown 3000 是历史占位值（原版 25 阳光 / 30 秒，按 4:1 折算应为 1）。"
 cost = 1
 cooldown_cs = 3000
 attack_form = 3
+activation_delay_cs = 0
+area_radius_cells = 1
+area_effect = 2
+area_consumes_self = true
+freeze_duration_cs = 500
+eaten_trigger_on_damage = true
+eaten_trigger_on_death = true
+behaviors = Array[StringName]([&"area_effect", &"eaten_trigger"])

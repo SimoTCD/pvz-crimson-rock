@@ -1,0 +1,171 @@
+extends RefCounted
+
+## **"从任意节点找到战斗场景里的管理器"** 的唯一实现（第 16 轮新增）。
+##
+## ── 为什么需要它 ────────────────────────────────────────────
+##   战斗场景的层次是 `main.tscn` 的根 `Main` -> 子节点 `Battle`（`gameplay/battle/battle.gd`），
+##   而 `planting` / `sun_energy` / `zombie_manager` 这些都在 `Battle` 上。
+##   需要它们的代码分布在两处，而且都是"离得很远"的节点：
+##     - `gameplay/entities/plant.gd` 的行为模块（豌豆射手要发射子弹、
+##       冰冻生菜要冻结僵尸）；
+##     - `gameplay/debug_zombie_spawner.gd`（攻击演示要直接种植物）。
+##   把引用一层层传下去会让 `planting` 凭空多出两个与它无关的依赖
+##   （PROJECT_RULES："不要引入不必要的复杂度"），因此改成**按需查找**。
+##
+## ── 第 16 轮踩到的两个坑（这就是本文件存在的理由）─────────────
+##   1. **只查 `current_scene` 不够**：`--script` 模式（无头自测）下它可能是 null，
+##      或者指向别的节点；更常见的是像上面那样，"根节点上没有这个属性"。
+##      症状是**安静地什么都不做**（豌豆射手一枪不发、攻击演示一株植物都不种），
+##      没有任何报错——这类 bug 极难查。
+##   2. **裸 `Node2D.new()` 放不住 `set()` 加的属性**（详见 `find_owner` 的注释），
+##      因此无头测试里的"替身战斗场景"必须是**带脚本的类**，把要查的属性声明出来。
+##
+## ── 为什么**不能**按属性名查找（第 16 轮实测，重要）──────────
+##   最初的做法是"找第一个拥有 `zombie_manager` 属性的节点"，**这是错的**：
+##   `gameplay/battle/projectile_manager.gd` 为了找目标，自己也持有
+##   `var zombie_manager = null`。于是搜索会命中 **ProjectileManager**，
+##   把它当成僵尸管理器 —— 症状是豌豆射手调用不存在的
+##   `leftmost_x_in_row()`，3020 条 SCRIPT ERROR，一枪不发。
+##
+##   因此判据改成"**具不具备这套接口**"（`has_method`），见 `CAPABILITIES`：
+##   僵尸管理器必须有 `zombies_in_row` / `leftmost_x_in_row` / `spawn`；
+##   子弹管理器必须有 `fire` / `projectiles`；以此类推。
+##   接口判据也顺带把"找错对象"变成"找不到"（返回 null，行为安静不动），
+##   比"找错对象、随后在别处炸出几千条错误"好查得多。
+##
+## ── 查找顺序（**顺序本身是有含义的，第 16 轮踩过坑**）──────
+##   1. `get_tree().current_scene` 起做**深度优先**子树搜索；
+##   2. 从调用者沿**父节点链**往上找；
+##   3. 从 `get_tree().root` 起做一次深度优先子树搜索（兜底）。
+##
+##   ⚠ 第 1 步必须是"深度优先搜索整个当前场景"，**不能**只判断根节点，
+##     也**不能**把它排在父链查找之后。反例（第 16 轮实际发生过）：
+##     `Battle` 节点同时持有 `zombie_manager` / `projectile_manager` / `grid_manager`，
+##     所以"沿父链找第一个拥有该属性的节点"在 `Battle` 处就返回了，
+##     于是三个管理器全都变成 `Battle` 自己——同样是"一枪不发且没有报错"。
+##     正确做法是先从"当前场景"往下钻，找到真正具备该接口的那个子节点。
+##
+## 实现约定：不使用 class_name，一律通过 preload 引用。
+
+## 这些属性只要有一个非 null，就认为"这个节点属于战斗场景"
+const BATTLE_MARKERS: Array[String] = ["zombie_manager", "planting"]
+
+
+## 战斗场景各管理器需要的**接口**。用它们而不是属性名来查找（见文件头"为什么不能用属性名"）。
+##
+## 键 = 判断依据的接口名，值 = 需要同时满足的**属性名**（可为空数组）
+const CAPABILITIES := {
+	"zombie_manager": {"methods": ["zombies_in_row", "leftmost_x_in_row", "spawn"], "props": []},
+	"projectile_manager": {"methods": ["fire", "projectiles"], "props": []},
+	## 网格管理器：僵尸找"前方那格有什么"只需要 `get_occupant` + `grid`。
+	## 不要把 `occupy` 也列进来——那是种植管理器才需要的写接口，
+	## 列进来会平白缩小"什么样的宿主算网格管理器"（第 16 轮踩到：自测的假宿主
+	## 只实现了读接口，于是查不到它，地雷与生菜安静地什么都不做）。
+	"grid_manager": {"methods": ["get_occupant"], "props": ["grid"]},
+	"planting": {"methods": ["plant", "plantability"], "props": []},
+	"sun_energy": {"methods": ["can_afford", "spend"], "props": []},
+	## "这个节点是不是战斗场景"：用**同时具备**两个无关管理器接口来判断，
+	## 避免被"某个管理器恰好也持有另一个管理器的引用"骗到
+	"__battle__": {"methods": ["zombies_in_row", "plant"], "props": []},
+}
+
+
+## 从 `from_node` 出发找到**具备** `property_name` 对应能力的那个节点。
+## 找不到时返回 null（调用方必须处理，不要假定它一定成功）。
+##
+## ⚠ 实测坑（第 16 轮）：`from_node.get_tree()` 在**节点还没进场景树**时会打印
+##   引擎错误 "Parameter data.tree is null" 并返回 null（例如在 `SceneTree._init()`
+##   里就调用本函数——那时连根窗口都还没建好，实测 `is_inside_tree()` 为 false）。
+##   这里先判断 `is_inside_tree()`，主动处理这种情形，而不是把引擎错误抛到控制台里。
+static func find_owner(from_node, property_name: String):
+	if from_node == null or not is_instance_valid(from_node):
+		return null
+	if not from_node.is_inside_tree():
+		return null
+	var tree = from_node.get_tree()
+	if tree == null:
+		return null
+
+	# 1) 当前场景里深度优先往下找（**必须先做这一步**，理由见文件头"查找顺序"）
+	var found = search(tree.current_scene, property_name)
+	if found != null:
+		return found
+
+	# 2) 沿父链往上（含自己）
+	var node = from_node
+	while node != null:
+		if matches(node, property_name):
+			return node
+		node = node.get_parent()
+
+	# 3) 从根节点深度优先搜索（兜底）
+	return search(tree.root, property_name)
+
+
+## 找到"看起来像战斗场景"的节点（同时具备僵尸与种植的接口）。
+##
+## 与 `find_owner` 的分工：本函数回答"战斗场景在哪"，
+## `find_owner` 回答"某个管理器在哪"。植物里的 `find_battle()` 用它。
+static func find_battle(from_node):
+	if from_node == null or not is_instance_valid(from_node):
+		return null
+	if not from_node.is_inside_tree():
+		return null
+	var tree = from_node.get_tree()
+	if tree == null:
+		return null
+	# 当前场景自己就是战斗场景时直接返回（正常游戏里就是这种情形）
+	if matches(tree.current_scene, "__battle__"):
+		return tree.current_scene
+	# 当前场景**下面**才是战斗场景（main.tscn 的结构：Main -> Battle）
+	var found = search(tree.current_scene, "__battle__")
+	if found != null:
+		return found
+	var node = from_node
+	while node != null:
+		if matches(node, "__battle__"):
+			return node
+		node = node.get_parent()
+	return search(tree.root, "__battle__")
+
+
+## 该节点的能力是否满足 `key` 的要求（见 `CAPABILITIES`）
+static func matches(node, key: String) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+	var spec: Dictionary = CAPABILITIES.get(key, {})
+	if spec.is_empty():
+		# 未登记的 key：退回"属性名"这种较弱的判据，便于临时扩展
+		return node.get(key) != null
+	var methods: Array = spec.get("methods", [])
+	for method_name in methods:
+		if not node.has_method(method_name):
+			return false
+	var props: Array = spec.get("props", [])
+	for property_name in props:
+		if node.get(property_name) == null:
+			return false
+	return true
+
+
+## 从 `node` 的子节点起（**不含自己**）做深度优先搜索。
+##
+## ── 为什么"先钻子节点，再判断自己"（第 16 轮踩过坑）──────────
+##   战斗场景的层次是 `Main` -> `Battle` -> `ZombieManager` / `ProjectileManager` / …
+##   而 `Battle` 也持有这些管理器的引用。若按"先判断自己"的顺序，
+##   搜索会在 `Battle` 处就命中并返回 `Battle` 本身，于是管理器全都变成
+##   `Battle`——症状是豌豆射手一枪不发，而且**没有任何报错**。
+##   先钻子树 = "优先取更深、更具体的那个节点"，正好是我们要的语义。
+##
+##   叶子节点自然回落到"判断自己"，因此 `FakeBattle` 那种把管理器直接作为成员
+##   变量的替身场景仍然工作。
+static func search(node, key: String):
+	if node == null or not is_instance_valid(node):
+		return null
+	for child in node.get_children():
+		var found = search(child, key)
+		if found != null:
+			return found
+	if matches(node, key):
+		return node
+	return null

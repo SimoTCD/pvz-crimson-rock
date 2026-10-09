@@ -6,9 +6,12 @@
 script = ExtResource("1_plant_data")
 id = &"peashooter"
 name_key = "name.plant.peashooter"
-design_note = "占位数值（未确认，见 14.2 第 7 项）。首批唯一的平射实现（12.4）：攻击形态=平射（straight），伤害类型=钝击（bludgeoning）——两者是不同的概念（3.2）。生命值/体型/冷却等用字段表缺省值（300 / 28x28 / 750，见 2.5）。"
+design_note = "第 16 轮实现平射攻击（路线图 D4）。数值取自原版 PvZ 豌豆射手（100 阳光 / 攻击间隔 1.4 秒 / 每发 20 伤害）；阳光按本作比例折算（原版 100 = 本作 4，见 data/plants/sunflower.tres 的说明）。攻击形态=平射（straight）、伤害类型=钝击（bludgeoning）——两者是不同概念（3.2）。生命值 300 与体型 28x28 用字段表缺省值（14.2 第 7 项，未确认）。参照原版的行为：只在同一行前方有僵尸时才发射。本作自定的数字：子弹速度 0.96 像素/厘秒（原版按格/秒描述），待业主确认。"
 cost = 4
 attack_form = 1
 damage_type = &"bludgeoning"
 damage = 20
 attack_interval_cs = 140
+projectile_size = Vector2(6, 6)
+projectile_speed_px_per_cs = 0.96
+behaviors = Array[StringName]([&"line_attack"])

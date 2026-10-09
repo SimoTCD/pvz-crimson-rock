@@ -78,8 +78,20 @@ func snap_plants_to_cells() -> void:
 # ---------------------------------------------------------------------------
 
 ## 由 Battle 每个物理步调用一次，cs = 1（1 物理步 = 1 厘秒）。
+##
+## 第 16 轮起它做两件事：
+##   1. 推进所有冷却（原有职责）；
+##   2. **推进场上所有植物的行为**（攻击 / 产阳光 / 武装 / 范围效果）。
+##
+## 为什么植物的推进放在这里而不是 Battle 自己遍历：种植管理器是**唯一**知道
+## "场上有哪些植物"的对象（`_plants`），让 Battle 再维护一份列表会变成两处状态。
 func tick(cs: int = 1) -> void:
-	if cs <= 0 or _cooldowns.is_empty():
+	if cs <= 0:
+		return
+	for plant in _plants.duplicate():
+		if is_instance_valid(plant):
+			plant.tick(cs)
+	if _cooldowns.is_empty():
 		return
 	for key in _cooldowns.keys():
 		var remaining: int = _cooldowns[key] - cs
@@ -149,6 +161,9 @@ func plant(data: Resource, cell: Vector2i) -> Node:
 	plant_instance.setup(data, cell)
 	plant_instance.died.connect(_on_plant_died)
 	_plant_layer.add_child(plant_instance)
+	# 第 16 轮：植物要能产阳光（向日葵），而阳光系统是 Battle 建立的东西。
+	# 因此由持有它的本管理器在 add_child() 之后注入（见 Plant.attach_sun_energy 的注释）。
+	plant_instance.attach_sun_energy(_sun_energy)
 	_plants.append(plant_instance)
 
 	_grid_manager.occupy(cell.x, cell.y, plant_instance)

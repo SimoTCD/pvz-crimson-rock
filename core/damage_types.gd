@@ -34,10 +34,21 @@ const SLASHING := &"slashing"         ## 斩击
 # ---------------------------------------------------------------------------
 
 const FIRE := &"fire"                 ## 火焰
-const COLD := &"cold"                 ## 寒冷
+const COLD := &"cold"                 ## 寒冷（造成**寒冷状态**的伤害，见下）
+const FROST := &"frost"               ## 冰霜（造成**冻结状态**的伤害）
 
 ## 全部已知类型（供校验与调试显示）
-const ALL: Array[StringName] = [BLUDGEONING, PIERCING, SLASHING, FIRE, COLD]
+const ALL: Array[StringName] = [BLUDGEONING, PIERCING, SLASHING, FIRE, COLD, FROST]
+
+## ── `cold` 与 `frost` 为什么要分开（第 16 轮新增）──────────────
+##   设计文档 14.2 第 11 项把"冻结与寒冷的区别"列为**未定**。第 16 轮按
+##   Project Owner 的指示"先按原版 PvZ 的经典行为做一版"实现，于是：
+##     - **寒冷状态** = 减速（移动与啃食都变慢，见 `core/entity_status.gd`）；
+##     - **冻结状态** = 完全停止（移动与啃食都停）。
+##   两者是**状态**，与"造成了多少点伤害"是两件事。伤害类型里同时给出两个取值，
+##   是为了让"这一发子弹属于哪一类"（寒冰射手打寒冷、冰冻生菜打冻结）能被抗性、
+##   易伤、免疫这些字段区分开——否则一个僵尸对"冰系"免疫时没法只免疫其中一种。
+##   ⚠ 业主可以不要 `frost`：那就把冰冻生菜的 `damage_type` 改成 `cold`，并删掉本行。
 
 
 ## 该类型是否在清单里。数据文件写错字时应当能被发现。

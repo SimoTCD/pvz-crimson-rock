@@ -6,10 +6,15 @@
 script = ExtResource("1_plant_data")
 id = &"repeater"
 name_key = "name.plant.repeater"
-design_note = "占位数值（未确认，见 14.2 第 7 项）。card_plantable=false：本植物只能通过融合获得（12.1），因此不出现在卡槽里。"
+design_note = "第 16 轮实现「一轮连发 2 发」。**参照原版 PvZ 双发射手的部分**：① 每轮攻击打出 2 发豌豆，两发之间间隔很短（本作 15 厘秒 = 0.15 秒）；② 两轮攻击之间的间隔与豌豆射手相同（1.4 秒）；③ 单发伤害 20（与豌豆射手一致）。实现方式：数据里的 attack_burst_count = 2 + attack_burst_gap_cs，走的是**同一个** line_attack 行为——这正是 12.4「攻击形态要能复用」的验证点（没有为双发射手写一行代码）。card_plantable = false：本植物只能通过融合获得（12.1），因此不出现在卡槽里。cost = 8 是历史占位值（原版 200 阳光，按 4:1 折算应为 8）。"
 cost = 8
 card_plantable = false
 attack_form = 1
 damage_type = &"bludgeoning"
 damage = 20
 attack_interval_cs = 140
+attack_burst_count = 2
+attack_burst_gap_cs = 15
+projectile_size = Vector2(6, 6)
+projectile_speed_px_per_cs = 0.96
+behaviors = Array[StringName]([&"line_attack"])

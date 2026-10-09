@@ -6,9 +6,14 @@
 script = ExtResource("1_plant_data")
 id = &"snowpea"
 name_key = "name.plant.snowpea"
-design_note = "占位数值（未确认，见 14.2 第 7 项）。减速效果的数值与持续时间未定（14.2 第 12 项），本资源不含减速字段；子弹本身仍是钝击伤害。本植物既可单独种植、也可通过融合获得（12.1）。"
+design_note = "第 16 轮实现「平射 + 附加寒冷状态」。**参照原版 PvZ 寒冰射手的部分**：① 伤害与豌豆射手相同（20）、攻击间隔相同（1.4 秒）；② 命中后让僵尸进入寒冷状态（移动与啃食都减半）；③ 本作把寒冷状态的减速与时长做成数据：时长 1000 厘秒（10 秒，原版为 10 秒），倍率在 core/entity_status.gd 的 CHILLED_SPEED_MULTIPLIER。**本作自定/待确认的部分**：① 伤害类型取寒冷（cold）而不是钝击——理由是「寒冰射手打出的应该是冰系伤害」，14.2 第 6/15 项未定；② 状态时长与减速倍率（14.2 第 12 项，未确认）。cost = 7 是历史占位值（原版 175 阳光，按本作比例 4:1 应为 7），保留不动。本植物既可单独种植、也可通过融合获得（12.1）。"
 cost = 7
 attack_form = 1
-damage_type = &"bludgeoning"
+damage_type = &"cold"
 damage = 20
 attack_interval_cs = 140
+projectile_size = Vector2(6, 6)
+projectile_speed_px_per_cs = 0.96
+projectile_status = 1
+projectile_status_duration_cs = 1000
+behaviors = Array[StringName]([&"line_attack"])

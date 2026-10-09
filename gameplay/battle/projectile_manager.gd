@@ -1,0 +1,115 @@
+extends Node
+
+## 子弹的生成与推进（路线图 D4）。
+##
+## ── 职责 ────────────────────────────────────────────────────
+##   1. 按"发射者给出的参数"生成子弹（`fire()`）；
+##   2. 每个物理步推进场上所有子弹（`tick()`，1 物理步 = 1 厘秒，见 4.8）；
+##   3. 为每发子弹筛出**同一行**的活僵尸列表交给它做命中判定（子弹自己不查网格）。
+##
+## ── 为什么目标由管理器筛，而不是让子弹自己找 ─────────────────
+##   子弹因此不需要持有 GridManager / 僵尸管理器，可测性最好（无头测试里可以
+##   直接喂一个假的僵尸数组）。同一行的筛选只做一次，也比每发子弹各查一遍省。
+##
+## ── 明确不做的事 ────────────────────────────────────────────
+##   不认识具体植物（数据由调用方组装成 spec 字典）、不管攻击节奏（那是
+##   `gameplay/plant_behaviors/line_attack.gd` 的事）、不处理投掷与范围形态。
+##
+## 实现约定：不使用 class_name，一律通过 preload 引用。
+
+const Projectile = preload("res://gameplay/entities/projectile.gd")
+
+## 发射了一发子弹（参数：子弹节点、它所在的行）
+signal fired(projectile, row)
+
+var grid_manager = null
+var projectile_layer: Node2D = null
+## 目标来源：需要提供 `zombies_in_row(row) -> Array`
+var zombie_manager = null
+
+var _projectiles: Array[Node] = []
+var _counter: int = 0
+
+
+func setup(grid_manager_ref, layer: Node2D, zombie_manager_ref) -> void:
+	grid_manager = grid_manager_ref
+	projectile_layer = layer
+	zombie_manager = zombie_manager_ref
+
+
+# ---------------------------------------------------------------------------
+# 发射
+# ---------------------------------------------------------------------------
+
+## 在 `row` 行、从世界坐标 `(x, y)` 处发射一发子弹。
+##
+## `spec` 直接透传给 `Projectile.setup()`（键见那个文件的注释）：
+##   damage / damage_type / resistance_penetration / speed_px_per_cs /
+##   box_size / status_kind / status_duration_cs
+func fire(row: int, x: float, y: float, spec: Dictionary) -> Node:
+	if grid_manager == null or projectile_layer == null:
+		return null
+	var projectile := Projectile.new()
+	_counter += 1
+	projectile.name = "Projectile_%d" % _counter
+	# ⚠ 与僵尸同理：setup() 在 add_child() 之前，定坐标在之后
+	projectile.setup(row, spec)
+	projectile.position = Vector2(x, y)
+	projectile_layer.add_child(projectile)
+	projectile.configure_after_add(x, y)
+	_projectiles.append(projectile)
+	fired.emit(projectile, row)
+	return projectile
+
+
+# ---------------------------------------------------------------------------
+# 推进
+# ---------------------------------------------------------------------------
+
+func tick(cs: int = 1) -> void:
+	if cs <= 0 or _projectiles.is_empty():
+		return
+	var lawn_right: float = grid_manager.grid.end_point().x
+	for projectile in _projectiles.duplicate():
+		if not is_instance_valid(projectile):
+			continue
+		var targets: Array = []
+		if zombie_manager != null:
+			targets = zombie_manager.zombies_in_row(projectile.row)
+		projectile.advance(cs, targets, lawn_right)
+	_prune()
+
+
+func _prune() -> void:
+	var alive: Array[Node] = []
+	for projectile in _projectiles:
+		if is_instance_valid(projectile) and projectile.is_alive():
+			alive.append(projectile)
+	_projectiles = alive
+
+
+# ---------------------------------------------------------------------------
+# 查询与调试
+# ---------------------------------------------------------------------------
+
+func count() -> int:
+	return _projectiles.size()
+
+
+func projectiles() -> Array[Node]:
+	return _projectiles
+
+
+func clear_all() -> void:
+	for projectile in _projectiles.duplicate():
+		if is_instance_valid(projectile):
+			projectile.queue_free()
+	_projectiles.clear()
+
+
+func describe() -> String:
+	var parts := PackedStringArray()
+	for projectile in _projectiles:
+		if is_instance_valid(projectile):
+			parts.append(projectile.describe())
+	return "projectiles=%d{%s}" % [_projectiles.size(), "; ".join(parts)]

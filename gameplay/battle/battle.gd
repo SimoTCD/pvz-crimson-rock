@@ -27,7 +27,10 @@ const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const SunEnergy = preload("res://core/sun_energy.gd")
 const SunHud = preload("res://ui/sun_hud.gd")
 const Planting = preload("res://gameplay/battle/planting.gd")
+const ZombieManager = preload("res://gameplay/battle/zombie_manager.gd")
+const ProjectileManager = preload("res://gameplay/battle/projectile_manager.gd")
 const DebugPlaceholderSpawner = preload("res://gameplay/debug_placeholder_spawner.gd")
+const DebugZombieSpawner = preload("res://gameplay/debug_zombie_spawner.gd")
 const SeedPack = preload("res://ui/seed_pack.gd")
 
 ## 当前关卡的数据文件。将来由关卡选择界面提供，现在固定第一个关卡。
@@ -45,6 +48,7 @@ var camera: Camera2D = null
 var grid_manager = null
 var fog_layer: Node2D = null
 var plant_layer: Node2D = null
+var projectile_layer: Node2D = null
 var zombie_layer: Node2D = null
 var sun_layer: Node2D = null
 var ui_layer = null
@@ -61,6 +65,12 @@ var planting = null
 var debug_placeholder_spawner = null
 ## 植物卡槽（种子包）：竖排卡牌 UI，负责选卡与"点地种植"的入口
 var seed_pack = null
+## 僵尸的生成与推进（第 16 轮，见 gameplay/battle/zombie_manager.gd）
+var zombie_manager = null
+## 子弹的生成与推进（第 16 轮，见 gameplay/battle/projectile_manager.gd）
+var projectile_manager = null
+## 临时：僵尸调试生成器（正式版本删除）
+var debug_zombie_spawner = null
 
 
 func _ready() -> void:
@@ -76,6 +86,8 @@ func _ready() -> void:
 		debug_placeholder_spawner.auto_spawn_if_requested()
 	if seed_pack != null:
 		seed_pack.demo_plant_if_requested()
+	if debug_zombie_spawner != null:
+		debug_zombie_spawner.auto_spawn_if_requested()
 
 
 ## 载入关卡数据。
@@ -133,6 +145,14 @@ func _build_nodes() -> void:
 	plant_layer.z_index = GameConstants.Z_PLANT
 	add_child(plant_layer)
 
+	# SECTION: 子弹层（第 16 轮：平射子弹由 gameplay/battle/projectile_manager.gd 生成到这里）
+	# 层级安排在植物之上、僵尸之下（`Z_PROJECTILE` = 30 < `Z_ZOMBIE` = 40）：
+	# 子弹打在僵尸身上时会被僵尸挡住，观感更自然。
+	projectile_layer = Node2D.new()
+	projectile_layer.name = "ProjectileLayer"
+	projectile_layer.z_index = GameConstants.Z_PROJECTILE
+	add_child(projectile_layer)
+
 	# SECTION: 小推车层（预留，本期不实现任何内容）
 	# SECTION: 阳光层（预留：PvZCR 的阳光直接进 bank、不落场，
 	# 本容器留给将来可能出现的场上的阳光实体）
@@ -188,12 +208,31 @@ func _build_nodes() -> void:
 	planting.setup(grid_manager, plant_layer, sun_energy)
 	add_child(planting)
 
+	# SECTION: 僵尸与子弹（第 16 轮，路线图 D1 / D4）
+	# 顺序说明：僵尸管理器要先于子弹管理器建立（子弹每步都要问它"这一行有哪些僵尸"）；
+	# 两者都在 plant_layer 之后（植物的平射行为会去场景里找这两个管理器）。
+	zombie_manager = ZombieManager.new()
+	zombie_manager.name = "ZombieManager"
+	zombie_manager.setup(grid_manager, zombie_layer, sun_energy)
+	add_child(zombie_manager)
+
+	projectile_manager = ProjectileManager.new()
+	projectile_manager.name = "ProjectileManager"
+	projectile_manager.setup(grid_manager, projectile_layer, zombie_manager)
+	add_child(projectile_manager)
+
 	# SECTION: 临时调试（正式版本删除）
 	# 占位样例：F3 摆出 / 清掉，用于确认 12.6 的占位图形规范与 data/ 能否加载。
 	debug_placeholder_spawner = DebugPlaceholderSpawner.new()
 	debug_placeholder_spawner.name = "DebugPlaceholderSpawner"
 	debug_placeholder_spawner.setup(grid_manager)
 	add_child(debug_placeholder_spawner)
+
+	# 僵尸调试生成器：F6 放一只僵尸 / 清掉，用于实机确认移动与啃食。
+	debug_zombie_spawner = DebugZombieSpawner.new()
+	debug_zombie_spawner.name = "DebugZombieSpawner"
+	debug_zombie_spawner.setup(grid_manager, zombie_manager, level)
+	add_child(debug_zombie_spawner)
 
 	# SECTION: 植物卡槽（路线图 B2）
 	# 竖排卡牌列，挂在屏幕 UI 层上（坐标 = 虚拟画布坐标，天然悬浮于世界之上）。
@@ -296,7 +335,24 @@ func _physics_process(_delta: float) -> void:
 	# 所有按时间推进的玩法都走物理步（**1 物理步 = 1 厘秒**，见 4.8）：
 	# 工程把 physics_ticks_per_second 设为 100，因此直接用整数 1 累加即可，
 	# 全程整数运算且不受帧率波动影响。
+	#
+	# 一个物理步里的**顺序**是有意的（第 16 轮定下）：
+	#   1. 阳光自然增长（与其它系统无耦合）
+	#   2. 植物行为（发射子弹、产阳光、武装、范围效果）
+	#   3. 子弹飞行与命中
+	#   4. 僵尸移动 / 啃食
+	# 为什么"植物先、子弹后"：`planting.tick()` 里推进的植物可能死亡（例如土豆地雷
+	#   引爆自毁），而它们的行为模块要在同一帧内先完成；子弹在植物之后推进，
+	#   于是"这一步刚发射的子弹"会在这一步内就前进一小段（观感上更连续）。
+	# 为什么"子弹先、僵尸后"：同一帧里僵尸先移动的话，子弹的命中判定用的就是
+	#   僵尸的**新**位置；子弹先走、僵尸后走，则命中用的是僵尸的**旧**位置。
+	#   两种都能自洽（本例差值 <= 1 像素/步），这里取"子弹先"，因为这样
+	#   "子弹打中正在啃食的僵尸"不会因为僵尸这一步被冻住而漏判。
 	if sun_energy != null:
 		sun_energy.tick(1)
 	if planting != null:
 		planting.tick(1)
+	if projectile_manager != null:
+		projectile_manager.tick(1)
+	if zombie_manager != null:
+		zombie_manager.tick(1)

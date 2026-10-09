@@ -302,7 +302,7 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 		draw_rect(rect.grow(-BORDER * 0.5), SELECTED_COLOR, false, BORDER)
 
 
-## 卡牌内的"顺时针轮辐"遮罩：从 12 点方向开始，顺时针扫过 ratio 比例的面积。
+## 卡牌内的"逆时针轮辐"遮罩：从 12 点方向开始，逆时针扫过 ratio 比例的面积。
 ##
 ## 做法：从卡牌中心向**矩形边界**发射若干射线（角度均匀采样 + 精确落在边界上），
 ## 得到一个由"中心 + 边界上的点"组成的扇形多边形。
@@ -314,16 +314,21 @@ func _draw_sector_mask(rect: Rect2, ratio: float, color: Color) -> void:
 	if clamped >= 1.0:
 		draw_rect(rect, color, true)
 		return
+
 	var center := rect.get_center()
 	var half := rect.size * 0.5
-	var start := -PI * 0.5                 # 12 点方向
-	var sweep := TAU * clamped             # 顺时针为正（屏幕坐标 y 向下）
+	var start := -PI * 0.5
+	var sweep := TAU * clamped
 	var steps := maxi(2, int(ceil(sweep / deg_to_rad(3.0))))
+
 	var points := PackedVector2Array()
 	points.append(center)
-	for i in steps + 1:
-		var angle := start + sweep * float(i) / float(steps)
-		points.append(center + _ray_to_rect_edge(Vector2(cos(angle), sin(angle)), half))
+
+	for i in range(steps + 1):
+		var angle := start - sweep * float(i) / float(steps)
+		var dir := Vector2(cos(angle), sin(angle))
+		points.append(center + _ray_to_rect_edge(dir, half))
+
 	draw_colored_polygon(points, color)
 
 

@@ -2,22 +2,19 @@ extends Node2D
 
 ## 战斗场景的总控。
 ##
-## 当前阶段（第 1 个实现任务）只做骨架：
-##   1. 建立 Camera2D，使画面永远对准庭院中心；
-##   2. 摆放庭院各分区（房屋 / 小推车通道 / 草坪 / 迷雾区）；
-##   3. 建立逻辑网格与各层容器；
-##   4. 挂上 UI 层（世界 UI + 屏幕 UI）与临时调试叠层。
-##
-## 已实现：骨架 + 阳光资源系统（core/sun_energy.gd + ui/sun_hud.gd）。
+## 当前阶段已实现：
+##   1. 骨架：Camera2D 对准庭院中心、庭院各分区、逻辑网格、各层容器、UI 层、调试叠层；
+##   2. 阳光资源系统（core/sun_energy.gd + ui/sun_hud.gd）；
+##   3. 关卡数据接入（core/data/level_data.gd）：草坪尺寸与阳光参数全部来自关卡文件。
 ##
 ## 尚未实现（后续任务按顺序接入，接入位置已用 SECTION 标出）：
-##   - 植物放置 / 铲子 / 融合
+##   - 植物放置 / 卡槽 / 铲子 / 融合
 ##   - 僵尸与波次
 ##   - 胜负判定
 ##   - 存档
 ##
-## 注意：本类不含任何具体植物/僵尸/关卡数据，符合 PROJECT_RULES 的"不得把
-## 具体生物与关卡硬编码进玩法脚本"。
+## 注意：本类不含任何具体植物/僵尸/关卡数据（那些都在 data/**/*.tres 里），
+## 符合 PROJECT_RULES 的"不得把具体生物与关卡硬编码进玩法脚本"。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用其他脚本。
 
@@ -29,10 +26,20 @@ const UiLayer = preload("res://ui/ui_layer.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const SunEnergy = preload("res://core/sun_energy.gd")
 const SunHud = preload("res://ui/sun_hud.gd")
+const Planting = preload("res://gameplay/battle/planting.gd")
+const DebugPlaceholderSpawner = preload("res://gameplay/debug_placeholder_spawner.gd")
+const SeedPack = preload("res://ui/seed_pack.gd")
 
-## 本关卡的网格尺寸。将来由关卡数据提供；现在先用首批默认值。
+## 当前关卡的数据文件。将来由关卡选择界面提供，现在固定第一个关卡。
+## 命名约定（2.1）：编号从 1 开始、**不补零**（level_1 / level_2 / … / level_10）。
+const DEFAULT_LEVEL_PATH := "res://data/levels/level_1.tres"
+
+## 本关的网格尺寸（**尺寸**，不是地格坐标）。由关卡数据解析而来，见 _setup_level()。
 var lawn_rows: int = GameConstants.LAWN_ROWS_DEFAULT
 var lawn_cols: int = GameConstants.LAWN_COLS_DEFAULT
+
+## 当前关卡数据（LevelData 资源）
+var level: Resource = null
 
 var camera: Camera2D = null
 var grid_manager = null
@@ -48,25 +55,54 @@ var debug_paint = null
 var sun_energy = null
 ## 阳光 HUD（挂在屏幕 UI 层上）
 var sun_hud = null
-
-## 仅在调试模式下生效：点击格子可以切换占用状态，用于验证网格占用系统。
-var _click_debug_enabled: bool = true
+## 种植规则与冷却（玩法逻辑，见 gameplay/battle/planting.gd）
+var planting = null
+## 临时：占位样例生成器（正式版本删除）
+var debug_placeholder_spawner = null
+## 植物卡槽（种子包）：竖排卡牌 UI，负责选卡与"点地种植"的入口
+var seed_pack = null
 
 
 func _ready() -> void:
+	_setup_level()
 	_setup_sun()
 	_build_nodes()
 	_apply_layout()
 	get_viewport().size_changed.connect(_apply_layout)
 
+	# 临时调试：命令行参数触发的动作必须放在 _apply_layout() **之后**
+	# （它们要按已配置好的网格算格位中心，见 16.11 记录的 bug）。
+	if debug_placeholder_spawner != null:
+		debug_placeholder_spawner.auto_spawn_if_requested()
+	if seed_pack != null:
+		seed_pack.demo_plant_if_requested()
+
+
+## 载入关卡数据。
+##
+## 关卡字段表（core/data/level_data.gd）每个字段都有缺省值，且缺省值直接引用
+## 全局默认值（GameConstants / SunEnergy），因此"关卡不配置"就等于"用全局默认值"
+## （4.5），战斗层不需要再做任何解析。
+func _setup_level() -> void:
+	level = load(DEFAULT_LEVEL_PATH)
+	if level == null:
+		push_error("关卡数据载入失败：%s" % DEFAULT_LEVEL_PATH)
+		return
+	# 1.1：草坪行列数由关卡数据提供，不写死
+	lawn_rows = maxi(1, level.lawn_rows)
+	lawn_cols = maxi(1, level.lawn_cols)
+
 
 ## 建立阳光资源系统。
 ##
-## 关卡数据（初始阳光数 / 初始进度 / 自然增长速率 / 随机种子）将来由关卡提供，
-## 现在全部使用全局默认值：初始阳光 5、进度 0、白天速率 +4/厘秒、固定种子。
+## 参数全部来自关卡数据（4.5 / 4.7）：初始阳光数、初始进度、自然增长速率、随机种子。
 func _setup_sun() -> void:
 	sun_energy = SunEnergy.new()
-	sun_energy.configure()
+	if level == null:
+		sun_energy.configure()
+		return
+	sun_energy.configure(
+		level.initial_sun, level.initial_sun_progress, level.sun_rate, level.random_seed)
 
 
 func _build_nodes() -> void:
@@ -74,7 +110,7 @@ func _build_nodes() -> void:
 	# 而不是固定看向虚拟画布左上角。
 	camera = Camera2D.new()
 	camera.name = "Camera"
-	camera.position = GameConstants.YARD_CENTER
+	camera.position = GameConstants.current_yard_center()
 	camera.enabled = true
 	add_child(camera)
 	camera.make_current()
@@ -91,7 +127,7 @@ func _build_nodes() -> void:
 	grid_manager.z_index = GameConstants.Z_DEBUG_GRID
 	add_child(grid_manager)
 
-	# SECTION: 植物层（后续任务在此生成植物）
+	# SECTION: 植物层（植物实体由 gameplay/battle/planting.gd 生成到这里）
 	plant_layer = Node2D.new()
 	plant_layer.name = "PlantLayer"
 	plant_layer.z_index = GameConstants.Z_PLANT
@@ -145,11 +181,35 @@ func _build_nodes() -> void:
 	debug_overlay.mode_changed.connect(_on_debug_mode_changed)
 	add_child(debug_overlay)
 
+	# 种植规则（B3 的规则部分）：扣阳光、进冷却、占格、生成植物实体。
+	# 它需要 grid_manager / plant_layer / sun_energy，因此放在这三者之后。
+	planting = Planting.new()
+	planting.name = "Planting"
+	planting.setup(grid_manager, plant_layer, sun_energy)
+	add_child(planting)
+
+	# SECTION: 临时调试（正式版本删除）
+	# 占位样例：F3 摆出 / 清掉，用于确认 12.6 的占位图形规范与 data/ 能否加载。
+	debug_placeholder_spawner = DebugPlaceholderSpawner.new()
+	debug_placeholder_spawner.name = "DebugPlaceholderSpawner"
+	debug_placeholder_spawner.setup(grid_manager)
+	add_child(debug_placeholder_spawner)
+
+	# SECTION: 植物卡槽（路线图 B2）
+	# 竖排卡牌列，挂在屏幕 UI 层上（坐标 = 虚拟画布坐标，天然悬浮于世界之上）。
+	# 第一张卡距屏幕顶端 32 像素，上方留给阳光数与进度条。
+	seed_pack = SeedPack.new()
+	seed_pack.name = "SeedPack"
+	seed_pack.setup(planting, level, sun_energy)
+	screen_ui_layer.add_child(seed_pack)
+
 
 func _apply_layout() -> void:
-	# 固定布局：各分区位置由 GameConstants 直接给出，与窗口大小无关。
-	# 这样"草坪位置固定"这一已确认要求天然成立，也不会因为窗口变化而漂移。
-	var lawn_origin := Vector2(GameConstants.LAWN_ORIGIN_X, GameConstants.LAWN_ORIGIN_Y)
+	# 草坪位置由**实际关卡的行列数**与**当前基准画布尺寸**反推：
+	#   - 行列数来自关卡（1.1：不写死），因此换 6 行地图会自动居中；
+	#   - 画布尺寸在运行期可切换（F5 换分辨率预设），因此庭院锚点也要跟着变。
+	# 位置与窗口大小无关，所以"草坪位置固定"这一已确认要求天然成立，也不会漂移。
+	var lawn_origin := GameConstants.lawn_origin_for_current_canvas(lawn_rows, lawn_cols)
 	grid_manager.configure(lawn_rows, lawn_cols, lawn_origin)
 	_on_debug_mode_changed(debug_overlay.mode if debug_overlay != null else GameConstants.DEBUG_MODE_FULL)
 
@@ -181,10 +241,12 @@ func _canvas_size() -> Vector2:
 	return get_viewport().get_visible_rect().size
 
 
-## 临时调试交互：点击草坪格子切换占用状态。
+## 鼠标点击草坪 -> 种植。
+##
+## 第 13 轮起，这个点击不再是"调试用的占用开关"：它走真正的种植流程
+## （gameplay/battle/planting.gd），种的是**卡槽里当前选中的那一株**
+## （ui/seed_pack.gd）。点卡牌本身由卡槽自己处理（它盖在屏幕 UI 上）。
 func _input(event: InputEvent) -> void:
-	if not _click_debug_enabled:
-		return
 	if not (event is InputEventMouseButton):
 		return
 	var mouse_event := event as InputEventMouseButton
@@ -202,11 +264,9 @@ func _input(event: InputEvent) -> void:
 			debug_overlay.note_click("cell(%d,%d)" % [cell.x, cell.y])
 	if cell.x < 0:
 		return
-	# 临时行为：点击切换占用状态，供开发者确认占用系统与坐标换算正确。
-	if grid_manager.is_occupied(cell.x, cell.y):
-		grid_manager.free_cell(cell.x, cell.y)
-	else:
-		grid_manager.occupy(cell.x, cell.y)
+	# 选中的卡槽 -> 种植（卡槽不可用时它自己会记录失败原因）
+	if seed_pack != null:
+		seed_pack.try_plant(cell)
 	get_viewport().set_input_as_handled()
 
 
@@ -233,10 +293,10 @@ func _on_debug_mode_changed(new_mode: int) -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	# 阳光进度按物理步推进。
-	#
-	# 为什么是 tick(1) 而不是用 delta 换算：工程已把 physics_ticks_per_second
-	# 从 60 改成 100（已确认决定，见设计文档 4.8），因此 **1 物理步 = 1 厘秒**，
-	# 直接用整数 1 累加即可，全程整数运算且不受帧率波动影响。
+	# 所有按时间推进的玩法都走物理步（**1 物理步 = 1 厘秒**，见 4.8）：
+	# 工程把 physics_ticks_per_second 设为 100，因此直接用整数 1 累加即可，
+	# 全程整数运算且不受帧率波动影响。
 	if sun_energy != null:
 		sun_energy.tick(1)
+	if planting != null:
+		planting.tick(1)

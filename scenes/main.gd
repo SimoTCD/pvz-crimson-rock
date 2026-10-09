@@ -8,15 +8,37 @@ extends Node2D
 ## 实现约定：不使用 class_name，一律通过 preload 引用其他脚本。
 
 const BATTLE_SCENE = preload("res://gameplay/battle/battle.tscn")
+const Fonts = preload("res://core/fonts.gd")
 
 var battle: Node2D = null
 
 
 func _ready() -> void:
+	_setup_locale()
+	_setup_fonts()
 	_setup_display()
 	battle = BATTLE_SCENE.instantiate()
 	battle.name = "Battle"
 	add_child(battle)
+
+
+## 语言设置。
+##
+## 11.1 已确认：首批语言只有**简体中文**。工程的 fallback 语言是 en，而我们没有 en 资源，
+## 所以这里先把语言固定为 zh_CN —— 否则在英文系统上 `tr()` 会直接返回键名。
+## 将来有设置界面时，这里改为读取玩家设置（14.4 第 31 项只影响键的命名，不影响本函数）。
+func _setup_locale() -> void:
+	TranslationServer.set_locale("zh_CN")
+
+
+## 全局字体（第 15 轮）。
+##
+## 第 15 轮起所有文字共用一个**可随语言变化的字体家族链**（简体中文下：
+## Roboto Slab → Roboto → HarmonyOS Sans SC → …），详见 core/fonts.gd 与文档 11.6。
+## 这里按当前语言建一次并设为默认主题字体；`project.godot` 里的 `gui/theme/custom_font`
+## 只是保证"启动瞬间就已经是对的"。
+func _setup_fonts() -> void:
+	Fonts.setup(TranslationServer.get_locale())
 
 
 ## 显示设置：把根窗口的缩放方式从 VIEWPORT 改成 CANVAS_ITEMS。

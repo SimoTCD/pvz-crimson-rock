@@ -47,6 +47,42 @@ const LAWN_COLS_DEFAULT := 9
 # ui/debug_overlay.gd 的 _set_zoom_target() 按当前窗口反推基准分辨率，
 # 而不是写死几组预设（写死的值在别的机器上可能掉档）。
 
+## 基准分辨率的**预设**（第 14 轮新增）。
+##
+## 为什么要有这个：Project Owner 想把基准从 448x242 换成 480x270
+## （好让竖排植物卡做到 48x28），但要**能方便地切回去对比**，
+## 所以分辨率做成"可切换的预设"，而不是写死在代码里。
+##
+## 约定：
+##   - 第一项 = 默认值，与 `project.godot` 里的设置一致；
+##   - 下标顺序就是调试键 `F5` 的循环顺序；
+##   - 切换只改"基准画布"，`project.godot` 里的值也会被一起改掉
+##     （见 ui/debug_overlay.gd 的 `_apply_canvas_preset()`）。
+const RESOLUTION_PRESETS: Array[Vector2i] = [
+	Vector2i(480, 270),
+	Vector2i(448, 242),
+]
+
+## 放大倍数判定允许的**溢出量**（物理像素，每边）。
+##
+## 含义（第 14 轮 Project Owner 要求）：如果某个界面在 X 倍放大后只比屏幕
+## 大出这么一点点，就**仍然算作放得下**、允许用 X 倍，而不是退一档。
+## 取 4 像素的理由：一个整数倍的画面在边界上差 1~2 像素是常见的舍入/边框
+## 现象，4 像素足以覆盖这类情况，又小到肉眼几乎注意不到。
+##
+## 注意（引擎限制，16.13 有说明）：Godot 的整数缩放模式永远会把**基准画布**
+## 缩到"装得下"的整数倍，所以真正会溢出的是**庭院**（以及贴边的 UI），
+## 而不是基准画布本身。
+const ZOOM_FIT_TOLERANCE_PX := 4
+
+
+## 当前基准画布尺寸（虚拟像素）。
+## **运行期可变**（调试键 F5 切换预设），因此不要把它当成编译期常量用。
+static func canvas_size() -> Vector2i:
+	return Vector2i(
+		int(ProjectSettings.get_setting("display/window/size/viewport_width")),
+		int(ProjectSettings.get_setting("display/window/size/viewport_height")))
+
 
 # ---------------------------------------------------------------------------
 # 画面布局（虚拟像素）
@@ -56,7 +92,8 @@ const LAWN_COLS_DEFAULT := 9
 #
 # 已确认要求：
 #   - 草坪位置固定，不随 GUI 内边界移动；
-#   - 小推车必须始终可见（因此它紧贴草坪左侧，不与左侧 UI 卡片重叠）；
+#   - 小推车必须始终可见（第 14 轮业主给出的解法：改小推车的摆放位置 /
+#     视觉面积 / 碰撞箱，让它在被卡槽挡住一半时也能露出一点）；
 #   - 左侧植物卡槽是**覆盖在房屋区域上的 UI**，不占布局预算；
 #   - 右侧另一组 UI（迷雾、倍速与暂停、铲子、叶绿素、奇兵植物等）尚未实现。
 #
@@ -79,23 +116,45 @@ const YARD_RIGHT_EXTRA := FOG_WIDTH
 const YARD_TOP_EXTRA := YARD_TOP_AREA
 const YARD_BOTTOM_EXTRA := 0
 
-## 庭院（黄框）尺寸：由草坪尺寸 + 四周额外空间派生
+## 庭院（黄框）尺寸：由**默认关卡的草坪尺寸** + 四周额外空间派生。
+## 只用于阅读与默认推算；运行时的实际庭院矩形一律走 `yard_rect_for()`。
 const YARD_SIZE := Vector2(
 	LAWN_COLS_DEFAULT * CELL_SIZE + YARD_LEFT_EXTRA + YARD_RIGHT_EXTRA,
 	LAWN_ROWS_DEFAULT * CELL_SIZE + YARD_TOP_EXTRA + YARD_BOTTOM_EXTRA)
 
-## 庭院中心（虚拟像素）。默认关卡下 Camera2D 对准这里，因此庭院必然居中。
-## 取 224 = 基准画布宽 448 的一半，横向落在基准画布的中线上。
-## 注意：草坪原点是由**庭院尺寸**反推的（见下），所以改动本值只会整体平移庭院，
-## 不影响居中效果；它只决定庭院落在虚拟画布的哪个位置。
-const YARD_CENTER := Vector2(224.0, 160.0)
 
-## 草坪左上角（默认关卡）= 由庭院中心与庭院尺寸反推。
-## 关键：必须把 YARD_SIZE 整块算进去（含顶部预留区）。
-## 旧版写法是"庭院中心 - 草坪尺寸的一半"，漏掉了顶部预留区，
-## 于是黄框的几何中心比摄像机中心高 16 虚拟像素 —— 3 倍下就是偏上 48 物理像素。
-const LAWN_ORIGIN_X := YARD_CENTER.x - YARD_SIZE.x * 0.5 + YARD_LEFT_EXTRA
-const LAWN_ORIGIN_Y := YARD_CENTER.y - YARD_SIZE.y * 0.5 + YARD_TOP_EXTRA
+## 庭院锚点（= 画布中心）。
+##
+## 第 14 轮改动：以前是写死的 `YARD_CENTER = (224,160)`（对应 448x242 的画布），
+## 现在由**运行时的画布尺寸**算出来，这样切换基准分辨率时庭院会自动重新居中。
+## 注意它的作用只是"庭院落在虚拟画布的哪个位置"：摄像机对准庭院矩形的中心，
+## 因此无论取什么值，庭院在屏幕上都居中（见 16.9 的不变量）。
+static func yard_center_for(canvas: Vector2) -> Vector2:
+	return canvas * 0.5
+
+
+## 当前画布尺寸下的庭院锚点
+static func current_yard_center() -> Vector2:
+	return yard_center_for(Vector2(canvas_size()))
+
+
+## 由**实际关卡**的草坪行列数与庭院锚点反推草坪左上角。
+##
+## 关键：必须把整块庭院尺寸算进去（含顶部预留区）——
+## 旧版写法漏掉顶部预留区，导致黄框中心比摄像机中心高 16 虚拟像素（第 8 轮的 bug）。
+## 注意参数是**尺寸**（行数、列数），不是地格坐标。
+static func lawn_origin_for(rows: int, cols: int, yard_center: Vector2) -> Vector2:
+	var yard_size := Vector2(
+		cols * CELL_SIZE + YARD_LEFT_EXTRA + YARD_RIGHT_EXTRA,
+		rows * CELL_SIZE + YARD_TOP_EXTRA + YARD_BOTTOM_EXTRA)
+	return Vector2(
+		yard_center.x - yard_size.x * 0.5 + YARD_LEFT_EXTRA,
+		yard_center.y - yard_size.y * 0.5 + YARD_TOP_EXTRA)
+
+
+## 按当前画布尺寸反推草坪左上角（最常用的调用形式）
+static func lawn_origin_for_current_canvas(rows: int, cols: int) -> Vector2:
+	return lawn_origin_for(rows, cols, current_yard_center())
 
 
 ## 由草坪矩形推导庭院外框（黄框）矩形。
@@ -113,6 +172,18 @@ static func yard_rect_for(lawn: Rect2) -> Rect2:
 		lawn.position.y - YARD_TOP_EXTRA,
 		lawn.size.x + YARD_LEFT_EXTRA + YARD_RIGHT_EXTRA,
 		lawn.size.y + YARD_TOP_EXTRA + YARD_BOTTOM_EXTRA)
+
+
+# ---------------------------------------------------------------------------
+# 玩法默认值（与画面无关）
+# ---------------------------------------------------------------------------
+# 与画面布局无关的全局默认值放这里；关卡/实体自己也能覆写（见各数据类）。
+
+## 玩家**初始**拥有的植物卡槽数量（第 13 轮确认：5 个）。
+## 注意：这只是**初始值**——升级道具（10.1 的"额外植物卡槽"）会让它变大，
+## 因此任何代码都不得把它当成"上限"来硬编码；卡槽数量上限本身仍是
+## 未定事项（14.4 第 29 项）。
+const CARD_SLOTS_DEFAULT := 5
 
 
 # ---------------------------------------------------------------------------

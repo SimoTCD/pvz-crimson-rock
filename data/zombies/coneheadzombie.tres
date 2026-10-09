@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/data/zombie_data.gd" id="1_zombie_data"]
+[ext_resource type="Resource" path="res://data/armors/cone.tres" id="2_armor"]
+
+[resource]
+script = ExtResource("1_zombie_data")
+id = &"coneheadzombie"
+name_key = "name.zombie.coneheadzombie"
+design_note = "本体 200 / 路障 300 取自设计文档 8.3 的已确认举例；其余字段用僵尸字段表缺省值（见 2.6）。出场自带路障（12.2），路障放在 armors 列表里 —— 结构上支持多件防具（3.6 / 13 节）。spawn_cost 覆盖为 2（占位值：比普通僵尸贵，出怪机制未定，见路线图 E1）。"
+spawn_cost = 2
+armors = Array[Resource]([ExtResource("2_armor")])

@@ -1,0 +1,8 @@
+[gd_resource type="SystemFont" format=3]
+
+[resource]
+font_names = PackedStringArray("Roboto Slab", "Roboto", "HarmonyOS Sans SC", "Noto Sans SC", "Noto Sans S Chinese", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Arial", "sans-serif")
+font_weight = 400
+allow_system_fallback = true
+antialiasing = 1
+subpixel_positioning = 1

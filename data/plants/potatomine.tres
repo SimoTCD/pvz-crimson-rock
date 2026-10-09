@@ -1,0 +1,13 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+
+[resource]
+script = ExtResource("1_plant_data")
+id = &"potatomine"
+name_key = "name.plant.potatomine"
+design_note = "占位数值（未确认，见 14.2 第 7 项）。不同状态与触发条件未定（14.2 第 10 项）；范围伤害的类型未定，因此 damage_type 留空，伤害值只是占位。"
+cost = 1
+cooldown_cs = 3000
+attack_form = 3
+damage = 1800

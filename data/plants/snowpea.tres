@@ -1,0 +1,14 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+
+[resource]
+script = ExtResource("1_plant_data")
+id = &"snowpea"
+name_key = "name.plant.snowpea"
+design_note = "占位数值（未确认，见 14.2 第 7 项）。减速效果的数值与持续时间未定（14.2 第 12 项），本资源不含减速字段；子弹本身仍是钝击伤害。本植物既可单独种植、也可通过融合获得（12.1）。"
+cost = 7
+attack_form = 1
+damage_type = &"bludgeoning"
+damage = 20
+attack_interval_cs = 140

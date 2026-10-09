@@ -1,0 +1,9 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/armor_data.gd" id="1_armor_data"]
+
+[resource]
+script = ExtResource("1_armor_data")
+id = &"cone"
+name_key = "name.armor.cone"
+design_note = "全部字段用防具字段表缺省值（生命 300、体型 22x14、头盔、防护方向 all，见 2.7）。生命值 300 取自设计文档 8.3 的已确认举例。抗性/易伤/免疫数值未定（14.2 第 14 项），保持缺省空；分段外观阈值未定（14.2 第 13 项），segments 保持缺省空。"

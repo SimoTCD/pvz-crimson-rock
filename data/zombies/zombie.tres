@@ -1,0 +1,9 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/zombie_data.gd" id="1_zombie_data"]
+
+[resource]
+script = ExtResource("1_zombie_data")
+id = &"zombie"
+name_key = "name.zombie.zombie"
+design_note = "全部字段用僵尸字段表缺省值（本体生命 200、体型 18x34、移动 0.068 像素/厘秒、啃食 10/10 厘秒、生成点数消耗 1、生成权重 1、不带防具，见 2.6）。本体 200 取自设计文档 8.3 的已确认举例；移动与啃食的数值仍是占位值（14.2 第 7 项）。"

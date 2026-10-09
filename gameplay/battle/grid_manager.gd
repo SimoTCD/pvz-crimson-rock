@@ -27,6 +27,13 @@ const Grid = preload("res://core/grid.gd")
 ## 占用格子的调试显示颜色。用高亮青色，容易被看见（调试用，不是美术）。
 const COLOR_OCCUPIED := Color(0.35, 1.0, 1.0, 0.85)
 
+## 草坪**位置或尺寸**变了（换关卡、或运行期切换基准分辨率）。
+##
+## 为什么需要这个信号：贴在格子上的实体（植物等）自己的 `position` 不会自动跟着变。
+## 第 15 轮实测过：4 倍下正常、切到 3 倍后植物与草坪错位——根因就是**网格平移了、
+## 而植物还停在旧坐标**。所以凡是"按格位摆放"的实体，都要在收到本信号后重新对齐。
+signal layout_changed
+
 var grid = Grid.new()
 
 var _occupants: Dictionary = {}
@@ -35,10 +42,24 @@ var _show_debug: bool = false
 
 ## 由 Battle 在运行时调用。**行列数**（不是地格坐标）来自外部，因此支持不同地图尺寸。
 ## 注意参数顺序是"行 × 列"，与地格坐标 (x, y) 的书写顺序相反。
+##
+## 第 15 轮修正：**不再无条件清空占用表**。
+## 运行期切换基准分辨率时网格只是整体平移，若在这里清空，场上的植物就"从网格里消失"了
+## （实测：切换后同一格可以再种一株，且将来的僵尸啃食会找不到目标）。
+## 现在的规则是：**仍然合法的格位保留占用，越界（例如关卡变小）的格位被丢弃**。
+## 注意：丢弃越界占用时，那些实体并不会被自动删除——将来做"换关卡"（F 阶段）时
+## 需要一个明确的"清场"流程，这里只保证网格自身不会留下非法键。
 func configure(rows: int, cols: int, origin: Vector2) -> void:
 	grid.configure(rows, cols, origin)
-	_occupants.clear()
+	var stale: Array = []
+	for key in _occupants.keys():
+		var cell: Vector2i = key
+		if not grid.is_valid_cell(cell.x, cell.y):
+			stale.append(key)
+	for key in stale:
+		_occupants.erase(key)
 	queue_redraw()
+	layout_changed.emit()
 
 
 func set_debug_visible(enabled: bool) -> void:

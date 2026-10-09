@@ -139,6 +139,32 @@ func progress_ratio() -> float:
 
 
 # ---------------------------------------------------------------------------
+# 花费（种植 / 铲子 / 将来的其它消耗都走这里）
+# ---------------------------------------------------------------------------
+
+## 是否买得起。
+func can_afford(amount: int) -> bool:
+	return sun >= amount
+
+
+## 扣除阳光。余额不足时**不扣**并返回 false。
+func spend(amount: int) -> bool:
+	if amount <= 0:
+		return true
+	if not can_afford(amount):
+		return false
+	sun -= amount
+	return true
+
+
+## 增加阳光（返还、奖励等）。
+func gain(amount: int) -> void:
+	if amount <= 0:
+		return
+	sun += amount
+
+
+# ---------------------------------------------------------------------------
 # 上限公式（4.4）
 # ---------------------------------------------------------------------------
 

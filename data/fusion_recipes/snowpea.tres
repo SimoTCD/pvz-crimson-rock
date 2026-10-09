@@ -1,0 +1,13 @@
+[gd_resource type="Resource" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://core/data/fusion_recipe.gd" id="1_fusion_recipe"]
+[ext_resource type="Resource" path="res://data/plants/peashooter.tres" id="2_plant_a"]
+[ext_resource type="Resource" path="res://data/plants/iceberglettuce.tres" id="3_plant_b"]
+[ext_resource type="Resource" path="res://data/plants/snowpea.tres" id="4_result"]
+
+[resource]
+script = ExtResource("1_fusion_recipe")
+plant_a = ExtResource("2_plant_a")
+plant_b = ExtResource("3_plant_b")
+result = ExtResource("4_result")
+design_note = "首批验证用配方（12.1 已确认）：豌豆射手 + 冰冻生菜 = 寒冰射手。配方无序，两个方向等价（5.1）。文件名按约定取产物 ID。"

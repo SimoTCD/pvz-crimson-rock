@@ -34,6 +34,9 @@ extends CanvasLayer
 ## 例：世界 4 倍、gui_scale = 1 时，字号 8 -> 屏幕 32px。
 const FONT_SIZE_BODY := 8
 const FONT_SIZE_SMALL := 6
+## 临时调试读数的基准字号（第 11 轮：按要求比正文再小约 1/3，取整）。
+## 只影响 ui/debug_overlay.gd 的读数，不影响 HUD。
+const FONT_SIZE_DEBUG := 5
 
 const COLOR_TEXT := Color(1, 1, 1)
 const COLOR_TEXT_OUTLINE := Color(0, 0, 0)
@@ -94,12 +97,17 @@ func make_label(base_size: int = FONT_SIZE_BODY) -> Label:
 
 
 ## 缩放变化后刷新一个已存在的标签字号。
+##
+## 以标签自己记录的基准字号（`make_label()` 写入的 meta）为准，而不是参数默认值：
+## 否则用 `make_label(FONT_SIZE_DEBUG)` 建出来的读数会被刷回正文大小。
+## 参数只在标签没有记录基准字号时作为兜底。
 func refresh_label(label: Label, base_size: int = FONT_SIZE_BODY) -> void:
 	if label == null:
 		return
 	if not label.has_meta("base_font_size"):
 		label.set_meta("base_font_size", base_size)
-	label.add_theme_font_size_override("font_size", font_size(base_size))
+	var base: int = label.get_meta("base_font_size", base_size)
+	label.add_theme_font_size_override("font_size", font_size(base))
 
 
 func _refresh_all_labels() -> void:

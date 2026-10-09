@@ -1,0 +1,188 @@
+extends Node
+
+## 种植规则与冷却（路线图 B3 的**规则部分**，与卡槽 UI 无关）。
+##
+## ── 一条种植请求要过哪几关 ──────────────────────────────────
+##   1. 植物数据有效？（`cost > 0`；0 表示"未设置"，见字段表 2.5）
+##   2. 目标格在草坪内？
+##   3. 目标格是空的？（**融合**将来会在这里分支，见 5.1；本期只处理空地）
+##   4. 该植物不在冷却中？
+##   5. 阳光够？
+##   全部通过才扣阳光、进冷却、占格、生成植物实体。
+##
+## ── 失败原因的返回形式 ──────────────────────────────────────
+##   `plantability()` 返回的是**国际化键**（11.1），不是给玩家看的文字；
+##   由调用方（临时调试选卡器 / 将来的卡槽 UI）用 `tr()` 翻出来显示。
+##
+## ── 冷却 ────────────────────────────────────────────────────
+##   按**植物 id** 记录剩余厘秒（1 物理步 = 1 厘秒），因此同一株植物种下后
+##   其他格子也种不了它，与设计一致。冷却初始为 0（关卡开始时卡都是好的）。
+##
+## 明确**不做**的：不管 UI、不管阳光怎么来、不管融合判定（C 阶段接入）。
+##
+## 实现约定：不使用 class_name，一律通过 preload 引用。
+
+const Plant = preload("res://gameplay/entities/plant.gd")
+
+## 种植成功（参数：植物节点、它用的数据）
+signal planted(plant, data)
+
+## 失败原因（国际化键，见 docs/GAME_DESIGN_DETAILED.md 11.1）
+const KEY_INVALID_PLANT := "ui.planting.invalid_plant"
+const KEY_INVALID_CELL := "ui.planting.invalid_cell"
+const KEY_CELL_OCCUPIED := "ui.planting.cell_occupied"
+const KEY_COOLING := "ui.planting.cooling"
+const KEY_NOT_ENOUGH_SUN := "ui.planting.not_enough_sun"
+
+var _grid_manager = null
+var _plant_layer = null
+var _sun_energy = null
+
+## 场上所有活着的植物（死亡时移除）。
+## 用它来响应"草坪位置变了"——第 15 轮实测的错位 bug：网格平移后植物还停在旧坐标。
+var _plants: Array[Node] = []
+
+## 植物 id -> 剩余冷却（厘秒）
+var _cooldowns: Dictionary = {}
+
+
+func setup(grid_manager, plant_layer, sun_energy) -> void:
+	_grid_manager = grid_manager
+	_plant_layer = plant_layer
+	_sun_energy = sun_energy
+	# 草坪位置/尺寸变化时（换关卡、运行期切换基准分辨率）让植物重新贴回格位
+	if not _grid_manager.layout_changed.is_connected(_on_layout_changed):
+		_grid_manager.layout_changed.connect(_on_layout_changed)
+
+
+# ---------------------------------------------------------------------------
+# 布局变化
+# ---------------------------------------------------------------------------
+
+## 网格平移/缩放后，把所有植物重新摆到它们各自格子的中心。
+##
+## 为什么必须做：植物的 `position` 是"种下那一刻"按格子中心算出来的世界坐标，
+## 之后网格再变（切换基准分辨率会改变庭院锚点 → 草坪整体平移）它不会自己更新。
+func _on_layout_changed() -> void:
+	snap_plants_to_cells()
+
+
+func snap_plants_to_cells() -> void:
+	for plant in _plants:
+		if is_instance_valid(plant):
+			plant.position = _grid_manager.grid.cell_center(plant.cell.x, plant.cell.y)
+
+
+# ---------------------------------------------------------------------------
+# 冷却
+# ---------------------------------------------------------------------------
+
+## 由 Battle 每个物理步调用一次，cs = 1（1 物理步 = 1 厘秒）。
+func tick(cs: int = 1) -> void:
+	if cs <= 0 or _cooldowns.is_empty():
+		return
+	for key in _cooldowns.keys():
+		var remaining: int = _cooldowns[key] - cs
+		if remaining <= 0:
+			_cooldowns.erase(key)   # 冷却结束：从字典里去掉，等于 0
+		else:
+			_cooldowns[key] = remaining
+
+
+func cooldown_remaining_cs(data: Resource) -> int:
+	if data == null:
+		return 0
+	return int(_cooldowns.get(data.id, 0))
+
+
+## 冷却进度（0 = 已就绪，1 = 刚开始冷却），供卡槽画遮罩用（B2）。
+func cooldown_ratio(data: Resource) -> float:
+	if data == null or data.cooldown_cs <= 0:
+		return 0.0
+	return clampf(float(cooldown_remaining_cs(data)) / float(data.cooldown_cs), 0.0, 1.0)
+
+
+func is_off_cooldown(data: Resource) -> bool:
+	return cooldown_remaining_cs(data) <= 0
+
+
+# ---------------------------------------------------------------------------
+# 种植
+# ---------------------------------------------------------------------------
+
+## 能不能种？返回 "" 表示可以，否则返回失败原因的国际化键。
+func plantability(data: Resource, cell: Vector2i) -> String:
+	if data == null or data.cost <= 0:
+		return KEY_INVALID_PLANT
+	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
+		return KEY_INVALID_CELL
+	if _grid_manager.is_occupied(cell.x, cell.y):
+		return KEY_CELL_OCCUPIED
+	return card_block_reason(data)
+
+
+## **只看卡牌本身**（不看格子）的可用性：返回 "" = 可用，否则是失败原因键。
+## 卡槽 UI 用它决定"是否盖一层不可种植遮罩"。
+func card_block_reason(data: Resource) -> String:
+	if data == null or data.cost <= 0:
+		return KEY_INVALID_PLANT
+	if not is_off_cooldown(data):
+		return KEY_COOLING
+	if not _sun_energy.can_afford(data.cost):
+		return KEY_NOT_ENOUGH_SUN
+	return ""
+
+
+func card_ready(data: Resource) -> bool:
+	return card_block_reason(data) == ""
+
+
+## 尝试种植。成功返回植物节点，失败返回 null（**不改动任何状态**）。
+func plant(data: Resource, cell: Vector2i) -> Node:
+	if plantability(data, cell) != "":
+		return null
+
+	var plant_instance := Plant.new()
+	plant_instance.name = "Plant_%s_%d_%d" % [str(data.id), cell.x, cell.y]
+	plant_instance.position = _grid_manager.grid.cell_center(cell.x, cell.y)
+	# 与工程既有约定一致：setup() 必须在 add_child() 之前（add_child 会立即触发 _ready）
+	plant_instance.setup(data, cell)
+	plant_instance.died.connect(_on_plant_died)
+	_plant_layer.add_child(plant_instance)
+	_plants.append(plant_instance)
+
+	_grid_manager.occupy(cell.x, cell.y, plant_instance)
+	_sun_energy.spend(data.cost)
+	_start_cooldown(data)
+	planted.emit(plant_instance, data)
+	return plant_instance
+
+
+func _start_cooldown(data: Resource) -> void:
+	if data.cooldown_cs > 0:
+		_cooldowns[data.id] = data.cooldown_cs
+
+
+## 植物死亡：把格位放回去（9 节 / B1 的约定：释放格位由管理器负责）。
+func _on_plant_died(plant_node) -> void:
+	if _grid_manager.get_occupant(plant_node.cell.x, plant_node.cell.y) == plant_node:
+		_grid_manager.free_cell(plant_node.cell.x, plant_node.cell.y)
+	_plants.erase(plant_node)
+
+
+## 场上活着的植物数量（调试 / 自测用）
+func plant_count() -> int:
+	return _plants.size()
+
+
+## 场上活着的植物列表（只读用途；不要改它）
+func plants() -> Array[Node]:
+	return _plants
+
+
+## 调试显示用
+func describe() -> String:
+	var parts := PackedStringArray()
+	for key in _cooldowns.keys():
+		parts.append("%s:%d" % [str(key), int(_cooldowns[key])])
+	return "cooldowns{%s}" % ",".join(parts)

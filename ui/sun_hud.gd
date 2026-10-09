@@ -10,9 +10,11 @@ extends Control
 ##   用 F2 开关。**正式版本必须把这一块与调试按键一起删掉。**
 ##
 ## ── 位置（临时）────────────────────────────────────────────
-##   屏幕**左下角**。14.1 第 1 项"各区域精确像素坐标（含 HUD）"尚未确定，
-##   因此先放在不遮挡左上角调试读数的位置；HUD 坐标定下来之后再搬。
-##   本控件挂在 ui/screen_ui_layer.gd 上，因此坐标 = 虚拟画布坐标。
+##   屏幕**左上角**（第 11 轮调整：调试读数已挪到右下角，左上角留给阳光与卡槽）。
+##   14.1 第 1 项"各区域精确像素坐标（含 HUD）"尚未确定，因此仍是临时位置；
+##   但**方位**已按设计确定：阳光在左上角，竖排卡槽在阳光**下方**、
+##   横排卡槽在阳光**右方**（见 11.4）。
+##   本控件挂在 ui/screen_ui_layer.gd 上，因此坐标 = 虚拟画布坐标，且悬浮于世界之上。
 ##
 ## ── 调试按键（本任务临时）──────────────────────────────────
 ##   F2   显示 / 隐藏阳光内部数值
@@ -23,9 +25,9 @@ extends Control
 
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 
-## 临时字面串：国际化骨架（11.1）与翻译键命名规范（14.4 第 31 项）都还没定，
-## 因此先集中放在常量里；等 i18n 骨架落地后改成 tr(key)。
-const TEXT_SUN := "阳光 %d"
+## 阳光数的显示文本的**国际化键**（11.1：代码里不得出现自然语言字面串）。
+## 译文形如 "阳光 %d"，因此用 `%` 填入数量。
+const KEY_SUN := "ui.hud.sun"
 
 ## 进度条外观（4.1：空槽灰色、实槽黄色、有边框）
 const COLOR_SLOT_EMPTY := Color(0.30, 0.30, 0.34)
@@ -75,7 +77,7 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if sun_energy == null or _count_label == null:
 		return
-	var count_text := TEXT_SUN % sun_energy.sun
+	var count_text := tr(KEY_SUN) % sun_energy.sun
 	if _count_label.text != count_text:
 		_count_label.text = count_text
 	if show_numbers:
@@ -104,10 +106,13 @@ func _layout() -> void:
 		total_w = maxf(total_w, _numbers_label.get_minimum_size().x)
 	size = Vector2(roundf(total_w), roundf(total_h))
 
-	# 可见虚拟范围会随窗口比例变化（expand），所以每次都按它取左下角，
-	# 不能写死坐标。绘制位置取整，保证像素完美（见 scenes/main.gd 的说明）。
+	# 位置：屏幕**左上角**。可见虚拟范围会随窗口比例与基准分辨率变化
+	#（甚至可能出现负的原点），所以取"可见矩形的左上角 + 边距"，不写死坐标。
+	# 绘制位置取整，保证像素完美（见 scenes/main.gd 的说明）。
 	var visible_rect := get_viewport().get_visible_rect()
-	position = Vector2(MARGIN, roundf(visible_rect.end.y - total_h - MARGIN))
+	position = Vector2(
+		roundf(visible_rect.position.x + MARGIN),
+		roundf(visible_rect.position.y + MARGIN))
 
 
 func _draw() -> void:

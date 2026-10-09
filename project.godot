@@ -18,17 +18,25 @@ config/icon="res://icon.svg"
 
 [display]
 
-window/size/viewport_width=448
-window/size/viewport_height=242
+window/size/viewport_width=480
+window/size/viewport_height=270
 window/size/mode=3
 window/stretch/mode="viewport"
 window/stretch/aspect="expand"
 window/stretch/scale_mode="integer"
 
+[gui]
+
+; 全局默认字体 = 可随语言变化的字体家族链（见 core/fonts.gd 与设计文档 11.6）。
+; 运行期还会由 scenes/main.gd 按当前语言重建一次（本文件只保证启动瞬间就是对的）。
+theme/custom_font="res://theme/default_font.tres"
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://translations/strings.zh_CN.translation")
+
 [physics]
 
-; 1 物理步 = 1 厘秒（cs）：阳光等按物理步推进的系统可直接用整数累加。
-; 已确认决定，见 docs/GAME_DESIGN_DETAILED.md 4.8。
 common/physics_ticks_per_second=100
 3d/physics_engine="Jolt Physics"
 

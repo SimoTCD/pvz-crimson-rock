@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+
+[resource]
+script = ExtResource("1_plant_data")
+id = &"iceberglettuce"
+name_key = "name.plant.iceberglettuce"
+design_note = "占位数值（未确认，见 14.2 第 7 项）。范围效果的触发方式与冻结/寒冷状态未定（14.2 第 11 项），因此伤害类型与伤害值暂时留空。其余字段用字段表缺省值（生命 300 / 冷却 750 等，见 2.5）。"
+cost = 1
+cooldown_cs = 3000
+attack_form = 3

@@ -1,0 +1,10 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+
+[resource]
+script = ExtResource("1_plant_data")
+id = &"sunflower"
+name_key = "name.plant.sunflower"
+design_note = "占位数值（未确认，见 14.2 第 7 项）。阳光产出机制与数值尚未定义（路线图 D5），因此 sun_produce_amount / sun_produce_interval_cs 保持缺省 0 = 不产阳光。没有攻击，attack_form 保持缺省 none。"
+cost = 2

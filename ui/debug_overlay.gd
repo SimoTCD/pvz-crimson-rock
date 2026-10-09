@@ -16,6 +16,10 @@ extends CanvasLayer
 ##   1 / 2 / 3   切换放大倍数：3 倍 / 4 倍 / 5 倍
 
 const GameConstants = preload("res://core/game_constants.gd")
+const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+
+## 读数与屏幕边缘的间距（虚拟像素）
+const MARGIN := 4.0
 
 var mode: int = GameConstants.DEBUG_MODE_FULL
 
@@ -27,6 +31,8 @@ var _screen_ui = null
 var _label: Label = null
 var _zoom: float = 1.0
 var _zoom_note: String = ""
+## 分辨率预设切换的记录（读数里显示上一次切换）
+var _preset_note_text: String = ""
 var _click_total: int = 0
 var _click_note: String = "none"
 
@@ -38,11 +44,26 @@ func setup(grid, screen_ui_layer) -> void:
 
 func _ready() -> void:
 	layer = 90
-	_label = _screen_ui.make_label()
+	# 第 11 轮：读数用更小的字号，并贴到屏幕**右下角**（左上角留给阳光与卡槽）。
+	_label = _screen_ui.make_label(ScreenUiLayer.FONT_SIZE_DEBUG)
 	_label.name = "Readout"
-	_label.position = Vector2(3, 2)
 	_screen_ui.add_child(_label)
 	_apply_mode()
+	_layout()
+
+
+## 把读数贴到屏幕右下角。
+##
+## 可见虚拟范围会随窗口比例变化（expand），因此每帧按当前可见矩形定位，
+## 而不是写死坐标。文字是左对齐的，所以按**最小尺寸**把整块的右边、下边贴住边缘。
+func _layout() -> void:
+	if _label == null:
+		return
+	var visible_rect := get_viewport().get_visible_rect()
+	var label_size := _label.get_minimum_size()
+	_label.position = Vector2(
+		roundf(visible_rect.end.x - label_size.x - MARGIN),
+		roundf(visible_rect.end.y - label_size.y - MARGIN))
 
 
 ## 由 Battle 在缩放变化时调用。
@@ -53,7 +74,7 @@ func set_zoom(value: float) -> void:
 
 func _refresh_font() -> void:
 	if _label != null and _screen_ui != null:
-		_screen_ui.refresh_label(_label)
+		_screen_ui.refresh_label(_label, ScreenUiLayer.FONT_SIZE_DEBUG)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -77,6 +98,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_3, KEY_KP_3:
 			_set_zoom_target(5)
 			get_viewport().set_input_as_handled()
+		KEY_F5:
+			# 第 14 轮：在基准分辨率预设之间循环（480x270 <-> 448x242），
+			# 便于实机对比哪种画布更合适。切换会同时重算庭院布局与 UI 缩放。
+			_cycle_resolution_preset()
+			get_viewport().set_input_as_handled()
 
 
 func _process(_delta: float) -> void:
@@ -84,13 +110,11 @@ func _process(_delta: float) -> void:
 		return
 	if _label != null:
 		_label.text = _build_text()
+		_layout()
 
 
 func _base_canvas() -> Vector2i:
-	return Vector2i(
-		int(ProjectSettings.get_setting("display/window/size/viewport_width")),
-		int(ProjectSettings.get_setting("display/window/size/viewport_height")),
-	)
+	return GameConstants.canvas_size()
 
 
 func _build_text() -> String:
@@ -117,16 +141,17 @@ func _build_text() -> String:
 	var integral := _is_int(scale.x) and _is_int(scale.y)
 
 	var lines: Array[String] = []
-	lines.append("PvZCR debug r5  ESC=quit  F1=%s  [1]3x [2]4x [3]5x  sun F2/Z/X" % _mode_name())
-	lines.append("base %dx%d   zoom %.2f (integer=%s)" % [
-		base.x, base.y, scale.x, "YES" if integral else "NO"])
-	lines.append("visible %.0fx%.0f  occupied %.0fx%.0f @%d,%d" % [
+	lines.append("PvZCR debug r6  ESC=quit  F1=%s  [1]3x [2]4x [3]5x  F5=resolution  sun F2/Z/X  F3=samples" % _mode_name())
+	lines.append("base %dx%d   zoom %.2f (integer=%s)   presets=%s" % [
+		base.x, base.y, scale.x, "YES" if integral else "NO", _preset_note()])
+	lines.append("visible %.0fx%.0f  occupied %.0fx%.0f @%d,%d  tolerance %dpx" % [
 		canvas.x, canvas.y, occupied.x, occupied.y,
-		int(canvas_origin.x), int(canvas_origin.y)])
+		int(canvas_origin.x), int(canvas_origin.y), GameConstants.ZOOM_FIT_TOLERANCE_PX])
 	lines.append("window %dx%d  black bars L%d R%d T%d B%d (%.1f%%)" % [
 		window.x, window.y, left_bar, right_bar, top_bar, bottom_bar, bar_ratio * 100.0])
+	var yard_center := GameConstants.current_yard_center()
 	lines.append("camera (%.0f,%.0f)  yard center (%.0f,%.0f)" % [
-		camera_pos.x, camera_pos.y, GameConstants.YARD_CENTER.x, GameConstants.YARD_CENTER.y])
+		camera_pos.x, camera_pos.y, yard_center.x, yard_center.y])
 	lines.append("grid %d 列 x %d 行 @32px origin=(%.0f,%.0f)" % [
 		_grid.cols, _grid.rows, _grid.origin.x, _grid.origin.y])
 	lines.append("地格坐标(x,y)：左上=(0,0)  右=+x  下=+y")
@@ -186,17 +211,22 @@ func _apply_mode() -> void:
 ## 因此这里按当前窗口反推需要的基准高度，并取一个能达到目标倍数的较大值
 ## （基准越大，画面里的可见范围越大）。达不到目标倍数时不报错，
 ## 而是取能达到的最大倍数并在读数里提示。
+##
+## 第 14 轮：判定"放得下"时允许每边最多溢出 ZOOM_FIT_TOLERANCE_PX 物理像素
+## （Project Owner 要求：只溢出一点点就仍然允许这个倍数）。
 func _set_zoom_target(target_zoom: int) -> void:
 	var window := DisplayServer.window_get_size()
+	var tolerance := GameConstants.ZOOM_FIT_TOLERANCE_PX
 
-	# 目标倍数下允许的最大基准高度（留 2 像素余量，避免卡在边界时掉档）
-	var new_height := int(window.y / target_zoom) - 2
+	# 目标倍数下允许的最大基准高度：先把窗口按容差放大，再留 2 像素余量
+	# （余量是为了避免正好卡在边界上导致引擎掉一档）。
+	var new_height := int((window.y + 2 * tolerance) / target_zoom) - 2
 	# 但必须容得下最大庭院（6 行草坪 + 顶部预留），否则草坪会被挤出画面。
-	# 若目标倍数放不下，就退到能满足庭院的最大倍数。
+	# 庭院同样享有容差：只要溢出不超过容差就仍然算放得下。
 	var yard_min_height := 6 * 32 + 32
 	if new_height < yard_min_height:
-		target_zoom = maxi(1, int(window.y / yard_min_height))
-		new_height = int(window.y / target_zoom) - 2
+		target_zoom = maxi(1, int((window.y + 2 * tolerance) / yard_min_height))
+		new_height = int((window.y + 2 * tolerance) / target_zoom) - 2
 	if new_height < yard_min_height:
 		new_height = yard_min_height
 
@@ -206,9 +236,38 @@ func _set_zoom_target(target_zoom: int) -> void:
 	if new_width % 2 == 1:
 		new_width += 1
 
-	_zoom_note = "target %dx -> base %dx%d (window %dx%d)" % [
-		target_zoom, new_width, new_height, window.x, window.y]
+	_zoom_note = "target %dx -> base %dx%d (window %dx%d, tolerance %dpx)" % [
+		target_zoom, new_width, new_height, window.x, window.y, tolerance]
 	_set_canvas(Vector2i(new_width, new_height))
+
+
+## 第 14 轮：在 `GameConstants.RESOLUTION_PRESETS` 之间循环切换基准分辨率。
+##
+## 用途：业主想实机对比 480x270 与 448x242 哪种更合适。
+## 切换后 Battle 会收到 viewport 的 size_changed 并重算庭院布局与 UI 缩放
+## （因为 lawn_origin_for_current_canvas() 与 yard_center 都读运行时的画布尺寸）。
+func _cycle_resolution_preset() -> void:
+	var presets := GameConstants.RESOLUTION_PRESETS
+	if presets.is_empty():
+		return
+	var current := _base_canvas()
+	var index := 0
+	for i in presets.size():
+		if presets[i] == current:
+			index = i
+			break
+	var next := presets[(index + 1) % presets.size()]
+	_preset_note_text = "%dx%d -> %dx%d" % [current.x, current.y, next.x, next.y]
+	_zoom_note = "resolution preset %s" % _preset_note_text
+	_set_canvas(next)
+
+
+func _preset_note() -> String:
+	var presets := GameConstants.RESOLUTION_PRESETS
+	var parts := PackedStringArray()
+	for size in presets:
+		parts.append("%dx%d" % [size.x, size.y])
+	return "%s%s" % [",".join(parts), "  " + _preset_note_text if _preset_note_text != "" else ""]
 
 
 func _set_canvas(size: Vector2i) -> void:

@@ -20,6 +20,9 @@ extends Resource
 ##   const EntityData = preload("res://core/data/entity_data.gd")
 ## 引用；子类用 `extends "res://core/data/entity_data.gd"`。
 
+## `is_immune()` 要用同一个归一化，见那里的说明
+const DamageTypes = preload("res://core/damage_types.gd")
+
 # ---------------------------------------------------------------------------
 # 身份
 # ---------------------------------------------------------------------------
@@ -61,4 +64,8 @@ func vulnerability_for(damage_type: StringName) -> int:
 
 
 func is_immune(damage_type: StringName) -> bool:
-	return immunities.has(damage_type)
+	# ⚠ 与 `core/damage.gd` 用**同一个归一化**（第 20 轮）：
+	#   否则"数据里写 typeless、调用方传空 StringName"这种不一致会让
+	#   免疫**看起来没生效**（`immunities.has()` 是精确匹配）。
+	#   归一化对已登记的类型是恒等操作，因此不会改变既有行为。
+	return immunities.has(DamageTypes.normalize(damage_type))

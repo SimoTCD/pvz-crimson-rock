@@ -5,6 +5,7 @@ name.bullet.pea,豌豆
 name.condition.chilled,寒冷
 name.condition.frozen,冻结
 name.condition.invulnerable,无敌,Invulnerable
+ui.combat.immune,免疫,Immunized
 name.damage_type.bludgeoning,钝击
 name.damage_type.cold,冰霜
 name.damage_type.corrosion,腐蚀
@@ -34,6 +35,9 @@ ui.attack_form.lob,投掷
 ui.attack_form.melee,近战
 ui.attack_form.none,无
 ui.attack_form.straight,平射
+ui.bullet.on_hit.vanish,消失,Vanish
+ui.bullet.on_hit.pierce,穿透,Pierce
+ui.bullet.on_hit.explode,爆炸,Explode
 ui.hud.sun,阳光 %d
 ui.planting.cell_occupied,该格已被占用
 ui.planting.cooling,冷却中

@@ -28,6 +28,8 @@ extends Node2D
 
 const Fonts = preload("res://core/fonts.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
+## 一次命中要显示什么（伤害数字 / 免疫提示），见第 20 轮
+const HitReport = preload("res://core/hit_report.gd")
 
 ## 一个伤害数字从出现到完全消失的总时长（厘秒）。
 ## 业主要求：先保持 1 秒，然后在下一秒内匀速渐变到完全透明。
@@ -76,29 +78,43 @@ func set_zoom(value: float) -> void:
 # 伤害数字
 # ---------------------------------------------------------------------------
 
-## 报告一次"某个生物受到了多少伤害"。由生物的 `take_damage()` 调用。
+## 报告一次**命中**，弹出一个提示（伤害数字或"免疫"）。
 ##
-## 报告一次伤害，弹出一个伤害数字。
-##
-## `world_pos` 是数字出现的位置（一般取生物身上略偏上的位置）。
+## `world_pos` 是提示出现的位置（一般取生物身上略偏上的位置）。
 ## 颜色由**伤害类型**决定（业主：颜色由伤害类型来控制，使用该类型的亮色）。
 ##
-## ── 文本形态（第 18 轮）────────────────────────────────────
-##   业主：*"伤害数字前面应当加一个负号（即使伤害是 0 也加，
-##   虽然原则上不应当造成任何 0 伤害）。"*
-##   因此文本是 `-20` 而不是 `20`，并且 `amount == 0` **也会**弹出来。
-##   ⚠ 注意"伤害是 0"与"这次攻击什么也没发生"是两回事：
-##   被无敌挡下（`invulnerable`）时实体压根不会上报（见 `Plant.take_damage()`），
-##   所以不会出现满屏的 `-0`；只有"真的结算出了 0"才会显示。
-func report_damage(world_pos: Vector2, amount: int, damage_type: StringName) -> void:
+## ── 文本形态 ────────────────────────────────────────────────
+##   **伤害**（第 18 轮）：业主 *"伤害数字前面应当加一个负号（即使伤害是 0 也加）"*
+##     -> 文本是 `-20`，`amount == 0` 也会弹出来。
+##     ⚠ "伤害是 0"与"这次攻击什么也没发生"是两回事：被**无敌**挡下时实体压根不上报
+##     （见 `Plant.take_damage()`），所以不会出现满屏的 `-0`。
+##
+##   **免疫**（第 20 轮）：业主 *"如果伤害显示功能开启，那么头上也应该跳出一个类似于
+##     伤害数字的东西，只不过不是伤害数字而是「免疫」/「Immunized」（由语言来控制，
+##     不要硬编码）（前面不加 `-` 符号）。"*
+##     -> 文本走国际化键 `HitReport.IMMUNE_TEXT_KEY`，**不带负号**；
+##        颜色仍然是该伤害类型的亮色，描边仍然是黑色外描边（与伤害数字同一套绘制）。
+##
+## ── 为什么参数是"报告字典"而不是"伤害数值" ───────────────────
+##   伤害数字与"免疫"提示都要走这一条路（位置、上飘、淡出、描边全部共用），
+##   只有"文本怎么来"不同。见 `core/hit_report.gd`。
+func report_hit(world_pos: Vector2, report: Dictionary) -> void:
 	if not show_damage_numbers:
 		# 即使不显示也要保持列表整洁：不记录，直接返回
 		return
 	if _popups.size() >= MAX_POPUPS:
 		_popups.pop_front()
+	var damage_type: StringName = report.get("damage_type", &"")
+	var amount := int(report.get("amount", 0))
+	var text := ""
+	if HitReport.is_immune(report):
+		# 免疫：文案由语言决定，**不要硬编码**
+		text = tr(HitReport.IMMUNE_TEXT_KEY)
+	else:
+		text = "-%d" % amount
 	var rng := _spread_for(_popups.size())
 	_popups.append({
-		"text": "-%d" % amount,
+		"text": text,
 		"color": DamageTypes.bright_color(damage_type),
 		"pos": world_pos + Vector2(rng, 0.0),
 		## 用**浮点**年龄：1 物理步 = 1 厘秒，用整数累加虽然也能走，
@@ -106,6 +122,14 @@ func report_damage(world_pos: Vector2, amount: int, damage_type: StringName) -> 
 		## （业主第 18 轮："伤害数字的跳出显得有些卡顿，不够平滑"）。
 		"age_cs": 0.0,
 	})
+
+
+## 兼容第 17~19 轮的调用形式（直接给"伤害值 + 类型"）。
+##
+## 保留它是为了让自测与将来的调试入口不必都知道报告结构；
+## 游戏内的调用一律走 `report_hit()`（生物发的是报告字典）。
+func report_damage(world_pos: Vector2, amount: int, damage_type: StringName) -> void:
+	report_hit(world_pos, HitReport.damage(amount, damage_type))
 
 
 ## 让同一时刻的多个数字不会完全重叠：按序号给一个固定的小偏移。
@@ -133,6 +157,20 @@ func tick(cs: int) -> void:
 
 func popup_count() -> int:
 	return _popups.size()
+
+
+## 第 `index` 个提示的文本（调试与自测用，内容由 `report_hit()` 决定）
+func popup_text(index: int) -> String:
+	if index < 0 or index >= _popups.size():
+		return ""
+	return str(_popups[index].get("text", ""))
+
+
+## 第 `index` 个提示的颜色（调试与自测用）
+func popup_color(index: int) -> Color:
+	if index < 0 or index >= _popups.size():
+		return Color(0, 0, 0, 0)
+	return _popups[index].get("color", OUTLINE_COLOR)
 
 
 func clear_popups() -> void:

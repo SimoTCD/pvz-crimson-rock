@@ -9,11 +9,20 @@ extends Node2D
 
 const BATTLE_SCENE = preload("res://gameplay/battle/battle.tscn")
 const Fonts = preload("res://core/fonts.gd")
+## 数据自检入口（第 21 轮）：`-- --verify` 时只检查数据然后退出，不进战斗
+const VerifyData = preload("res://tools/verify_data.gd")
 
 var battle: Node2D = null
 
 
 func _ready() -> void:
+	# ⚠ 自检必须放在最前面：它要能在一个"数据坏了"的工程里跑起来
+	#   —— 所以不能先 instantiate 战斗场景（那会因数据问题直接崩或刷一屏错误）。
+	#   检查完立刻退出，不显示任何东西。
+	if VerifyData.is_requested():
+		var problems := VerifyData.run()
+		get_tree().quit(1 if problems > 0 else 0)
+		return
 	_setup_locale()
 	_setup_fonts()
 	_setup_display()

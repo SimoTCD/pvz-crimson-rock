@@ -57,6 +57,15 @@ var text := ""
 var font_size := 6
 var show_text := true
 
+## **受击闪烁的当前不透明度**（0 = 不闪，第 20 轮新增）。
+##
+## 由实体每帧写入（规则在 `ui/hit_flash.gd`：淡入 -> 保持 1 厘秒 -> 淡出）。
+## 本组件只把它当作"盖一层白的不透明度"，不认识计时 —— 见 `_draw_flash_overlay()`。
+var flash_amount: float = 0.0
+
+## 遮罩颜色：**白色**（业主："加上一个白色遮罩"）
+const FLASH_COLOR := Color(1, 1, 1)
+
 ## **名字下面那一行小字**的内容来源（第 17 轮新增）。
 ##
 ## 业主需要土豆地雷在名字下面显示"还需要多久准备好"：`(7.5)` 这样。
@@ -173,11 +182,28 @@ func _draw() -> void:
 	if inner.size.x <= 0.0 or inner.size.y <= 0.0:
 		return
 	draw_rect(inner, fill_color, true)
-	# 3) 居中画名字（带描边、必要时换行），名字下面可能还有一行小字
+	# 3) **受击闪烁**：一层白色遮罩盖在填充之上（第 20 轮）。
+	#    画在文字**之前**，这样名字仍然可读（遮罩只压在色块上）。
+	_draw_flash_overlay(inner)
+	# 4) 居中画名字（带描边、必要时换行），名字下面可能还有一行小字
 	if show_text and text != "":
 		_draw_centered_text(inner)
-	# 4) 名字下面那一行（第 17 轮：土豆地雷的"还需要多久准备好"）
+	# 5) 名字下面那一行（第 17 轮：土豆地雷的"还需要多久准备好"）
 	_draw_sub_text(inner)
+
+
+## 受击闪烁的白色遮罩（第 20 轮）。
+##
+## `flash_amount` 由实体每帧写入（0 = 不闪，计时规则见 `ui/hit_flash.gd`）。
+## 这里只负责"按这个不透明度盖一层白"，**不认识计时** ——
+## 于是将来真实美术接入（G1）时，把这一层换成对 `modulate` / 着色器的设置即可，
+## 闪烁的**规则**一行都不用改。
+func _draw_flash_overlay(area: Rect2) -> void:
+	if flash_amount <= 0.0:
+		return
+	var tint := FLASH_COLOR
+	tint.a = clampf(flash_amount, 0.0, 1.0)
+	draw_rect(area, tint, true)
 
 
 ## **当前生效的竖直偏移**（绘制时现算，见 `name_offset_y` 的说明）。

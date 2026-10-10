@@ -286,11 +286,13 @@ func _on_zombie_spawned(zombie, _data) -> void:
 		zombie.damaged.connect(_on_creature_damaged)
 
 
-## 任何一个生物受到伤害 -> 报告给伤害数字层。
-func _on_creature_damaged(_creature, amount: int, damage_type: StringName,
-		world_pos: Vector2) -> void:
+## 任何一个生物受到一次命中 -> 报告给"命中提示"层（伤害数字 / 免疫提示）。
+##
+## ⚠ 第 20 轮起信号带的是**报告字典**（`core/hit_report.gd`），不是"伤害数值"：
+## 因为"免疫"也要跳一个东西，而它不是数字。见 `BattleUi.report_hit()`。
+func _on_creature_damaged(_creature, report: Dictionary, world_pos: Vector2) -> void:
 	if battle_ui != null:
-		battle_ui.report_damage(world_pos, amount, damage_type)
+		battle_ui.report_hit(world_pos, report)
 
 
 func _apply_layout() -> void:

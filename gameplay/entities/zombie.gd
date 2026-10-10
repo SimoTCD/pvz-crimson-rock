@@ -50,6 +50,10 @@ const HealthLabels = preload("res://ui/creature_health_labels.gd")
 ## 生命值文字的绘制节点（见文件末尾的说明：它单独一个节点，因为真实美术
 ## 接入后占位图形会被替换掉，而生命值文字要保留）
 const HealthLabelNode = preload("res://ui/creature_health_label_node.gd")
+## 一次命中要显示什么（伤害数字 / 免疫提示），见第 20 轮
+const HitReport = preload("res://core/hit_report.gd")
+## 受击闪烁的计时规则（第 20 轮）
+const HitFlash = preload("res://ui/hit_flash.gd")
 
 ## 死亡（参数是自己）。管理器收到后从列表里移除。
 signal died(zombie)
@@ -69,7 +73,7 @@ signal armor_destroyed(zombie, armor_instance)
 ## 受到伤害（参数：僵尸、结算后的伤害、伤害类型、世界坐标）。
 ## 第 17 轮的伤害数字显示用它——**用信号而不是直接调用 UI**，
 ## 这样"僵尸"不必知道"伤害数字存在"（UI 可以由任何人接上，也可以没人接）。
-signal damaged(zombie, amount: int, damage_type: StringName, world_pos: Vector2)
+signal damaged(zombie, report: Dictionary, world_pos: Vector2)
 
 
 ## **防具实例**（第 17 轮）——一件防具在某个僵尸身上的运行时状态。
@@ -126,6 +130,8 @@ var _target = null
 ## 距离下次啃食还有多少厘秒（**按攻击间隔累计**，见 `_eat()`）
 var _eat_timer_cs: int = 0
 var _visual = null
+## 受击闪烁已经过去多少厘秒；**-1 表示当前没有在闪**（第 20 轮）
+var _flash_age_cs: int = -1
 ## 上一次记录的状态组合（只在变化时刷新占位图形的颜色）
 var _last_status_signature: String = ""
 
@@ -229,22 +235,35 @@ func alive_armors() -> Array:
 ##
 ## ── 三点必须写清的语义 ──────────────────────────────────────
 ##   - 返回值**可能大于剩余生命值**（超杀）。要判断死没死请用 `is_alive()`。
-##   - 返回值是"**这次扣掉了多少点**"（防具吸收 + 本体承受），
-##     也就是伤害数字要显示的那个值。
-##     ⚠ 第 17 轮及以前这里返回的是"**本体**掉了多少血"，于是"1800 点砸在
-##     路障头盔上"会显示 0 —— 玩家看到的是"打中了但完全没伤害"。
-##     第 18 轮改成总扣除量：它才是"这次攻击起了多大作用"。
-##   - 无论伤害是多少、打在哪，**只要没被无敌丢掉**，就会通知状态系统
-##     （`on_damage_taken`）。业主的规则是"受到火焰伤害时解除寒冷/冻结"，
-##     而"被打在防具身上"同样是"这个生物受到了火焰伤害"。
+## ── 两点必须写清的语义 ──────────────────────────────────────
+##   1. **返回值 = 这一击造成的伤害**（= `Damage.resolve()` 的结果，已过抗性与易伤），
+##      **不是**"扣掉的生命值"。第 20 轮业主明确要求屏幕按前者显示：
+##      *"不管该伤害是否溢出、是打在了本体上还是防具上、是否摧毁了防具。例如一个
+##      路障僵尸被一个土豆地雷击杀时，显示的伤害应该是「-1800」而不是「-500」。"*
+##      ⚠ 第 18~19 轮返回的是"承伤前后总耐久之差"（超杀会夹紧成 500）——
+##      那个数**仍然有用**（它是真实扣掉的耐久），但**不再用于显示**。
+##   2. **免疫该伤害类型**时返回 0，并报一个"免疫"提示（第 20 轮业主新增）。
+##      与"无敌"不同：无敌是伤害被直接丢弃、**不报告任何东西**。
+##   3. 无论伤害是多少、打在哪，**只要没被无敌丢掉**，就会通知状态系统
+##      （`on_damage_taken`）。业主的规则是"受到火焰伤害时解除寒冷/冻结"，
+##      而"被打在防具身上"同样是"这个生物受到了火焰伤害"。
 func take_damage(raw_damage: int, damage_type: StringName, resistance_penetration: int = 0) -> int:
 	if not is_alive():
 		return 0
 	# 0) 无敌：伤害被直接丢弃（第 18 轮）。注意它发生在**任何**计算之前，
-	#    因此也不存在"溢出伤害"的问题（业主已明确这一点）。
+	#    因此也不存在"溢出伤害"的问题（业主已明确这一点），也不报告任何东西。
 	if not EntityStatus.can_be_damaged(status):
 		return 0
+
+	# 免疫该伤害类型（数据层面的抗性，与"无敌"是两回事）：报"免疫"提示
+	if data != null and data.is_immune(damage_type):
+		_report_hit(HitReport.immune(raw_damage, damage_type))
+		flash_hit()
+		return 0
+
 	var actual := Damage.resolve(raw_damage, damage_type, resistance_penetration, data)
+	# 受击闪烁与伤害显示**无关**：只要真的挨了一下就闪（业主第 20 轮）
+	flash_hit()
 	if actual <= 0:
 		return 0
 
@@ -253,15 +272,8 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 
 	# 2) 依次经过每一件活着的防具，超出其剩余生命值的部分继续往下走
 	#
-	# ⚠ "这次扣掉了多少"要用**承伤前后总耐久之差**来算，而不是把各段相加：
-	#   血量用 `maxi(0, ...)` 夹到 0，所以"超杀"的部分并没有真的被扣掉。
-	#   1800 打在"路障 300 + 本体 200"上只扣掉了 500，伤害数字就该显示 500，
-	#   而不是让玩家以为这只僵尸有 1800 点血。
-	var pool_before := health
-	for armor_instance in armors:
-		if armor_instance.is_alive():
-			pool_before += armor_instance.health
-
+	# 注：这里的各段扣减只用于**记账**（血量 / 防具耐久）。
+	# "显示多少"由下面 `_report_hit(HitReport.damage(actual, ...))` 决定，与溢出无关。
 	var removed := actual
 	for armor_instance in _alive_armors_in_order():
 		if removed <= 0:
@@ -280,18 +292,12 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	var body_damage := maxi(0, removed)
 	if body_damage > 0:
 		health = maxi(0, health - body_damage)   # 3.1：降至 0 或以下即死亡
-	var pool_after := health
-	for armor_instance in armors:
-		if armor_instance.is_alive():
-			pool_after += armor_instance.health
-	# 实际扣掉的总量（自动处理超杀与"被防具全吃掉"两种情况）
-	var total: int = maxi(0, pool_before - pool_after)
-	if total > 0:
-		_report_damage(total, damage_type)
+	# 显示用的是"这一击造成的伤害"（业主第 20 轮），不是真实扣掉的耐久
+	_report_hit(HitReport.damage(actual, damage_type))
 	_refresh_health_labels()
 	if health <= 0:
 		_die()
-	return total
+	return actual
 
 
 ## **赋予状态**（业主说的"可以反复调用的行为"）。
@@ -347,6 +353,8 @@ func advance(cs: int, grid_host) -> void:
 	# 最后才倒数状态（本步已经按上面的倍率结算过了）
 	EntityStatus.tick(status, cs)
 	_refresh_status_visual()
+	# 受击闪烁（第 20 轮）：纯表现，放在最后推进
+	_tick_flash(cs)
 
 
 ## 常规行为（僵尸目前有且只有一种：攻击 = 啃食）
@@ -578,11 +586,46 @@ func _refresh_health_labels() -> void:
 		labels.queue_redraw()
 
 
-## 报告一次伤害给 UI（伤害数字）。用信号解耦：没人接也没关系。
-func _report_damage(amount: int, damage_type: StringName) -> void:
-	if amount <= 0:
+## 报告一次命中给 UI（伤害数字 / 免疫提示）。用信号解耦：没人接也没关系。
+##
+## ⚠ 第 20 轮起信号带的是**报告字典**（`core/hit_report.gd`）而不是"伤害数值"：
+## 因为"免疫"也要跳一个东西，而它不是数字。
+func _report_hit(report: Dictionary) -> void:
+	damaged.emit(self, report, damage_number_origin())
+
+
+## **受到伤害时闪烁一下**（第 20 轮）。任何"真的挨了一下"的路径都要调它。
+##
+## 业主："无论伤害显示功能是否开启，它都会短暂地、柔和地闪烁一下。"
+## 因此它与 `show_damage_numbers` 完全无关。
+func flash_hit() -> void:
+	_flash_age_cs = 0
+	_apply_flash()
+
+
+## 推进受击闪烁（由 `advance()` 调用）
+func _tick_flash(cs: int) -> void:
+	if _flash_age_cs < 0:
 		return
-	damaged.emit(self, amount, damage_type, damage_number_origin())
+	_flash_age_cs += cs
+	_apply_flash()
+
+
+## 把当前闪烁不透明度写进占位图形
+func _apply_flash() -> void:
+	if _visual == null:
+		return
+	if HitFlash.is_finished(_flash_age_cs):
+		_flash_age_cs = -1
+		if _visual.flash_amount != 0.0:
+			_visual.flash_amount = 0.0
+			_visual.queue_redraw()
+		return
+	var wanted := HitFlash.alpha_at(_flash_age_cs)
+	if is_equal_approx(_visual.flash_amount, wanted):
+		return
+	_visual.flash_amount = wanted
+	_visual.queue_redraw()
 
 
 ## 伤害数字出现的世界坐标：身体**上缘再往上一点**，

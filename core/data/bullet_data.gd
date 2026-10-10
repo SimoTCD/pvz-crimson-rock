@@ -179,3 +179,29 @@ func describe() -> String:
 		on_hit_token = ON_HIT_TOKENS[on_hit]
 	return "%s dmg[%s] on_hit=%s effects[%s]" % [
 		str(id), ";".join(parts), on_hit_token, ";".join(effect_text)]
+
+
+# ---------------------------------------------------------------------------
+# 缺省子弹（第 21 轮）
+# ---------------------------------------------------------------------------
+
+## **缺省豌豆**的路径。业主第 21 轮："植物自己定义自己发射什么子弹（**缺省为豌豆**）"。
+const DEFAULT_BULLET_PATH := "res://data/bullets/pea.tres"
+
+## 缺省子弹的缓存（只加载一次）
+static var _default_bullet: Resource = null
+
+
+## 取"缺省子弹"= 普通豌豆。
+##
+## ⚠ 为什么**不是**把豌豆的数值抄一份在这里：那会让"豌豆"有两个定义，
+##   改一个忘一个。这里只持有**路径**，数值仍然唯一地住在
+##   `data/bullets/pea.tres` 里。
+##
+## 植物没写 `projectile_attack.bullet`、也没有旧的 `bullet_data` 时用它
+## —— 于是"一株只会开枪但没配子弹的植物"会发射普通豌豆，而不是**一枪不发**
+## （第 20 轮以前那两种情况都会 push_warning 然后什么都不做）。
+static func default_bullet() -> Resource:
+	if _default_bullet == null and ResourceLoader.exists(DEFAULT_BULLET_PATH):
+		_default_bullet = load(DEFAULT_BULLET_PATH)
+	return _default_bullet

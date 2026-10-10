@@ -88,12 +88,69 @@ func box_size() -> Vector2:
 ##   0 = 没有前摇。
 @export var pre_cast_cs: int = 0
 
-## ── 一次攻击打出几发（第 16 轮新增）────────────────────────
-## 为什么不写成"双发射手专用代码"：12.4 要求攻击形态可复用，而"连发几颗"是所有
-## 平射植物都可能有的属性（原版还有三发射手、机枪射手）。1 = 单发；2 = 双发射手。
+## ── 一次攻击打出几发（第 21 轮起**由 `projectile_attack` 接管**）──
+##
+## 这两个字段是**兼容保留**的旧写法（第 16 轮引入）。第 21 轮把它们的内容搬进了
+## `projectile_attack`，因为"每方向几颗 / 每颗间隔多久"必须**逐方向**表达
+## （双向射手：向前 1 颗、向后 2 颗）。
+##
+## ⚠ 现在的读取顺序是：`projectile_attack` 里有没有写 → 没写才回退到这两个字段。
+##   新数据请一律写 `projectile_attack`；这两个字段只为不破坏既有 `.tres` 而留着。
 @export var attack_burst_count: int = 1
-## 连发时**每发之间**的间隔（厘秒）。
+## 连发时**每发之间**的间隔（厘秒）。同上，兼容保留。
 @export var attack_burst_gap_cs: int = 0
+
+## **这个植物怎么发射子弹**（第 21 轮新增；业主："植物自己定义自己发射什么子弹"）。
+##
+## ── 为什么要有它（业主第 21 轮的原话）────────────────────────
+##   *"我希望的是，植物自己定义自己发射什么子弹（缺省为豌豆）。对于发射子弹的植物，
+##   以下内容（但不限于以下内容）我预期为应当由这个植物本身去定义：这个植物多久发射
+##   一次子弹 / 这个植物发射的子弹是什么 / 子弹发射的形式 / 如果是平射：{一共朝几个方向
+##   发射子弹，分别是什么方向。如果方向为多个方向，是否分别为多个方向分别侦测敌人。
+##   每次朝每个方向分别发射几颗子弹，如果为 2 颗或以上，那么每颗子弹的发射间隔是多少。
+##   子弹的速度（每次发射的所有子弹共用一个速度即可）。} / 如果是投掷：{一次锁定几个
+##   落点（落点可以是一个敌人，也可以是地面上的一点）投掷子弹。如果有不止一个攻击范围，
+##   是否为每个攻击范围分别侦测敌人。每次朝每个落点分别投掷几颗子弹，如果为 2 颗或以上，
+##   那么每颗子弹的投掷间隔是多少。子弹的横坐标初速度倍率（缺省值为 1），纵坐标初速度
+##   倍率（缺省值为 1）。}"*
+##
+## ── 为什么用"两种形态的结构"而不是一棵通用树 ─────────────────
+##   平射与投掷的**概念不同**（方向 vs 落点、速度 vs 两个初速度倍率），
+##   硬塞进一个结构会逼出很多"只在某形态下有意义"的字段。
+##   因此按 `attack_form` 选择读哪一份 —— 这也正是 `attack_form` 字段的用途。
+##   缺省值都是"最朴素的那一种"（向前 1 个方向、每方向 1 颗、间隔 0、速度倍率 1），
+##   所以**不写这个字段的植物 = 现在的豌豆射手**，不必为每株植物重复一遍。
+##
+## 顶层键（两种形态共用）：
+##   mode(int)        取值见 `core/attack_form.gd`（`straight` / `lob`）
+##   bullet(Resource) **发射哪颗子弹**。⚠ 留空时用 `BulletData.default_bullet()`
+##                    （普通豌豆）—— 业主："缺省为豌豆"
+##   speed_px_per_cs(float) 这个植物发射的子弹速度（每次发射的所有子弹共用一个）
+##   start_offset_px(float) 发射点相对植物中心的偏移（沿发射方向；缺省会按体型算）
+##
+## 平射（`attack_form == straight`）额外读这些键：
+##   detect_per_direction(bool) 是否**分别**为每个方向侦测敌人。缺省 true。
+##      true  = 双向射手：前面有敌人就向前打、后面有敌人就向后打，各自独立
+##      false = 星星果：只要**任意**方向能打到敌人，就同时朝所有方向发射
+##   directions(Array[int]) 朝哪几个方向发射：+1 = 右（前）、-1 = 左（后）、
+##      0 = 上、2 = 下。⚠ 本期只实现**水平**两个方向（+1 / -1）；
+##      上下与斜向需要给子弹加"飞行角度"，属于未实现（见 16.20 的待办）。
+##   shots_per_direction(Array[int]) **每个方向**每次发射几颗（缺省 1）
+##   shot_gap_cs(Array[int]) **每个方向**每颗之间的间隔（厘秒；缺省 0 = 同一帧全部发出）
+##
+## 投掷（`attack_form == lob`）额外读这些键。⚠ **本期只声明、不实现功能**
+## （业主："以下内容可以暂时不用实现具体功能，而是先把变量声明了"）：
+##   target_mode(int) 落点怎么来：0 = 锁定**敌人**（追踪），1 = 落在**地面**的一点
+##   locks_per_throw(int) 一次锁定几个落点（缺省 1）
+##   detect_per_range(bool) 有不止一个攻击范围时，是否**分别为每个范围**侦测敌人
+##   shots_per_lock(int) 每个落点投掷几颗（缺省 1）
+##   shot_gap_cs(int) 每颗之间的投掷间隔（厘秒）
+##   speed_x_multiplier(float) 横坐标初速度倍率（缺省 1）
+##   speed_y_multiplier(float) 纵坐标初速度倍率（缺省 1）
+##     —— 业主："投掷出的子弹被预期使用一套相同的公式去分别计算横坐标初速度和
+##     纵坐标初速度，所以变量本身只通过引入倍率来体现这个子弹是很快击中落点
+##     还是需要一点时间才能击中落点。"
+@export var projectile_attack: Dictionary = {}
 
 ## ── 子弹（第 17 轮重做）────────────────────────────────────
 ##
@@ -110,7 +167,7 @@ func box_size() -> Vector2:
 @export var bullet_speed_px_per_cs: float = 0.0
 
 ## ── 平射行为的"武器"开关 ───────────────────────────────────
-## 见下面"行为开关"一节：`line_attack` 表示"按 `attack_interval_cs` 发射 `bullet_data`"。
+## 见下面"行为开关"一节：`projectile_attack` 表示"按 `attack_interval_cs` 发射子弹"，
 
 
 # ---------------------------------------------------------------------------
@@ -132,12 +189,15 @@ func box_size() -> Vector2:
 @export var behaviors: Array[StringName] = []
 
 ## 平射攻击：按 `attack_interval_cs` 发射 `bullet_data`
-## （`gameplay/plant_behaviors/line_attack.gd`）。
+## （`gameplay/plant_behaviors/projectile_attack.gd`）。
 ##
 ## ⚠ 本行为**只负责发射**，看到的是"我该发子弹了"；
 ##   伤害与命中效应全在子弹里（业主第 17 轮确立的职责划分）。
 ##   因此豌豆射手与寒冰射手的这个开关完全一样，区别只在 `bullet_data`。
-const BEHAVIOR_LINE_ATTACK := &"line_attack"
+## `bullet()` 的缺省值要用到子弹类（缺省豌豆），见那里
+const BulletData = preload("res://core/data/bullet_data.gd")
+
+const BEHAVIOR_PROJECTILE_ATTACK := &"projectile_attack"
 ## 有敌人进入**爆炸范围**时触发（`gameplay/plant_behaviors/explode_on_contact.gd`）。
 ##
 ## 与 `pre_cast` 配合使用：本开关决定"什么时候算被触发"，
@@ -155,7 +215,7 @@ const BEHAVIOR_PRE_CAST := &"pre_cast"
 ## 全部已知开关（校验 / 调试显示用）。
 ## **必须与 `gameplay/plant_behaviors/` 下的文件一一对应**——自测里有一条断言检查这件事。
 const BEHAVIOR_TOKENS: Array[StringName] = [
-	BEHAVIOR_LINE_ATTACK,
+	BEHAVIOR_PROJECTILE_ATTACK,
 	BEHAVIOR_EXPLODE_ON_CONTACT,
 	BEHAVIOR_PRE_CAST,
 ]
@@ -317,11 +377,88 @@ func has_behavior(token: StringName) -> bool:
 
 ## 攻击是否"配置完整"。
 ##
-## 判据（第 17 轮改）：有攻击形态、有攻击间隔、并且**有子弹**。
-## 第 16 轮的判据是"有伤害 / 伤害类型"——那两个字段已经搬到子弹里了
-## （业主：植物不覆写子弹的伤害，子弹自己定义伤害）。
+## 判据（第 21 轮改）：有攻击形态、有攻击间隔，并且**发射的子弹拿得到**
+## （自己配了 `projectile_attack.bullet`，或者没有配但有 `bullet_data`，
+## 或者两者都没有但缺省豌豆可用 —— 业主："缺省为豌豆"）。
 func has_attack() -> bool:
-	return attack_form != 0 and attack_interval_cs > 0 and bullet_data != null
+	if attack_form == 0 or attack_interval_cs <= 0:
+		return false
+	return bullet() != null
+
+
+## 这个植物实际发射的子弹（第 21 轮）。
+##
+## 读取顺序（业主："植物自己定义自己发射什么子弹（缺省为豌豆）"）：
+##   1. `projectile_attack.bullet` —— 新写法，**推荐**
+##   2. `bullet_data` —— 第 17~20 轮的写法，兼容保留
+##   3. 都没有 -> 缺省豌豆（`BulletData.default_bullet()`）
+func bullet() -> Resource:
+	var configured = projectile_attack.get("bullet", null)
+	if configured != null:
+		return configured
+	if bullet_data != null:
+		return bullet_data
+	return BulletData.default_bullet()
+
+
+## 发射位置相对植物中心的偏移（沿发射方向，虚拟像素）。
+## 缺省按体型算：从"植物外缘再往外 2 像素"发出，免得子弹一出生就压在植物身上。
+func shot_offset_px() -> float:
+	var configured: float = float(projectile_attack.get("start_offset_px", -1.0))
+	if configured >= 0.0:
+		return configured
+	return box_size().x * 0.5 + 2.0
+
+
+## 子弹速度（虚拟像素 / 厘秒）。`projectile_attack` 没写就用旧字段。
+## ⚠ 这里必须写 `var configured: float = ...` 而不是 `:=`：
+##   `Dictionary.get()` 返回 Variant，而本工程把"从 Variant 推断类型"视为错误 ——
+##   第 21 轮实测的后果是**这一行整个失效、速度恒为 0**（子弹原地不动、永远飞不出去）。
+##   凡是读 `projectile_attack` 的地方都要显式标类型。
+func shot_speed_px_per_cs() -> float:
+	var configured: float = float(projectile_attack.get("speed_px_per_cs", 0.0))
+	if configured > 0.0:
+		return configured
+	return bullet_speed_px_per_cs
+
+
+## 平射：朝哪几个方向发射（+1 = 右/前、-1 = 左/后）。缺省只有前方一个方向。
+func line_directions() -> Array:
+	var configured: Array = projectile_attack.get("directions", [])
+	if configured.is_empty():
+		return [1]
+	return configured
+
+
+## 平射：是否**分别**为每个方向侦测敌人（缺省 true）。
+##
+##   true  = 双向射手：前面有敌人就向前打、后面有敌人就向后打，互不牵连
+##   false = 星星果：只要**任意**方向能打到敌人，就同时朝所有方向发射
+func line_detect_per_direction() -> bool:
+	return bool(projectile_attack.get("detect_per_direction", true))
+
+
+## 平射：第 `index` 个方向每次发射几颗。
+##
+## 读取顺序：`projectile_attack.shots_per_direction[index]`
+##   -> 旧字段 `attack_burst_count`（兼容第 16~20 轮的数据）
+##   -> 1
+func line_shots_for(index: int) -> int:
+	var configured: Array = projectile_attack.get("shots_per_direction", [])
+	if index >= 0 and index < configured.size():
+		return maxi(1, int(configured[index]))
+	if projectile_attack.has("shots_per_direction"):
+		# 明确写了这个数组但这一项没写 -> 该方向不发（业主用它表达"某些方向不发射"）
+		return 0
+	return maxi(1, attack_burst_count)
+
+
+## 平射：第 `index` 个方向每颗之间的间隔（厘秒）。
+func line_shot_gap_for(index: int) -> int:
+	var configured: Array = projectile_attack.get("shot_gap_cs", [])
+	if index >= 0 and index < configured.size():
+		return maxi(0, int(configured[index]))
+	return maxi(0, attack_burst_gap_cs)
 
 
 ## 这个植物有"武装状态"吗（未准备好时不会被触发）
@@ -352,8 +489,8 @@ func produces_sun() -> bool:
 ## 调试显示用的一句话描述
 func describe_behavior() -> String:
 	var parts := PackedStringArray()
-	if has_behavior(BEHAVIOR_LINE_ATTACK):
-		parts.append("line_attack x%d/%dcs->%s" % [
+	if has_behavior(BEHAVIOR_PROJECTILE_ATTACK):
+		parts.append("projectile_attack x%d/%dcs->%s" % [
 			attack_burst_count, attack_interval_cs,
 			str(bullet_data.id) if bullet_data != null else "NO_BULLET"])
 	if produces_sun():

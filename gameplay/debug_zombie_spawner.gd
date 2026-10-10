@@ -190,16 +190,23 @@ func _stage_demo() -> void:
 	if zombie_data != null:
 		# 第 0 行：放在第 4 格（离豌豆射手几格，子弹要飞一会儿 -> 看得到伤害数字）
 		_zombie_manager.spawn(zombie_data, 0, grid.cell_center(4, 0).x)
-		# 第 1 行：放在**相邻格**（1,1），地雷的 48x32 与该僵尸身体重叠
-		_zombie_manager.spawn(zombie_data, 1, grid.cell_center(1, 1).x)
-		# 第 2 行：放在**相邻格**（1,2）。陷阱的触发范围就是那 48x32 的爆炸范围，
+		# 第 1 行：**路障僵尸**，放在相邻格（1,1）。
+		#   ⚠ 第 20 轮改成路障：业主的验收点是"土豆地雷的 1800 应当秒杀路障僵尸
+		#   （防具 300 + 本体 200）"，用普通僵尸看不到"防具溢出"与"伤害数字显示 1800"。
+		#   地雷的爆炸覆盖范围与它重叠 -> 引爆 -> 前摇 -> 亡语炸开。
+		var cone := _load_zombie(CONEHEAD_ID)
+		if cone != null:
+			_zombie_manager.spawn(cone, 1, grid.cell_center(1, 1).x)
+		else:
+			_zombie_manager.spawn(zombie_data, 1, grid.cell_center(1, 1).x)
+		# 第 2 行：放在**相邻格**（1,2）。陷阱的触发范围就是那 64x32 的爆炸覆盖范围，
 		#   敌人走进来才会引爆（前摇 0.5 秒 -> 亡语炸开），因此必须放得够近，
 		#   否则演示里只会看到"僵尸一直往前走、生菜没炸"。
 		_zombie_manager.spawn(zombie_data, 2, grid.cell_center(1, 2).x)
 		# 第 3 行：放远一点，让冰豌豆飞过去命中（看到寒冷染色）
 		_zombie_manager.spawn(zombie_data, 3, grid.cell_center(3, 3).x)
 	_spawned = true
-	print("[debug] stage demo ready: peashooter/mine/lettuce/snowpea/sunflower + 4 zombies")
+	print("[debug] stage demo ready: peashooter/mine/lettuce/snowpea/sunflower + 4 zombies (row1=conehead)")
 	if _arg_present("--demo-report"):
 		print("[debug] stage plant report: %s" % planting_report(planting))
 

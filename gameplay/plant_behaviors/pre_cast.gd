@@ -27,7 +27,7 @@ func _ready() -> void:
 	_ensure_plant()
 
 
-## 父节点就是植物实体。每次 tick 都兜一次底，理由见 `line_attack.gd` 的同名函数。
+## 父节点就是植物实体。每次 tick 都兜一次底，理由见 `projectile_attack.gd` 的同名函数。
 func _ensure_plant() -> void:
 	if _plant == null or not is_instance_valid(_plant):
 		_plant = get_parent()

@@ -1,0 +1,469 @@
+extends RefCounted
+
+## **数据与接线的自检入口**（第 21 轮新增）。
+##
+## ── 它是什么 ────────────────────────────────────────────────
+##   给游戏加一个命令行开关，让**游戏自己**跑一遍检查然后退出：
+##
+##     Godot_v4.7-stable_win64_console.exe --headless --path <工程> -- --verify
+##
+##   发现任何问题就逐条打印、并以**非零退出码**结束；全通过则打印一行 OK、退出码 0。
+##   业主第 21 轮批准："关于「--verify 式的入口」：我同意做。请做它。"
+##
+## ── 它检查什么 / 不检查什么（有意划清界限）──────────────────
+##   ✅ **数据与接线**：资源能不能加载、字段是否自洽、行为开关有没有同名脚本、
+##      伤害类型 / 状态 / 攻击形态是否在清单里、翻译键是否齐全、关卡引用的植物是否可用。
+##      —— 这些是"改完数据就能立刻验"的东西，也是第 19 轮那个静默 bug 的藏身处。
+##   ❌ **玩法逻辑**（打不打得到、伤害算得对不对、时序对不对）。
+##      那些要靠无头断言脚本，不放进游戏本体。
+##
+## ── 为什么可以留在正式版本里 ────────────────────────────────
+##   它**只读数据、不生成任何节点、不改任何状态**，而且只在显式传 `--verify` 时运行。
+##   因此不违反"G4 移除调试代码"（那条针对的是调试按键与调试叠层）。
+##
+## 实现约定：不使用 class_name，一律通过 preload 引用。
+
+const DamageTypes = preload("res://core/damage_types.gd")
+const EntityStatus = preload("res://core/entity_status.gd")
+const AttackForm = preload("res://core/attack_form.gd")
+const BulletData = preload("res://core/data/bullet_data.gd")
+const PlantData = preload("res://core/data/plant_data.gd")
+const Effects = preload("res://core/effects.gd")
+
+## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
+const STRINGS_CSV := "res://translations/strings.csv"
+
+var _problems: Array[String] = []
+var _checks_run: int = 0
+
+
+## 请求过 `--verify` 吗（`main.gd` 用它决定"检查完就退出，不进战斗"）
+static func is_requested() -> bool:
+	var args := OS.get_cmdline_args()
+	args.append_array(OS.get_cmdline_user_args())
+	return args.has("--verify")
+
+
+## 跑全部检查。
+##
+## 返回**问题条数**（0 = 全通过）。调用方据此决定退出码。
+static func run() -> int:
+	var verifier := new()
+	verifier._run_all()
+	return verifier._report()
+
+
+func _run_all() -> void:
+	var translations := _load_translation_keys()
+	var plants: Array = []
+	var zombies: Array = []
+	var armors: Array = []
+	var bullets: Array = []
+	_collect_resources("res://data/plants", "plant", plants)
+	_collect_resources("res://data/zombies", "zombie", zombies)
+	_collect_resources("res://data/armors", "armor", armors)
+	_collect_resources("res://data/bullets", "bullet", bullets)
+
+	# 顺序有意：先"每个文件都加载得出来"，再逐类深入检查
+	for bullet in bullets:
+		_check_bullet(bullet)
+	for plant in plants:
+		_check_plant(plant, translations)
+	for zombie in zombies:
+		_check_zombie(zombie, armors)
+	for armor in armors:
+		_check_armor(armor)
+	_check_bullet_ids(bullets)
+	_check_levels(plants)
+	_check_translations(translations)
+
+
+# ---------------------------------------------------------------------------
+# 收集
+# ---------------------------------------------------------------------------
+
+## 某个目录下所有 `.tres` 的加载结果。加载失败**本身就是一条问题**
+## （第 19 轮那种"字段被静默吞掉"就藏在这一步后面）。
+func _collect_resources(dir_path: String, kind: String, out: Array) -> void:
+	_checks_run += 1
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		_problem("目录不存在：%s" % dir_path)
+		return
+	var files := dir.get_files()
+	if files.is_empty():
+		_problem("%s 目录里没有任何文件（%s）" % [dir_path, kind])
+	var count := 0
+	for file_name in files:
+		if not file_name.ends_with(".tres"):
+			continue
+		count += 1
+		var path := dir_path + "/" + file_name
+		if not ResourceLoader.exists(path):
+			_problem("%s 无法加载（ResourceLoader.exists 为 false）" % path)
+			continue
+		var res := load(path)
+		if res == null:
+			_problem("%s 加载结果为 null" % path)
+			continue
+		out.append(res)
+	if count == 0:
+		_problem("%s 目录里没有 .tres（%s）" % [dir_path, kind])
+
+
+## 读 `strings.csv` 的键集合。
+##
+## ⚠ 为什么直接读 CSV 而不是查 `TranslationServer`：CSV 是**源**，编译出的
+##   `.translation` 是产物。检查"键有没有写"应当查源；而且 CSV 检查还能发现
+##   "同一键写了两遍"这种产物里看不出来的问题。
+func _load_translation_keys() -> Dictionary:
+	_checks_run += 1
+	var keys := {}
+	if not FileAccess.file_exists(STRINGS_CSV):
+		_problem("找不到翻译源文件 %s" % STRINGS_CSV)
+		return keys
+	var file := FileAccess.open(STRINGS_CSV, FileAccess.READ)
+	if file == null:
+		_problem("翻译源文件打不开：%s" % STRINGS_CSV)
+		return keys
+	var line_number := 0
+	while not file.eof_reached():
+		var line := file.get_line()
+		line_number += 1
+		var trimmed := line.strip_edges()
+		if trimmed == "" or line_number == 1:
+			continue   # 第 1 行是表头（keys,zh_CN）
+		var key := trimmed.split(",")[0].strip_edges()
+		if key == "":
+			_problem("%s 第 %d 行没有键名" % [STRINGS_CSV, line_number])
+			continue
+		if keys.has(key):
+			_problem("翻译键重复：%s（%s 第 %d 行）" % [key, STRINGS_CSV, line_number])
+		keys[key] = true
+	file.close()
+	if keys.is_empty():
+		_problem("%s 里一个键都没有" % STRINGS_CSV)
+	return keys
+
+
+# ---------------------------------------------------------------------------
+# 各类资源
+# ---------------------------------------------------------------------------
+
+func _check_plant(plant: Resource, translations: Dictionary) -> void:
+	var where := "植物 %s" % _id_of(plant)
+	if plant.cost <= 0:
+		_problem("%s：cost = %d（<= 0 会被种植规则判为"
+			% [where, plant.cost] + "「植物数据无效」，无法种植）")
+	if plant.name_key == "":
+		_problem("%s：没有 name_key" % where)
+	elif not translations.has(plant.name_key):
+		_problem("%s：name_key「%s」不在 %s 里" % [where, plant.name_key, STRINGS_CSV])
+	if plant.health <= 0:
+		_problem("%s：health = %d" % [where, plant.health])
+	if plant.box_size().x <= 0.0 or plant.box_size().y <= 0.0:
+		_problem("%s：体型非法 %s" % [where, str(plant.box_size())])
+	if plant.cooldown_cs < 0:
+		_problem("%s：cooldown_cs = %d" % [where, plant.cooldown_cs])
+	if plant.cooldown_initial_progress < 0.0 or plant.cooldown_initial_progress > 1.0:
+		_problem("%s：cooldown_initial_progress = %.2f（应在 0~1）"
+			% [where, plant.cooldown_initial_progress])
+
+	# 攻击形态 / 攻击间隔 / 子弹
+	if not AttackForm.is_valid(plant.attack_form):
+		_problem("%s：attack_form = %d 不在清单里" % [where, plant.attack_form])
+	_check_attack_form_consistency(plant, where)
+	# ⚠ 只有"按间隔出手"的形态才需要攻击间隔。
+	#   `area`（范围穿透）是**由爆炸结算的**（土豆地雷 / 冰冻生菜），它没有"每 N 厘秒
+	#   发一次"这回事 —— 第 21 轮自检第一版把这两株报成错误，是**检查写错了**，
+	#   不是数据错了。以后加新的"非间隔型"形态时记得同步这里。
+	if _form_needs_interval(plant.attack_form) and plant.attack_interval_cs <= 0:
+		_problem("%s：配了攻击形态 %s 但 attack_interval_cs = 0"
+			% [where, AttackForm.describe(plant.attack_form)])
+	if plant.has_attack() and plant.bullet() == null:
+		_problem("%s：会发射但拿不到任何子弹（连缺省豌豆都不可用）" % where)
+	if plant.attack_form == AttackForm.STRAIGHT:
+		_check_straight_config(plant, where)
+
+	# 行为开关 -> 同名脚本必须存在
+	for token in plant.behaviors:
+		var script_path := "res://gameplay/plant_behaviors/%s.gd" % String(token)
+		if not ResourceLoader.exists(script_path):
+			_problem("%s：行为开关「%s」没有同名脚本 %s" % [where, token, script_path])
+	if plant.has_behavior(PlantData.BEHAVIOR_PROJECTILE_ATTACK):
+		if plant.attack_form == AttackForm.NONE:
+			_problem("%s：声明了 projectile_attack 但 attack_form = none（不会发射任何东西）"
+				% where)
+
+	# 亡语 / 种下效应的爆炸参数
+	for effect in plant.on_death_effects:
+		_check_explosion(effect, "%s 的亡语" % where)
+	for effect in plant.on_plant_effects:
+		_check_explosion(effect, "%s 的种下效应" % where)
+
+	# 矛盾组合：没配武装却要求"准备好才亡语"
+	if plant.deathrattle_requires_ready and not plant.has_arming():
+		_problem("%s：deathrattle_requires_ready = true 但没有 activation_delay_cs"
+			% where + "（它永远准备不好，亡语永远不会触发）")
+
+
+## 平射形态的配置自洽性
+func _check_straight_config(plant: Resource, where: String) -> void:
+	var directions: Array = plant.line_directions()
+	if directions.is_empty():
+		_problem("%s：平射但 directions 是空的（永不发射）" % where)
+	var seen := {}
+	for direction in directions:
+		var dir := int(direction)
+		if seen.has(dir):
+			_problem("%s：directions 里有重复方向 %d" % [where, dir])
+		seen[dir] = true
+		if not _is_supported_direction(dir):
+			_problem("%s：direction %d 目前不支持（只实现了 ±1 的水平方向，"
+				% [where, dir] + "上下与斜向需要给子弹加飞行角度）")
+	var shots: Array = plant.projectile_attack.get("shots_per_direction", [])
+	if shots.size() > 0 and shots.size() != directions.size():
+		_problem("%s：shots_per_direction 有 %d 项，directions 有 %d 项（必须一一对应）"
+			% [where, shots.size(), directions.size()])
+	var gaps: Array = plant.projectile_attack.get("shot_gap_cs", [])
+	if gaps.size() > 0 and gaps.size() != directions.size():
+		_problem("%s：shot_gap_cs 有 %d 项，directions 有 %d 项（必须一一对应）"
+			% [where, gaps.size(), directions.size()])
+	for i in directions.size():
+		if plant.line_shots_for(i) < 0:
+			_problem("%s：第 %d 个方向的发射颗数为负" % [where, i])
+		if plant.line_shot_gap_for(i) < 0:
+			_problem("%s：第 %d 个方向的发射间隔为负" % [where, i])
+
+
+## 攻击形态与配置是否匹配（`projectile_attack.mode` 若写了就必须与 `attack_form` 一致）
+func _check_attack_form_consistency(plant: Resource, where: String) -> void:
+	var declared: float = float(plant.projectile_attack.get("mode", float(plant.attack_form)))
+	if int(declared) != plant.attack_form:
+		_problem("%s：projectile_attack.mode = %d 与 attack_form = %d 不一致（以 attack_form 为准）"
+			% [where, int(declared), plant.attack_form])
+
+
+## 这个攻击形态是不是"按间隔反复出手"的那种（需要 `attack_interval_cs`）。
+##
+##   straight / lob / melee -> 是（按间隔出手）
+##   area                   -> **不是**：它由爆炸结算（见 `PlantData.on_death_effects`），
+##                             没有"每 N 厘秒一次"的概念
+##   none                   -> 不适用
+func _form_needs_interval(form: int) -> bool:
+	return form == AttackForm.STRAIGHT or form == AttackForm.LOB or form == AttackForm.MELEE
+
+
+## 只实现了 ±1 两个水平方向
+func _is_supported_direction(direction: int) -> bool:
+	return direction == 1 or direction == -1
+
+
+func _check_bullet(bullet: Resource) -> void:
+	var where := "子弹 %s" % _id_of(bullet)
+	if bullet.name_key == "":
+		_problem("%s：没有 name_key" % where)
+	if bullet.damages.is_empty():
+		_problem("%s：damages 是空的（命中什么都不会发生）" % where)
+	for entry in bullet.damages:
+		if not entry.has("amount") or not entry.has("damage_type"):
+			_problem("%s：一条伤害缺 amount 或 damage_type：%s" % [where, str(entry)])
+			continue
+		if int(entry.get("amount", 0)) < 0:
+			_problem("%s：伤害为负：%s" % [where, str(entry)])
+		var damage_type = entry.get("damage_type", &"")
+		if not DamageTypes.is_known(damage_type):
+			_problem("%s：伤害类型「%s」不在 14 种清单里" % [where, str(damage_type)])
+	if bullet.on_hit < 0 or bullet.on_hit >= BulletData.ON_HIT_TOKENS.size():
+		_problem("%s：on_hit = %d 不在清单里" % [where, bullet.on_hit])
+	if bullet.box_size().x <= 0.0 or bullet.box_size().y <= 0.0:
+		_problem("%s：体型非法 %s" % [where, str(bullet.box_size())])
+	for effect in bullet.on_hit_effects:
+		var effect_type := str(effect.get("type", ""))
+		if effect_type == "status":
+			var condition = effect.get("condition", &"")
+			if not EntityStatus.ALL.has(condition):
+				_problem("%s：命中效应给了未知状态「%s」" % [where, str(condition)])
+			if int(effect.get("duration_cs", 0)) <= 0:
+				_problem("%s：命中效应的状态持续时间 <= 0（等于什么都不做）" % where)
+		elif effect_type == "explosion":
+			_check_explosion(effect, "%s 的命中效应" % where)
+		else:
+			_problem("%s：命中效应类型「%s」不认识（只有 status / explosion）"
+				% [where, effect_type])
+
+
+## 子弹 id 唯一（两发子弹同名会让 `PlantData.bullet()` 之外的一切按 id 索引的东西混掉）
+func _check_bullet_ids(bullets: Array) -> void:
+	_checks_run += 1
+	var seen := {}
+	for bullet in bullets:
+		var id_text := String(_id_of(bullet))
+		if seen.has(id_text):
+			_problem("子弹 id 重复：%s" % id_text)
+		seen[id_text] = true
+
+
+func _check_zombie(zombie: Resource, armors: Array) -> void:
+	var where := "僵尸 %s" % _id_of(zombie)
+	if zombie.health <= 0:
+		_problem("%s：health = %d" % [where, zombie.health])
+	if zombie.name_key == "":
+		_problem("%s：没有 name_key" % where)
+	if zombie.spawn_weight <= 0.0:
+		_problem("%s：spawn_weight = %.2f（<= 0 永远不会被抽中）"
+			% [where, zombie.spawn_weight])
+	if zombie.spawn_cost < 0:
+		_problem("%s：spawn_cost = %d" % [where, zombie.spawn_cost])
+	if zombie.eat_damage < 0 or zombie.eat_interval_cs <= 0:
+		_problem("%s：啃食参数非法（damage=%d interval=%d）"
+			% [where, zombie.eat_damage, zombie.eat_interval_cs])
+	if not DamageTypes.is_known(zombie.bite_damage_type):
+		_problem("%s：bite_damage_type「%s」不在 14 种清单里"
+			% [where, str(zombie.bite_damage_type)])
+	if zombie.box_size().x <= 0.0 or zombie.box_size().y <= 0.0:
+		_problem("%s：体型非法 %s" % [where, str(zombie.box_size())])
+	# ⚠ **空 armors 是完全正常的**（普通僵尸不穿防具）。
+	#   第 21 轮自检第一版把它报成错误，也是**检查写错了**。
+	for armor in zombie.armors:
+		if armor == null:
+			_problem("%s：armors 里有一项是 null" % where)
+
+
+func _check_armor(armor: Resource) -> void:
+	var where := "防具 %s" % _id_of(armor)
+	if armor.health <= 0:
+		_problem("%s：health = %d" % [where, armor.health])
+	if armor.name_key == "":
+		_problem("%s：没有 name_key" % where)
+	if not _armor_slot_valid(armor):
+		_problem("%s：slot = %d 不在 helmet/shield/special 里" % [where, armor.slot])
+	if armor.box_size().x <= 0.0 or armor.box_size().y <= 0.0:
+		_problem("%s：体型非法 %s" % [where, str(armor.box_size())])
+
+
+func _armor_slot_valid(armor: Resource) -> bool:
+	return armor.slot >= 0 and armor.slot <= 2
+
+
+## 关卡引用的植物必须真的能用（第 19 轮那个 bug 的症状正是"关卡里有 cost<=0 的植物"）
+func _check_levels(plants: Array) -> void:
+	_checks_run += 1
+	var dir := DirAccess.open("res://data/levels")
+	if dir == null:
+		_problem("目录不存在：res://data/levels")
+		return
+	var by_id := {}
+	for plant in plants:
+		by_id[String(_id_of(plant))] = plant
+	for file_name in dir.get_files():
+		if not file_name.ends_with(".tres"):
+			continue
+		var path := "res://data/levels/" + file_name
+		var level := load(path)
+		if level == null:
+			_problem("%s 加载结果为 null" % path)
+			continue
+		if level.available_plants.is_empty():
+			_problem("%s：available_plants 是空的（卡槽里一张卡都没有）" % path)
+		for plant in level.available_plants:
+			if plant == null:
+				_problem("%s：available_plants 里有一项是 null" % path)
+				continue
+			var id_text := String(_id_of(plant))
+			if not by_id.has(id_text):
+				_problem("%s：引用的植物「%s」不在 data/plants 里" % [path, id_text])
+			if plant.cost <= 0:
+				_problem("%s：植物「%s」的 cost <= 0，游戏里会报「植物数据无效」"
+					% [path, id_text])
+
+
+## 检查一组效应的爆炸参数（`core/effects.gd` 的约定）
+func _check_explosion(effect: Dictionary, where: String) -> void:
+	if str(effect.get("type", "")) != "explosion":
+		_problem("%s：效应类型必须是 explosion，实际是「%s」"
+			% [where, str(effect.get("type", ""))])
+		return
+	var shape := int(effect.get("shape", Effects.Shape.RECTANGLE))
+	if shape != Effects.Shape.RECTANGLE and shape != Effects.Shape.CIRCLE:
+		_problem("%s：shape = %d 不是矩形也不是圆形" % [where, shape])
+		return
+	var center := int(effect.get("center", Effects.Center.CELL))
+	if center != Effects.Center.CELL and center != Effects.Center.CREATURE:
+		_problem("%s：center = %d 不是「所在格」也不是「实体」" % [where, center])
+	if shape == Effects.Shape.CIRCLE:
+		if float(effect.get("radius_px", 0.0)) <= 0.0:
+			_problem("%s：圆形爆炸的半径 <= 0（炸不到任何东西）" % where)
+	else:
+		if float(effect.get("width_px", 0.0)) <= 0.0 or float(effect.get("height_px", 0.0)) <= 0.0:
+			_problem("%s：矩形爆炸的宽或高 <= 0（炸不到任何东西）" % where)
+	var damage := int(effect.get("damage", 0))
+	if damage < 0:
+		_problem("%s：爆炸伤害为负 %d" % [where, damage])
+	if damage > 0 and not DamageTypes.is_known(effect.get("damage_type", &"")):
+		_problem("%s：爆炸的伤害类型「%s」不在 14 种清单里"
+			% [where, str(effect.get("damage_type", &""))])
+	for entry in effect.get("statuses", []):
+		var condition = entry.get("condition", &"")
+		if not EntityStatus.ALL.has(condition):
+			_problem("%s：爆炸给了未知状态「%s」" % [where, str(condition)])
+		if int(entry.get("duration_cs", 0)) <= 0:
+			_problem("%s：爆炸的状态持续时间 <= 0" % where)
+
+
+## 翻译表的**清单类**键是否齐全。
+##
+## 这里只查"引擎清单"（伤害类型 / 状态 / 攻击形态 / 子弹命中行为）——
+## 它们是**代码里认得的固定集合**，少一个键就会在界面上显示成键名。
+## 数据资源自己的 `name_key` 已经在各自的 `_check_*()` 里查过了。
+func _check_translations(translations: Dictionary) -> void:
+	_checks_run += 1
+	if translations.is_empty():
+		return   # 前面已经报过"翻译源读不到"
+	for damage_type in DamageTypes.ALL:
+		_require_key(translations, DamageTypes.name_key(damage_type),
+			"伤害类型 %s" % String(damage_type))
+	for condition in EntityStatus.ALL:
+		_require_key(translations, EntityStatus.name_key(condition),
+			"状态 %s" % String(condition))
+	for form in AttackForm.ALL:
+		_require_key(translations, AttackForm.name_key(form),
+			"攻击形态 %s" % AttackForm.describe(form))
+	for token in BulletData.ON_HIT_TOKENS:
+		_require_key(translations, "ui.bullet.on_hit.%s" % String(token),
+			"子弹命中行为 %s" % String(token))
+
+
+func _require_key(translations: Dictionary, key: String, what: String) -> void:
+	if key == "":
+		_problem("%s：清单类名字键为空" % what)
+		return
+	if not translations.has(key):
+		_problem("%s：翻译键「%s」不在 %s 里" % [what, key, STRINGS_CSV])
+
+
+# ---------------------------------------------------------------------------
+# 报告
+# ---------------------------------------------------------------------------
+
+func _problem(message: String) -> void:
+	_problems.append(message)
+
+
+func _report() -> int:
+	if _problems.is_empty():
+		print("[verify] OK —— %d 项检查全部通过（数据与接线）" % _checks_run)
+		return 0
+	print("[verify] 发现 %d 个问题（跑了 %d 项检查）：" % [_problems.size(), _checks_run])
+	for i in _problems.size():
+		print("  %2d) %s" % [i + 1, _problems[i]])
+	print("[verify] 数据自检失败。")
+	return _problems.size()
+
+
+func _id_of(res: Resource) -> String:
+	if res == null:
+		return "?"
+	if "id" in res:
+		return String(res.id)
+	return res.resource_path

@@ -13,7 +13,7 @@ extends Node
 ##
 ## ── 明确不做的事 ────────────────────────────────────────────
 ##   不认识具体植物（数据由调用方组装成 spec 字典）、不管攻击节奏（那是
-##   `gameplay/plant_behaviors/line_attack.gd` 的事）、不处理投掷与范围形态。
+##   `gameplay/plant_behaviors/projectile_attack.gd` 的事）、不处理投掷与范围形态。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 

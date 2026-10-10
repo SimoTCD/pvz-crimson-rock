@@ -46,6 +46,10 @@ const TimeFormat = preload("res://core/time_format.gd")
 const BattleScene = preload("res://gameplay/battle_scene.gd")
 const HealthLabels = preload("res://ui/creature_health_labels.gd")
 const HealthLabelNode = preload("res://ui/creature_health_label_node.gd")
+## 一次命中要显示什么（伤害数字 / 免疫提示），见第 20 轮
+const HitReport = preload("res://core/hit_report.gd")
+## 受击闪烁的计时规则（第 20 轮）
+const HitFlash = preload("res://ui/hit_flash.gd")
 
 ## 死亡时发出（参数是自己）。种植管理器收到后释放格位。
 ## 注意：本节点随后会 queue_free()，因此接收方必须在这一帧内读走需要的东西。
@@ -53,7 +57,7 @@ signal died(plant)
 
 ## 受到伤害（参数：植物、结算后的伤害、伤害类型、世界坐标）。
 ## 第 17 轮的伤害数字显示用它——用信号而不是直接调用 UI，保持实体不知道 UI 存在。
-signal damaged(plant, amount: int, damage_type: StringName, world_pos: Vector2)
+signal damaged(plant, report: Dictionary, world_pos: Vector2)
 
 ## **死亡时触发亡语**（参数：植物、死亡时的世界坐标）。
 ## 亡语的具体内容由数据（`PlantData.on_death_effects`）决定，本信号只报告"发生了"。
@@ -126,6 +130,8 @@ var _visual = null
 var _last_status_signature: String = ""
 ## 上一次画到名字下面那行字（倒计时）的内容（只在变化时请求重绘，见 `_sync_countdown_visual()`）
 var _last_sub_text: String = ""
+## 受击闪烁已经过去多少厘秒；**-1 表示当前没有在闪**（第 20 轮）
+var _flash_age_cs: int = -1
 
 
 ## 由种植管理器在 add_child() **之前**调用。
@@ -170,21 +176,40 @@ func can_act() -> bool:
 # 伤害与状态
 # ---------------------------------------------------------------------------
 
-## 受到一次伤害，返回**实际扣掉的生命值**（已过抗性 / 易伤 / 免疫，见 core/damage.gd）。
+## 受到一次伤害，返回**这次造成（并结算）的伤害**。
 ##
-## 注意三点：
-##   - **无敌**（`invulnerable`）时伤害被**直接丢弃**：返回 0，不显示伤害数字。
-##     （业主第 18 轮："伤害本身都会被直接丢弃。"前摇期间的土豆地雷 / 冰冻生菜
-##     就是靠它免疫一切伤害的 —— 见 `request_pre_cast()`。）
-##   - 免疫或抗性吃光时同样返回 0（不会变成治疗）；
-##   - 返回值**可能大于剩余生命值**（超杀）。要判断死没死请用 `is_alive()`。
+## ── 返回值的语义（第 20 轮改动，重要）────────────────────────
+##   返回**这一击造成的伤害**（= `Damage.resolve()` 的结果，已过抗性 / 易伤），
+##   **不再**是"这只植物实际扣掉的生命值"。业主第 20 轮：
+##   *"在经过各种加减算等调整后（例如抗性和易伤的作用）实际造成了多少伤害，
+##   就应该显示多少伤害，不管该伤害是否溢出、是打在了本体上还是防具上、是否摧毁了防具。"*
+##   对植物来说两者在正常情形下相同（植物没有防具），但**超杀**时不同：
+##   剩 50 血挨 1800，造成的是 1800。伤害数字要显示 1800。
+##
+## 注意四点：
+##   - **无敌**（`invulnerable`）时伤害被**直接丢弃**：返回 0，**不报告任何东西**
+##     （业主第 19 轮已确认那条路径"没有意义"）；
+##   - **免疫该伤害类型**时返回 0，但会报一个"免疫"提示（第 20 轮业主新增）；
+##   - 抗性吃光时同样返回 0（不会变成治疗）；
+##   - 无条件触发**受击闪烁**（只要真的挨了一下，见 `flash_hit()`）。
 func take_damage(raw_damage: int, damage_type: StringName, resistance_penetration: int = 0) -> int:
 	if not is_alive():
 		return 0
 	# 无敌：伤害被直接丢弃（发生在任何计算之前，因此不存在"溢出"问题）
 	if not EntityStatus.can_be_damaged(status):
 		return 0
+
+	# **免疫该伤害类型**（数据层面的抗性，与"无敌"是两回事）：
+	# 业主第 20 轮要求给它一个可见提示。
+	if data != null and data.is_immune(damage_type):
+		_report_hit(HitReport.immune(raw_damage, damage_type))
+		flash_hit()
+		return 0
+
 	var actual := Damage.resolve(raw_damage, damage_type, resistance_penetration, data)
+	# 受击闪烁与伤害显示**无关**：只要真的挨了一下就闪（业主第 20 轮）。
+	# 所以它放在 `actual <= 0` 的提前返回**之前** —— 抗性吃光的攻击也算"挨了一下"。
+	flash_hit()
 	if actual <= 0:
 		return 0
 
@@ -192,7 +217,7 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	EntityStatus.on_damage_taken(status, damage_type)
 
 	health = maxi(0, health - actual)   # 3.1：降至 0 或以下即死亡
-	_report_damage(actual, damage_type)
+	_report_hit(HitReport.damage(actual, damage_type))
 	_refresh_status_visual()
 	if health <= 0:
 		_die()
@@ -264,6 +289,8 @@ func tick(cs: int = 1) -> void:
 	#   实际只走了 799 而不是 800）。放在最后推进，
 	#   则第 400 步仍然享受 ×2，第 401 步才回到 ×1。
 	_tick_countdown_speed(cs)
+	# 受击闪烁（第 20 轮）：纯表现，放在最后推进
+	_tick_flash(cs)
 
 
 ## 倒计时文本变化时请求重绘（见 `tick()` 里的说明）
@@ -405,9 +432,23 @@ func sun_produce_remaining_cs() -> int:
 ##   注意无敌**只免疫伤害**：前摇期间它照样会被冻住、会被施加别的状态，
 ##   也照样可以被"不造成伤害的即死效应"杀死（见 `EntityStatus.can_be_damaged()`）。
 ##
-## 前摇结束后由 `on_pre_cast_finished()` 决定做什么。
+## 前摇结束由 `on_pre_cast_finished()` 决定做什么。
+##
+## ⚠ **第 20 轮：引信只在"已经准备好"之后才可用**。
+##   业主：*"土豆地雷的『引信』功能（侦测到敌人进入爆炸范围，短暂前摇后消灭自己，
+##   前摇期间无敌）应当仅在其已经准备好的情况下才可用。目前发现土豆地雷在没有准备好的
+##   情况下依然有引信功能（不过和预期一样，它此时死亡不引发爆炸）。"*
+##
+##   因此这里加一道**总闸**。放在这个函数里而不是各个触发点，是因为
+##   "该出手了"的**入口只有这一个** —— 所有触发条件（敌人靠近 / 被啃食 /
+##   将来的任何新条件）最终都调它，所以闸门只写一处就够。
+##   （第 19 轮之前 `explode_on_contact` 自己检查了 `armed`，但"被啃食"那条路径
+##     直接调本函数，于是绕过了检查 —— 这就是业主看到的现象。）
+##   没有"准备"概念的植物 `armed` 恒为 true，不受影响。
 func request_pre_cast() -> bool:
 	if pre_cast_started or not is_alive():
+		return false
+	if not armed:
 		return false
 	pre_cast_started = true
 	pre_cast_remaining_cs = maxi(0, data.pre_cast_cs)
@@ -739,10 +780,46 @@ func _refresh_health_labels() -> void:
 		labels.queue_redraw()
 
 
-func _report_damage(amount: int, damage_type: StringName) -> void:
-	if amount <= 0:
+## **受到伤害时闪烁一下**（第 20 轮）。任何"真的挨了一下"的路径都要调它。
+##
+## 业主："无论伤害显示功能是否开启，它都会短暂地、柔和地闪烁一下。"
+## 因此它与 `show_damage_numbers` 完全无关。
+func flash_hit() -> void:
+	_flash_age_cs = 0
+	_apply_flash()
+
+
+## 推进受击闪烁（由 `tick()` 调用）
+func _tick_flash(cs: int) -> void:
+	if _flash_age_cs < 0:
 		return
-	damaged.emit(self, amount, damage_type, damage_number_origin())
+	_flash_age_cs += cs
+	_apply_flash()
+
+
+## 把当前闪烁不透明度写进占位图形
+func _apply_flash() -> void:
+	if _visual == null:
+		return
+	if HitFlash.is_finished(_flash_age_cs):
+		_flash_age_cs = -1
+		if _visual.flash_amount != 0.0:
+			_visual.flash_amount = 0.0
+			_visual.queue_redraw()
+		return
+	var wanted := HitFlash.alpha_at(_flash_age_cs)
+	if is_equal_approx(_visual.flash_amount, wanted):
+		return
+	_visual.flash_amount = wanted
+	_visual.queue_redraw()
+
+
+## 一次"命中"要给玩家看的东西（伤害数字 / 免疫提示）。
+##
+## ⚠ 第 20 轮起信号带的是**报告字典**（`core/hit_report.gd`）而不是"伤害数值"：
+## 因为"免疫"也要跳一个东西，而它不是数字。
+func _report_hit(report: Dictionary) -> void:
+	damaged.emit(self, report, damage_number_origin())
 
 
 ## 伤害数字出现的世界坐标（身体上缘略往上）

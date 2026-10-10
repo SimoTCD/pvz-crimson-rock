@@ -55,6 +55,34 @@ func setup(grid_manager, plant_layer, sun_energy) -> void:
 		_grid_manager.layout_changed.connect(_on_layout_changed)
 
 
+## **按卡组播种"开局冷却进度"**（第 18 轮新增）。
+##
+## 业主原话：*"游戏开始时，并不是所有植物都是冷却完成的状态。所有的植物都应该拥有
+## 一个新的浮点数变量（缺省值为 0.0），那就是目前已经冷却到的程度。例如 0.5 代表
+## 从一半的时间开始冷却，1.0 代表游戏开始时就已经是冷却好的，0.0 代表游戏开始时
+## 需要经历一个完整的冷却周期。向日葵的这个变量应该被向日葵自己覆写为 1.0
+## （也就是说向日葵开局就能直接种，但豌豆射手还得等 5 秒）。坚果墙、冰冻生菜和
+## 土豆地雷的这个变量应当被他们自己覆写为 0.5。所有其他植物都使用缺省值。"*
+##
+## 实现方式：把"已经走过的那一段"记成**剩余冷却**
+## （剩余 = 总时长 × (1 − 进度)），这样冷却系统本身一行都不用改 ——
+## 于是"开局进度"与"种下之后的冷却"走的是**同一套**倒计时，
+## 卡牌上的秒数显示也自然一致。
+##
+## 进度为 0（缺省）时不写入字典，与"从未种过"完全等价（缺省即"要等一个整周期"）。
+func seed_initial_cooldowns(cards: Array) -> void:
+	for data in cards:
+		if data == null or data.cooldown_cs <= 0:
+			continue
+		var progress := clampf(float(data.cooldown_initial_progress), 0.0, 1.0)
+		var remaining := int(round(float(data.cooldown_cs) * (1.0 - progress)))
+		if remaining > 0:
+			_cooldowns[data.id] = remaining
+		else:
+			# 1.0 = 开局就能种：确保字典里没有残留
+			_cooldowns.erase(data.id)
+
+
 # ---------------------------------------------------------------------------
 # 布局变化
 # ---------------------------------------------------------------------------
@@ -116,6 +144,21 @@ func cooldown_ratio(data: Resource) -> float:
 
 func is_off_cooldown(data: Resource) -> bool:
 	return cooldown_remaining_cs(data) <= 0
+
+
+## **一键把所有植物的冷却清空**（第 19 轮业主新增的调试功能）。
+##
+## 业主原话：*"需要增加一个调试功能，按下某个键可以一键让所有植物瞬间冷却好
+## （这是一个瞬时效果，再次种植植物时这个植物依然遵循原本的冷却规则）。"*
+##
+## 所以它就是"把冷却表清空"：种下之后 `_start_cooldown()` 照常从头计时，
+## 规则一行都没改（不存在"被调试改坏的冷却"）。
+##
+## 返回被清掉的数量（供调试读数与自测断言）。
+func finish_all_cooldowns() -> int:
+	var cleared := _cooldowns.size()
+	_cooldowns.clear()
+	return cleared
 
 
 # ---------------------------------------------------------------------------

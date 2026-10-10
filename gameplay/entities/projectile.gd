@@ -100,6 +100,20 @@ func configure_after_add(x: float, y: float) -> void:
 	position = Vector2(x, y)
 
 
+## **随草坪一起平移**（第 19 轮）。
+##
+## 由 `ProjectileManager.reflow_to_layout()` 调用（它监听网格的 `layout_changed`）。
+##
+## ⚠ 与僵尸同理：子弹的 x 是自己一路飞出来的（`_x += speed * cs`），
+##   不重新定位就会**留在旧坐标**上 —— 业主报的现象正是
+##   "页面缩放倍率调整时，子弹显示的位置不随页面的缩放而变动到合适的位置"。
+func translate_with_lawn(delta: Vector2) -> void:
+	if delta == Vector2.ZERO:
+		return
+	_x += delta.x
+	position = Vector2(_x, position.y + delta.y)
+
+
 func x() -> float:
 	return _x
 

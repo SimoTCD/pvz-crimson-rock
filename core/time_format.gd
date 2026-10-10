@@ -35,24 +35,91 @@ const INTEGER_THRESHOLD_SECONDS := 10.0
 ## 把"剩余时间"格式化给玩家看。
 ##
 ## `remaining_cs` 是**厘秒**（本作的最小时间单位，见 4.8：1 物理步 = 1 厘秒），
-## 因为玩法侧一律用厘秒计时。传 0 或负数得到 "0.0"。
+## 因为玩法侧一律用厘秒计时。
 static func format_seconds(remaining_cs: int) -> String:
 	return format_seconds_f(float(remaining_cs) / 100.0)
 
 
 ## 同上，但直接收**秒**（浮点）。给"已经是秒"的场合用。
+##
+## ── 取整方向（第 19 轮业主澄清）──────────────────────────────
+##   业主：*"呈现给玩家时是以秒为单位（默认保留整数，(-10,10) 秒期间保留一位小数，
+##   都是向**远离 0** 的方向取整/取到一位小数）"*。
+##   ⚠ 注意括号的写法：阈值 `(-10, 10)` 说的是**数值区间**，因此
+##     |x| < 10 -> 一位小数；|x| >= 10 -> 整数。
+##     "远离 0" = 绝对值只增不减，所以：
+##       12.3  -> "13"     -12.3 -> "-13"
+##       1.23  -> "1.3"    -1.23 -> "-1.3"   （-1.23 落在 (-10,10) 内 -> 一位小数）
+##     远离 0 的含义是"显示的数字不会比实际剩余量更乐观"：
+##     玩家看到 "3" 时一定还剩一点时间，不会遇到"显示 0 了却还不能用"。
+##   原则上倒计时不会是负数，但规则对负数同样成立。
 static func format_seconds_f(seconds: float) -> String:
-	if seconds <= 0.0:
+	if is_zero_approx(seconds):
 		return "0.0"
-	if seconds >= INTEGER_THRESHOLD_SECONDS:
-		# 向上取整到整数：ceil 之后按整数打印（不要带小数点）
-		return str(int(ceil(seconds)))
-	# 小于阈值：向上取到一位小数。
-	# 先乘 10 再 ceil 再除回去，避免 ceil 到整数后打印成 "8" 而不是 "8.0"。
-	var tenths := int(ceil(seconds * 10.0))
-	return "%.1f" % (float(tenths) / 10.0)
+	var magnitude := absf(seconds)
+	magnitude = maxf(magnitude, 0.1)   # 下限一位小数，避免出现 "-0.0"
+	var negative := seconds < 0.0
+	# ⚠ 阈值判断必须用**原始量级**，不能用"放大 10 倍之后"的值：
+	#   第 19 轮实测把 `tenths >= 100` 当成">= 10 秒"，于是 12.3 秒被当成
+	#   "小于 10 秒"处理成 12 —— 差了整整一秒。
+	if magnitude >= INTEGER_THRESHOLD_SECONDS:
+		# "向远离 0 取整"：正数往上、负数往下（= 对绝对值取 ceil）
+		var whole := int(ceil(magnitude))
+		return ("-%d" % whole) if negative else str(whole)
+	# 小于阈值 -> 向远离 0 取到一位小数
+	var tenths: float = ceil(magnitude * 10.0)
+	var value := tenths / 10.0
+	return ("-%.1f" % value) if negative else ("%.1f" % value)
 
 
 ## 调试显示用：把厘秒同时给出"原始厘秒"与"格式化后的秒"，省得来回换算。
 static func describe(remaining_cs: int) -> String:
 	return "%dcs(%ss)" % [remaining_cs, format_seconds(remaining_cs)]
+
+
+# ---------------------------------------------------------------------------
+# 通用倒计时显示（第 18 轮新增，业主明确要求"做成一个函数"）
+# ---------------------------------------------------------------------------
+##
+## 业主原话：*"我希望向日葵的剩余生产倒计时也可以被显示。就和土豆雷的剩余准备倒计时一样。
+## 我会经常希望用到这个倒计时显示功能（为此你可以考虑把它做成一个函数……）
+## 那些需要用到倒计时显示功能的植物共享这个功能，就不需要去重复实现同一个功能了。"*
+##
+## ⚠ **第 19 轮业主澄清：倒计时永远以时间为单位，具体呈现为秒**
+##   —— 因此第 18 轮那个 `Unit.ACTIONS`（"还要消化几口"）是**理解错了**业主的意思，
+##   已经删除。业主原话：*"我的本意不是食人花'还要消化几口'——我的设计意图从未是
+##   '让食人花的消化以"口"为单位'（根本就没有所谓的"口"）。倒计时被预期为总是以
+##   时间单位为单位，具体来说呈现给玩家时是以秒为单位。"*
+##
+## ── 与"计时速度倍率"的关系（第 18 轮的设计决定）──────────────
+##   本模块**只负责把数字变成文本**。倍率在**计时的那一侧**生效
+##   （`Plant._tick_countdown()`），这样"显示"与"速度"不会互相耦合：
+##   将来做"歌唱向日葵让附近倒计时 4 秒内 ×2"，只改倍率，显示代码一行都不用动。
+##
+## 实现约定：不使用 class_name，一律通过 preload 引用。
+
+
+## 通用倒计时格式化。**所有"还需要多久"的展示都应当走这里**。
+##
+## `remaining_cs` 是剩余**厘秒**（本作唯一的时间单位）。
+## 返回不带括号的纯文本（括号由调用方加，见 `format_countdown_list()`）。
+static func format_countdown(remaining_cs: int) -> String:
+	return format_seconds(remaining_cs)
+
+
+## **把多个倒计时合成一个显示串**（第 19 轮业主要求的格式）。
+##
+## 业主原话：*"一个植物可以承载多个倒计时（例如超级食人花可以同时吃至多 3 个僵尸，
+## 每个僵尸独立计算消化时间）。如果一个植物承载着多个倒计时，那么显示为形如
+## `(a, b, c)` 的格式（即：`"(" + a_1 + ", " + a_2 + ", " + ... + a_n + ")"`）。"*
+##
+## 空数组返回 `""`（= 什么都不显示）。
+static func format_countdown_list(remaining_cs_list: Array) -> String:
+	if remaining_cs_list.is_empty():
+		return ""
+	var parts := PackedStringArray()
+	for value in remaining_cs_list:
+		# ⚠ 显式取 int：数组元素是 Variant，而本工程把
+		#   "从 Variant 推断类型"当作错误（`UNTYPED_DECLARATION` 视为 error）。
+		parts.append(format_countdown(int(value)))
+	return "(%s)" % ", ".join(parts)

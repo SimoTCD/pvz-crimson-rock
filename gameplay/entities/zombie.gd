@@ -148,6 +148,25 @@ func configure_after_add(x: float, row_index: int) -> void:
 	position = Vector2(x, position.y)
 
 
+## **随草坪一起平移**（第 19 轮）。
+##
+## 由 `ZombieManager.reflow_to_layout()` 调用（它监听网格的 `layout_changed`）。
+##
+## ⚠ 为什么必须有这个函数：僵尸的坐标是**绝对像素**，而它的 x 是自己一路走出来的
+##   （`_x -= step`），**不**像植物那样每次都能从格位重算。
+##   因此基准分辨率 / 放大倍数一变、草坪原点一挪，僵尸就会**留在旧坐标**上
+##   —— 症状就是业主报的"页面缩放倍率调整时僵尸的位置会错位"。
+##
+## 传**位移量**而不是"新坐标"：草坪是刚性平移，僵尸只需平移同样的量，
+## 这样"走了多远"这件事不受布局变化影响（见管理器里的说明）。
+func translate_with_lawn(delta: Vector2) -> void:
+	if delta == Vector2.ZERO:
+		return
+	_x += delta.x
+	position = Vector2(_x, position.y + delta.y)
+	_refresh_health_labels()
+
+
 func is_alive() -> bool:
 	return health > 0
 
@@ -193,24 +212,37 @@ func alive_armors() -> Array:
 # 伤害
 # ---------------------------------------------------------------------------
 
-## 受到一次伤害，返回**结算出的伤害**（已过抗性 / 易伤 / 免疫，见 core/damage.gd）。
+## 受到一次伤害，返回**这次伤害实际从这只僵尸身上扣掉的总量**
+## （防具吸收的 + 本体掉的血；已过抗性 / 易伤 / 免疫，见 `core/damage.gd`）。
 ##
-## ── 结算顺序（3.5 / 3.6，首批实现）──────────────────────────
-##   1. 先按**本体数据**算一次伤害（抗性 / 易伤 / 免疫都是本体的属性）；
-##   2. 若身上还有活着的防具：这一份伤害**全部由第一件活着的防具承受**
-##      （首批只有头盔，而 3.5 已确认"无论从哪个方向攻击路障僵尸都先打到路障头盔"）；
-##      防具的**抗性 / 易伤 / 免疫**由防具自己的数据结算（3.6：每件防具拥有各自的数值）。
-##   3. 防具被打爆 -> 发出 `armor_destroyed`，之后的伤害直接进本体。
+## ── 结算流程（3.5 / 3.6 + 第 18 轮的溢出规则）────────────────
+##   0. **无敌**（`invulnerable`）-> 伤害被**直接丢弃**：不结算、不显示数字，
+##      也不通知状态系统之外任何人。业主："伤害本身都会被直接丢弃"。
+##   1. 按**本体数据**结算一次伤害（抗性 / 易伤 / 免疫是本体各自的属性）。
+##   2. **依次**把伤害交给每一件还活着的防具：
+##        - 防具的**剩余生命值**就是它能挡住的部分；
+##        - 超出防具剩余生命值的部分 = **溢出伤害**，继续处理下一件防具或本体
+##          （业主第 18 轮："如果这次伤害经过各种计算后大于该防具的剩余生命值，
+##           那么去处理过量伤害转移的流程"）。
+##        - 每件防具用**自己的数据**再结算一次抗性 / 易伤 / 免疫（3.6）。
+##   3. 剩下的伤害进本体；本体血量归零即死亡。
 ##
 ## ── 三点必须写清的语义 ──────────────────────────────────────
 ##   - 返回值**可能大于剩余生命值**（超杀）。要判断死没死请用 `is_alive()`。
-##   - 返回值是**本体实际掉的血**，因此"打掉的血全被防具吃了"时返回 0。
-##     伤害数字显示的就是这个值（业主要看到的是"实际造成了多少伤害"）。
-##   - 无论伤害是多少、打在哪，**都会通知状态系统**（`on_damage_taken`）。
-##     业主的规则是"受到火焰伤害时解除寒冷/冻结"，而"被打在防具身上"同样是
-##     "这个生物受到了火焰伤害"，因此通知不受承伤者是谁影响。
+##   - 返回值是"**这次扣掉了多少点**"（防具吸收 + 本体承受），
+##     也就是伤害数字要显示的那个值。
+##     ⚠ 第 17 轮及以前这里返回的是"**本体**掉了多少血"，于是"1800 点砸在
+##     路障头盔上"会显示 0 —— 玩家看到的是"打中了但完全没伤害"。
+##     第 18 轮改成总扣除量：它才是"这次攻击起了多大作用"。
+##   - 无论伤害是多少、打在哪，**只要没被无敌丢掉**，就会通知状态系统
+##     （`on_damage_taken`）。业主的规则是"受到火焰伤害时解除寒冷/冻结"，
+##     而"被打在防具身上"同样是"这个生物受到了火焰伤害"。
 func take_damage(raw_damage: int, damage_type: StringName, resistance_penetration: int = 0) -> int:
 	if not is_alive():
+		return 0
+	# 0) 无敌：伤害被直接丢弃（第 18 轮）。注意它发生在**任何**计算之前，
+	#    因此也不存在"溢出伤害"的问题（业主已明确这一点）。
+	if not EntityStatus.can_be_damaged(status):
 		return 0
 	var actual := Damage.resolve(raw_damage, damage_type, resistance_penetration, data)
 	if actual <= 0:
@@ -219,27 +251,47 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	# 1) 状态系统先知道"受到了什么类型的伤害"（解除规则由状态自己定义）
 	EntityStatus.on_damage_taken(status, damage_type)
 
-	# 2) 还有防具 -> 由第一件活着的防具承受
-	var body_damage := 0
-	var armor_instance = _first_alive_armor()
-	if armor_instance != null:
-		var armor_damage := Damage.resolve(
-			actual, damage_type, resistance_penetration, armor_instance.data)
-		armor_instance.health = maxi(0, armor_instance.health - armor_damage)
+	# 2) 依次经过每一件活着的防具，超出其剩余生命值的部分继续往下走
+	#
+	# ⚠ "这次扣掉了多少"要用**承伤前后总耐久之差**来算，而不是把各段相加：
+	#   血量用 `maxi(0, ...)` 夹到 0，所以"超杀"的部分并没有真的被扣掉。
+	#   1800 打在"路障 300 + 本体 200"上只扣掉了 500，伤害数字就该显示 500，
+	#   而不是让玩家以为这只僵尸有 1800 点血。
+	var pool_before := health
+	for armor_instance in armors:
+		if armor_instance.is_alive():
+			pool_before += armor_instance.health
+
+	var removed := actual
+	for armor_instance in _alive_armors_in_order():
+		if removed <= 0:
+			break
+		var layered := Damage.resolve(
+			removed, damage_type, resistance_penetration, armor_instance.data)
+		if layered <= 0:
+			continue
+		var taken: int = mini(layered, armor_instance.health)
+		armor_instance.health -= taken
+		removed -= taken
 		if not armor_instance.is_alive():
 			armor_destroyed.emit(self, armor_instance)
-		_report_damage(armor_damage, damage_type)
-		_refresh_health_labels()
-		return 0
 
-	# 3) 没有防具 -> 进本体
-	body_damage = actual
-	health = maxi(0, health - body_damage)   # 3.1：降至 0 或以下即死亡
-	_report_damage(body_damage, damage_type)
+	# 3) 剩下的进本体
+	var body_damage := maxi(0, removed)
+	if body_damage > 0:
+		health = maxi(0, health - body_damage)   # 3.1：降至 0 或以下即死亡
+	var pool_after := health
+	for armor_instance in armors:
+		if armor_instance.is_alive():
+			pool_after += armor_instance.health
+	# 实际扣掉的总量（自动处理超杀与"被防具全吃掉"两种情况）
+	var total: int = maxi(0, pool_before - pool_after)
+	if total > 0:
+		_report_damage(total, damage_type)
 	_refresh_health_labels()
 	if health <= 0:
 		_die()
-	return body_damage
+	return total
 
 
 ## **赋予状态**（业主说的"可以反复调用的行为"）。
@@ -364,15 +416,26 @@ func _build_armors() -> void:
 
 ## 第一件"活着"的防具（承伤者）。
 ##
+## 按**承伤顺序**返回还活着的防具（第 18 轮：伤害会依次穿过它们，不再只打第一件）。
+##
+## 顺序 = `data.armors` 里的顺序（外层防具写在前面）。业主的规则是
+## "溢出的伤害转移到**下一个**全身防具"，所以顺序必须稳定、可预期。
+##
 ## 首批只有头盔，而 3.5 已确认"无论从哪个方向攻击路障僵尸，都先打到路障头盔"，
-## 因此"第一件活着的防具"就是正确答案。
+## 所以这里不做方向筛选。
 ## ⚠ 将来加手持防具时，这里要改成"按 `guard_direction` 与**攻击来源方向**筛选"，
 ##   3.5 的三种情形（正面 / 背面 / 上方）都落在这个函数里。
-func _first_alive_armor():
+func _alive_armors_in_order() -> Array:
+	var result: Array = []
 	for armor in armors:
 		if armor.is_alive():
-			return armor
-	return null
+			result.append(armor)
+	return result
+
+
+func _first_alive_armor():
+	var ordered := _alive_armors_in_order()
+	return ordered[0] if not ordered.is_empty() else null
 
 
 # ---------------------------------------------------------------------------

@@ -14,6 +14,13 @@ extends "res://core/data/entity_data.gd"
 ## core/data/entity_data.gd。
 
 ## 防具分类（3.6：至少区分头盔与手持物/盾牌，另有特殊类）
+##
+## ⚠ **本字段不决定防具能防护哪个方向**（业主第 18 轮明确）：
+##   *"防具的类型不应定义防具可以防护的方向。防具可以防护的方向应当由这个防具本身
+##   来定义（如果这个防具本身没有定义它防护的方向，那么缺省值为全身）。
+##   如果一个防具没有定义它的类型，那么缺省值为头盔类型。"*
+##   也就是说：分类只是"这算头盔还是手持物"，防护方向完全看下面的
+##   `guard_direction`。路障头盔就是"头盔分类 + 防护全身"这个反直觉但已确认的组合。
 enum ArmorSlot { HELMET, SHIELD, SPECIAL }
 
 ## 防护方向（3.5：由"防具自身规则 + 攻击者 + 攻击来源方向"共同决定）
@@ -39,6 +46,11 @@ func box_size() -> Vector2:
 @export_enum("helmet", "shield", "special") var slot: int = ArmorSlot.HELMET
 
 ## 防护方向，取值见上方 GuardDirection。
+##
+## **缺省 = `ALL`（防护全身）**（业主第 18 轮确认："如果这个防具本身没有定义它防护的
+## 方向，那么缺省值为全身"）。路障头盔就是用它 ——
+## 反直觉但业主已明确："路障僵尸头上的路障被预期为……防护全身（而不是只防护上方）"。
+##
 ## 首批只做**头盔**（GUARD_ALL：无论从哪个方向打都先打到它）；
 ## 手持防具（只防一侧）与特殊防具（只防上方）本期不实现，但字段先留好。
 @export_enum("none", "left", "right", "top", "all") var guard_direction: int = GuardDirection.ALL

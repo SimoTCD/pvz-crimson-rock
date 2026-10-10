@@ -30,6 +30,8 @@ extends Node2D
 
 const Fonts = preload("res://core/fonts.gd")
 const EntityStatus = preload("res://core/entity_status.gd")
+## 用 `health_visible()` 查 `show_health` 开关时要走统一的战斗场景查找
+const BattleSceneRef = preload("res://gameplay/battle_scene.gd")
 
 ## 本体生命值的描边色（业主：黑色外描边）
 const BODY_OUTLINE_COLOR := Color("#000000")
@@ -52,6 +54,34 @@ const OUTLINE_WIDTH := 2
 const LINE_SPACING := 1.0
 ## 最下面一行与"脚部"的距离（虚拟像素）
 const BOTTOM_GAP := 1.0
+
+## 血条显示时，**占位图形的名字与倒计时应当上移多少**（虚拟像素）。
+##
+## 业主第 18 轮：*"土豆雷的准备剩余时间的显示的位置被显示血量的功能挡住了。
+## 我现在希望：当血量显示功能开启期间，植物的名字以及植物上面显示的剩余时间的位置
+## 都被上移一些，以防被挡住。血量显示功能关闭期间，移回原位。"*
+##
+## 取值依据（不是拍脑袋）：血条每行占 `font.get_height(4) + 1` ≈ 6.5 像素、
+## 加上 `BOTTOM_GAP`，从脚部往上大约占到 8 像素。取 9.0 留一点空隙。
+## 之所以放在本文件：它是**血条的占位高度**决定的，改字号就该同步改它。
+const NAME_LIFT_WHEN_HEALTH_VISIBLE := 9.0
+
+
+## 生命值显示是否打开（由 `gameplay/battle_ui.gd` 的开关决定）。
+##
+## 为什么放在这里而不是各实体自己判断：这个开关**同时**决定了两件事 ——
+##   1. 要不要画血条（`creature_health_label_node.gd`）；
+##   2. 植物的名字与倒计时要不要**上移**让位（业主第 18 轮的要求，
+##      见 `gameplay/placeholder_visual.gd` 的 `name_offset_y`）。
+## 两处必须看到**同一个答案**，否则会出现"血条显示了、名字没让位"这种半截状态。
+##
+## 找不到 battle_ui 时**默认显示**（业主要求的功能默认可见；
+## 无头测试里没有完整战斗场景时也应当能画出文字）。
+static func health_visible(node: Node) -> bool:
+	var battle_ui = BattleSceneRef.find_owner(node, "show_health")
+	if battle_ui == null:
+		return true
+	return bool(battle_ui.show_health)
 
 
 ## 绘制一组血条。

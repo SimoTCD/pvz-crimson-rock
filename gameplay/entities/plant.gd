@@ -88,6 +88,25 @@ var armed: bool = true
 ## 准备完成的剩余厘秒（调试显示与占位图形的倒计时用）
 var arm_remaining_cs: int = 0
 
+## **倒计时速度倍率**（第 18 轮新增的设计入口）。
+##
+## ── 为什么要有它 ────────────────────────────────────────────
+##   业主预告了这类效应：*"我可能会设计一个歌手向日葵，当它生产阳光时附近植物的
+##   倒计时速度在接下来的 4 秒内 ×2（土豆雷和椰子加农炮这 4 秒可以走 8 秒的准备时间，
+##   向日葵这 4 秒可以走 8 秒的生产进度，食人花这 4 秒相当于消化了 8 秒）"*。
+##
+##   为此**所有**植物的倒计时（准备 / 生产 / 消化 / 前摇……）都必须经过
+##   `_tick_countdown()` 这一个入口，倍率才有唯一的作用点。
+##   将来"歌唱向日葵"只需要对附近植物调 `apply_countdown_speed(2.0, 400)`，
+##   被加速的植物不需要知道是谁在加速它。
+##
+## ⚠ 它与**状态**是两套东西：寒冷/冻结改的是"攻击间隔 / 移动 / 生产"的**状态倍率**
+##   （`core/entity_status.gd`），而这里是**外部的加速效应**。
+##   两者在同一次推进里相乘（见 `_tick_countdown()`）。
+var countdown_speed_multiplier: float = 1.0
+## 加速的剩余厘秒（见上）。到 0 时倍率自动回到 1.0。
+var countdown_speed_remaining_cs: int = 0
+
 ## 是否已经触发过"出手"。见 `request_pre_cast()`。
 var pre_cast_started: bool = false
 ## 前摇剩余厘秒
@@ -105,6 +124,8 @@ var _sun_energy = null
 var _visual = null
 ## 上一次记录的状态组合（只在变化时刷新颜色）
 var _last_status_signature: String = ""
+## 上一次画到名字下面那行字（倒计时）的内容（只在变化时请求重绘，见 `_sync_countdown_visual()`）
+var _last_sub_text: String = ""
 
 
 ## 由种植管理器在 add_child() **之前**调用。
@@ -149,13 +170,19 @@ func can_act() -> bool:
 # 伤害与状态
 # ---------------------------------------------------------------------------
 
-## 受到一次伤害，返回**结算出的伤害**（已过抗性 / 易伤 / 免疫，见 core/damage.gd）。
+## 受到一次伤害，返回**实际扣掉的生命值**（已过抗性 / 易伤 / 免疫，见 core/damage.gd）。
 ##
-## 注意两点：
-##   - 免疫或抗性吃光时返回 0（不会变成治疗）；
+## 注意三点：
+##   - **无敌**（`invulnerable`）时伤害被**直接丢弃**：返回 0，不显示伤害数字。
+##     （业主第 18 轮："伤害本身都会被直接丢弃。"前摇期间的土豆地雷 / 冰冻生菜
+##     就是靠它免疫一切伤害的 —— 见 `request_pre_cast()`。）
+##   - 免疫或抗性吃光时同样返回 0（不会变成治疗）；
 ##   - 返回值**可能大于剩余生命值**（超杀）。要判断死没死请用 `is_alive()`。
 func take_damage(raw_damage: int, damage_type: StringName, resistance_penetration: int = 0) -> int:
 	if not is_alive():
+		return 0
+	# 无敌：伤害被直接丢弃（发生在任何计算之前，因此不存在"溢出"问题）
+	if not EntityStatus.can_be_damaged(status):
 		return 0
 	var actual := Damage.resolve(raw_damage, damage_type, resistance_penetration, data)
 	if actual <= 0:
@@ -221,6 +248,72 @@ func tick(cs: int = 1) -> void:
 			behavior.tick(cs)
 	EntityStatus.tick(status, cs)
 	_refresh_status_visual()
+	# 每帧同步一次"生命值开关 -> 文字上移"：开关随时可能被按键切换，
+	# 而 `is_equal_approx` 的提前返回让常态下这里只是一次比较（见 `_sync_name_offset()`）。
+	_sync_name_offset()
+	# ⚠ **倒计时那行字要自己请求重绘**（第 19 轮修的真 bug）。
+	#   `_refresh_status_visual()` 只在**状态**变化时才 `queue_redraw()`，
+	#   而倒计时是每帧都在变的 —— 于是向日葵的 `(7.5)` 会**永远停在 7.5**
+	#   （数值其实在变，只是从来没人让它重画）。
+	#   这里按"显示文本是否变化"来请求重绘：文本没变（例如整数秒之间）就什么都不做，
+	#   因此常态下每帧只是一次字符串比较。
+	_sync_countdown_visual()
+	# ⚠ "加速剩余时间"必须**最后**推进。
+	#   它决定的是"本步还剩多少加速"，若在 `_tick_arm()` 之前先扣掉，
+	#   加速的最后一步就会退化成 ×1（第 18 轮实测：申请 400 厘秒 ×2，
+	#   实际只走了 799 而不是 800）。放在最后推进，
+	#   则第 400 步仍然享受 ×2，第 401 步才回到 ×1。
+	_tick_countdown_speed(cs)
+
+
+## 倒计时文本变化时请求重绘（见 `tick()` 里的说明）
+func _sync_countdown_visual() -> void:
+	if _visual == null:
+		return
+	var current := visual_sub_text()
+	if current == _last_sub_text:
+		return
+	_last_sub_text = current
+	_visual.queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 内建行为：统一倒计时入口（第 18 轮）
+# ---------------------------------------------------------------------------
+
+## **所有倒计时推进的唯一入口**（业主第 18 轮的设计要求）。
+##
+## 把"本步实际推进了多少厘秒"算出来：只有真正经过这里的计时才会被
+## `countdown_speed_multiplier` 加速，将来的"歌唱向日葵"因此只要改倍率即可。
+##
+## ⚠ **状态倍率不在这里乘**。寒冷 / 冻结对**生产**的影响是
+##   `EntityStatus.production_multiplier()`（×0.5 / ×0），由产阳光那一侧自己折算；
+##   而对**准备 / 前摇**没有任何状态影响。
+##   两套倍率服务的对象不同，混在一起会让"冻结的土豆地雷还能不能准备好"
+##   这类问题失去明确答案（当前答案：**能**，冻结不阻止准备完成，只阻止攻击）。
+func _tick_countdown(cs: int) -> int:
+	return int(round(float(cs) * maxf(0.0, countdown_speed_multiplier)))
+
+
+## 推进"倒计时加速"自身的剩余时间（由 `tick()` 在**最后**调用，理由见那里）
+func _tick_countdown_speed(cs: int) -> void:
+	if countdown_speed_remaining_cs <= 0:
+		return
+	countdown_speed_remaining_cs = maxi(0, countdown_speed_remaining_cs - cs)
+	if countdown_speed_remaining_cs <= 0:
+		countdown_speed_multiplier = 1.0
+
+
+## **给这株植物的倒计时加速**（未来的"歌唱向日葵"用；现在只有自测在用）。
+##
+## `multiplier` 是倍率（2.0 = 走两倍快），`duration_cs` 是持续多久。
+## 重复调用取**较高倍率**、持续时间同样取较长值（与状态的规则一致，
+## 免得同一个效应叠加出"×4 走 1 秒"这种不可预期的结果）。
+func apply_countdown_speed(multiplier: float, duration_cs: int) -> void:
+	if multiplier <= 0.0 or duration_cs <= 0:
+		return
+	countdown_speed_multiplier = maxf(countdown_speed_multiplier, multiplier)
+	countdown_speed_remaining_cs = maxi(countdown_speed_remaining_cs, duration_cs)
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +323,7 @@ func tick(cs: int = 1) -> void:
 func _tick_arm(cs: int) -> void:
 	if armed:
 		return
-	arm_remaining_cs = maxi(0, arm_remaining_cs - cs)
+	arm_remaining_cs = maxi(0, arm_remaining_cs - _tick_countdown(cs))
 	if arm_remaining_cs <= 0:
 		armed = true
 		_sync_armed_visual()
@@ -251,13 +344,18 @@ func arm_remaining_display_cs() -> int:
 ## 业主第 17 轮：**一个完整的生产周期是 15 秒，每次生产 1 阳光**；
 ## 而且种下**不从周期的 0 开始**，而是从 `sun_produce_initial_progress`（缺省 0.5）
 ## 开始 —— 于是第一次在 7.5 秒后产出，之后每 15 秒一次。
+##
+## 推进量经过**两层**倍率，顺序是先"外部加速"再"状态倍率"：
+##   1. `_tick_countdown()` —— 第 18 轮的统一倒计时入口
+##      （未来的"歌唱向日葵"让它 4 秒走 8 秒的生产进度）；
+##   2. `EntityStatus.production_multiplier()` —— 寒冷 ×0.5、冻结 ×0。
+## 两者相乘，因此"被加速的冻结向日葵"仍然是 0（冻结优先，符合直觉）。
 func _tick_sun_produce(cs: int) -> void:
 	if data == null or not data.produces_sun():
 		return
-	# 状态影响**进度计时的速度**（业主规则）：寒冷 ×0.5、冻结 ×0。
-	# 用浮点累加会引入精度问题，因此先把"本步推进的厘秒"取整。
+	var accelerated := _tick_countdown(cs)
 	var scale := EntityStatus.production_multiplier(status)
-	var effective := int(round(float(cs) * scale))
+	var effective := int(round(float(accelerated) * scale))
 	if effective <= 0:
 		return
 	_sun_progress_cs += effective
@@ -291,9 +389,21 @@ func sun_produce_remaining_cs() -> int:
 
 ## 收到"该出手了"的信号（由 `explode_on_contact` 等行为模块调用）。
 ##
+## 启动前摇。
+##
 ## 语义：
 ##   - 第一次调用时启动前摇计时（`data.pre_cast_cs`），返回 true；
 ##   - 已经启动过则返回 false（不重复启动）。
+##
+## **前摇期间无敌**（第 18 轮，业主明确要求）：
+##   业主原话：*"土豆地雷和冰冻生菜主动自爆的这 0.5 秒前摇期间应当是 invulnerable 的，
+##   免疫所有伤害。"* 实现方式就是给植物自己挂上 `invulnerable` 状态
+##   （业主："我需要你定义一个新的状态：invulnerable"）——
+##   而不是在这里写一个 `is_invulnerable` 布尔量，因为状态是**通用**机制：
+##   同一套东西将来也能给别的生物用，而且调试读数、显示开关都天然认得它。
+##
+##   注意无敌**只免疫伤害**：前摇期间它照样会被冻住、会被施加别的状态，
+##   也照样可以被"不造成伤害的即死效应"杀死（见 `EntityStatus.can_be_damaged()`）。
 ##
 ## 前摇结束后由 `on_pre_cast_finished()` 决定做什么。
 func request_pre_cast() -> bool:
@@ -301,11 +411,28 @@ func request_pre_cast() -> bool:
 		return false
 	pre_cast_started = true
 	pre_cast_remaining_cs = maxi(0, data.pre_cast_cs)
+	_apply_pre_cast_invulnerability()
 	pre_cast_requested.emit(self)
 	# 前摇为 0 时立刻结束（不必等一帧）
 	if pre_cast_remaining_cs <= 0:
 		on_pre_cast_finished()
 	return true
+
+
+## 挂上前摇无敌。持续时间取"前摇 + 一点余量"：
+## 每帧推进的顺序是"植物 tick（推进前摇 -> 可能自爆）"，
+## 因此精确等于 `pre_cast_cs` 时，最后一个物理步里状态会**先**过期、
+## 再结算自爆 —— 那一步就失去了保护。多给 1 厘秒即可覆盖这种边界，
+## 而且因为前摇结束会主动移除它，这个余量不会泄漏到死后。
+func _apply_pre_cast_invulnerability() -> void:
+	apply_status(EntityStatus.INVULNERABLE, maxi(1, data.pre_cast_cs + 1))
+
+
+## 移除前摇无敌（只在自己挂过的时候移除）
+func _remove_pre_cast_invulnerability() -> void:
+	if has_status(EntityStatus.INVULNERABLE):
+		EntityStatus.remove(status, EntityStatus.INVULNERABLE)
+		_refresh_status_visual()
 
 
 ## 由 `plant_behaviors/pre_cast.gd` 每个物理步调用。
@@ -327,6 +454,9 @@ func tick_pre_cast(cs: int) -> void:
 func on_pre_cast_finished() -> void:
 	if data == null:
 		return
+	# 前摇结束就不再需要无敌了（第 18 轮）。放下得早一点没有坏处：
+	# 这一帧之后它就死了，而"无敌"本身不该被带进亡语结算。
+	_remove_pre_cast_invulnerability()
 	if data.kill_self_on_pre_cast:
 		# 走正常死亡路径 -> 亡语会被 `_die()` 结算
 		kill()
@@ -365,6 +495,82 @@ func resolve_effects(effect_specs: Array) -> Array:
 			resolved["exclude"] = [self]
 		results.append(Effects.resolve_explosion(resolved))
 	return results
+
+
+## **有没有敌人进入"我这株植物的效应覆盖范围"**（第 18 轮抽出）。
+##
+## ── 触发范围由谁决定（业主第 18 轮的裁定）────────────────────
+##   业主原话：*"爆炸的触发范围由可以产生爆炸的效应本身来决定。土豆地雷和冰冻生菜是
+##   「触发他们效果的范围等同于爆炸的覆盖范围」，可以理解为特例。"*
+##
+##   所以本函数的规则是：
+##     - **缺省**：一场爆炸的触发范围 = 它自己的**覆盖范围**（地雷 / 生菜就是这种情况）；
+##     - 若这场爆炸显式写了 `trigger_*` 字段（形状 / 尺寸 / 半径 / 中心），
+##       就用那一套几何判定 —— 这就是"可以由这个爆炸本身另行规定"。
+##
+## ── 多场爆炸用"并集"（业主第 18 轮）────────────────────────
+##   业主原话：*"一个植物会产生多场爆炸时，默认按「并集」判定触发，
+##   但可以被覆写（可以由这个植物或者这个爆炸本身另行规定）。"*
+##   因此这里遍历**所有**爆炸，任意一场够到敌人就算被触发。
+##   覆写方式是给某个 spec 加 `"trigger_ignored": true`（这场不参与触发判定）
+##   或给它一套 `trigger_*` 几何。
+##
+## 返回 true 表示"该出手了"。
+func is_enemy_in_effect_range() -> bool:
+	if data == null or not data.has_on_death_effects():
+		return false
+	var enemies := _collect_enemies()
+	if enemies.is_empty():
+		return false
+	var center_point := position
+	var cell_center := position
+	var grid_host = find_grid_host()
+	if grid_host != null:
+		cell_center = grid_host.grid.cell_center(cell.x, cell.y)
+	# 并集：任意一场爆炸够到敌人即触发
+	for spec in data.on_death_effects:
+		if bool(spec.get("trigger_ignored", false)):
+			continue
+		if _spec_reaches_enemy(spec, center_point, cell_center, enemies):
+			return true
+	return false
+
+
+## 单独一场爆炸的触发判定（几何取自它自己的覆盖范围，或它自己的 `trigger_*` 覆写）
+func _spec_reaches_enemy(spec: Dictionary, center_point: Vector2, cell_center: Vector2,
+		enemies: Array) -> bool:
+	var trigger_spec := _trigger_spec(spec)
+	var footprint := Effects.explosion_footprint(trigger_spec, center_point, cell_center)
+	var candidates: Array = []
+	for enemy in enemies:
+		if enemy == self:
+			continue
+		candidates.append(enemy)
+	var by_overlap := bool(trigger_spec.get("contact_by_overlap", true))
+	var hits := Effects.select_targets(
+		int(footprint["shape"]), footprint["rect"], footprint["center"],
+		float(footprint["radius_px"]), candidates, by_overlap)
+	if Effects.same_row_only(spec) or Effects.same_row_only(trigger_spec):
+		hits = Effects.filter_same_row(hits, footprint["center"])
+	return not hits.is_empty()
+
+
+## 从一场爆炸的 spec 里取出"用于**触发判定**的几何"。
+##
+## 缺省就是这场爆炸自己的几何；若写了 `trigger_*` 覆写字段，
+## 则用覆写值替换掉对应的键（业主："可以被覆写"）。
+func _trigger_spec(spec: Dictionary) -> Dictionary:
+	if not spec.has("trigger_shape") and not spec.has("trigger_width_px") \
+			and not spec.has("trigger_height_px") and not spec.has("trigger_radius_px") \
+			and not spec.has("trigger_center"):
+		return spec
+	var result := spec.duplicate()
+	result["shape"] = spec.get("trigger_shape", spec.get("shape", Effects.Shape.RECTANGLE))
+	result["center"] = spec.get("trigger_center", spec.get("center", Effects.Center.CELL))
+	result["width_px"] = spec.get("trigger_width_px", spec.get("width_px", 0.0))
+	result["height_px"] = spec.get("trigger_height_px", spec.get("height_px", 0.0))
+	result["radius_px"] = spec.get("trigger_radius_px", spec.get("radius_px", 0.0))
+	return result
 
 
 ## **被啃食时**的钩子：僵尸每咬一口都会调它（见 `gameplay/entities/zombie.gd` 的 `_eat`）。
@@ -430,17 +636,78 @@ func _build_visual() -> void:
 	_refresh_status_visual()
 
 
-## 占位图形"名字下面那行字"的内容（业主第 17 轮）：
-## 土豆地雷还没准备好时显示 `(还需要多久)`。
+## ⚠ **第 19 轮起这里不再需要做任何事**：文字上移改由
+## `PlaceholderVisual.name_offset()` 在**绘制时**现算（每帧问一次开关），
+## 因此不存在"植物没 tick 就没跟上开关"的问题。
+## 保留这个函数只是为了不破坏 `_build_visual()` 的调用顺序与将来的扩展点。
+func _sync_name_offset() -> void:
+	pass
+
+
+## 占位图形"名字下面那行字"的内容。
 ##
-## 时间格式用 `core/time_format.gd`（业主："和土豆雷的准备显示时间是一样的，
-## 而且之后我还会反复用到这个展示时间的方法，所以建议定义成一个函数"）。
+## ── 第 18 轮：改成**通用的倒计时显示**（业主要求）──────────────
+##   业主原话：*"我希望向日葵的剩余生产倒计时也可以被显示。就和土豆雷的剩余准备
+##   倒计时一样。我会经常希望用到这个倒计时显示功能……建议定义成一个函数……
+##   那些需要用到倒计时显示功能的植物共享这个功能，就不需要去重复实现同一个功能了。"*
+##
+##   所以这里不再写"土豆地雷专用"的判断，而是问植物自己：
+##   **你有没有正在倒计时的事情？** 答案由 `countdown_entries()` 给出。
+##   一株植物可以有多条（例如将来的食人花"还要消化 3 口" + "还要 2 秒嚼完"），
+##   但占位图形目前只有**一行**位置，因此显示第一条。
+##   （多条并排显示是表现层的事，等真的有植物需要两条时再扩 `PlaceholderVisual`。）
 func visual_sub_text() -> String:
-	if data == null or armed:
-		return ""
-	if arm_remaining_cs <= 0:
-		return ""
-	return "(%s)" % TimeFormat.format_seconds(arm_remaining_cs)
+	return TimeFormat.format_countdown_list(countdown_remaining_list())
+
+
+## **这株植物当前正在倒计时的事情的"剩余量"列表**（厘秒，按显示顺序）。
+##
+## 与 `countdown_entries()` 的分工：那个返回带"含义"标签的完整条目（供调试与自测），
+## 这个只返回数字 —— 显示层需要的正是它，而"含义"对玩家是不可见的。
+##
+## 业主第 19 轮："一个植物可以承载多个倒计时……显示为形如 `(a, b, c)` 的格式。"
+## 因此这里是一个**列表**：超级食人花将来会返回 3 个独立消化时间。
+func countdown_remaining_list() -> Array:
+	var result: Array = []
+	for entry in countdown_entries():
+		result.append(int(entry.get("remaining", 0)))
+	return result
+
+
+## **这株植物当前正在倒计时的事情**（第 18 轮新增的通用机制）。
+##
+## 返回一个数组，每项形如：
+##   {"kind": &"arm", "remaining": 1234}
+## （`remaining` 一律是**厘秒** —— 第 19 轮业主澄清"倒计时总是以时间为单位，
+##   呈现给玩家时以秒为单位"，因此这里不再有"单位"这个字段。）
+##
+## ── 设计要点（业主第 18 轮的原话）──────────────────────────
+##   *"尽管倒计时的含义应当由植物本身去定义（比如向日葵的倒计时是还剩多久才进行
+##   下一次阳光生产，土豆地雷的倒计时是还剩多久才准备好），但未来预期会加入可以
+##   加速不同植物的不同倒计时的效应"*
+##
+##   因此这里的每个 `kind` 都是"**这株植物自己给这段倒计时起的名字**"，
+##   而**推进**它们的地方统一是 `_tick_countdown()`（唯一的速度入口）。
+##   `kind` 目前只用于调试读数与自测断言；将来若要做"只加速某一种倒计时"，
+##   就在这里按 kind 过滤。
+##
+## **可以返回多条**（业主第 19 轮给的例子：超级食人花同时吃最多 3 个僵尸，
+## 每个僵尸独立计算消化时间）。显示层会用 `TimeFormat.format_countdown_list()`
+## 把它们合成 `(a, b, c)`。
+##
+## 已经完成的事情**不再出现在列表里**（土豆雷准备好之后就不再显示倒计时，
+## 向日葵产出的那一瞬间也不显示）—— 这比"显示一个 0"清楚得多。
+func countdown_entries() -> Array:
+	var result: Array = []
+	# 准备倒计时（土豆地雷）：只在"还没准备好"时存在
+	if data != null and data.has_arming() and not armed and arm_remaining_cs > 0:
+		result.append({"kind": &"arm", "remaining": arm_remaining_cs})
+	# 阳光生产倒计时（向日葵）：含义是"还要多久才产出下一次阳光"
+	if data != null and data.produces_sun():
+		var left := sun_produce_remaining_cs()
+		if left > 0:
+			result.append({"kind": &"sun_produce", "remaining": left})
+	return result
 
 
 ## 未准备好时把占位图形调暗（土豆地雷"埋着、还没准备好"的视觉提示）。
@@ -517,8 +784,15 @@ func _die() -> void:
 
 
 ## 结算亡语（`PlantData.on_death_effects`）。返回结算结果（供自测使用）。
+##
+## **第 18 轮新增一条门槛**：`deathrattle_requires_ready` 为真的植物，
+## **没准备好时死亡就不会爆炸**（业主对土豆地雷的规定：
+## *"土豆地雷在没有准备好的情况下死亡时不会爆炸"*）。
+## 缺省 false 时与第 17 轮一致 —— 亡语对任何死因、任何时刻都生效。
 func _trigger_deathrattle() -> Array:
 	if data == null or not data.has_on_death_effects():
+		return []
+	if data.deathrattle_requires_ready and not armed:
 		return []
 	var results := resolve_effects(data.on_death_effects)
 	deathrattle_triggered.emit(self, position)

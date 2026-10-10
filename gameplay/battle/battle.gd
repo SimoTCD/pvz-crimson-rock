@@ -260,6 +260,12 @@ func _build_nodes() -> void:
 	seed_pack.setup_battle_ui(battle_ui)
 	screen_ui_layer.add_child(seed_pack)
 
+	# SECTION: 开局冷却进度（第 18 轮）
+	# ⚠ 必须在 seed_pack 建好**之后**：卡组是谁由卡槽决定（取关卡的前 N 张），
+	#   而"哪些植物开局已经冷了一半"是每张卡自己的数据。
+	# 业主："游戏开始时，并不是所有植物都是冷却完成的状态。"
+	planting.seed_initial_cooldowns(seed_pack.card_datas())
+
 	# 把"新生成的实体"接到伤害数字上（信号已在上面说明理由）
 	planting.planted.connect(_on_plant_planted)
 	zombie_manager.spawned.connect(_on_zombie_spawned)
@@ -327,16 +333,50 @@ func _canvas_size() -> Vector2:
 	return get_viewport().get_visible_rect().size
 
 
-## 鼠标点击草坪 -> 种植。
+## 鼠标点击草坪 -> 种植；右键 -> 取消选中；数字键 -> 快速选卡（第 19 轮新增后两者）。
 ##
 ## 第 13 轮起，这个点击不再是"调试用的占用开关"：它走真正的种植流程
 ## （gameplay/battle/planting.gd），种的是**卡槽里当前选中的那一株**
 ## （ui/seed_pack.gd）。点卡牌本身由卡槽自己处理（它盖在屏幕 UI 上）。
 func _input(event: InputEvent) -> void:
+	# ── 数字键选卡（第 19 轮业主新增）──────────────────────────────
+	# 业主："按下数字键（大键盘和小键盘都可以）就可以快速选取对应的植物
+	# （按 1 就选第一个植物，按 2 就选第二个植物）。按下数字键的行为被预期为
+	# 和点击是一致的，也就是说无论通过点击还是按键，都可以正常选择或取消选择植物。"
+	#
+	# 因此这里**直接调卡槽的同一个入口** `select_by_number()` —— 与点击共用
+	# "规则相同"那条路径（可用性校验、再次按下即取消），不另写一套判断。
+	#
+	# ⚠ 放在 `Battle._input` 而不是卡槽自己：卡槽是 Control，只有拿到焦点时才收键盘；
+	#   而 `Battle._input` 在场景树更外层、只要窗口有焦点就能收到。
+	#   注意大键盘与小键盘都要支持（业主明确要求）。
+	if event is InputEventKey:
+		var key_event := event as InputEventKey
+		if key_event.pressed and not key_event.echo:
+			var slot := _number_key_slot(key_event.physical_keycode)
+			if slot > 0 and seed_pack != null:
+				seed_pack.select_by_number(slot)
+				get_viewport().set_input_as_handled()
+		return
+
 	if not (event is InputEventMouseButton):
 		return
 	var mouse_event := event as InputEventMouseButton
-	if not mouse_event.pressed or mouse_event.button_index != MOUSE_BUTTON_LEFT:
+	if not mouse_event.pressed:
+		return
+
+	# ── 右键取消选中（第 19 轮业主新增）──────────────────────────
+	# 业主："鼠标右击游戏内的任意位置，那么当前的植物卡会被取消选中。"
+	# "任意位置"= 不做草坪命中判定，收到就取消。
+	if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
+		if seed_pack != null:
+			seed_pack.clear_selection()
+		if debug_overlay != null:
+			debug_overlay.note_click("right-click -> deselect")
+		get_viewport().set_input_as_handled()
+		return
+
+	if mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var world_pos := _event_world_position(mouse_event)
 	# 地格坐标 (x, y)：左上角 (0,0)，x 向右增加，y 向下增加（见 core/grid.gd）。
@@ -354,6 +394,18 @@ func _input(event: InputEvent) -> void:
 	if seed_pack != null:
 		seed_pack.try_plant(cell)
 	get_viewport().set_input_as_handled()
+
+
+## 把"数字键"换算成卡槽序号（1 起）；不是数字键时返回 0。
+##
+## 大键盘（`KEY_1` …）与小键盘（`KEY_KP_1` …）都要认，业主明确要求。
+## 只做到 9：本作卡槽数是 5 ~ 6，两位数按键没有意义，也不该占用组合键。
+func _number_key_slot(physical_keycode: int) -> int:
+	if physical_keycode >= KEY_1 and physical_keycode <= KEY_9:
+		return physical_keycode - KEY_1 + 1
+	if physical_keycode >= KEY_KP_1 and physical_keycode <= KEY_KP_9:
+		return physical_keycode - KEY_KP_1 + 1
+	return 0
 
 
 ## 把鼠标事件的坐标换算成世界坐标。

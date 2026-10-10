@@ -22,6 +22,8 @@ extends CanvasLayer
 const GameConstants = preload("res://core/game_constants.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const TimeFormat = preload("res://core/time_format.gd")
+## 一键冷却等调试功能要从场景里找管理器（见 `_finish_all_cooldowns()`）
+const BattleScene = preload("res://gameplay/battle_scene.gd")
 
 ## 读数与屏幕边缘的间距（虚拟像素）
 const MARGIN := 4.0
@@ -101,24 +103,37 @@ func _unhandled_input(event: InputEvent) -> void:
 			mode = (mode + 1) % GameConstants.DEBUG_MODE_COUNT
 			_apply_mode()
 			get_viewport().set_input_as_handled()
-		KEY_1, KEY_KP_1:
-			_set_zoom_target(3)
-			get_viewport().set_input_as_handled()
-		KEY_2, KEY_KP_2:
-			_set_zoom_target(4)
-			get_viewport().set_input_as_handled()
-		KEY_3, KEY_KP_3:
-			_set_zoom_target(5)
-			get_viewport().set_input_as_handled()
 		KEY_F5:
 			# 第 14 轮：在基准分辨率预设之间循环（480x270 <-> 448x242），
 			# 便于实机对比哪种画布更合适。切换会同时重算庭院布局与 UI 缩放。
 			_cycle_resolution_preset()
 			get_viewport().set_input_as_handled()
-		KEY_F8:
-			# 第 17 轮：循环切换三个"玩法显示"开关
-			# （生命值 -> 伤害数字 -> 卡牌冷却秒数 -> 全部打开 ...）
-			_cycle_display_toggles()
+		KEY_J:
+			# 第 19 轮：放大倍数从数字键 1/2/3 挪到 J/K/L（业主指定），
+			# 腾出数字键给"按数字快速选卡"（由 `Battle._input` 处理）。
+			_set_zoom_target(3)
+			get_viewport().set_input_as_handled()
+		KEY_K:
+			_set_zoom_target(4)
+			get_viewport().set_input_as_handled()
+		KEY_L:
+			_set_zoom_target(5)
+			get_viewport().set_input_as_handled()
+		KEY_MINUS, KEY_KP_SUBTRACT:
+			# 第 19 轮业主新增：一键让所有植物瞬间冷却好（瞬时效果，规则不变）
+			_finish_all_cooldowns()
+			get_viewport().set_input_as_handled()
+		KEY_F9:
+			# 第 18 轮：三个"玩法显示"开关改成**独立按键**（业主指定）。
+			# 第 17 轮用的是 F8 循环切换 —— 但 F8 在 Godot 里是**调试器暂停键**，
+			# 业主报告"按下 F8 后游戏停止了"，因此整组按键都换掉。
+			_toggle_display("show_health")
+			get_viewport().set_input_as_handled()
+		KEY_F10:
+			_toggle_display("show_damage_numbers")
+			get_viewport().set_input_as_handled()
+		KEY_F11:
+			_toggle_display("show_card_cooldown")
 			get_viewport().set_input_as_handled()
 
 
@@ -188,8 +203,10 @@ func _build_text() -> String:
 func _key_legend() -> String:
 	var rows := [
 		"ESC=quit  F1=debug view  F2=sun numbers  F3=samples  F5=resolution",
-		"1/2/3=zoom 3x/4x/5x   Z=+sun progress   X=+1 sun   F4=(removed)",
-		"F6=zombies per row/clear  F7=zombie pair   F8=cycle display toggles",
+		"J/K/L=zoom 3x/4x/5x   -=finish all cooldowns   Z=+sun progress   X=+1 sun",
+		"F6=zombies per row/clear  F7=zombie pair",
+		"F9=health display  F10=damage numbers  F11=card cooldown",
+		"1-9=select card (main/numpad)   click card again or right-click=deselect",
 	]
 	return "\n".join(rows)
 
@@ -208,29 +225,33 @@ func _on_off(value: bool) -> String:
 	return "on" if value else "OFF"
 
 
-## 循环切换三个显示开关。
+## 切换**一个**显示开关（第 18 轮：由循环改为三个独立按键）。
 ##
-## 为什么是"循环"而不是三个独立按键：可用功能键有限（F1~F8 已被占用大半），
-## 而这三个开关都不需要频繁切换。按三下就轮一遍，读数里随时能看到当前状态。
+## ── 为什么不再用"循环"（第 17 轮的做法）──────────────────────
+##   ① 业主第 18 轮要求"把三个显示开关拆成独立按键"；
+##   ② 循环在实践里很难用：想单独关掉血量就得先猜"现在轮到第几个"；
+##   ③ 第 17 轮那个循环键是 **F8，而 F8 在 Godot 里是调试器暂停键**，
+##      业主报告"按下 F8 后游戏停止了"。换成 F9/F10/F11 也顺便绕开了它。
 ##
-## 实现方式：把三个开关看成一个 3 位二进制计数器，每按一次 +1。
-## 于是顺序是：(on,on,on) -> (OFF,on,on) -> (on,OFF,on) -> (on,on,OFF) -> ...
-func _cycle_display_toggles() -> void:
+## `field` 是 `gameplay/battle_ui.gd` 上那个开关的属性名。
+func _toggle_display(field: String) -> void:
 	if _battle_ui == null:
 		return
-	# 当前组合的位掩码（0 = 三个都关）
-	var mask := 0
-	if _battle_ui.show_health:
-		mask |= 1
-	if _battle_ui.show_damage_numbers:
-		mask |= 2
-	if _battle_ui.show_card_cooldown:
-		mask |= 4
-	mask = (mask + 1) % 8
-	_battle_ui.show_health = (mask & 1) != 0
-	_battle_ui.show_damage_numbers = (mask & 2) != 0
-	_battle_ui.show_card_cooldown = (mask & 4) != 0
+	_battle_ui.set(field, not bool(_battle_ui.get(field)))
 	print("[debug] display toggles -> %s" % _display_toggle_text())
+
+
+## 一键让所有植物瞬间冷却好（第 19 轮业主新增的调试功能）。
+##
+## 从场景里找种植管理器（唯一知道"谁在冷却"的对象），调它的 `finish_all_cooldowns()`。
+## 这是**瞬时效果**：之后再种植物，冷却照原规则从头开始。
+func _finish_all_cooldowns() -> void:
+	var planting = BattleScene.find_owner(self, "planting")
+	if planting == null or not planting.has_method("finish_all_cooldowns"):
+		print("[debug] all cooldowns: planting not found")
+		return
+	var cleared: int = planting.finish_all_cooldowns()
+	print("[debug] all cooldowns finished (%d entries cleared)" % cleared)
 
 
 func _mouse_cell_text() -> String:

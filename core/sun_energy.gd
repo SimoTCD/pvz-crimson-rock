@@ -52,7 +52,7 @@ const INTERVAL_CAP := 1200
 const INTERVAL_RANDOM_MAX := 300
 
 ## 关卡默认值：关卡可以完全不配置，直接用这些（4.5 / 4.7）
-const DEFAULT_INITIAL_SUN := 5
+const DEFAULT_INITIAL_SUN := 3
 const DEFAULT_INITIAL_PROGRESS := 0
 ## 固定随机种子，便于复现（4.7 第 4 条）。
 ## 注意不能取 0：Godot 的 RandomNumberGenerator 把种子 0 当作"未初始化"。

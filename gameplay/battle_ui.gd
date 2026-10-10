@@ -78,11 +78,19 @@ func set_zoom(value: float) -> void:
 
 ## 报告一次"某个生物受到了多少伤害"。由生物的 `take_damage()` 调用。
 ##
+## 报告一次伤害，弹出一个伤害数字。
+##
 ## `world_pos` 是数字出现的位置（一般取生物身上略偏上的位置）。
 ## 颜色由**伤害类型**决定（业主：颜色由伤害类型来控制，使用该类型的亮色）。
+##
+## ── 文本形态（第 18 轮）────────────────────────────────────
+##   业主：*"伤害数字前面应当加一个负号（即使伤害是 0 也加，
+##   虽然原则上不应当造成任何 0 伤害）。"*
+##   因此文本是 `-20` 而不是 `20`，并且 `amount == 0` **也会**弹出来。
+##   ⚠ 注意"伤害是 0"与"这次攻击什么也没发生"是两回事：
+##   被无敌挡下（`invulnerable`）时实体压根不会上报（见 `Plant.take_damage()`），
+##   所以不会出现满屏的 `-0`；只有"真的结算出了 0"才会显示。
 func report_damage(world_pos: Vector2, amount: int, damage_type: StringName) -> void:
-	if amount <= 0:
-		return
 	if not show_damage_numbers:
 		# 即使不显示也要保持列表整洁：不记录，直接返回
 		return
@@ -90,10 +98,13 @@ func report_damage(world_pos: Vector2, amount: int, damage_type: StringName) -> 
 		_popups.pop_front()
 	var rng := _spread_for(_popups.size())
 	_popups.append({
-		"text": str(amount),
+		"text": "-%d" % amount,
 		"color": DamageTypes.bright_color(damage_type),
 		"pos": world_pos + Vector2(rng, 0.0),
-		"age_cs": 0,
+		## 用**浮点**年龄：1 物理步 = 1 厘秒，用整数累加虽然也能走，
+		## 但"每步 1/200 的位移"会被 `roundf()` 抹平，看起来一顿一顿的
+		## （业主第 18 轮："伤害数字的跳出显得有些卡顿，不够平滑"）。
+		"age_cs": 0.0,
 	})
 
 
@@ -111,8 +122,8 @@ func tick(cs: int) -> void:
 		return
 	var kept: Array[Dictionary] = []
 	for popup in _popups:
-		popup["age_cs"] = int(popup["age_cs"]) + cs
-		if int(popup["age_cs"]) < HOLD_CS + FADE_CS:
+		popup["age_cs"] = float(popup["age_cs"]) + float(cs)
+		if float(popup["age_cs"]) < float(HOLD_CS + FADE_CS):
 			kept.append(popup)
 	var changed := kept.size() != _popups.size()
 	_popups = kept
@@ -150,19 +161,32 @@ func _draw() -> void:
 		return
 	var size := _scaled_font_size()
 	for popup in _popups:
-		var age := int(popup["age_cs"])
+		var age := float(popup["age_cs"])
 		var alpha := _alpha_for_age(age)
 		if alpha <= 0.0:
 			continue
-		var rise := RISE_PX * clampf(float(age) / float(HOLD_CS + FADE_CS), 0.0, 1.0)
+		# 上升用**先快后慢**（`sqrt`），并贯穿**整个 2 秒寿命**而不是只在前 1 秒：
+		#   ① `sqrt` 让"被打了弹一下"的观感成立（匀速上飘像电梯）；
+		#   ② 分摊到 2 秒可以让每帧位移更小 —— 第 19 轮业主仍反馈"一卡一卡"，
+		#      原因之一是位移集中在 1 秒内、每帧跨度大。详见 `_draw()` 里
+		#      "为什么不量化到整像素"的说明。
+		var rise := RISE_PX * sqrt(clampf(age / float(HOLD_CS + FADE_CS), 0.0, 1.0))
 		var pos: Vector2 = popup["pos"] + Vector2(0.0, -rise)
 		var text: String = popup["text"]
 		var color: Color = popup["color"]
 		var width := font.get_string_size(
 			text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		# ── 为什么**不**把坐标量化到整像素（第 19 轮改）────────────────
+		#   第 18 轮曾把绘制坐标 `roundf()` 到整虚拟像素，理由是"像素风不该有半个像素"。
+		#   但那正是"一卡一卡"的来源：整段上升只有 RISE_PX 个整数档位，
+		#   在 2 秒 / 120 帧里平均**每 8 帧才动一格**，看上去就是跳。
+		#   伤害数字是**浮在世界之上的 UI 叠加层**（`z_index` 很高、不参与像素对齐的
+		#   场景拼装），它的平滑比"严格对齐虚拟像素"更重要，因此这里保留浮点坐标：
+		#   引擎在 4 倍放大下会把文字画在正确的位置上，视觉上是连续位移。
+		#   （真正的像素美术在 G1 接入后仍然走各自的对齐规则，与此无关。）
 		var draw_pos := Vector2(
-			roundf(pos.x - width * 0.5),
-			roundf(pos.y + font.get_ascent(size)))
+			pos.x - width * 0.5,
+			pos.y + font.get_ascent(size))
 		# 外描边（业主指定黑色）——先描边再字身，描边颜色带同样的 alpha
 		var outline := OUTLINE_COLOR
 		outline.a = alpha
@@ -184,8 +208,10 @@ func _scaled_font_size() -> int:
 
 ## 业主的要求："先持续 1 秒钟，然后在下一秒内匀速渐变至完全透明，然后消失"。
 ## 因此前 100 厘秒完全不透明，之后 100 厘秒线性降到 0。
-func _alpha_for_age(age_cs: int) -> float:
-	if age_cs <= HOLD_CS:
+##
+## 收**浮点**年龄（第 18 轮）：淡出因此是连续变化的，而不是每 1/100 秒跳一格。
+func _alpha_for_age(age_cs: float) -> float:
+	if age_cs <= float(HOLD_CS):
 		return 1.0
-	var fade := float(age_cs - HOLD_CS) / float(FADE_CS)
+	var fade := (age_cs - float(HOLD_CS)) / float(FADE_CS)
 	return clampf(1.0 - fade, 0.0, 1.0)

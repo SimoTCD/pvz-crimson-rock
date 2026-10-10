@@ -144,6 +144,79 @@ static func select_targets(shape: int, rect: Rect2, center_point: Vector2,
 	return result
 
 
+## 某场爆炸的**覆盖范围**（第 18 轮：注意命名 —— 爆炸**不一定造成伤害**，
+## 所以这里叫"（爆炸）覆盖范围"，业主明确要求不要叫"伤害范围"）。
+##
+## 返回 `{shape, rect, center, radius_px, center_kind}`，供两处共用：
+##   1. `resolve_explosion()` 用它筛目标；
+##   2. `Plant.is_enemy_in_effect_range()` 用它做**触发判定**
+##      （业主："触发他们效果的范围等同于爆炸的覆盖范围"，对地雷/生菜是特例）。
+##
+## 抽成一个函数是必要的：触发判定与范围结算**必须用同一套几何**，
+## 否则会出现"引爆了却没打到"或"打到了却没引爆"（第 17 轮踩过）。
+static func explosion_footprint(spec: Dictionary, center_point: Vector2,
+		cell_center: Vector2) -> Dictionary:
+	var shape: int = int(spec.get("shape", Shape.RECTANGLE))
+	var center_kind: int = int(spec.get("center", Center.CELL))
+	var width_px: float = float(spec.get("width_px", 0.0))
+	var height_px: float = float(spec.get("height_px", 0.0))
+	var radius_px: float = float(spec.get("radius_px", 0.0))
+	var rect := footprint_rect(shape, center_kind, center_point, cell_center,
+		width_px, height_px)
+	var origin := cell_center if center_kind == Center.CELL else center_point
+	return {
+		"shape": shape,
+		"rect": rect,
+		"center": origin,
+		"radius_px": radius_px,
+		"center_kind": center_kind,
+	}
+
+
+## 一场爆炸的**覆盖范围是否够到某个生物**。触发判定与范围结算共用它。
+static func covers_creature(spec: Dictionary, center_point: Vector2, cell_center: Vector2,
+		target) -> bool:
+	if target == null or not is_instance_valid(target):
+		return false
+	var footprint := explosion_footprint(spec, center_point, cell_center)
+	# 缺省用"碰撞箱重叠"（业主："contact_by_overlap 缺省是，但可以被覆写"）
+	var by_overlap := bool(spec.get("contact_by_overlap", true))
+	return not select_targets(
+		int(footprint["shape"]), footprint["rect"], footprint["center"],
+		float(footprint["radius_px"]), [target], by_overlap).is_empty()
+
+
+## 是否只作用于**与中心同一行**的敌人。
+##
+## 业主第 18 轮："我预期这两者的爆炸都只针对同一行的敌人，不同行的敌人即使被覆盖到了
+## 也不会受到影响。"（土豆地雷与冰冻生菜都是如此。）
+##
+## ⚠ 这是**每个效应自己**的开关（放在爆炸的 spec 里），不是植物的属性：
+##   同一株植物将来完全可以有"一场只打本行 + 一场打全场"的两场爆炸。
+##   缺省 false = 不限制行（第 17 轮的行为，也是爆炸的直觉）。
+static func same_row_only(spec: Dictionary) -> bool:
+	return bool(spec.get("same_row_only", false))
+
+
+## 按需要过滤掉不同行的目标。
+##
+## "同一行"的判定用**世界坐标的 y 距离**：本作地格高度是 32 虚拟像素，
+## 因此 y 差小于半个格高就认为在同一行（不需要网格管理器，
+## 于是自测里不必伪造网格也能验证这条规则）。
+static func filter_same_row(targets: Array, center_point: Vector2,
+		row_height_px: float = 32.0) -> Array:
+	if targets.is_empty():
+		return targets
+	var tolerance := row_height_px * 0.5
+	var result: Array = []
+	for target in targets:
+		if target == null or not is_instance_valid(target):
+			continue
+		if absf(float(target.position.y) - center_point.y) < tolerance:
+			result.append(target)
+	return result
+
+
 # ---------------------------------------------------------------------------
 # 结算
 # ---------------------------------------------------------------------------
@@ -160,6 +233,8 @@ static func select_targets(shape: int, rect: Rect2, center_point: Vector2,
 ##     center_point(Vector2) / cell_center(Vector2)  世界坐标
 ##     contact_by_overlap(bool)  true = 用**碰撞箱重叠**判定（缺省），
 ##                              false = 用**中心点**判定。见 `overlaps_creature()`。
+##     same_row_only(bool)       true = 只作用于**与中心同一行**的敌人（缺省 false）。
+##                              业主第 18 轮：土豆地雷与冰冻生菜要 true。
 ##
 ## 返回一张结果字典：`{"hit": 受影响数量, "targets": [...], "details": [...], "rect": Rect2}`，
 ## 供调试读数与自测使用（自测要能看到"打到了谁、造成了多少"）。
@@ -196,6 +271,9 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 	# 缺省用"碰撞箱重叠"：地雷 / 生菜这类范围效果的直觉语义（见 `overlaps_creature()`）
 	var by_overlap: bool = bool(spec.get("contact_by_overlap", true))
 	var targets := select_targets(shape, rect, origin, radius_px, candidates, by_overlap)
+	# 只作用于同一行（业主第 18 轮：土豆地雷与冰冻生菜都要这条；由效应自己开关）
+	if same_row_only(spec):
+		targets = filter_same_row(targets, origin)
 
 	var details: Array = []
 	for target in targets:

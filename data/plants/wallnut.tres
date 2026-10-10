@@ -10,3 +10,4 @@ design_note = "第 16 轮确认：坚果墙**不需要任何行为代码**——
 cost = 2
 cooldown_cs = 2000
 health = 4000
+cooldown_initial_progress = 0.5

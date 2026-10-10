@@ -150,6 +150,10 @@ func _stage_demo() -> void:
 	#   —— 而且 `planting.plant()` 失败时只返回 null、**不打印任何东西**，
 	#   截图里看起来就像"植物没渲染出来"（真实原因是根本没种下）。
 	#   现在按"本场景要花的总额"补足，并且每次种植都报告结果（见 `_stage_plant`）。
+	#
+	# ⚠ 第 18 轮起植物是**直接生成**的（见 `_stage_plant`），不再走阳光系统，
+	#   因此"拿不到 sun_energy"已经不影响布景 —— 这里只打印一条提示，
+	#   不再 `push_error`（那会让人以为演示坏了）。
 	var sun = _find_sun_energy(planting)
 	var budget := 60
 	if sun != null:
@@ -157,7 +161,7 @@ func _stage_demo() -> void:
 			sun.gain(budget - sun.sun)
 		print("[debug-stage] sun topped up to %d (budget %d)" % [sun.sun, budget])
 	else:
-		push_error("场景演示：拿不到 sun_energy，可能因买不起而少摆植物")
+		print("[debug-stage] sun_energy not reachable (fine: plants are spawned directly)")
 
 	# 0 行：豌豆射手 + 远处来敌
 	_stage_plant(planting, "peashooter", Vector2i(0, 0))

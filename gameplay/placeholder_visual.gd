@@ -22,6 +22,8 @@ extends Node2D
 ##   实体逻辑只依赖"有个可视节点挂在实体下"，不依赖形状。
 
 const Fonts = preload("res://core/fonts.gd")
+## 用 `health_visible()` 查询"生物生命值"显示开关（它同时决定文字要不要上移）
+const HealthLabels = preload("res://ui/creature_health_labels.gd")
 
 ## 类别：决定占位图形的默认配色与尺寸
 const CATEGORY_PLANT := "plant"
@@ -70,8 +72,27 @@ var sub_text_provider := Callable()
 var sub_font_size := 5
 ## 第二行与占位图形下缘的空隙（虚拟像素）
 const SUB_TEXT_BOTTOM_GAP := 2.0
-## 有第二行时，名字整体上移这么多（虚拟像素），给它腾位置
-const SUB_TEXT_NAME_LIFT := 4.0
+## 有第二行（倒计时）时，**名字**整体上移这么多（虚拟像素），给它腾位置
+const SUB_TEXT_NAME_LIFT := 2.0
+
+## **整个文字块额外的竖直偏移**（虚拟像素，负数 = 往上移，第 18 轮新增）。
+##
+## 业主第 18 轮：*"土豆雷的准备剩余时间的显示的位置被显示血量的功能挡住了。
+## 我现在希望：当血量显示功能开启期间，植物的名字以及植物上面显示的剩余时间的位置
+## 都被上移一些，以防被挡住。血量显示功能关闭期间，移回原位。"*
+##
+## 所以它同时作用于**名字**与**名字下面那一行**：两者是一个整体，
+## 只移其中一个会出现"名字让开了、倒计时还被挡着"的半截状态。
+##
+## ⚠ **第 19 轮改成"绘制时现算"**（`name_offset()`）。原因是一个真 bug：
+##   第 18 轮是植物每帧把答案**写进**这个变量，而那要求"植物一定在 tick"。
+##   实测业主看到的是"生成一个生物时照设置隐藏/显示一次，之后按 F9 就不动了"——
+##   也就是这个缓存在某些路径上没有跟上开关。
+##   现在 `_draw()` 每次都问一次 `HealthLabels.health_visible(owner)`，
+##   与生命值文字**同一个判据、同一帧**，从结构上不可能不同步。
+##   （`_draw()` 本来就每帧跑，因此这是一次属性查找，没有额外开销。）
+## 这个变量仍然保留：它给非生物的调用方（或测试）一个直接指定的手段。
+var name_offset_y: float = 0.0
 
 
 ## 按类别套用预设（颜色 / 字号 / 是否显示名字），并设置名字与**体型**。
@@ -159,10 +180,22 @@ func _draw() -> void:
 	_draw_sub_text(inner)
 
 
+## **当前生效的竖直偏移**（绘制时现算，见 `name_offset_y` 的说明）。
+##
+## 血量显示打开 -> 上移（负值）；关闭 -> 0（回原位）。
+func name_offset() -> float:
+	var owner_creature := get_parent()
+	if owner_creature != null and owner_creature.has_method("health_label_entries"):
+		if HealthLabels.health_visible(owner_creature):
+			return -HealthLabels.NAME_LIFT_WHEN_HEALTH_VISIBLE
+		return 0.0
+	return name_offset_y
+
+
 ## 画"名字下面那一行"。内容由 `sub_text_provider` 现场取（可能每帧都在变）。
 ##
-## 位置：整块图形的**下缘内侧**、居中；同时把名字整体**上移**，
-## 给这一行腾出位置（否则两行会挤在一起、读不清 —— 第 17 轮实机截图发现的问题）。
+## 位置：整块图形的**下缘内侧**、居中；`name_offset()` 会把它与名字**一起**上移，
+## 以免被"生物生命值"那行字挡住（第 18 轮，业主的要求）。
 func _draw_sub_text(area: Rect2) -> void:
 	if not sub_text_provider.is_valid():
 		return
@@ -176,7 +209,7 @@ func _draw_sub_text(area: Rect2) -> void:
 		content, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size).x
 	# 下缘留 2 像素空隙，避免贴边被裁；`draw_string` 的 y 是**基线**，
 	# 所以用"下缘 - 空隙"作为基线即可让它落在最下面一行。
-	var baseline := area.end.y - SUB_TEXT_BOTTOM_GAP
+	var baseline := area.end.y - SUB_TEXT_BOTTOM_GAP + name_offset()
 	var pos := Vector2(roundf(-width * 0.5), roundf(baseline))
 	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		sub_font_size, TEXT_OUTLINE, outline_color)
@@ -195,11 +228,12 @@ func _draw_centered_text(area: Rect2) -> void:
 		return
 	var line_height := font.get_height(font_size) + LINE_EXTRA
 	var total_height := line_height * float(lines.size())
-	# 有第二行时把名字整体上移，避免与它重叠（第 17 轮实机截图发现的问题）
+	# 有第二行时把名字整体上移，避免与它重叠（第 17 轮实机截图发现的问题）；
+	# `name_offset()` 再叠一层（第 18 轮：给"生命值"让位）
 	var lift := 0.0
 	if _has_sub_text():
 		lift = SUB_TEXT_NAME_LIFT
-	var top := roundf(-total_height * 0.5 - lift)
+	var top := roundf(-total_height * 0.5 - lift + name_offset())
 	for i in lines.size():
 		var line: String = lines[i]
 		var line_width := font.get_string_size(

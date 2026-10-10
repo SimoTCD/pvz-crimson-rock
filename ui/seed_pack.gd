@@ -149,6 +149,21 @@ func card_data(index: int) -> Resource:
 	return _level.available_plants[index]
 
 
+## 本局实际带在卡槽里的植物数据（顺序 = 显示顺序）。
+##
+## 给"开局冷却进度"用（第 18 轮，见 `gameplay/battle/planting.gd` 的
+## `seed_initial_cooldowns()`）：那边需要"这一局到底带了哪几张卡"，
+## 而那件事只有卡槽知道（取关卡的前 N 张）。把取法收在这里，
+## 免得调用方自己拼一遍 `for i in card_count()`。
+func card_datas() -> Array:
+	var result: Array = []
+	for i in card_count():
+		var data := card_data(i)
+		if data != null:
+			result.append(data)
+	return result
+
+
 func selected_data() -> Resource:
 	return card_data(_selected_index)
 
@@ -228,9 +243,22 @@ func _gui_input(event: InputEvent) -> void:
 	accept_event()
 
 
+## 卡牌被点击（或按数字键选中）：可用则**切换**选中状态，不可用则只报原因。
+##
+## ── "再次选中即取消选中"（第 19 轮业主新增）──────────────────
+##   业主：*"我期望玩家可以「取消选中当前的植物卡」。如果玩家再次选中一个已经选中的
+##   植物卡，或者鼠标右击游戏内的任意位置，那么当前的植物卡会被取消选中。"*
+##   因此这里做成 **toggle**。业主还要求"无论通过点击还是按键，都可以正常选择或
+##   取消选择植物"，所以数字键走的是同一个函数（见 `select_by_number()`）。
 func _on_card_clicked(index: int) -> void:
 	var data := card_data(index)
 	if data == null:
+		return
+	# 已经选中的卡再点一次 = 取消选中（在可用性校验**之前**判断：
+	# 玩家想放下这张卡时，即使它此刻因为冷却/阳光不可用，也应该能取消选中）
+	if index == _selected_index:
+		clear_selection()
+		_message = ""
 		return
 	var reason: String = _planting.card_block_reason(data)
 	if reason != "":
@@ -238,6 +266,25 @@ func _on_card_clicked(index: int) -> void:
 		_message = tr(reason)
 		return
 	select(index)
+
+
+## **按下数字键选卡**（第 19 轮业主新增）：`slot` 从 **1** 开始（按 1 = 第一张卡）。
+##
+## 业主原话：*"按下数字键（大键盘和小键盘都可以）就可以快速选取对应的植物
+## （按 1 就选第一个植物，按 2 就选第二个植物，以此类推）。按下数字键的行为被预期为
+## 和点击是一致的，也就是说无论通过点击还是按键，都可以正常选择或取消选择植物。"*
+##
+## 因此实现上**直接调 `_on_card_clicked()`** —— 与点击完全同一条路径：
+##   ① 不可用的卡会显示原因且不选中（与点击一致）；
+##   ② 再次按同一个数字 = 再点一次 = **取消选中**（见 `_on_card_clicked()` 里的 toggle）。
+##
+## 返回 true 表示"这个按键被消费了"（按键落在卡槽范围内）。
+## 返回 false 时调用方**不应该**把它当成别的东西（本作数字键只用于选卡）。
+func select_by_number(slot: int) -> bool:
+	if slot <= 0 or slot > card_count():
+		return false
+	_on_card_clicked(slot - 1)
+	return true
 
 
 ## 由 Battle 在"点中草坪格子"时调用。

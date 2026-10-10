@@ -8,23 +8,28 @@ extends Node
 ##   于是"被敌人靠近触发"与"被啃死触发"共用同一条后续流程
 ##   （植物的 `request_pre_cast()`），不会出现两套略有差异的自爆逻辑。
 ##
-## ── 判据用的是**爆炸的几何范围**（第 17 轮重做）──────────────
+## ── 判据用的是**爆炸的覆盖范围**（第 17 轮重做，第 18 轮归位）──
 ##   业主给了爆炸的正式定义：瞬发、圆形（半径）或矩形（宽 × 高）、要指定中心。
-##   因此本模块直接拿**亡语里那场爆炸的范围**去判定"敌人是否进入爆炸范围"：
-##   土豆地雷是 48×32 的矩形（以所在格中心为中心），敌人踩进来就算触发。
+##   因此本模块直接拿**那场爆炸的覆盖范围**去判定"敌人是否进入爆炸范围"。
 ##
 ##   ⚠ 第 16 轮用的是"同行前方 N 格的格子近似"，它曾经因为语义歧义让土豆地雷
-##     完全失效（见 16.15 ④）。现在既然有了正式的范围定义，近似没有必要，
-##     而且"触发范围 == 伤害范围"这件事本身就更符合直觉
-##     （玩家看到的东西与判定完全一致）。
+##     完全失效（见 16.15 ④）。
+##   ⚠ 第 18 轮业主进一步裁定：**触发范围由"可以产生爆炸的效应本身"决定**，
+##     "触发范围 == 爆炸覆盖范围"只是土豆地雷 / 冰冻生菜这两个特例；
+##     多场爆炸时按**并集**判定，且可以被覆写。
+##     那些规则现在都住在 `Plant.is_enemy_in_effect_range()` ——
+##     本模块只负责"问植物一句，然后启动前摇"，几何一行都不重复实现。
 ##
 ##   `PlantData.contact_cells` 仅作为**兜底**保留：当植物还没有配置爆炸效应时
 ##   （数据尚未写全），用"同行前方 N 格内有敌人"也能让它工作，不至于完全无效。
 ##
 ## ── 准备（武装）────────────────────────────────────────────
 ##   土豆地雷必须先"准备好"（`activation_delay_cs` = 15 秒）才会被触发。
-##   未准备好的地雷**照常有生命值、照常会被啃死**（3.1），
-##   而死时亡语照样会炸 —— 这是业主明确的"亡语对任何死因都生效"。
+##   未准备好的地雷**照常有生命值、照常会被啃死**（3.1）。
+##   ⚠ 第 18 轮业主收紧了它的**亡语**：没准备好时死亡**不会**爆炸
+##     （见 `PlantData.deathrattle_requires_ready`，土豆地雷已设为 true）。
+##     所以"未准备好 -> 不触发"与"未准备好 -> 死了也不炸"现在是**两条**守卫，
+##     一条在这里、一条在亡语里，两者都是业主的要求。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
@@ -52,7 +57,7 @@ func tick(cs: int) -> void:
 		return
 	if _plant == null or not is_instance_valid(_plant) or not _plant.is_alive():
 		return
-	# 还没准备好 -> 不触发（但可以被啃死，那时亡语照炸）
+	# 还没准备好 -> 不触发（业主第 18 轮：地雷的功能只在准备好之后生效）
 	if not _plant.armed:
 		return
 	if not has_enemy_in_range():
@@ -62,47 +67,20 @@ func tick(cs: int) -> void:
 	_plant.request_pre_cast()
 
 
-## 有没有敌人落在"爆炸范围"里。
+## 有没有敌人落在"能产生爆炸的效应的覆盖范围"里。
 ##
-## 有配置爆炸效应时用**爆炸自身的几何范围**；没有配置时退回格子近似。
+## 有配置爆炸效应时代理给植物（几何规则唯一一份，见
+## `Plant.is_enemy_in_effect_range()`）；没有配置时退回格子近似。
 func has_enemy_in_range() -> bool:
 	if _plant == null or not is_instance_valid(_plant):
 		return false
-	var enemies: Array = _plant.find_zombie_manager().zombies() \
-		if _plant.find_zombie_manager() != null else []
+	var enemy_manager = _plant.find_zombie_manager()
+	var enemies: Array = enemy_manager.zombies() if enemy_manager != null else []
 	if enemies.is_empty():
 		return false
 	if _plant.data != null and _plant.data.has_on_death_effects():
-		return _any_enemy_in_effect_area(enemies)
+		return _plant.is_enemy_in_effect_range()
 	return _any_enemy_in_contact_cells(enemies)
-
-
-## 用**亡语里第一场爆炸的范围**判定。
-##
-## 只看第一场：业主当前的设计里"触发范围"与"伤害范围"是同一个，
-## 而一只植物有多场爆炸时"用哪一场判定触发"没有明确规则。
-## ⚠ 已登记为待确认（见设计文档）：多场爆炸时应当用**并集**还是**第一场**。
-##
-## **判定方式与伤害结算完全一致**（同样用 `contact_by_overlap`）：
-## 否则会出现"引爆了但没打到"或"打到了但没引爆"这种玩家看得出来的不一致。
-func _any_enemy_in_effect_area(enemies: Array) -> bool:
-	var spec: Dictionary = _plant.data.on_death_effects[0]
-	var shape: int = int(spec.get("shape", Effects.Shape.RECTANGLE))
-	var center_kind: int = int(spec.get("center", Effects.Center.CELL))
-	var width_px := float(spec.get("width_px", 0.0))
-	var height_px := float(spec.get("height_px", 0.0))
-	var radius_px := float(spec.get("radius_px", 0.0))
-	var by_overlap := bool(spec.get("contact_by_overlap", true))
-	var center_point: Vector2 = _plant.position
-	var cell_center: Vector2 = _plant.position
-	var grid_host = _plant.find_grid_host()
-	if grid_host != null:
-		cell_center = grid_host.grid.cell_center(_plant.cell.x, _plant.cell.y)
-	var rect := Effects.footprint_rect(shape, center_kind, center_point, cell_center,
-		width_px, height_px)
-	var origin := cell_center if center_kind == Effects.Center.CELL else center_point
-	return not Effects.select_targets(
-		shape, rect, origin, radius_px, enemies, by_overlap).is_empty()
 
 
 ## 兜底判据：同行、前方 `contact_cells` 格内有敌人。

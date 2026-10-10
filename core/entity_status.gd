@@ -42,20 +42,23 @@ const DamageTypes = preload("res://core/damage_types.gd")
 ## 用名字才能保证旧数据（`.tres` / 存档）不会因为序号变化而指错状态。
 const CHILLED := &"chilled"   ## 寒冷
 const FROZEN := &"frozen"     ## 冻结
+const INVULNERABLE := &"invulnerable"   ## 无敌（第 18 轮新增）
 
 ## 全部已知状态（校验 / 遍历 / 调试用）
-const ALL: Array[StringName] = [CHILLED, FROZEN]
+const ALL: Array[StringName] = [CHILLED, FROZEN, INVULNERABLE]
 
 ## 英文记号（打印、`.tres` 下拉框用；**不要**显示给玩家）
 const TOKENS := {
 	CHILLED: "chilled",
 	FROZEN: "frozen",
+	INVULNERABLE: "invulnerable",
 }
 
 ## 玩家可见的名字走国际化键（11.1）
 const NAME_KEYS := {
 	CHILLED: "name.condition.chilled",
 	FROZEN: "name.condition.frozen",
+	INVULNERABLE: "name.condition.invulnerable",
 }
 
 
@@ -80,6 +83,11 @@ const CHILLED_PRODUCTION_MULTIPLIER := 0.5
 const FROZEN_MOVE_SPEED_MULTIPLIER := 0.0
 ## 冻结：生产阳光的进度计时速度 ×0
 const FROZEN_PRODUCTION_MULTIPLIER := 0.0
+
+## ⚠ **无敌（invulnerable）没有倍率常量**，因为它不影响移动 / 攻击 / 生产：
+##   它只让伤害被丢弃（`can_be_damaged()`）。下面三个倍率函数在"只有无敌"
+##   的情况下自然返回 1.0，不需要为它写任何分支 —— 这也正是"无敌不该
+##   顺手把别的行为也改掉"的保证。
 
 ## **解除条件**：受到这些伤害类型时，该状态立即结束。
 ##
@@ -192,8 +200,28 @@ static func active_ids(status_table: Dictionary) -> Array[StringName]:
 ##
 ## 冻结 -> 不能（业主："也不能进行任何常规行为"）。
 ## 寒冷 -> 能，但攻击间隔翻倍（用 `attack_interval_multiplier()`）。
+## 无敌 -> **能**（无敌只免疫伤害，不禁止行动）。
 static func can_act(status_table: Dictionary) -> bool:
 	return not has(status_table, FROZEN)
+
+
+## **能不能受到伤害**。无敌 -> 不能（业主第 18 轮）。
+##
+## ── 语义（业主原话）────────────────────────────────────────
+##   "处于 invulnerable 状态的生物免疫一切类型的伤害（但依然可以被那些
+##     不造成伤害的即死效应杀死，例如土豆地雷和冰冻生菜都可以对自己造成即死；
+##     也依然可以被伤害之外的效应所影响，例如一个 invulnerable 的僵尸可以被
+##     冰冻生菜冻住，只是不会受到冰霜伤害）。"
+##
+## 因此本函数只影响**伤害**：状态照常可以赋予、即死照常生效、移动照常、行动照常。
+##
+## ⚠ 与"抗性 / 易伤 / 免疫某个类型"的区别：
+##   - 那三者是**伤害类型层面**的（一只僵尸可以免疫火焰但被钝击打死）；
+##   - 无敌是**伤害这个行为本身**被丢弃 —— 任何类型、任何数值都不结算，
+##     也不会有溢出伤害（业主：对溢出伤害的判定与计算发生在抗性/易伤/免疫之后，
+##     而无敌让伤害在更早的地方就被丢掉了）。
+static func can_be_damaged(status_table: Dictionary) -> bool:
+	return not has(status_table, INVULNERABLE)
 
 
 ## **攻击间隔的倍率**（≥ 1.0）。调用方把 `attack_interval_cs` 乘上它。

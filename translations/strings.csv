@@ -4,6 +4,7 @@ name.bullet.ice_pea,冰豌豆
 name.bullet.pea,豌豆
 name.condition.chilled,寒冷
 name.condition.frozen,冻结
+name.condition.invulnerable,无敌,Invulnerable
 name.damage_type.bludgeoning,钝击
 name.damage_type.cold,冰霜
 name.damage_type.corrosion,腐蚀

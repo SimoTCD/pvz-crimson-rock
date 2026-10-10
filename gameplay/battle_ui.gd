@@ -28,8 +28,26 @@ extends Node2D
 
 const Fonts = preload("res://core/fonts.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
+## 居中绘制按**墨迹**（第 24 轮，见那个文件的文件头）
+const TextMetrics = preload("res://core/text_metrics.gd")
 ## 一次命中要显示什么（伤害数字 / 免疫提示），见第 20 轮
 const HitReport = preload("res://core/hit_report.gd")
+
+## **显示开关发生了变化**（参数：变的是哪一个，取值见下面的 `FIELD_*`）。
+##
+## 第 24 轮新增。业主报的真 bug：*"植物的血量显示依然只会在血量被刷新时被刷新，
+## 而不是每次按 F9 切换显示/隐藏时也刷新。"*
+## 根因是"血条显隐与名字让位都是**绘制时现算**的"——这个设计本身是对的
+## （不可能出现半截状态），但 `_draw()` 只在 `queue_redraw()` 之后才跑，
+## 而翻一个 bool 不会让任何节点重画。所以开关变化必须**主动通知**一遍。
+##
+## 由 `gameplay/battle/battle.gd` 接住：它遍历场上所有生物调 `refresh_display()`。
+signal display_changed(field: StringName)
+
+## `display_changed` 的三个取值（= 下面三个开关的属性名）
+const FIELD_HEALTH := &"show_health"
+const FIELD_DAMAGE_NUMBERS := &"show_damage_numbers"
+const FIELD_CARD_COOLDOWN := &"show_card_cooldown"
 
 ## 一个伤害数字从出现到完全消失的总时长（厘秒）。
 ## 业主要求：先保持 1 秒，然后在下一秒内匀速渐变到完全透明。
@@ -51,6 +69,12 @@ const OUTLINE_COLOR := Color("#000000")
 
 ## ── 三个显示开关（业主：各有一个按键可以显示 / 隐藏）──────────
 ## 缺省全部打开：它们都是要求"给玩家看"的信息，默认可见更符合意图。
+##
+## ⚠ **改这三个值请走 `set_display()` / `toggle_display()`，不要直接赋值**（第 24 轮）：
+##   直接赋值会跳过 `display_changed`，于是画面要等到下一次"血量变化 / 倒计时
+##   文本变化"才会顺带刷新 —— 那正是业主报的"按 F9 之后画面不动"。
+##   （不用"属性 setter"是因为 GDScript 里成员初值赋值与 setter 的调用顺序
+##     在不同版本下有过差异，一个显式函数没有任何歧义。）
 var show_health := true
 var show_damage_numbers := true
 var show_card_cooldown := true
@@ -72,6 +96,45 @@ func _ready() -> void:
 ## 由 Battle 在缩放变化时调用。
 func set_zoom(value: float) -> void:
 	_zoom = maxf(0.01, value)
+
+
+# ---------------------------------------------------------------------------
+# 显示开关（第 24 轮加了"变化就通知"）
+# ---------------------------------------------------------------------------
+
+## 设置一个显示开关。返回**是否真的改变了**。
+##
+## 只有真的变了才发 `display_changed`（反复设成同一个值不会引起无谓的重画 ——
+## 低端机上一个多余的"全场生物重画"是白花的开销）。
+##
+## `field` 取 `FIELD_HEALTH` / `FIELD_DAMAGE_NUMBERS` / `FIELD_CARD_COOLDOWN`；
+## 未知字段一律返回 false（不静默地改到别的东西上）。
+func set_display(field: StringName, value: bool) -> bool:
+	match field:
+		FIELD_HEALTH:
+			if show_health == value:
+				return false
+			show_health = value
+		FIELD_DAMAGE_NUMBERS:
+			if show_damage_numbers == value:
+				return false
+			show_damage_numbers = value
+		FIELD_CARD_COOLDOWN:
+			if show_card_cooldown == value:
+				return false
+			show_card_cooldown = value
+		_:
+			push_warning("未知的显示开关：%s" % str(field))
+			return false
+	display_changed.emit(field)
+	return true
+
+
+## 翻转一个显示开关（F9 / F10 / F11 走它）。返回翻转后的值。
+func toggle_display(field: StringName) -> bool:
+	var current := bool(get(field))
+	set_display(field, not current)
+	return bool(get(field))
 
 
 # ---------------------------------------------------------------------------
@@ -212,8 +275,9 @@ func _draw() -> void:
 		var pos: Vector2 = popup["pos"] + Vector2(0.0, -rise)
 		var text: String = popup["text"]
 		var color: Color = popup["color"]
-		var width := font.get_string_size(
-			text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		# 水平方向按**墨迹**居中（第 24 轮）：`-20` / `-1800` 这类字符串用
+		# "取整后的前进宽度"居中会左右差 0~1 像素，跳出来的数字会显得没对齐。
+		var half := TextMetrics.optical_half_width(font, text, size)
 		# ── 为什么**不**把坐标量化到整像素（第 19 轮改）────────────────
 		#   第 18 轮曾把绘制坐标 `roundf()` 到整虚拟像素，理由是"像素风不该有半个像素"。
 		#   但那正是"一卡一卡"的来源：整段上升只有 RISE_PX 个整数档位，
@@ -223,7 +287,7 @@ func _draw() -> void:
 		#   引擎在 4 倍放大下会把文字画在正确的位置上，视觉上是连续位移。
 		#   （真正的像素美术在 G1 接入后仍然走各自的对齐规则，与此无关。）
 		var draw_pos := Vector2(
-			pos.x - width * 0.5,
+			pos.x - half,
 			pos.y + font.get_ascent(size))
 		# 外描边（业主指定黑色）——先描边再字身，描边颜色带同样的 alpha
 		var outline := OUTLINE_COLOR

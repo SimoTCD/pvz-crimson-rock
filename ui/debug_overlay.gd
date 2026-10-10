@@ -234,10 +234,16 @@ func _on_off(value: bool) -> String:
 ##      业主报告"按下 F8 后游戏停止了"。换成 F9/F10/F11 也顺便绕开了它。
 ##
 ## `field` 是 `gameplay/battle_ui.gd` 上那个开关的属性名。
+##
+## ⚠ 第 24 轮起走 `BattleUi.toggle_display()` 而不是直接读写属性：
+##   那个函数会在值真的变了之后发 `display_changed` 信号，由
+##   `gameplay/battle/battle.gd` 让场上**所有生物立刻重画**一遍。
+##   直接赋值会跳过这一步 —— 业主报的"按 F9 之后血量不出现、名字也不让位"
+##   就是它：血条显隐与名字让位都是绘制时现算的，而翻一个 bool 不会让谁重画。
 func _toggle_display(field: String) -> void:
 	if _battle_ui == null:
 		return
-	_battle_ui.set(field, not bool(_battle_ui.get(field)))
+	_battle_ui.toggle_display(StringName(field))
 	print("[debug] display toggles -> %s" % _display_toggle_text())
 
 

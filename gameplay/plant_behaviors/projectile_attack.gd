@@ -29,23 +29,31 @@ extends Node
 ##     加"飞行角度"，属于未实现（见设计文档 16.20 的待办）。写了不支持的 dir 会被
 ##     跳过并在调试读数里看出来，不会静默乱飞。
 ##
-## ── 投掷的发射形式（第 22 轮实现）────────────────────────────
+## ── 投掷的发射形式（第 22 轮实现，第 24 轮整理）──────────────
 ##   `target_mode`         0 = 锁定**敌人**（缺省）、1 = 落在**地面**的一点
 ##   `locks_per_throw`     一次锁定几个落点（缺省 1）
 ##   `shots_per_lock` / `shot_gap_cs`  每个落点几颗 / 每颗之间的间隔
-##   `speed_x_multiplier` / `speed_y_multiplier`  两个方向的初速度倍率
+##   `impact_haste`        **命中快慢**（缺省 1.0）：> 1 更快、< 1 更慢，落点始终精确
+##   `lead_moving_target`  是否**预判**运动中的目标（缺省 true；两个取值都不是追踪）
 ##   `throw_when_no_target` 没有敌人时要不要也扔一颗（缺省 false）
 ##
 ##   落点与两个初速度的**算式**不在这里，而在 `core/projectile_ballistics.gd`
-##   （那是原版公式换算的唯一实现，业主明确要求"两个方向用一套相同的公式"）。
-##   本模块只负责：**什么时候扔、朝谁扔、扔几颗**。
+##   （那是原版公式换算的唯一实现）。本模块只负责：
+##   **什么时候扔、朝谁扔、扔几颗、从哪扔**。
 ##
 ## ── 它在什么条件下才发射（原版行为）──────────────────────────
 ##   只在"某个方向上有敌人"时才动。每步问 `ZombieManager` 那一行最靠左的敌人 x。
 ##   敌人走光后**重置节奏**，这样不会攒着一个"已经转好的冷却"。
-##    ⚠ 这是本实现的选择（文档没规定），已登记为待确认（见 16.15 ⑩）。
 ##   投掷与平射**同一条规则**（"前方有敌人才出手"）：业主第 22 轮对卷心菜投手的
 ##   要求就是"朝**前方的第一个敌人**投掷卷心菜"。
+##
+##   ⚠ **"检测到敌人之后多久打第一下"由数据决定**（第 25 轮新增）：
+##   `PlantData.first_attack_delay_cycles`（缺省 **0.5**，单位 = 攻击周期的个数）。
+##   业主原话：*"用来控制所有射手、投手等「周期性发动攻击」的植物在检测到敌人进入
+##   攻击范围后要间隔多久个攻击周期才会攻击这个敌人。卷心菜投手和豌豆射手都使用这个缺省值。"*
+##   于是卷心菜投手是"检测到敌人后 150 厘秒（0.5 × 300）扔第一颗"，
+##   豌豆射手是 75 厘秒；之后各轮照旧间隔一整个 `attack_interval_cs`。
+##   ⚠ 第 21~24 轮这里装的是**一整个**周期，所以第一下要等 300 / 150 厘秒 —— 已改。
 ##
 ## ── 状态的影响（第 17 轮规则）───────────────────────────────
 ##   **寒冷让攻击间隔 ×2**（业主规则），由 `core/entity_status.gd` 统一提供倍率。
@@ -269,18 +277,49 @@ func _start_volley(units: Array, firing: Array) -> void:
 	_arm_cooldown()
 
 
-## 重置整轮节奏（并**按状态放大攻击间隔**：寒冷 ×2，业主规则）。
+## 重置整轮节奏（= "现在没有可打的敌人"）：装上**第一次攻击的延迟**。
+##
+## ── 为什么不是"一整个攻击间隔"（第 25 轮改）──────────────────
+##   第 21~24 轮这里装的是 `attack_interval_cs`，于是
+##   **植物要等一整个周期才会打出第一下**（实测：种下卷心菜投手后 300 厘秒才扔第一颗，
+##   而敌人从第 0 帧就在射程里）。业主第 25 轮新增了
+##   `PlantData.first_attack_delay_cycles`（缺省 0.5）来专门表达这件事：
+##   *"在检测到敌人进入攻击范围后要间隔多久个攻击周期才会攻击这个敌人"*。
+##
+##   ⚠ "没有敌人"这条分支**每帧都会被调到**，于是冷却值被反复钉在
+##   `first_attack_delay_cycles × 间隔` 上、不会自己往下走 —— 这正好就是
+##   "**等敌人进入范围之后才开始计时**"的正确语义（而不是"种下就开始计时"）。
+##   敌人一走光、后来又来一批，也会重新等这半个周期（= "检测到敌人进入"这个事件）。
 func _reset_volley() -> void:
 	var data = _plant.data if _plant != null else null
 	if data == null:
 		return
-	_arm_cooldown()
+	_arm_first_attack_cooldown()
 	var units: Array = _units_for_current_form(data)
 	_burst_left.resize(units.size())
 	_gap_cs.resize(units.size())
 	for i in units.size():
 		_burst_left[i] = 0
 		_gap_cs[i] = 0
+
+
+## 装上"**第一次攻击**之前的延迟"（第 25 轮新增）。
+##
+## 值 = `PlantData.first_attack_delay_cycles`（缺省 0.5）个攻击周期，
+## 并且与 `_arm_cooldown()` 一样**受状态影响**（寒冷让攻击间隔 ×2 ->
+## "半个周期"也跟着变长一倍，即"出手更慢"这件事在第一次攻击上也成立）。
+##
+## 倍率为 0 或负数时按 0 处理 = 一进范围就出手（原版 PvZ 的手感）。
+func _arm_first_attack_cooldown() -> void:
+	var data = _plant.data if _plant != null else null
+	if data == null:
+		return
+	var interval: int = maxi(1, data.attack_interval_cs)
+	var multiplier := EntityStatus.attack_interval_multiplier(_plant.status)
+	if is_finite(multiplier):
+		interval = maxi(1, int(round(float(data.attack_interval_cs) * multiplier)))
+	var cycles: float = maxf(0.0, data.first_attack_delay_cycles)
+	_cooldown_cs = maxi(0, int(round(float(interval) * cycles)))
 
 
 ## 按当前攻击形态给出"一轮里的单位列表"：
@@ -309,10 +348,13 @@ func _shot_gap_for(index: int) -> int:
 
 
 ## 记录"这一轮开打时的单位"（调试 / 自测用）。
-## 平射记方向；投掷记**落点**（落点要现算，所以在这里取一次快照）。
+##
+## 平射记**方向**；投掷记**落点**（落点是现算的，所以在这里取一次快照）。
+## ⚠ 第 24 轮修正：投掷以前记的是"落点下标"（一个整数），与注释说的"落点"不符，
+##   调试读数里看不出"到底朝哪扔"。现在真的记下那个世界坐标。
 func _note_started_unit(unit) -> void:
 	if _plant.data.attack_form == AttackForm.LOB:
-		last_throw_targets.append(unit)
+		last_throw_targets.append(_lob_target_point(int(unit)))
 		return
 	last_volley_directions.append(unit)
 
@@ -325,11 +367,15 @@ func _fire_unit(index: int, unit) -> void:
 	_fire(index, unit)
 
 
-## 装载"下一轮之前的冷却"（**攻击间隔会被状态放大**：寒冷 ×2，业主规则）。
+## 装载"**这一轮打完之后**到下一轮的冷却"（一个完整攻击间隔；**状态会放大它**：
+## 寒冷 ×2，业主规则）。
 ##
-## 抽成一个函数是因为它有两个调用点：出生 / 重置（`_reset_volley`）与
-## **一轮打完**（`_start_volley` 的末尾）。两处必须是同一个算式，
+## 抽成一个函数是因为它有两个调用点：出生（`_ready()`）与**一轮打完**
+## （`_start_volley()` 的末尾）。两处必须是同一个算式，
 ## 否则就会出现"某一处忘了装冷却 -> 每帧一轮"这种 bug。
+##
+## ⚠ "**第一次**攻击之前的延迟"不走这里，而是 `_arm_first_attack_cooldown()`
+##   （第 25 轮分开的；两者的倍率算法相同，但周期数不同）。
 func _arm_cooldown() -> void:
 	var data = _plant.data if _plant != null else null
 	if data == null:
@@ -433,22 +479,59 @@ func _lob_firing_locks(locks: int) -> Array:
 
 
 ## 第 `index` 个落点的世界坐标；没有可扔的落点时返回 null。
+##
+## ── 怎么瞄准（第 24 轮按业主给的原版规则重做）────────────────
+##   用**提前量（预判落点）**，不是追踪：
+##     1. 先取敌人的**身体中心**作为"名义落点"；
+##     2. 若 `lead_moving_target`（缺省 true），把落点往敌人前进的方向挪
+##        **"它在这段飞行时间里会走的距离"** —— 因为飞行时间是常量（原版的 120 厘秒），
+##        这一次挪动就是**一次乘法**（`ProjectileBallistics.lead_point()`）。
+##   落点**只在发出的那一刻算一次**，之后与敌人此后的移动无关
+##   （原版："飞行路径在发出时就确定了"，追踪弹会一直跟着敌人拐弯）。
+##
+##   ⚠ 第 23 轮这里用的是**不动点迭代**，因为当时的飞行时间取决于落点距离
+##     （"飞行时间要看落点、落点又要看飞行时间"）。第 24 轮飞行时间变成常量，
+##     循环依赖消失，迭代随之删除 —— 更简单、更便宜，也与原版一致。
+##
+##   "该用敌人多快的速度"完全交给敌人自己回答（见 `_enemy_lead_speed()` 与其被调方
+##   `Zombie.lead_speed_px_per_cs()`），规则是原版那三条：
+##   冻结/定身 -> 0；**只是被减速**或**正在啃食** -> 仍然用原速。
 func _lob_target_point(index: int):
 	var data = _plant.data
+	var launch := _lob_launch_point()
 	if data.lob_target_mode() == 1:
 		# 落在"地面"：本工程的地面就是这一行的行中心，因此只需要一个水平落点
 		return ProjectileBallistics.default_target_point(
-			_lob_launch_point(), float(GameConstants.CELL_SIZE))
+			launch, float(GameConstants.CELL_SIZE))
 	# 锁定敌人
 	var enemy = _find_lob_enemy(index)
 	if enemy == null:
 		if data.lob_throws_without_target():
 			return ProjectileBallistics.default_target_point(
-				_lob_launch_point(), float(GameConstants.CELL_SIZE))
+				launch, float(GameConstants.CELL_SIZE))
 		return null
 	# 落点 = 敌人的**身体中心**（原版用的是"防御域上边界"，也就是头/上半身；
-	# 占位图形阶段所有生物都居中定位，用身体中心是同一件事的等价表达）。
-	return enemy.position
+	# 占位图形阶段所有生物都居中定位，用身体中心是同一件事的等价表达，
+	# 而且它与 `Projectile.DEFAULT_ROW_TOLERANCE_PX` 那套"算不算同一行"的判据一致）。
+	var aim_point: Vector2 = enemy.position
+	if not data.lob_leads_moving_target():
+		return aim_point
+	return ProjectileBallistics.lead_point(
+		aim_point, _enemy_lead_speed(enemy), data.lob_impact_haste())
+
+
+## 算提前量时该按多快的水平速度算（px/厘秒，**带符号**：向左为负）。
+##
+## 优先问敌人自己（`lead_speed_px_per_cs()`，它实现了业主给的原版规则：
+## 冻结/定身 -> 0，只是被减速或正在啃食 -> 仍然用原速）；
+## 没有这个方法的替身对象（自测里的假僵尸）就退化成 0 = 不预判。
+## 用 `has_method` 而不是类型判断，保持投掷行为对"敌人是什么"解耦。
+func _enemy_lead_speed(enemy) -> float:
+	if enemy != null and is_instance_valid(enemy) \
+			and enemy.has_method("lead_speed_px_per_cs"):
+		var speed: float = enemy.lead_speed_px_per_cs()
+		return speed
+	return 0.0
 
 
 ## 找出第 `index` 个落点要锁定的敌人。
@@ -480,11 +563,28 @@ func _find_lob_enemy(index: int):
 	return candidates[index]
 
 
-## 投掷的**发射点**：植物中心沿横向偏移 `start_offset_px`
-## （缺省 = 体型半宽 + 2，与平射同一个函数，于是"换一株体型不同的投手"不用改代码）。
+## 投掷的**发射点**（世界坐标）。
+##
+## ── 业主第 24 轮的要求 ──────────────────────────────────────
+##   *"子弹被投出的位置应当绑定这个投手植物抛出子弹时子弹在植物动画上的位置
+##   （但目前阶段不引入美术资源，所以暂时可以不用管，而是统一设定成这个植物的
+##   所在的格子的左上角的第一个像素）。"*
+##
+##   因此现在统一取**植物所在格子的左上角**（`grid.cell_to_world()` 返回的就是它）。
+##   将来接入美术时，把这里换成"动画里出弹点的世界坐标"即可 ——
+##   调用方只依赖"本函数返回一个世界坐标"，其余一行都不用改。
+##
+## ⚠ 与平射的 `shot_offset_px()` **有意不同**：平射是从植物外缘沿横向偏出去，
+##   而投掷是"从植物头顶上方抛出去"，所以用格子的左上角而不是"中心 + 偏移"。
+##   副作用（可以接受、而且更接近原版）：投掷的起点比敌人身体中心高 16 像素，
+##   于是"弧顶高度"这个可调常量正好就是相对发射点的真正弧高（见弹道学文件的推导）。
+##
+##   没有网格时（无头自测里的替身植物）退回植物中心，行为仍然确定、不会崩。
 func _lob_launch_point() -> Vector2:
-	var offset: float = _plant.data.shot_offset_px()
-	return Vector2(_plant.position.x + offset, _plant.position.y)
+	var grid_host = _plant.find_grid_host()
+	if grid_host == null:
+		return _plant.position
+	return grid_host.grid.cell_to_world(_plant.cell.x, _plant.cell.y)
 
 
 ## 朝第 `index` 个落点扔一颗（真正的发射）。
@@ -505,16 +605,30 @@ func _fire_lobbed(index: int, _unit) -> void:
 		return
 	var launch: Vector2 = _lob_launch_point()
 	var ballistics: Dictionary = ProjectileBallistics.lobbed_spec(
-		launch, target, data.lob_speed_x_multiplier(), data.lob_speed_y_multiplier())
+		launch, target, data.lob_impact_haste())
 	var spec: Dictionary = {
 		# 子弹自带伤害：这里**不覆写**（业主："尽可能使用子弹默认的伤害"）
 		"velocity_px_per_cs": ballistics["velocity_px_per_cs"],
 		"gravity_px_per_cs2": ballistics["gravity_px_per_cs2"],
 		"flight_time_cs": ballistics["flight_time_cs"],
+		# **地面线**（第 25 轮）：抛物线的高度是假想 z 轴，命中判定只看"目标在不在
+		# 这条线上"。本工程现在总是打**自己那一行**，所以地面线就是植物所在行的
+		# 行中心 y（= `_plant.position.y`，植物就定位在格中心）。
+		# 将来若有"跨行轰炸"的投手，把这里换成目标那一行的行中心即可。
+		"ground_y": _lob_ground_line_y(),
 		"source": _plant,
 	}
 	manager.fire(_plant.cell.y, launch.x, launch.y, bullet, spec)
 	shots_fired += 1
+
+
+## 这颗投掷子弹的**地面线**（假想地平面上它所在的那一行的 y）。
+##
+## 植物定位在格子中心，而"行中心 y"就是它自己的 `position.y`；
+## 没有网格的替身植物（无头自测）也满足这一点。
+## 见 `gameplay/entities/projectile.gd` 的 `_ground_y`：命中判定只用它，不用视觉高度。
+func _lob_ground_line_y() -> float:
+	return _plant.position.y
 
 
 ## 投掷形态的配置摘要（调试 / 自测用）
@@ -528,8 +642,8 @@ func lobbed_config() -> Dictionary:
 		"detect_per_range": data.lob_detect_per_range(),
 		"shots_per_lock": data.lob_shots_per_lock(),
 		"shot_gap_cs": data.lob_shot_gap(),
-		"speed_x_multiplier": data.lob_speed_x_multiplier(),
-		"speed_y_multiplier": data.lob_speed_y_multiplier(),
+		"impact_haste": data.lob_impact_haste(),
+		"lead_moving_target": data.lob_leads_moving_target(),
 		"throw_when_no_target": data.lob_throws_without_target(),
 	}
 

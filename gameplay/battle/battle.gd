@@ -270,8 +270,52 @@ func _build_nodes() -> void:
 	planting.planted.connect(_on_plant_planted)
 	zombie_manager.spawned.connect(_on_zombie_spawned)
 
+	# SECTION: 显示开关变化 -> 让场上所有生物立刻重画（第 24 轮）
+	# ⚠ 这两个连接必须在 planting / zombie_manager 都建好**之后**（回调要用它们）。
+	battle_ui.display_changed.connect(_on_display_changed)
+
 	# 调试叠层要显示这三个开关的状态与按键列表（第 17 轮）
 	debug_overlay.setup_battle_ui(battle_ui)
+
+
+## 一个"玩法显示"开关变了 -> **立刻**让场上所有生物重画一遍。
+##
+## ── 为什么需要它（业主第 24 轮报的真 bug）────────────────────
+##   业主原话：*"我发现目前的血量显示功能以及 F9 切换依然不正常工作。植物的血量显示
+##   依然只会在血量被刷新时被刷新，而不是每次按 F9 切换显示/隐藏时也刷新。另外，
+##   按下 F9 切换显示/隐藏时，植物的名字和倒计时会不总是正确地上移或移回原位。"*
+##
+##   血条的显隐、以及"名字/倒计时要不要给血条让位"，都是**绘制时现算**开关的
+##   （见 `ui/creature_health_label_node.gd` 与 `gameplay/placeholder_visual.gd`
+##   的 `name_offset()`）—— 这个设计本身是对的（结构上不可能出现"血条显示了、
+##   名字没让位"的半截状态）。**但它依赖"有人请求重画"**：
+##   `_draw()` 只在 `queue_redraw()` 之后才跑，而按下 F9 只是翻了一个 bool。
+##
+##   于是这里补上"通知"这一环。它同时也是"生成生物时血量就该显示"的保障：
+##   新生物第一次绘制本来就会画血条，所以那条要求不需要额外代码。
+##
+## ── 为什么不做成"每帧问一次" ────────────────────────────────
+##   那样每帧都要遍历所有生物并比较状态 —— 业主明确要求"能在低端机上流畅运行"
+##   （见 PROJECT_RULES），而"按键才发生"的事件驱动版本在稳态下是**零开销**。
+func _on_display_changed(_field: StringName) -> void:
+	refresh_all_creature_display()
+
+
+## 立刻重画场上所有生物的显示（血条 / 名字与倒计时的让位）。
+## 返回被刷新的生物数量（调试与自测用）。
+func refresh_all_creature_display() -> int:
+	var count := 0
+	if planting != null:
+		for plant in planting.plants():
+			if is_instance_valid(plant) and plant.has_method("refresh_display"):
+				plant.refresh_display()
+				count += 1
+	if zombie_manager != null:
+		for zombie in zombie_manager.zombies():
+			if is_instance_valid(zombie) and zombie.has_method("refresh_display"):
+				zombie.refresh_display()
+				count += 1
+	return count
 
 
 ## 新植物种下：把它的 `damaged` 信号接到伤害数字。

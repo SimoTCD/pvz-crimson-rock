@@ -10,6 +10,10 @@ extends Node
 ##   `-- --spawn-zombies`      立即在每行放一只僵尸
 ##   `-- --attack-demo`        摆好"豌豆射手 + 僵尸"的对照场景（见 `_attack_demo()`）
 ##   `-- --lob-demo`           摆好"卷心菜投手 + 远处僵尸"的投掷场景（第 22 轮，见 `_lob_demo()`）
+##   `-- --bite-demo`          摆好"坚果墙正在被啃"的场景（第 23 轮，见 `_bite_demo()`）
+##
+## `--lob-demo` 还会把每一发的**真实弹道参数**打到控制台（第 24 轮），
+## 业主调 `ARC_APEX_PX`（弧高）时用它对照。
 ##
 ## ── 这个文件为什么属于临时调试 ───────────────────────────────
 ##   路线图 E 阶段的波次系统会接管"什么时候出什么僵尸"，那时本文件整体删除（G4）。
@@ -19,6 +23,8 @@ extends Node
 
 const GameConstants = preload("res://core/game_constants.gd")
 const BattleScene = preload("res://gameplay/battle_scene.gd")
+## `--lob-demo` 的弹道读数要问它（第 24 轮）
+const ProjectileBallistics = preload("res://core/projectile_ballistics.gd")
 ## `--stage-demo` 直接生成植物实体时要用（绕开种植规则，见 `_stage_plant`）
 const Plant = preload("res://gameplay/entities/plant.gd")
 const Planting = preload("res://gameplay/battle/planting.gd")
@@ -50,6 +56,8 @@ func auto_spawn_if_requested() -> void:
 		_stage_demo()
 	elif _arg_present("--lob-demo"):
 		_lob_demo()
+	elif _arg_present("--bite-demo"):
+		_bite_demo()
 	elif _arg_present("--attack-demo"):
 		_attack_demo()
 
@@ -352,7 +360,9 @@ func _attack_demo() -> void:
 ## ── 验收要点（截图 / 观察）──────────────────────────────────
 ##   1. 卷心菜在第 2 行**上方**划过（不在僵尸那一行的直线上）；
 ##   2. 命中后僵尸掉 50 血（普通僵尸 200 -> 150）；
-##   3. 投手大约每 3 秒扔一颗（`attack_interval_cs = 300`）。
+##   3. 投手大约每 3 秒扔一颗（`attack_interval_cs = 300`）；
+##   4. 控制台上会打出**这一发的真实弹道参数**（见 `_report_lob_shot()`）——
+##      业主调 `core/projectile_ballistics.gd` 的 `ARC_APEX_PX` 时拿它对照。
 func _lob_demo() -> void:
 	if _grid_manager == null or _zombie_manager == null:
 		return
@@ -365,11 +375,98 @@ func _lob_demo() -> void:
 	_stage_plant(planting, "cabbagepult", Vector2i(0, 2))
 	var zombie_data := _load_zombie(ZOMBIE_ID)
 	if zombie_data != null:
-		# 放在**最右列**：横向距离最长 -> 弧线最高、飞行最久 -> 肉眼最容易确认
+		# 放在**最右列**：横向距离最长 -> 弧线最"扁平"（高度恒定、距离最长），
+		# 也是业主最关心的那种"远距离投掷"。
 		_zombie_manager.spawn(zombie_data, 2, grid.cell_center(grid.cols - 1, 2).x)
 	_spawned = true
+	_watch_lob_shots()
 	print("[debug] lob demo ready: cabbagepult@(0,2) + zombie row2 @x=%.1f" % [
 		grid.cell_center(grid.cols - 1, 2).x])
+
+
+## 打印每一次投掷的**真实**弹道参数（第 24 轮新增，纯调试）。
+##
+## ── 为什么要打这个 ──────────────────────────────────────────
+##   业主第 24 轮：*"请将其调高一些，并告诉我通过调节位于哪个文件中的哪个数值就可以
+##   调节它来看实际效果（我希望我可以自己调节数据来获得想要的效果）。"*
+##   所以这里把**代码实际算出来的**几个数直接打出来（而不是另算一遍 ——
+##   另算一遍就可能与真正飞的子弹不一致，那种读数会把人带沟里）。
+##
+##   输出的含义：
+##     `launch`  发射点（植物所在格的左上角）
+##     `aim`     落点（已含提前量）
+##     `dx/dy`   落点相对发射点的位移
+##     `T`       飞行时间（厘秒）
+##     `vx/vy`   两个方向的初速度（vy 负 = 向上）
+##     `g`       重力
+##     `apex`    弧线最高点（相对发射点）—— **就是业主调的那个量**
+##     `格`       上面那个高度换成一格 = 32 像素
+func _watch_lob_shots() -> void:
+	var manager = BattleScene.find_owner(self, "projectile_manager")
+	if manager == null or not manager.has_signal("fired"):
+		print("[debug-lob] projectile_manager 不可达，跳过弹道读数")
+		return
+	manager.fired.connect(_report_lob_shot)
+
+
+func _report_lob_shot(projectile, _row) -> void:
+	if projectile == null or not is_instance_valid(projectile):
+		return
+	if not projectile.has_method("is_lobbed") or not projectile.is_lobbed():
+		return
+	var velocity: Vector2 = projectile.velocity_px_per_cs
+	var spec := {
+		"velocity_px_per_cs": velocity,
+		"gravity_px_per_cs2": projectile.gravity_px_per_cs2,
+		"flight_time_cs": projectile.flight_time_cs,
+	}
+	var apex := ProjectileBallistics.apex_height_px(
+		projectile.gravity_px_per_cs2, velocity.y)
+	print("[debug-lob] launch=(%.0f,%.0f) %s (弧顶 %.2f 格)" % [
+		projectile.x(), projectile.position.y,
+		ProjectileBallistics.describe_spec(spec),
+		apex / float(GameConstants.CELL_SIZE)])
+
+
+# ---------------------------------------------------------------------------
+# 啃食演示（第 23 轮）：让一株高血量植物长时间处于"正在被啃"的状态
+# ---------------------------------------------------------------------------
+
+## 摆出：第 3 行第 3 格一株**坚果墙**（4000 生命）+ 一只僵尸**已经贴在它跟前**开始啃。
+## （`-- --bite-demo`）
+##
+## ── 为什么需要它 ────────────────────────────────────────────
+##   要确认"**生命值文字会不会随啃食刷新**"以及"受击闪烁"，就必须让植物在
+##   截图那一刻**正在**挨咬。用 `--stage-demo` 会同时摆五株植物、僵尸还要走一段路，
+##   抓不到稳定的时刻；这里把僵尸直接放在"前缘落进植物所在格"的位置，
+##   于是它从第 0 帧起就开始啃，而坚果墙 4000 血够啃很久（普通僵尸 10 伤害 / 10 厘秒）。
+func _bite_demo() -> void:
+	if _grid_manager == null or _zombie_manager == null:
+		return
+	clear()
+	var planting = _find_planting()
+	if planting == null:
+		push_error("啃食演示：找不到 planting（战斗场景接线有问题），植物不会被种下")
+		return
+	var grid = _grid_manager.grid
+	_stage_plant(planting, "wallnut", Vector2i(3, 2))
+	var zombie_data := _load_zombie(ZOMBIE_ID)
+	if zombie_data != null:
+		# 僵尸的**前缘**（中心 - 半宽）落进 (3,2) 格内，它就立刻开始啃。
+		# ⚠ `spawn()` 的 `x` 是**中心**，而判定啃食用的是**前缘**（`front_x()`），
+		#   所以要先问数据要半宽，别拿一个拍脑袋的常数（第一版就是这么错的：
+		#   前缘落在了**左边那一格**，僵尸停在 (2,2) 啃空气、植物一点血都没掉）。
+		var cell_center: Vector2 = grid.cell_center(3, 2)
+		var half_width: float = zombie_data.box_size().x * 0.5
+		var zombie = _zombie_manager.spawn(zombie_data, 2,
+			cell_center.x + half_width * 0.5)
+		if zombie != null:
+			print("[debug] bite demo: zombie center=%.1f front_x=%.1f cell=%s plant.x=%.1f" % [
+				zombie.x(), zombie.front_x(),
+				str(grid.world_to_cell(Vector2(zombie.front_x(), zombie.position.y))),
+				cell_center.x])
+	_spawned = true
+	print("[debug] bite demo ready: wallnut@(3,2) + zombie biting it on row 2")
 
 
 # ---------------------------------------------------------------------------

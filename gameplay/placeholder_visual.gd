@@ -24,6 +24,8 @@ extends Node2D
 const Fonts = preload("res://core/fonts.gd")
 ## 用 `health_visible()` 查询"生物生命值"显示开关（它同时决定文字要不要上移）
 const HealthLabels = preload("res://ui/creature_health_labels.gd")
+## 居中绘制按**墨迹**而不是"取整后的前进宽度"（第 24 轮，见那个文件的文件头）
+const TextMetrics = preload("res://core/text_metrics.gd")
 
 ## 类别：决定占位图形的默认配色与尺寸
 const CATEGORY_PLANT := "plant"
@@ -208,11 +210,22 @@ func _draw_flash_overlay(area: Rect2) -> void:
 
 ## **当前生效的竖直偏移**（绘制时现算，见 `name_offset_y` 的说明）。
 ##
-## 血量显示打开 -> 上移（负值）；关闭 -> 0（回原位）。
+## 血量显示打开 **且这株生物确实有倒计时** -> 上移（负值）；否则 0（回原位）。
+##
+## ── 为什么"没有倒计时的植物不让位"（第 24 轮业主的明确要求）────
+##   业主原话：*"没有倒计时的植物的名字就在原位就好（因为没有倒计时的植物的名字
+##   不会被血量显示的名字遮住）。"*
+##
+##   几何上也确实如此：血条画在**脚部**（`ui/creature_health_labels.gd` 的
+##   `BOTTOM_GAP` 往上），倒计时画在**图形下缘**（`SUB_TEXT_BOTTOM_GAP` 往上），
+##   两者会撞；而**名字**画在图形正中，与脚部之间隔着半个体型。
+##   实测（体型 28×28 的植物、字号 6 的名字 + 字号 4 的血条）：名字的墨迹到 y≈+2，
+##   血条的墨迹从 y≈+7 才开始 —— 中间有 5 像素空档，本来就不重叠。
+##   所以对"没有倒计时的植物"上移 9 像素，只会让名字看起来偏离中心。
 func name_offset() -> float:
 	var owner_creature := get_parent()
 	if owner_creature != null and owner_creature.has_method("health_label_entries"):
-		if HealthLabels.health_visible(owner_creature):
+		if HealthLabels.health_visible(owner_creature) and _has_sub_text():
 			return -HealthLabels.NAME_LIFT_WHEN_HEALTH_VISIBLE
 		return 0.0
 	return name_offset_y
@@ -222,6 +235,9 @@ func name_offset() -> float:
 ##
 ## 位置：整块图形的**下缘内侧**、居中；`name_offset()` 会把它与名字**一起**上移，
 ## 以免被"生物生命值"那行字挡住（第 18 轮，业主的要求）。
+##
+## 水平方向**按墨迹居中**（第 24 轮）：业主报的"倒计时的括号忽近忽远"就出在这里
+## —— `(7.5)` 与 `(1.5)` 这类字符串用"取整后的前进宽度"居中会左右跳 0.5 像素。
 func _draw_sub_text(area: Rect2) -> void:
 	if not sub_text_provider.is_valid():
 		return
@@ -231,12 +247,11 @@ func _draw_sub_text(area: Rect2) -> void:
 	var font := Fonts.regular()
 	if font == null:
 		return
-	var width := font.get_string_size(
-		content, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size).x
+	var half := TextMetrics.optical_half_width(font, content, sub_font_size)
 	# 下缘留 2 像素空隙，避免贴边被裁；`draw_string` 的 y 是**基线**，
 	# 所以用"下缘 - 空隙"作为基线即可让它落在最下面一行。
 	var baseline := area.end.y - SUB_TEXT_BOTTOM_GAP + name_offset()
-	var pos := Vector2(roundf(-width * 0.5), roundf(baseline))
+	var pos := Vector2(roundf(-half), roundf(baseline))
 	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		sub_font_size, TEXT_OUTLINE, outline_color)
 	draw_string(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
@@ -262,10 +277,11 @@ func _draw_centered_text(area: Rect2) -> void:
 	var top := roundf(-total_height * 0.5 - lift + name_offset())
 	for i in lines.size():
 		var line: String = lines[i]
-		var line_width := font.get_string_size(
-			line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		# 按**墨迹**居中（第 24 轮）：中文的墨迹与前进方框基本重合，但换行后
+		# 每一行的字数不同，仍然要各算各的（见 `core/text_metrics.gd`）。
+		var half := TextMetrics.optical_half_width(font, line, font_size)
 		var pos := Vector2(
-			roundf(-line_width * 0.5),
+			roundf(-half),
 			roundf(top + line_height * float(i) + font.get_ascent(font_size)))
 		# 文字描边：先画描边再画字身，保证在任何背景上都看得清（12.6）
 		draw_string_outline(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1,

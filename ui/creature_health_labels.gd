@@ -30,6 +30,8 @@ extends Node2D
 
 const Fonts = preload("res://core/fonts.gd")
 const EntityStatus = preload("res://core/entity_status.gd")
+## 居中绘制按**墨迹**而不是"取整后的前进宽度"（第 24 轮，见那个文件的文件头）
+const TextMetrics = preload("res://core/text_metrics.gd")
 ## 用 `health_visible()` 查 `show_health` 开关时要走统一的战斗场景查找
 const BattleSceneRef = preload("res://gameplay/battle_scene.gd")
 
@@ -92,6 +94,11 @@ static func health_visible(node: Node) -> bool:
 ##
 ## `foot_y` 是"脚部"的 y（相对本节点的局部坐标，一般就是实体碰撞箱的下缘）。
 ## 本函数会从 `foot_y - BOTTOM_GAP` 往上依次摆放各行。
+##
+## 水平方向**按墨迹居中**（第 24 轮）：`"1/4000"` 与 `"34x/4000"` 这类字符串
+## 用"取整后的前进宽度"居中会左右偏 0~1 虚拟像素（4 倍放大下 0~4 物理像素），
+## 而且**每掉一次血都可能换一个方向偏** —— 看起来就是血条数字在抖。
+## 理由与实测数据见 `core/text_metrics.gd`。
 static func draw_health_entries(canvas: CanvasItem, entries: Array, foot_y: float) -> void:
 	if entries.is_empty():
 		return
@@ -108,10 +115,9 @@ static func draw_health_entries(canvas: CanvasItem, entries: Array, foot_y: floa
 		if text == "":
 			continue
 		var outline: Color = entry.get("outline", BODY_OUTLINE_COLOR)
-		var width := font.get_string_size(
-			text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
+		var half := TextMetrics.optical_half_width(font, text, FONT_SIZE)
 		var pos := Vector2(
-			roundf(-width * 0.5),
+			roundf(-half),
 			roundf(top + line_height * float(i) + font.get_ascent(FONT_SIZE)))
 		# 先描边再字身：`draw_string_outline` 是**向外**扩张的描边，符合"外描边"要求
 		canvas.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1,

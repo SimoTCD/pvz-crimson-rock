@@ -35,7 +35,12 @@ extends Node2D
 ##     - 坐标用**闭式解**算（`x = x0 + vx·t`、`y = y0 + vy·t + g·t²/2`），
 ##       **不逐帧积分** —— 逐帧积分会把每步的小数舍去，几百步之后落点就偏了；
 ##       闭式解与"物理步 = 1 厘秒"配合，可以让子弹**精确落在落点上**；
-##     - 只有**与自己在纵向重叠**的那一行才算命中（否则飞在半空也会打到人）；
+##     - ⚠ **第 25 轮起，抛物线的高度是"假想 z 轴"**（见 `_ground_y` 的说明）：
+##       画出来的 y 只是 `发射点 y − 高度`，而**命中判定与它无关** ——
+##       命中只看"目标在不在同一条**地面线**上"（`ground_line_y()`）。
+##       第 22~24 轮是按"子弹当前的 y"判的，于是弧线**真的**从上一行的 y 穿过去，
+##       把上一行的僵尸打死了（业主实测报的 bug；一行 32 像素高、弧顶却有 56 像素）。
+##     - 子弹的**视觉大小恒定**（`box_size` 是常量，不随高度变化；业主明确要求）。
 ##     - 到达规定飞行时间（= 落到落点）时自动消失，不需要"地面"实体。
 ##
 ##   ⚠ "飞行方向"是**初速度向量**本身（第 22 轮的统一做法）：
@@ -97,6 +102,28 @@ var flight_time_cs: int = 0
 var _elapsed_cs: int = 0
 ## 发射点（闭式解的起点）
 var _origin := Vector2.ZERO
+## **地面线**（假想地平面上，这颗子弹所在那一行的 y）。
+##
+## ── 什么是"假想 z 轴"（第 25 轮新增，业主的设计）────────────────
+##   业主原话：*"投手的子弹的抛物线实际上是真的沿着 −y 的方向去运动的，导致投手的子弹
+##   会击中上面一行的僵尸。预期为，投手的子弹抛物线虽然「看上去」是在沿着 −y 的方向
+##   去运动，且不存在近大远小之类的子弹视觉大小变化，但实际上应当是有一个假想的 z 轴
+##   去处理「高度」（虽然这的确是个 2d 游戏）。"*
+##
+##   于是把"位置"拆成两件事：
+##     · **地面位置** `(x, ground_y)` —— 逻辑所在处。投掷子弹的 `ground_y` 是**它要打的那一行**
+##       的行中心 y，与它的视觉高度无关。**命中判定只用这一对坐标**（x 扫掠 + 是否在同一条地面线上）。
+##     · **高度 z** —— `height_px()`，纯表现。`position.y = _origin.y - z`，
+##       所以画面上"看着"是沿 −y 运动，但那是 z 的**投影**，不参与任何判定。
+##
+##   ⚠ 为什么必须这样（这是业主报的真 bug 的根因）：一行高 32 像素，而弧顶是 56 像素
+##     —— 抛物线在屏幕上**真的会从上一行的 y 穿过去**。第 22~24 轮用
+##     "子弹的 y 与目标的 y 相差在 `row_tolerance_px` 以内"判命中，于是子弹飞到上一行
+##     那一段时就把上一行的僵尸打死了（实测确实如此）。
+##     高度一旦只由 z 表达，这个问题在结构上就不存在了。
+##
+##   ⚠ 也没有"近大远小"：`box_size` 是常量，子弹的**视觉大小永远不变**（业主明确要求）。
+var _ground_y: float = NAN
 ## 纵向上"算作同一行"的容差（见 `DEFAULT_ROW_TOLERANCE_PX`）
 var row_tolerance_px: float = DEFAULT_ROW_TOLERANCE_PX
 
@@ -122,7 +149,9 @@ var _visual = null
 ##     给了它就以它为准（平射的两个分量由调用方自己写清）；
 ##   - `gravity_px_per_cs2`（float，第 22 轮）：重力。> 0 时走**抛物线**那条路；
 ##   - `flight_time_cs`（int，第 22 轮）：飞行时间；到点即"落地"销毁；
-##   - `row_tolerance_px`（float，第 22 轮）：纵向命中容差。
+##   - `row_tolerance_px`（float，第 22 轮）：纵向命中容差；
+##   - `ground_y`（float，**第 25 轮**）：这颗子弹的**地面线**（假想地平面上它所在那一行的 y）。
+##     投掷必须给（见下面"假想 z 轴"）；平射不给，默认用出生点的 y（= 行中心）。
 ##
 ## ⚠ 读取 `Vector2` / `float` 这类来自 Dictionary 的值时**必须显式标类型**
 ##   （见本工程的一条硬规则：`Dictionary.get()` 返回 Variant，`:=` 会让整行失效）。
@@ -149,6 +178,7 @@ func setup(row_index: int, data: Resource, spec: Dictionary) -> void:
 	gravity_px_per_cs2 = float(spec.get("gravity_px_per_cs2", 0.0))
 	flight_time_cs = int(spec.get("flight_time_cs", 0))
 	row_tolerance_px = float(spec.get("row_tolerance_px", DEFAULT_ROW_TOLERANCE_PX))
+	_ground_y = float(spec.get("ground_y", NAN))
 	source = spec.get("source", null)
 	_build_visual()
 
@@ -170,21 +200,28 @@ func configure_after_add(x: float, y: float) -> void:
 ##   不重新定位就会**留在旧坐标**上 —— 业主报的现象正是
 ##   "页面缩放倍率调整时，子弹显示的位置不随页面的缩放而变动到合适的位置"。
 ##
-## ⚠ 第 22 轮补充（抛物线的坑）：**只平移"画在哪"，不动物理状态**。
-##   物理坐标是**闭式解**算出来的（`坐标 = _origin + v·t + g·t²/2`，见 `advance()`），
-##   所以 `_x` 与 `_origin` 都**不能**在这里改：
-##     - 改了 `_origin`：下一步会在"新起点"上**再加一遍已经走过的位移**，
-##       表现成"重排之后投掷子弹往前跳一截"；
-##     - 改了 `_x`：它会与闭式解算出来的物理位置**对不上**（`position` 与 `_x`
-##       不一致），而命中判定用的是 `_x`。
-##   因此这里只搬 `position`，让这一帧"看起来跟着草坪走了"；
-##   下一个物理步 `advance()` 会用闭式解把 `position` 与 `_x` 重新对齐
-##   （布局变化是一次的，最多差一帧的观感，而物理永远正确）。
+## ⚠ **第 25 轮修正了第 22 轮在这里的一个误判**。
+##   第 22 轮写的是"只平移 `position`，不动物理状态"，理由是"改了 `_origin` 会让下一步
+##   再加一遍已经走过的位移"。**那个理由是错的**：坐标是**闭式解**（`坐标 = _origin + v·t + g·t²/2`），
+##   把 `_origin` 平移 `delta`，`x(t)` 与 `y(t)` 对**所有** `t` 都只是整体平移 `delta`
+##   —— 根本不存在"再加一遍"（那是逐帧积分才会有的问题）。
+##   照第 22 轮的写法，投掷子弹会在重排后**留在旧坐标上飞完剩下的路**
+##   （画面上与它要打的那一行错开 16~64 像素，而它其实还在打那一行）。
+##
+##   现在改成**刚性平移**：`_origin`、`_ground_y` 一起挪，再用闭式解把 `_x` 与
+##   `position` 重新对齐。于是"画在哪""物理在哪""打哪一行"三者始终一致。
 func translate_with_lawn(delta: Vector2) -> void:
 	if delta == Vector2.ZERO:
 		return
 	if is_lobbed():
-		position = Vector2(position.x + delta.x, position.y + delta.y)
+		_origin += delta
+		if not is_nan(_ground_y):
+			# 地面线是世界坐标，必须跟着草坪走，否则重排后会去打原来那一行
+			_ground_y += delta.y
+		var t := float(_elapsed_cs)
+		var arc := _arc_position(t)
+		_x = arc.x
+		position = arc
 		return
 	# 平射：`_x` 就是位置，沿用它原来的做法（第 19 轮的行为，不改）
 	_x += delta.x
@@ -220,7 +257,8 @@ func _is_spent() -> bool:
 ## 推进 `cs` 厘秒，并检测命中。两条弹道（见文件头）：
 ##
 ## `targets` 是管理器筛过的敌人列表 —— 平射时是**同一行**的活敌人，
-## 投掷时是**场上全部**活敌人（由本文件自己按纵向重叠再筛一次，因为抛物线会跨行）。
+## 投掷时是**场上全部**活敌人（由本文件自己按"在不在同一条地面线上"再筛一次，
+## ⚠ **不是**按视觉高度筛：高度是假想 z 轴，见 `_ground_y` 的说明）。
 ## 每个目标需要有：`is_alive()` / `position` / `box_size()` / `take_damage()`，
 ## 可选 `apply_status()`。
 ##
@@ -251,6 +289,16 @@ func _advance_straight(cs: int, targets: Array, lawn_right_x: float) -> void:
 		_destroy()
 
 
+## 闭式解：飞到第 `t` 厘秒时**画在哪**（= 地面位置再把 z 投影到 y）。
+##
+## 这是"假想 z 轴"唯一落地的地方：抛物线本来算的是 `z(t)`（高度），
+## 画出来的 y 是 `_origin.y − z(t)`。命中判定**不看**这个 y（见 `_first_hit_swept()`）。
+func _arc_position(t: float) -> Vector2:
+	return Vector2(
+		_origin.x + velocity_px_per_cs.x * t,
+		_origin.y + velocity_px_per_cs.y * t + 0.5 * gravity_px_per_cs2 * t * t)
+
+
 ## 投掷：按**闭式解**算这一步的坐标，然后判定命中 / 是否落地。
 ##
 ## 闭式解（而不是"每步 v += g 再 x += v"）是这里的关键：
@@ -260,18 +308,16 @@ func _advance_straight(cs: int, targets: Array, lawn_right_x: float) -> void:
 ##
 ## 顺序（与 `_advance_straight()` 一致）：先移动，再判定命中。
 ## 命中也要用**扫掠**（在上一位置与本步位置之间判），否则单步位移大于子弹宽度时
-## 会"穿过"敌人。纵向则要求**本步结束时与自己重叠**。
+## 会"穿过"敌人。⚠ **纵向不参与判定** —— 只要求目标在**同一条地面线**上
+## （`ground_line_y()`），否则抛物线飞过上一行那一段时会把上一行的僵尸打死（真 bug）。
 func _advance_arc(cs: int, targets: Array) -> void:
 	_elapsed_cs += cs
-	var t := float(_elapsed_cs)
 	var x_from := _x
-	var y_from := position.y
-	_x = _origin.x + velocity_px_per_cs.x * t
-	var y_to: float = _origin.y + velocity_px_per_cs.y * t \
-		+ 0.5 * gravity_px_per_cs2 * t * t
-	position = Vector2(_x, y_to)
+	var arc := _arc_position(float(_elapsed_cs))
+	_x = arc.x
+	position = arc
 
-	var victim = _first_hit_swept(targets, x_from, y_from, y_to)
+	var victim = _first_hit_swept(targets, x_from)
 	if victim != null:
 		_apply_hit(victim, targets)
 		return
@@ -286,18 +332,35 @@ func describe() -> String:
 		row, _x, str(bullet_data.id) if bullet_data != null else "?",
 		_pierce_left, hits]
 	if is_lobbed():
-		text += " arc(y=%.1f vy=%.3f g=%.5f t=%d/%d)" % [
-			position.y, velocity_px_per_cs.y, gravity_px_per_cs2,
-			_elapsed_cs, flight_time_cs]
+		text += " z=%.1f vy=%.3f g=%.5f t=%d/%d ground_y=%.1f" % [
+			height_px(), velocity_px_per_cs.y, gravity_px_per_cs2,
+			_elapsed_cs, flight_time_cs, ground_line_y()]
 	return text
 
 
 ## 抛物线当前的**弧高**（相对发射点向上多少像素；非投掷返回 0）。
 ## 供调试读数与自测使用（自测要能断言"弧线真的起来了"）。
-func arc_height_px() -> float:
+## **假想 z 轴上的高度**（相对发射点，正数 = 向上；非投掷返回 0）。
+##
+## 这就是"抛物线看起来在往 −y 走"的那个量：画出来的 `position.y = 发射点的 y − height_px()`。
+## ⚠ 它**不参与命中判定**（命中只看地面线，见 `_ground_y`）。
+## 供调试读数、自测，以及将来的"空中单位 / 飞过矮个子敌人"这类机制使用。
+func height_px() -> float:
 	if not is_lobbed():
 		return 0.0
 	return _origin.y - position.y
+
+
+## 这颗子弹的**地面线**（假想地平面上它所在那一行的 y）。
+##
+## 投掷由发射者显式给出（`spec.ground_y` = 它要打的那一行的行中心）；
+## 平射没给，就用出生点的 y —— 平射的出生点就在行中心上，两者本来就相等。
+##
+## 命中判定的"是不是同一行"用的**只有它**，与子弹当前画在哪个 y 无关。
+func ground_line_y() -> float:
+	if not is_nan(_ground_y):
+		return _ground_y
+	return _origin.y
 
 
 ## 距离落地还剩多少厘秒（非投掷返回 0）
@@ -333,24 +396,24 @@ func _target_rect(target) -> Rect2:
 
 ## 找出本步**扫掠**过程中相交的敌人里**最靠左**的那个（最深入草坪、最接近发射者）。
 ##
-## `y_from` / `y_to` 只有投掷会传（平射时省略，两者都取当前的 `position.y`）：
-## 抛物体在纵向是真的在动的，因此"命中的那一行"要按**本步结束时的纵坐标**判
-## （`_row_overlaps()`），而横向仍然是扫掠区间。
-func _first_hit_swept(targets: Array, x_from: float, y_from: float = NAN,
-		y_to: float = NAN):
+## ── 两个方向的判据（第 25 轮改）──────────────────────────────
+##   **横向**：本步的位移区间（`x_from` -> `_x`）与目标的 x 范围相交，把目标按自己的
+##     半宽向外扩张，避免单步位移大于目标宽度时"穿过"敌人。
+##   **纵向**：目标必须落在**同一条地面线**上（`_on_ground_line()`）——
+##     ⚠ 判的是"目标在不在我方那一行"，**不是**"子弹现在画在哪个 y"。
+##     后者是第 22~24 轮的写法，会让子弹在抛物线飞到上一行那一段时打死上一行的僵尸
+##     （一行只有 32 像素高，而弧顶有 56 像素 —— 抛物线**真的**会从上一行的 y 穿过去）。
+func _first_hit_swept(targets: Array, x_from: float):
 	var best = null
 	var best_x := INF
 	var travel_min: float = minf(x_from, _x)
 	var travel_max: float = maxf(x_from, _x)
-	var y_here: float = position.y
-	var y_begin: float = y_here if is_nan(y_from) else y_from
-	var y_end: float = y_here if is_nan(y_to) else y_to
 	for target in targets:
 		if target == null or not is_instance_valid(target):
 			continue
 		if target.has_method("is_alive") and not target.is_alive():
 			continue
-		if not _row_overlaps(target, y_begin, y_end):
+		if not _on_ground_line(target):
 			continue
 		if _swept_overlaps(target, travel_min, travel_max):
 			var tx: float = target.position.x
@@ -360,22 +423,19 @@ func _first_hit_swept(targets: Array, x_from: float, y_from: float = NAN,
 	return best
 
 
-## 本步的纵向区间是否落在目标所在的那一行（容差 `row_tolerance_px`）。
+## 目标是否与子弹在同一条地面线上（容差 `row_tolerance_px`）。
 ##
-## "这一行"= 目标自己的 y（所有目标都以行中心定位，见 `Zombie.configure_after_add`），
-## 因此判据就是"子弹与目标的 y 差在容差内"。取**本步起点与终点**两个纵坐标各判一次，
-## 任意一次成立即算命中 —— 这一步跨过了目标所在行时，起点或终点必有一个落在容差内。
-func _row_overlaps(target, y_from: float, y_to: float) -> bool:
-	var center_y: float = target.position.y
-	if absf(y_from - center_y) <= row_tolerance_px:
-		return true
-	return absf(y_to - center_y) <= row_tolerance_px
+## 所有生物都以**行中心**定位（见 `Zombie.configure_after_add`），而投掷的 `ground_y`
+## 也是行中心，因此同行 = 相差 0（必然通过）、邻行 = 相差 32（必然不通过，
+## 因为容差 12 < 半行 16）。
+func _on_ground_line(target) -> bool:
+	return absf(target.position.y - ground_line_y()) <= row_tolerance_px
 
 
 ## 本步的 x 位移区间是否与目标相交（把目标在 x 方向向外扩张自己的半宽）。
 ##
-## y 方向**不**判：子弹与目标都在同一行、都只做水平移动，
-## 因此行内的一维区间判据已经涵盖二维 AABB 扫掠相交。
+## y 方向**不**在这里判（见 `_first_hit_swept()`）——
+## 纵向只判"在不在同一条地面线上"，而那是**固定的**，与这一步走到哪无关。
 func _swept_overlaps(target, travel_min: float, travel_max: float) -> bool:
 	var target_rect := _target_rect(target)
 	var half_width: float = box_size.x * 0.5

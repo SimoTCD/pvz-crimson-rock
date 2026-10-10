@@ -7,7 +7,7 @@
 script = ExtResource("1_plant_data")
 id = &"cabbagepult"
 name_key = "name.plant.cabbagepult"
-design_note = "卷心菜投手（业主第 22 轮的规格）：消耗 4 阳光，攻击间隔 3 秒（300 厘秒），攻击方式是**向前方的第一个敌人投掷卷心菜**。它是本工程第一株采用投掷（lob）形态的植物，因此它的 projectile_attack 用的是投掷那一套键：target_mode = 0（锁定敌人）、locks_per_throw = 1（一次只锁定一个落点）、shots_per_lock = 1（每个落点一颗）、speed_x_multiplier = speed_y_multiplier = 1（都用基准值）。speed_px_per_cs 对投掷**没有意义**（投掷的两个初速度由 projectile_ballistics.gd 按落点算），故不写。数值：原版卷心菜投手 100 阳光 / 3 秒，本作按「原版 25 = 本作 1」的比例是 4 阳光，间隔 3 秒与原版一致。冷却用字段表缺省值 5 秒（业主第 17 轮的缺省）。投掷弹道的常量（飞行时间与弧高）是**本工程自己定的换算**，业主第 22 轮授权由实现者按原版手感决定，仍待业主确认，见设计文档 16.21。"
+design_note = "卷心菜投手（业主第 22 轮的规格）：消耗 4 阳光，攻击间隔 3 秒（300 厘秒），攻击方式是**向前方的第一个敌人投掷卷心菜**。它是本工程第一株采用投掷（lob）形态的植物，因此它的 projectile_attack 用的是投掷那一套键：target_mode = 0（锁定敌人）、locks_per_throw = 1（一次只锁定一个落点）、shots_per_lock = 1（每个落点一颗）、impact_haste = 1.0（平常的命中速度）、lead_moving_target = true（预判运动中的目标）。speed_px_per_cs 对投掷**没有意义**（投掷的两个初速度由 projectile_ballistics.gd 按落点算），故不写。数值：原版卷心菜投手 100 阳光 / 3 秒，本作按「原版 25 = 本作 1」的比例是 4 阳光，间隔 3 秒与原版一致。冷却用字段表缺省值 5 秒（业主第 17 轮的缺省）。投掷弹道的两个常量（飞行时间 FLIGHT_TIME_CS = 120 厘秒、弧顶 ARC_APEX_PX = 56 像素）在 core/projectile_ballistics.gd 里，业主第 24 轮要求「调高弧线并告诉我调哪个数」，因此它们是**唯一的手调入口**，见设计文档 16.21 与 16.24。"
 cost = 4
 attack_form = 2
 attack_interval_cs = 300
@@ -17,7 +17,7 @@ projectile_attack = {
 "locks_per_throw": 1,
 "shots_per_lock": 1,
 "shot_gap_cs": 0,
-"speed_x_multiplier": 1.0,
-"speed_y_multiplier": 1.0
+"impact_haste": 1.0,
+"lead_moving_target": true
 }
 behaviors = Array[StringName]([&"projectile_attack"])

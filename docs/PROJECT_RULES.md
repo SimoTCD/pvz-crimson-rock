@@ -32,6 +32,35 @@ Do not introduce external plugins unless explicitly requested.
 
 Prefer GDScript and built-in Godot features.
 
+### Performance: the game must run smoothly on low-end machines
+
+(Added in round 24 at the project owner's request: *"I expect this game to run smoothly
+on low-end machines."*)
+
+Target platforms are Windows PC **and Android**, so treat the weakest plausible device as
+the baseline, not a high-end desktop. A cheap phone must not get hot or stutter because of
+a gameplay feature.
+
+What this means in practice:
+
+* **No per-frame polling when an event will do.** Prefer a signal / a "changed" callback
+  over "walk every entity every frame and compare". (Example: the display toggles in
+  `gameplay/battle_ui.gd` emit `display_changed` instead of every creature polling the
+  flag each frame — the steady-state cost is zero.)
+* **Do the expensive math once, at the moment the answer is decided**, not every step.
+  (Example: lobbed-projectile ballistics solve the whole trajectory in closed form at
+  launch; the flight itself is two multiplications.)
+* **Cache what is recomputed from the same inputs.** (Example: `core/text_metrics.gd`
+  caches text measurements, so the shaped-text lookup costs one dictionary hit.)
+* **Prefer O(1), or O(n) with small constants, over anything with an inner loop.**
+* **Do not allocate inside a hot loop** (per physics step, per projectile, per creature):
+  no per-step Dictionaries/Arrays unless they are reused.
+* If a feature genuinely needs per-step work over every entity, say so explicitly in the
+  design doc together with the measured cost.
+
+A feature is not finished until it has been checked against this rule. A screenshot is not
+evidence about performance; a measurement is.
+
 ## AI development rules
 
 Before making major architectural changes:

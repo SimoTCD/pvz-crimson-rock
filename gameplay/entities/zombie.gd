@@ -177,6 +177,33 @@ func is_alive() -> bool:
 	return health > 0
 
 
+## **投手算提前量时该用的水平速度**（px/厘秒，**带符号**：向左为负）。
+##
+## ── 业主第 24 轮给的原版规则（这条函数的唯一依据）─────────────
+##   *"如果僵尸被寒冰菇冻结或者被黄油定身，计算时去掉「速度参数」部分。
+##   如果僵尸只是被减速或者在啃食，计算方法不变。"*
+##
+##   翻成本工程的三条：
+##     - **完全动不了**（冻结、将来的定身/黄油）-> 0，就当它不会走
+##     - **寒冷（只是被减速）** -> **仍然用原速**，不是 ×0.5
+##     - **正在啃食（原地不动）** -> **仍然用原速**
+##
+##   "寒冷照样按原速预判"看起来不准（预判会比它实际走得更远），但那**正是原版**，
+##   而且误差有界：普通僵尸 0.068 px/厘秒 × 一次投掷 120 厘秒 ≈ 8 像素，
+##   远小于僵尸 18 像素的身宽，所以照样打得到 —— 这也是"原版预判为什么能容忍"的原因。
+##
+##   ⚠ 因此本函数**不等于** `-速度 × move_speed_multiplier()`（第 23 轮的写法）。
+##     那个写法在寒冷时给 ×0.5、在冻结时给 0，与"减速了也照样按原速算"冲突。
+##     判据改成"**是不是完全动不了**"（倍率为 0），于是将来加任何"定身"类状态
+##     都自动落进第一条，不必回来改这里。
+func lead_speed_px_per_cs() -> float:
+	if data == null:
+		return 0.0
+	if EntityStatus.move_speed_multiplier(status) <= 0.0:
+		return 0.0
+	return -float(data.move_speed_px_per_cs)
+
+
 func health_ratio() -> float:
 	if max_health <= 0:
 		return 0.0
@@ -584,6 +611,17 @@ func _refresh_health_labels() -> void:
 	var labels := get_node_or_null("HealthLabels")
 	if labels != null:
 		labels.queue_redraw()
+
+
+## **立刻重画本只僵尸的全部显示**（第 24 轮新增）。
+##
+## 与 `Plant.refresh_display()` 完全对称（两者没有共同基类，因此各写一份）：
+## 血条的显隐是**绘制时现算**的，所以开关一变就必须有人请求重画，否则要等到
+## 下一次"血量变化"才会顺带刷新。详见 `gameplay/entities/plant.gd` 的同名函数。
+func refresh_display() -> void:
+	_refresh_health_labels()
+	if _visual != null:
+		_visual.queue_redraw()
 
 
 ## 报告一次命中给 UI（伤害数字 / 免疫提示）。用信号解耦：没人接也没关系。

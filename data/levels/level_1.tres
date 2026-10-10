@@ -2,12 +2,12 @@
 
 [ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
 [ext_resource type="Resource" path="res://data/plants/iceberglettuce.tres" id="2_card"]
-[ext_resource type="Resource" path="res://data/plants/peashooter.tres" id="3_card"]
+[ext_resource type="Resource" path="res://data/plants/peashooter.tres" id="8_card"]
 [ext_resource type="Resource" path="res://data/plants/potatomine.tres" id="4_card"]
-[ext_resource type="Resource" path="res://data/plants/snowpea.tres" id="5_card"]
+[ext_resource type="Resource" path="res://data/plants/snowpea.tres" id="7_card"]
 [ext_resource type="Resource" path="res://data/plants/sunflower.tres" id="6_card"]
-[ext_resource type="Resource" path="res://data/plants/wallnut.tres" id="7_card"]
-[ext_resource type="Resource" path="res://data/plants/cabbagepult.tres" id="8_card"]
+[ext_resource type="Resource" path="res://data/plants/wallnut.tres" id="5_card"]
+[ext_resource type="Resource" path="res://data/plants/cabbagepult.tres" id="3_card"]
 
 [resource]
 script = ExtResource("1_level_data")

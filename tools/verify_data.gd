@@ -184,6 +184,11 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 	if _form_needs_interval(plant.attack_form) and plant.attack_interval_cs <= 0:
 		_problem("%s：配了攻击形态 %s 但 attack_interval_cs = 0"
 			% [where, AttackForm.describe(plant.attack_form)])
+	# 第一次攻击的延迟必须是"0 个周期或更多"（0 = 一进范围就出手，是合法的；
+	# 负数没有意义，而且会让冷却变负 -> 表现成"每帧一轮"，子弹无限）
+	if plant.first_attack_delay_cycles < 0.0:
+		_problem("%s：first_attack_delay_cycles = %.2f（不能为负；0.5 = 缺省，0 = 立刻出手）"
+			% [where, plant.first_attack_delay_cycles])
 	if plant.has_attack() and plant.bullet() == null:
 		_problem("%s：会发射但拿不到任何子弹（连缺省豌豆都不可用）" % where)
 	if plant.attack_form == AttackForm.STRAIGHT:
@@ -261,14 +266,18 @@ func _check_lob_config(plant: Resource, where: String) -> void:
 		_problem("%s：投掷的 shots_per_lock < 1（每个落点一颗都不扔）" % where)
 	if plant.lob_shot_gap() < 0:
 		_problem("%s：投掷的 shot_gap_cs 为负" % where)
-	# 倍率必须为正：0 或负数会让 `projectile_ballistics.gd` 退化成"按 1 处理"，
+	# 命中快慢必须为正：0 或负数会让 `projectile_ballistics.gd` 退化成"按 1 处理"，
 	# 那说明数据写错了（想表达"慢一点"就该写 0.5 而不是 0）
-	if plant.lob_speed_x_multiplier() <= 0.0:
-		_problem("%s：投掷的 speed_x_multiplier = %.2f（必须 > 0）"
-			% [where, plant.lob_speed_x_multiplier()])
-	if plant.lob_speed_y_multiplier() <= 0.0:
-		_problem("%s：投掷的 speed_y_multiplier = %.2f（必须 > 0）"
-			% [where, plant.lob_speed_y_multiplier()])
+	if plant.lob_impact_haste() <= 0.0:
+		_problem("%s：投掷的 impact_haste = %.2f（必须 > 0；1.0 = 平常速度）"
+			% [where, plant.lob_impact_haste()])
+	# ⚠ 第 22 轮的 `speed_x_multiplier` / `speed_y_multiplier` 已在第 24 轮删除，
+	#   因此这里不再需要"新旧键互相冲突"的检查；但仍要拦住**有人把旧键写回来**
+	#   （写了不会有任何效果，那比报错更难查）。
+	if plant.projectile_attack.has("speed_x_multiplier") \
+			or plant.projectile_attack.has("speed_y_multiplier"):
+		_problem("%s：投掷写了已删除的旧键 `speed_*_multiplier`" % where
+			+ "（第 24 轮起改用 `impact_haste`，写了旧键不会有任何效果）")
 	# 矛盾组合：`locks_per_throw` 写了多个，但写成"整轮都锁在同一个敌人身上"没有意义
 	# （多个落点要能分别落在不同敌人上，否则不如把 shots_per_lock 调大）。
 	if plant.lob_locks_per_throw() > 1 and not plant.lob_detect_per_range():

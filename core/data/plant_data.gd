@@ -82,6 +82,30 @@ func box_size() -> Vector2:
 ## ⚠ 状态会乘它：**寒冷状态下攻击间隔 ×2**（业主第 17 轮确立的规则，
 ## 见 `core/entity_status.gd` 的 `attack_interval_multiplier()`）。
 @export var attack_interval_cs: int = 0
+## **第一次攻击的延迟**（单位 = **攻击周期的个数**，缺省 0.5，第 25 轮新增）。
+##
+## ── 业主的规格（原文）────────────────────────────────────────
+##   *"我预期新增一个变量（缺省值为 0.5）用来控制所有射手、投手等「周期性发动攻击」的
+##   植物在检测到敌人进入攻击范围后要间隔多久个攻击周期才会攻击这个敌人。
+##   卷心菜投手和豌豆射手都使用这个缺省值。"*
+##
+## ── 它管的是哪一段时间 ──────────────────────────────────────
+##   植物从"**这一帧还没有可打的敌人**"变成"**检测到敌人进入攻击范围**"的那一刻起，
+##   要先等 `first_attack_delay_cycles × attack_interval_cs` 才发出**这一轮**的第一颗；
+##   这一轮打完之后，后续各轮照旧走整整一个 `attack_interval_cs`。
+##
+##   0.5（缺省）= 检测到敌人后等**半个攻击周期**（豌豆射手 150 厘秒 -> 75 厘秒；
+##                卷心菜投手 300 厘秒 -> 150 厘秒）
+##   0.0        = 一进范围就立刻出手（**原版 PvZ 的手感**）
+##   1.0        = 与"种下就等一整个周期"等价（第 21~24 轮的行为）
+##
+## ⚠ 它**不是**"开局冷却"：`cooldown_initial_progress` 管的是"卡牌能不能种"，
+##   本字段管的是"种下去之后，敌人一进范围要等多久才打第一下"。两者互不相干。
+## ⚠ 它**只**影响"第一次"，不会让植物打得更快（后续仍是一个完整周期）。
+##
+## 实现落在 `gameplay/plant_behaviors/projectile_attack.gd` 的
+## `_arm_first_attack_cooldown()`（"没有敌人时"的那条分支装的就是它）。
+@export var first_attack_delay_cycles: float = 0.5
 ## **前摇**（厘秒）：从"决定要出手"到"真的出手"之间的固定延迟。
 ##
 ##   土豆地雷 / 冰冻生菜用它做"碰到敌人后短暂前摇再自爆"（业主定为 0.5 秒 = 50 厘秒）。
@@ -138,21 +162,26 @@ func box_size() -> Vector2:
 ##   shots_per_direction(Array[int]) **每个方向**每次发射几颗（缺省 1）
 ##   shot_gap_cs(Array[int]) **每个方向**每颗之间的间隔（厘秒；缺省 0 = 同一帧全部发出）
 ##
-## 投掷（`attack_form == lob`）额外读这些键。**第 22 轮已实现**（卷心菜投手）：
+## 投掷（`attack_form == lob`）额外读这些键。**第 22 轮实现，第 23 轮整理语义**：
 ##   target_mode(int) 落点怎么来：0 = 锁定**敌人**（朝它的身体中心扔，缺省）、
 ##      1 = 落在**地面**的一点（取"默认落点距离"上的那一点）
 ##   locks_per_throw(int) 一次锁定几个落点（缺省 1）
 ##   detect_per_range(bool) 有不止一个攻击范围时，是否**分别为每个范围**侦测敌人
 ##   shots_per_lock(int) 每个落点投掷几颗（缺省 1）
 ##   shot_gap_cs(int) 每颗之间的投掷间隔（厘秒）
-##   speed_x_multiplier(float) 横坐标初速度倍率（缺省 1）
-##   speed_y_multiplier(float) 纵坐标初速度倍率（缺省 1）
-##     —— 业主："投掷出的子弹被预期使用一套相同的公式去分别计算横坐标初速度和
-##     纵坐标初速度，所以变量本身只通过引入倍率来体现这个子弹是很快击中落点
-##     还是需要一点时间才能击中落点。"
+##   impact_haste(float) **命中快慢**（缺省 1.0，第 23 轮新增）：
+##      > 1 = 更快命中（"力气更大 / 有推进药"）、< 1 = 更慢命中（"空气阻力更小"），
+##      **落点始终精确**。见 `lob_impact_haste()` 与 `core/projectile_ballistics.gd`。
+##   lead_moving_target(bool) 是否**预判**运动中的目标（缺省 true，第 23 轮新增）。
+##      预判 = 朝"敌人届时会走到的位置"扔；两个取值都**不是追踪**。
 ##   throw_when_no_target(bool) 没有敌人时要不要也扔一颗（缺省 false）
 ##
-##   公式与常量换算**只有一处实现**：`core/projectile_ballistics.gd`。
+##   ⚠ 第 22 轮的 `speed_x_multiplier` / `speed_y_multiplier` **已在第 24 轮删除**
+##     （业主第 23 轮就已授权："我允许你将这两个变量删除"）。它们的语义完全被
+##     `impact_haste` 覆盖，而第 24 轮同时把飞行时间改成了**常量**、
+##     弧高改成**常量**，那两个"倍率"连落脚的算式都没有了。
+##
+##   公式与常量**只有一处实现**：`core/projectile_ballistics.gd`。
 @export var projectile_attack: Dictionary = {}
 
 ## ── 子弹（第 17 轮重做）────────────────────────────────────
@@ -505,15 +534,37 @@ func lob_shot_gap() -> int:
 	return maxi(0, int(projectile_attack.get("shot_gap_cs", 0)))
 
 
-## **横坐标初速度倍率**（缺省 1）。见 `core/projectile_ballistics.gd` 的说明：
-## 它只改"多快到达落点"（倍率 2 = 飞行时间减半），**落点不变**。
-func lob_speed_x_multiplier() -> float:
-	return float(projectile_attack.get("speed_x_multiplier", 1.0))
+## **命中快慢**（第 23 轮新增，缺省 1.0）。
+##
+## 业主第 23 轮："我之所以提出两个倍率变量，单纯是希望「植物可以让自己投掷出的
+## 子弹更快/更慢于通常地命中目标」……如果这两个倍率变量没有意义，我允许你将这两个
+## 变量删除，然后替换成另一个变量，让子弹可以给玩家「受空气阻力更小的感觉」
+## （比如通过更慢命中的方式）或者「力气更大的感觉」（比如通过更快命中的方式）……
+## 无论如何，落点必须总是精确的。"
+##
+##   > 1 = **更快命中**（弧线按同样比例变紧 -> "力气大 / 有推进药"）
+##   < 1 = **更慢命中**（弧线被拉长 -> "空气阻力小"）
+##   = 1 = 平常速度（缺省）
+##
+## 它只作用在**飞行时间**上：弧顶高度不变，两个初速度与重力全部按新的飞行时间重算，
+## 因此**落点始终精确**。算式与推导在 `core/projectile_ballistics.gd`。
+##
+## ⚠ 第 22 轮的 `speed_x_multiplier` / `speed_y_multiplier` 已在第 24 轮**删除**
+##   （业主第 23 轮就授权了）。没有任何 `.tres` 用过它们，留着只会让
+##   "到底听谁的"变成一个新的疑问。
+func lob_impact_haste() -> float:
+	return float(projectile_attack.get("impact_haste", 1.0))
 
 
-## **纵坐标初速度倍率**（缺省 1）。放大它会把弧线拉高，**落点同样不变**。
-func lob_speed_y_multiplier() -> float:
-	return float(projectile_attack.get("speed_y_multiplier", 1.0))
+## 投掷是否**预判运动中的目标**（提前量），缺省 true。
+##
+## true  = 朝着"敌人届时会走到的位置"扔（见 `projectile_ballistics.lead_point()`）
+## false = 朝敌人**当前**位置扔（近距离、慢速目标下两者几乎一样，自测用来对照）
+##
+## ⚠ 两者都**不是追踪**：落点在发出的那一刻算一次，之后与目标的移动无关
+##   （原版："飞行路径在发出时就确定了"）。
+func lob_leads_moving_target() -> bool:
+	return bool(projectile_attack.get("lead_moving_target", true))
 
 
 ## 没有敌人时要不要也扔一颗（缺省 false = 与平射一致："有敌人才出手"）。
@@ -560,9 +611,9 @@ func describe_behavior() -> String:
 	if has_behavior(BEHAVIOR_PROJECTILE_ATTACK) and attack_form == AttackForm.LOB:
 		# 投掷（第 22 轮）：把"落点怎么来 + 倍率"读出来，免得调试时只看到一个空字典
 		var target := "enemy" if lob_target_mode() == 0 else "ground"
-		parts.append("lob %d lock x%d shot gap=%dcs %s x%.2f/%.2f -> %s" % [
+		parts.append("lob %d lock x%d shot gap=%dcs %s haste=%.2f lead=%s -> %s" % [
 			lob_locks_per_throw(), lob_shots_per_lock(), lob_shot_gap(), target,
-			lob_speed_x_multiplier(), lob_speed_y_multiplier(),
+			lob_impact_haste(), str(lob_leads_moving_target()),
 			str(bullet().id) if bullet() != null else "NO_BULLET"])
 	if produces_sun():
 		parts.append("sun +%d/%dcs start=%.2f" % [

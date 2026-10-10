@@ -219,6 +219,15 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	health = maxi(0, health - actual)   # 3.1：降至 0 或以下即死亡
 	_report_hit(HitReport.damage(actual, damage_type))
 	_refresh_status_visual()
+	# ⚠ **必须单独刷新生命值文字**（第 23 轮修的真 bug）。
+	#   以前这里只调 `_refresh_status_visual()`，而那个函数在**状态没变化时会提前返回**
+	#   （它内部按 `EntityStatus.describe()` 做了去重）——
+	#   于是"只掉血、不中状态"的攻击（僵尸啃食是最常见的一种）**永远不会重画血条**：
+	#   实测 `plant.health` 已经从 4000 掉到 3700，屏幕上一直是 `4000/4000`。
+	#   僵尸那边的 `take_damage()` 一直是**直接**调 `_refresh_health_labels()` 的
+	#   （见 `gameplay/entities/zombie.gd`），所以只有植物有这个毛病。
+	#   教训：**"状态变化"与"数值变化"是两件事，不要挂在同一个去重条件后面。**
+	_refresh_health_labels()
 	if health <= 0:
 		_die()
 	return actual
@@ -246,6 +255,9 @@ func heal(amount: int) -> void:
 	if amount <= 0 or not is_alive():
 		return
 	health = mini(max_health, health + amount)
+	# 血量变了就要重画血条（第 24 轮：与 `take_damage()` 同一个理由 ——
+	# `_refresh_status_visual()` 只在**状态**变化时才重画，而治疗不改状态）
+	_refresh_health_labels()
 
 
 ## 调试用：直接杀死（会正常触发亡语）。
@@ -778,6 +790,30 @@ func _refresh_health_labels() -> void:
 	var labels := get_node_or_null("HealthLabels")
 	if labels != null:
 		labels.queue_redraw()
+
+
+## **立刻重画本株植物的全部显示**（第 24 轮新增）。
+##
+## ── 它解决什么问题 ──────────────────────────────────────────
+##   业主第 24 轮：*"我发现目前的血量显示功能以及 F9 切换依然不正常工作。植物的血量显示
+##   依然只会在血量被刷新时被刷新，而不是每次按 F9 切换显示/隐藏时也刷新。另外，
+##   按下 F9 切换显示/隐藏时，植物的名字和倒计时会不总是正确地上移或移回原位。"*
+##
+##   根因：血条的显隐、以及"名字/倒计时要不要给血条让位"，都是**绘制时现算**的
+##   （`_draw()` 里问一次开关，见 `ui/creature_health_label_node.gd` 与
+##   `gameplay/placeholder_visual.gd` 的 `name_offset()`）—— 这个设计本身是对的
+##   （不可能不同步），但它依赖"**有人请求重画**"。而 `_draw()` 只在 `queue_redraw()`
+##   之后才会跑：按 F9 只是翻了一个 bool，**没有任何节点被要求重画**，
+##   于是屏幕上的东西一动不动，直到下一次"血量变化 / 倒计时文本变化"顺带重画一次。
+##
+##   所以这里提供"**外部把答案改掉之后，叫它重画一次**"的入口：
+##   `gameplay/battle/battle.gd` 在显示开关变化时遍历场上所有生物调它。
+##   植物与僵尸各有一份实现（两者没有共同基类）。
+func refresh_display() -> void:
+	_refresh_health_labels()
+	if _visual != null:
+		# 占位图形那侧要重画的是**名字与倒计时**（它们按开关让位，见 `name_offset()`）
+		_visual.queue_redraw()
 
 
 ## **受到伤害时闪烁一下**（第 20 轮）。任何"真的挨了一下"的路径都要调它。

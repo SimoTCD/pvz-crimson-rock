@@ -27,6 +27,9 @@ extends Control
 const GameConstants = preload("res://core/game_constants.gd")
 const Fonts = preload("res://core/fonts.gd")
 const TimeFormat = preload("res://core/time_format.gd")
+## 居中绘制要走"按墨迹居中"（第 24 轮）：`get_string_size()` 是取整后的宽度，
+## 用它居中会让文字在 4 倍放大下有 0~4 物理像素的来回抖动（见那个文件的文件头）。
+const TextMetrics = preload("res://core/text_metrics.gd")
 
 ## 布局方向（本期只实现竖排；横排只留参数，见 11.4）
 const LAYOUT_VERTICAL := 0
@@ -260,7 +263,7 @@ func _on_card_clicked(index: int) -> void:
 		clear_selection()
 		_message = ""
 		return
-	var reason: String = _planting.card_block_reason(data)
+	var reason: String = _planting.card_block_reason(data, index)
 	if reason != "":
 		# 不可用的卡点不动，只把原因显示出来
 		_message = tr(reason)
@@ -288,19 +291,34 @@ func select_by_number(slot: int) -> bool:
 
 
 ## 由 Battle 在"点中草坪格子"时调用。
+##
+## ── 种下之后**自动取消选中**（第 23 轮业主新增）────────────────
+##   业主：*"我期望当一株植物被种植下去之后，其卡槽的选中会被自动取消。"*
+##   因此种植**成功**之后调 `clear_selection()`。
+##
+##   ⚠ 只在**成功**时取消：失败（阳光不够 / 冷却中 / 格子被占）时卡牌保持选中，
+##     否则玩家每次点错地方都要重新选一次卡，那是倒退。
+##   ⚠ 放在这里而不是 `planting.plant()` 里：`planting` 是**与 UI 无关**的规则层
+##     （见该文件的文件头），"当前选中的是哪张卡"是卡槽自己的状态。
+##
+## ── 冷却按**卡槽**记（第 24 轮）──────────────────────────────
+##   种植请求要把**选中卡的序号**一起交给规则层，冷却才有"哪一张卡"的概念。
+##   于是"同一株植物带两张卡"时两张卡各自进各自的冷却（业主第 24 轮的要求）。
 func try_plant(cell: Vector2i) -> bool:
 	var data := selected_data()
 	if data == null:
 		_message = tr("ui.seedpack.no_selection")
 		return false
-	var reason: String = _planting.plantability(data, cell)
+	var slot := _selected_index
+	var reason: String = _planting.plantability(data, cell, slot)
 	if reason != "":
 		_message = tr(reason)
 		return false
-	var plant: Node = _planting.plant(data, cell)
+	var plant: Node = _planting.plant(data, cell, slot)
 	if plant == null:
 		return false
 	_message = ""
+	clear_selection()
 	return true
 
 
@@ -323,7 +341,7 @@ func demo_plant_if_requested() -> void:
 		_sun_energy.debug_trigger_sun()
 	var planted := 0
 	for i in card_count():
-		if _planting.plant(card_data(i), Vector2i(i, 0)) != null:
+		if _planting.plant(card_data(i), Vector2i(i, 0), i) != null:
 			planted += 1
 	print("[debug] demo planted %d/%d plants, sun=%d, %s" % [
 		planted, card_count(), _sun_energy.sun, _planting.describe()])
@@ -374,16 +392,22 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 		Vector2(SUN_RADIUS * 2.0, SUN_RADIUS * 2.0)), str(data.cost), bold, COST_FONT_SIZE, cost_color)
 
 	# 4) 冷却遮罩：12 点方向起，顺时针扫过"剩余冷却"的比例
-	var cooldown_ratio: float = _planting.cooldown_ratio(data)
+	#
+	# ⚠ 一律**带着卡槽序号**去问冷却（第 24 轮）：冷却按**卡槽**记录，
+	#   因此"同一株植物的两张卡"各自独立冷却（业主第 24 轮的要求）。
+	#   同一个植物在两格上出现时，`data` 是同一份资源、只有 `index` 不同 ——
+	#   这正是必须把序号传下去的原因。
+	var cooldown_ratio: float = _planting.cooldown_ratio(data, index)
 	if cooldown_ratio > 0.0:
 		_draw_sector_mask(inner, cooldown_ratio, Color(0, 0, 0, MASK_ALPHA))
 		# 4b) 剩余冷却的**秒数**（业主第 17 轮）：白色字 + 黑色外描边，画在卡牌正中心。
 		#     可以按键隐藏（见 ui/debug_overlay.gd 的 F8）。
 		if _show_cooldown_seconds():
-			_draw_cooldown_seconds(inner, _planting.cooldown_remaining_cs(data), regular)
+			_draw_cooldown_seconds(
+				inner, _planting.cooldown_remaining_cs(data, index), regular)
 
 	# 5) 不可种植遮罩：整张卡（与冷却遮罩叠加 → 更暗）
-	if not _planting.card_ready(data):
+	if not _planting.card_ready(data, index):
 		draw_rect(inner, Color(0, 0, 0, MASK_ALPHA), true)
 
 	# 6) 选中态（画在最上层，保证看得见）
@@ -399,6 +423,8 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 ## 视觉：白色字 + **黑色外描边**（业主指定"而非内描边"），
 ## 因此用 `draw_string_outline`（它是向外扩张的描边）。
 ## 位置：卡片**下半部**的居中——植物名已经占了上半部，两者不能挤在一起。
+## 水平**按墨迹居中**（第 24 轮，见 `core/text_metrics.gd`）：业主报的
+## "倒计时的括号忽近忽远"就是这个位置上的取整宽度 + 比例字体造成的。
 func _draw_cooldown_seconds(area: Rect2, remaining_cs: int, font: Font) -> void:
 	if font == null or remaining_cs <= 0:
 		return
@@ -409,9 +435,9 @@ func _draw_cooldown_seconds(area: Rect2, remaining_cs: int, font: Font) -> void:
 		area.position.y + area.size.y * (1.0 - COOLDOWN_AREA_HEIGHT_RATIO),
 		area.size.x,
 		area.size.y * COOLDOWN_AREA_HEIGHT_RATIO)
-	var text_size := font.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
+	var half := TextMetrics.optical_half_width(font, content, size)
 	var pos := Vector2(
-		roundf(band.position.x + (band.size.x - text_size.x) * 0.5),
+		roundf(band.position.x + band.size.x * 0.5 - half),
 		roundf(band.position.y + (band.size.y - font.get_height(size)) * 0.5
 			+ font.get_ascent(size)))
 	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
@@ -463,12 +489,16 @@ func _ray_to_rect_edge(dir: Vector2, half: Vector2) -> Vector2:
 
 ## 在给定矩形内居中画一行文字
 ## （文字最初设计时是带描边的，但经过实际测试发现，不带描边更加清晰易读，所以把描边相关内容注释掉了）
+##
+## 水平方向**按墨迹居中**（第 24 轮）：阳光消耗数字里"1"与"8"的墨迹宽度不同，
+## 按取整后的前进宽度居中会让它们在黄圆里左右差 2 物理像素（4 倍放大下），
+## 业主报的"尤其是在有数字 1 的情况下"就是这个。理由见 `core/text_metrics.gd`。
 func _draw_centered_text_in(rect: Rect2, text: String, font: Font, font_size: int, color: Color) -> void:
 	if font == null or text == "":
 		return
-	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var half := TextMetrics.optical_half_width(font, text, font_size)
 	var pos := Vector2(
-		roundf(rect.position.x + (rect.size.x - text_size.x) * 0.5),
+		roundf(rect.position.x + rect.size.x * 0.5 - half),
 		roundf(rect.position.y + (rect.size.y - font.get_height(font_size)) * 0.5
 			+ font.get_ascent(font_size)))
 	# draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2,

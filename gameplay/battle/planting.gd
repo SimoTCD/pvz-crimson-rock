@@ -15,8 +15,20 @@ extends Node
 ##   由调用方（临时调试选卡器 / 将来的卡槽 UI）用 `tr()` 翻出来显示。
 ##
 ## ── 冷却 ────────────────────────────────────────────────────
-##   按**植物 id** 记录剩余厘秒（1 物理步 = 1 厘秒），因此同一株植物种下后
-##   其他格子也种不了它，与设计一致。冷却初始为 0（关卡开始时卡都是好的）。
+##   剩余厘秒（1 物理步 = 1 厘秒）。冷却初始为 0（关卡开始时卡都是好的）。
+##
+##   ⚠ **冷却按「卡槽」记，不按植物 id 记**（第 24 轮改动）。
+##     业主原话：*"我希望如果关卡使用固定选卡，或者玩家通过某种方式可以将同一张植物卡
+##     携带两次，那么每张卡的冷却时间独立计算。"*
+##     因此冷却字典的键是**卡槽序号**（`card_slot`）；同一株植物出现在两张卡上时，
+##     种下一张不会让另一张进冷却。
+##
+##     那"不带卡槽"的调用（调试直接生成、无头自测、将来的脚本效果）怎么办：
+##     传 `card_slot = -1`（缺省），这时退化成"按植物 id 记" ——
+##     与第 23 轮之前的行为完全一致，于是那些路径一行都不用改。
+##
+##     键是**字符串**（`"slot:0"` / `"plant:cabbagepult"`）而不是混用 int 与 StringName：
+##     混用键在字典里能跑，但 `describe()` 的读数与将来的存档都会变得难以阅读。
 ##
 ## 明确**不做**的：不管 UI、不管阳光怎么来、不管融合判定（C 阶段接入）。
 ##
@@ -34,6 +46,9 @@ const KEY_CELL_OCCUPIED := "ui.planting.cell_occupied"
 const KEY_COOLING := "ui.planting.cooling"
 const KEY_NOT_ENOUGH_SUN := "ui.planting.not_enough_sun"
 
+## `card_slot` 的缺省值：**没有卡槽**（按植物 id 记冷却，见文件头）
+const NO_CARD_SLOT := -1
+
 var _grid_manager = null
 var _plant_layer = null
 var _sun_energy = null
@@ -42,7 +57,7 @@ var _sun_energy = null
 ## 用它来响应"草坪位置变了"——第 15 轮实测的错位 bug：网格平移后植物还停在旧坐标。
 var _plants: Array[Node] = []
 
-## 植物 id -> 剩余冷却（厘秒）
+## 冷却键 -> 剩余冷却（厘秒）。键见文件头（`"slot:N"` 或 `"plant:id"`）。
 var _cooldowns: Dictionary = {}
 
 
@@ -70,17 +85,32 @@ func setup(grid_manager, plant_layer, sun_energy) -> void:
 ## 卡牌上的秒数显示也自然一致。
 ##
 ## 进度为 0（缺省）时不写入字典，与"从未种过"完全等价（缺省即"要等一个整周期"）。
+##
+## ⚠ 卡槽序号 = **数组下标**（第 24 轮）：调用方给的就是"这一局带了哪几张卡"的**顺序**，
+##   而那个顺序正是卡槽的显示顺序 / 冷却的键。因此这里直接用下标当卡槽序号。
 func seed_initial_cooldowns(cards: Array) -> void:
-	for data in cards:
+	for i in cards.size():
+		var data = cards[i]
 		if data == null or data.cooldown_cs <= 0:
 			continue
 		var progress := clampf(float(data.cooldown_initial_progress), 0.0, 1.0)
 		var remaining := int(round(float(data.cooldown_cs) * (1.0 - progress)))
+		var key := _cooldown_key(data, i)
 		if remaining > 0:
-			_cooldowns[data.id] = remaining
+			_cooldowns[key] = remaining
 		else:
 			# 1.0 = 开局就能种：确保字典里没有残留
-			_cooldowns.erase(data.id)
+			_cooldowns.erase(key)
+
+
+## 冷却的**键**（第 24 轮）：给了卡槽序号就按卡槽记（同类植物的两张卡各自独立），
+## 否则按植物 id 记（调试路径 / 无卡槽调用，与第 23 轮之前的行为一致）。
+func _cooldown_key(data: Resource, card_slot: int = NO_CARD_SLOT) -> String:
+	if card_slot >= 0:
+		return "slot:%d" % card_slot
+	if data == null:
+		return "plant:?"
+	return "plant:%s" % str(data.id)
 
 
 # ---------------------------------------------------------------------------
@@ -129,21 +159,22 @@ func tick(cs: int = 1) -> void:
 			_cooldowns[key] = remaining
 
 
-func cooldown_remaining_cs(data: Resource) -> int:
+func cooldown_remaining_cs(data: Resource, card_slot: int = NO_CARD_SLOT) -> int:
 	if data == null:
 		return 0
-	return int(_cooldowns.get(data.id, 0))
+	return int(_cooldowns.get(_cooldown_key(data, card_slot), 0))
 
 
 ## 冷却进度（0 = 已就绪，1 = 刚开始冷却），供卡槽画遮罩用（B2）。
-func cooldown_ratio(data: Resource) -> float:
+func cooldown_ratio(data: Resource, card_slot: int = NO_CARD_SLOT) -> float:
 	if data == null or data.cooldown_cs <= 0:
 		return 0.0
-	return clampf(float(cooldown_remaining_cs(data)) / float(data.cooldown_cs), 0.0, 1.0)
+	return clampf(float(cooldown_remaining_cs(data, card_slot)) / float(data.cooldown_cs),
+		0.0, 1.0)
 
 
-func is_off_cooldown(data: Resource) -> bool:
-	return cooldown_remaining_cs(data) <= 0
+func is_off_cooldown(data: Resource, card_slot: int = NO_CARD_SLOT) -> bool:
+	return cooldown_remaining_cs(data, card_slot) <= 0
 
 
 ## **一键把所有植物的冷却清空**（第 19 轮业主新增的调试功能）。
@@ -166,35 +197,35 @@ func finish_all_cooldowns() -> int:
 # ---------------------------------------------------------------------------
 
 ## 能不能种？返回 "" 表示可以，否则返回失败原因的国际化键。
-func plantability(data: Resource, cell: Vector2i) -> String:
+func plantability(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT) -> String:
 	if data == null or data.cost <= 0:
 		return KEY_INVALID_PLANT
 	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
 		return KEY_INVALID_CELL
 	if _grid_manager.is_occupied(cell.x, cell.y):
 		return KEY_CELL_OCCUPIED
-	return card_block_reason(data)
+	return card_block_reason(data, card_slot)
 
 
 ## **只看卡牌本身**（不看格子）的可用性：返回 "" = 可用，否则是失败原因键。
 ## 卡槽 UI 用它决定"是否盖一层不可种植遮罩"。
-func card_block_reason(data: Resource) -> String:
+func card_block_reason(data: Resource, card_slot: int = NO_CARD_SLOT) -> String:
 	if data == null or data.cost <= 0:
 		return KEY_INVALID_PLANT
-	if not is_off_cooldown(data):
+	if not is_off_cooldown(data, card_slot):
 		return KEY_COOLING
 	if not _sun_energy.can_afford(data.cost):
 		return KEY_NOT_ENOUGH_SUN
 	return ""
 
 
-func card_ready(data: Resource) -> bool:
-	return card_block_reason(data) == ""
+func card_ready(data: Resource, card_slot: int = NO_CARD_SLOT) -> bool:
+	return card_block_reason(data, card_slot) == ""
 
 
 ## 尝试种植。成功返回植物节点，失败返回 null（**不改动任何状态**）。
-func plant(data: Resource, cell: Vector2i) -> Node:
-	if plantability(data, cell) != "":
+func plant(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT) -> Node:
+	if plantability(data, cell, card_slot) != "":
 		return null
 
 	var plant_instance := Plant.new()
@@ -211,14 +242,14 @@ func plant(data: Resource, cell: Vector2i) -> Node:
 
 	_grid_manager.occupy(cell.x, cell.y, plant_instance)
 	_sun_energy.spend(data.cost)
-	_start_cooldown(data)
+	_start_cooldown(data, card_slot)
 	planted.emit(plant_instance, data)
 	return plant_instance
 
 
-func _start_cooldown(data: Resource) -> void:
+func _start_cooldown(data: Resource, card_slot: int = NO_CARD_SLOT) -> void:
 	if data.cooldown_cs > 0:
-		_cooldowns[data.id] = data.cooldown_cs
+		_cooldowns[_cooldown_key(data, card_slot)] = data.cooldown_cs
 
 
 ## 植物死亡：把格位放回去（9 节 / B1 的约定：释放格位由管理器负责）。

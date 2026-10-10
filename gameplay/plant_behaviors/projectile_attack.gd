@@ -8,12 +8,13 @@ extends Node
 ##   发射形式已经由 `attack_form` + `projectile_attack`（都在 `PlantData` 上）**声明**了，
 ##   行为层再分两个**开关**就是多余的（`.tres` 里多写一个名字，而该走哪条路数据已经说清）。
 ##   因此本模块按 `attack_form` 分派：平射走 `_tick_straight()`，
-##   投掷走 `_tick_lobbed()`（**本期只声明、未实现功能**，业主明确允许）。
+##   投掷走 `_tick_lobbed()`（**第 22 轮实现**：卷心菜投手）。
 ##
 ## ── 这个文件为什么通用 ──────────────────────────────────────
 ##   它**不认植物 id**，也**不碰伤害**：伤害与命中效应全在子弹里
 ##   （业主第 17 轮："寒冰射手只负责射出子弹本身"）。
-##   因此双向射手与星星果**不需要各自的专用脚本**，只是 `.tres` 里写的配置不同。
+##   因此双向射手与星星果**不需要各自的专用脚本**，只是 `.tres` 里写的配置不同；
+##   卷心菜投手同理 —— 它只是"一份把 `projectile_attack` 写成投掷的 `.tres`"。
 ##
 ## ── 平射的发射形式（`projectile_attack` 的键，缺省值都最朴素）──
 ##   `directions`            朝哪几个方向（+1 = 右/前、-1 = 左/后）
@@ -28,10 +29,23 @@ extends Node
 ##     加"飞行角度"，属于未实现（见设计文档 16.20 的待办）。写了不支持的 dir 会被
 ##     跳过并在调试读数里看出来，不会静默乱飞。
 ##
+## ── 投掷的发射形式（第 22 轮实现）────────────────────────────
+##   `target_mode`         0 = 锁定**敌人**（缺省）、1 = 落在**地面**的一点
+##   `locks_per_throw`     一次锁定几个落点（缺省 1）
+##   `shots_per_lock` / `shot_gap_cs`  每个落点几颗 / 每颗之间的间隔
+##   `speed_x_multiplier` / `speed_y_multiplier`  两个方向的初速度倍率
+##   `throw_when_no_target` 没有敌人时要不要也扔一颗（缺省 false）
+##
+##   落点与两个初速度的**算式**不在这里，而在 `core/projectile_ballistics.gd`
+##   （那是原版公式换算的唯一实现，业主明确要求"两个方向用一套相同的公式"）。
+##   本模块只负责：**什么时候扔、朝谁扔、扔几颗**。
+##
 ## ── 它在什么条件下才发射（原版行为）──────────────────────────
 ##   只在"某个方向上有敌人"时才动。每步问 `ZombieManager` 那一行最靠左的敌人 x。
 ##   敌人走光后**重置节奏**，这样不会攒着一个"已经转好的冷却"。
 ##    ⚠ 这是本实现的选择（文档没规定），已登记为待确认（见 16.15 ⑩）。
+##   投掷与平射**同一条规则**（"前方有敌人才出手"）：业主第 22 轮对卷心菜投手的
+##   要求就是"朝**前方的第一个敌人**投掷卷心菜"。
 ##
 ## ── 状态的影响（第 17 轮规则）───────────────────────────────
 ##   **寒冷让攻击间隔 ×2**（业主规则），由 `core/entity_status.gd` 统一提供倍率。
@@ -47,19 +61,24 @@ extends Node
 
 const EntityStatus = preload("res://core/entity_status.gd")
 const AttackForm = preload("res://core/attack_form.gd")
+## 投掷的弹道算式（原版公式换算的唯一实现，第 22 轮）
+const ProjectileBallistics = preload("res://core/projectile_ballistics.gd")
+const GameConstants = preload("res://core/game_constants.gd")
 
-## 每个方向"这一轮还剩几颗没打出去"
+## 每个"方向 / 落点"这一轮还剩几颗没打出去（数组下标 = 方向下标 / 落点下标）
 var _burst_left: Array[int] = []
-## 每个方向"距离下一颗还有多少厘秒"
+## 每个"方向 / 落点"距离下一颗还有多少厘秒
 var _gap_cs: Array[int] = []
 ## 距离**下一轮**开始还有多少厘秒
 var _cooldown_cs: int = 0
 ## 本模块一共发射了几颗（调试 / 自测用）
 var shots_fired: int = 0
-## 最近一次齐射里，实际发射了哪几个方向（调试 / 自测用）
+## 最近一次齐射里，实际发射了哪几个方向（调试 / 自测用；投掷不用它）
 var last_volley_directions: Array[int] = []
-## 投掷形态是否已经提醒过"未实现"（免得每帧刷屏）
-var _lob_warned: bool = false
+## 最近一次齐射里，实际锁定了哪几个落点（调试 / 自测用）
+var last_throw_targets: Array = []
+## 已经用掉、还没被清空的"未支持方向"警告（免得每帧刷屏）
+var _unsupported_warned: Dictionary = {}
 
 var _plant = null
 
@@ -149,11 +168,12 @@ func _directions_to_fire(directions: Array) -> Array:
 
 ## 某个方向上有没有活着的敌人。
 ##
-## 只看**水平**方向（+1 = 自己右边、-1 = 自己左边）：本期子弹只能水平飞
-## （见文件头"只实现水平方向"）。上下与斜向一律返回 false，
-## 因此写了那些方向的植物在调试读数里表现为"从不发射"，而不是乱飞。
+## 平射（本期）只认**水平**方向（+1 = 自己右边、-1 = 自己左边）：子弹的飞行方向
+## 由初速度向量决定，而"上下 / 斜向"还没有数据入口（见文件头），
+## 因此写了那些方向的植物在这里表现为"从不发射"，而不是乱飞。
 func _has_target(direction: int) -> bool:
 	if direction != 1 and direction != -1:
+		_warn_unsupported_direction(direction)
 		return false
 	var manager = _plant.find_zombie_manager()
 	if manager == null:
@@ -179,65 +199,68 @@ func _has_target(direction: int) -> bool:
 	return false
 
 
-## 让 `_burst_left` / `_gap_cs` 的长度跟上方向数量（方向列表在运行期可变）
-func _sync_volley_arrays(directions: Array) -> void:
-	while _burst_left.size() < directions.size():
+## 让 `_burst_left` / `_gap_cs` 的长度跟上**单位数量**（方向数 / 落点数在运行期可变）
+func _sync_volley_arrays(units: Array) -> void:
+	while _burst_left.size() < units.size():
 		_burst_left.append(0)
 		_gap_cs.append(0)
 
 
 ## 推进一轮齐射。返回是否发生了发射（调试用）。
-func _tick_volley(cs: int, directions: Array, firing: Array) -> void:
-	var data = _plant.data
-	# 还有子弹没打完 -> 先按各方向的间隔把它们打完
+##
+## `units` 是"这一轮要处理的对象"（平射时是方向列表，投掷时是落点列表），
+## `firing` 是其中**本轮真的要打**的那些的**下标**。
+## 两种形态共用本函数：它们的一轮结构完全一样（每个单位若干颗 + 间隔 + 整轮冷却）。
+func _tick_volley(cs: int, units: Array, firing: Array) -> void:
+	# 还有子弹没打完 -> 先按各单位的间隔把它们打完
 	var launched := false
 	for i in firing:
 		if _burst_left[i] <= 0:
 			continue
 		_gap_cs[i] = maxi(0, _gap_cs[i] - cs)
 		if _gap_cs[i] <= 0:
-			_fire(i, directions[i])
+			_fire_unit(i, units[i])
 			_burst_left[i] -= 1
 			# 还有下一颗 -> 装上间隔；打完了 -> 清掉计时器
-			_gap_cs[i] = data.line_shot_gap_for(i) if _burst_left[i] > 0 else 0
+			_gap_cs[i] = _shot_gap_for(i) if _burst_left[i] > 0 else 0
 			launched = true
 	if launched:
 		return
 
 	# 本轮已经全部打完 -> 走冷却，冷却结束就开始下一轮
-	if not _volley_finished(directions):
+	if not _volley_finished(units):
 		return
 	_cooldown_cs = maxi(0, _cooldown_cs - cs)
 	if _cooldown_cs > 0:
 		return
-	_start_volley(directions, firing)
+	_start_volley(units, firing)
 
 
-## 这一轮是不是已经打完了（所有方向的待发计数都已清零）
-func _volley_finished(directions: Array) -> bool:
-	for i in directions.size():
+## 这一轮是不是已经打完了（所有单位的待发计数都已清零）
+func _volley_finished(units: Array) -> bool:
+	for i in units.size():
 		if i < _burst_left.size() and _burst_left[i] > 0:
 			return false
 	return true
 
 
-## 开始一轮：给**要打的方向**装上待发计数与首个间隔。
+## 开始一轮：给**要打的单位**装上待发计数与首个间隔。
 ##
-## ⚠ 不在 `firing` 里的方向计数保持 0 —— 这正是"前面有敌人而后面没有时，
+## ⚠ 不在 `firing` 里的单位计数保持 0 —— 这正是"前面有敌人而后面没有时，
 ## 他只向前面发射豌豆，不会向后也发射"的实现方式（双向射手的要点）。
-func _start_volley(directions: Array, firing: Array) -> void:
-	var data = _plant.data
+func _start_volley(units: Array, firing: Array) -> void:
 	last_volley_directions.clear()
-	for i in directions.size():
+	last_throw_targets.clear()
+	for i in units.size():
 		_burst_left[i] = 0
 		_gap_cs[i] = 0
 	for i in firing:
-		var shots: int = data.line_shots_for(i)
+		var shots: int = _shots_for(i)
 		if shots <= 0:
 			continue
 		_burst_left[i] = shots
 		_gap_cs[i] = 0            # 第一颗立刻发
-		last_volley_directions.append(directions[i])
+		_note_started_unit(units[i])
 	# ⚠ **必须在这里把冷却装上**（第 21 轮实测抓到的真 bug）：
 	#   冷却的含义是"这一轮结束之后到下一轮开始之间的间隔"。
 	#   第一版只在 `_reset_volley()` 里装冷却，而"这一轮打完"时冷却早就是 0 了 ——
@@ -252,12 +275,54 @@ func _reset_volley() -> void:
 	if data == null:
 		return
 	_arm_cooldown()
-	var directions: Array = data.line_directions()
-	_burst_left.resize(directions.size())
-	_gap_cs.resize(directions.size())
-	for i in directions.size():
+	var units: Array = _units_for_current_form(data)
+	_burst_left.resize(units.size())
+	_gap_cs.resize(units.size())
+	for i in units.size():
 		_burst_left[i] = 0
 		_gap_cs[i] = 0
+
+
+## 按当前攻击形态给出"一轮里的单位列表"：
+##   平射 -> 方向列表；投掷 -> **占位**列表（落点每帧现算，长度只表示有几个落点）。
+func _units_for_current_form(data) -> Array:
+	if data.attack_form == AttackForm.LOB:
+		var locks: Array = []
+		for i in data.lob_locks_per_throw():
+			locks.append(i)
+		return locks
+	return data.line_directions()
+
+
+## 第 `index` 个单位这一次要打几颗。
+func _shots_for(index: int) -> int:
+	if _plant.data.attack_form == AttackForm.LOB:
+		return _plant.data.lob_shots_per_lock()
+	return _plant.data.line_shots_for(index)
+
+
+## 第 `index` 个单位的"每颗之间的间隔"。
+func _shot_gap_for(index: int) -> int:
+	if _plant.data.attack_form == AttackForm.LOB:
+		return _plant.data.lob_shot_gap()
+	return _plant.data.line_shot_gap_for(index)
+
+
+## 记录"这一轮开打时的单位"（调试 / 自测用）。
+## 平射记方向；投掷记**落点**（落点要现算，所以在这里取一次快照）。
+func _note_started_unit(unit) -> void:
+	if _plant.data.attack_form == AttackForm.LOB:
+		last_throw_targets.append(unit)
+		return
+	last_volley_directions.append(unit)
+
+
+## 发射第 `index` 个单位的这一颗（分派到平射 / 投掷）。
+func _fire_unit(index: int, unit) -> void:
+	if _plant.data.attack_form == AttackForm.LOB:
+		_fire_lobbed(index, unit)
+		return
+	_fire(index, unit)
 
 
 ## 装载"下一轮之前的冷却"（**攻击间隔会被状态放大**：寒冷 ×2，业主规则）。
@@ -287,10 +352,10 @@ func _arm_cooldown() -> void:
 ##   2. **速度与出生位置**（属于发射者，业主原话）；
 ##   3. "我是在替谁开枪"（`source`，将来做"伤害归属"时用得上）。
 ##
-## ⚠ 子弹的**飞行方向**目前由 `direction` 只控制出生点偏移（前方偏右、后方偏左），
-##   而 `Projectile` 本身只会朝右飞。因此 `-1` 方向的子弹目前会朝右飞出去
-##   —— **这是已知的未实现**（见设计文档 16.20 的待办：需要给 Projectile 加 direction）。
-##   本期把它做出来是为了让**数据结构与调度**先对，双向射手要能"分别侦测、分别发射"。
+## ⚠ 第 22 轮起 `spec` 里还给了**初速度向量**（`velocity_px_per_cs`）。
+##   "子弹朝哪个方向飞"从此由这个向量决定，与"出生点偏移"是两件事：
+##   本函数按 `direction` 把两者一起给出去（`-1` 时出生点偏左、初速度向左）。
+##   上下与斜向还没有数据入口（`PlantData.line_directions()` 只认 ±1）。
 func _fire(index: int, direction: int) -> void:
 	var data = _plant.data
 	var bullet: Resource = data.bullet()
@@ -301,9 +366,12 @@ func _fire(index: int, direction: int) -> void:
 	if manager == null:
 		return
 	var offset: float = data.shot_offset_px() * float(direction)
+	var speed: float = data.shot_speed_px_per_cs()
 	var spec := {
 		# 子弹自带伤害：这里**不覆写**（业主："尽可能使用子弹默认的伤害"）
-		"speed_px_per_cs": data.shot_speed_px_per_cs(),
+		"speed_px_per_cs": speed,
+		# 飞行方向 = 初速度向量（第 22 轮统一的做法；见 Projectile 的文件头）
+		"velocity_px_per_cs": Vector2(speed * float(direction), 0.0),
 		"source": _plant,
 	}
 	manager.fire(_plant.cell.y, _plant.position.x + offset, _plant.position.y,
@@ -312,54 +380,170 @@ func _fire(index: int, direction: int) -> void:
 
 
 # ---------------------------------------------------------------------------
-# 投掷（lob）—— 本期**只声明、不实现功能**（业主明确允许）
+# 投掷（lob）—— 第 22 轮实现（卷心菜投手）
 # ---------------------------------------------------------------------------
 
 ## 投掷形态的每步推进。
 ##
-## ── 为什么现在什么都不做 ────────────────────────────────────
-##   业主第 21 轮：*"如果是投掷（以下内容可以暂时不用实现具体功能，
-##   而是先把变量声明了）：……"*
-##   因此本期只把**变量与结构**定下来（`PlantData.projectile_attack` 的
-##   `target_mode` / `locks_per_throw` / `detect_per_range` / `shots_per_lock` /
-##   `shot_gap_cs` / `speed_x_multiplier` / `speed_y_multiplier`），
-##   并在这里留下"接手点"，让下一轮实现时不必再动数据结构。
+## ── 它做什么（三步，与平射一一对应）──────────────────────────
+##   1. **找落点**：`target_mode` 0 = 锁定**前方第一个敌人**（同排、在自己的右边、
+##      最靠左的那只 —— 业主对卷心菜投手的要求："朝前方的第一个敌人投掷卷心菜"）；
+##      1 = 落在**地面**上的一点（取默认落点距离）。
+##   2. **判开火**：有落点才动手；没有就重置节奏（与平射同一条规则）。
+##   3. **走齐射**：与平射**共用** `_tick_volley()` —— 投掷的单位是"落点"，
+##      每个落点 `shots_per_lock` 颗、每颗间隔 `shot_gap_cs`，整轮之后走攻击间隔。
 ##
-## ── 实现它时需要补的两件事（写给下一轮）──────────────────────
-##   1. **落点**：`target_mode` 0 = 锁定敌人（跟踪），1 = 落在某个地面点。
-##      前者要"锁定瞬间记下目标位置"，否则追踪弹会一直跟着敌人拐弯；
-##      后者需要一个"这一格/这一点的世界坐标"。
-##   2. **抛物线的两个初速度**：业主明确"**使用一套相同的公式**去分别计算
-##      横坐标初速度和纵坐标初速度"，变量只提供倍率 ——
-##      也就是先按"到落点的水平距离 / 垂直落差 + 飞行时间"算出基准速度，
-##      再分别乘 `speed_x_multiplier` / `speed_y_multiplier`。
-##      因此 `Projectile` 需要支持"两个方向的初速度 + 重力"，**目前它只会水平飞**。
-##
-## 现在只做一件事：发出**一次**明确的警告，让"配了投掷却没反应"能被看见，
-## 而不是安静地什么都不发生（那种情况最难查）。
-func _tick_lobbed(_cs: int) -> void:
-	if _lob_warned:
+## ── 落点为什么要"锁定"而不是"追踪" ─────────────────────────
+##   业主第 21 轮的注释已经写明了理由：追踪弹会一直跟着敌人拐弯，
+##   而原版投手的"飞行路径在发出时就确定了"。因此落点在这一颗**发出的那一刻**
+##   算一次、存进 `spec`，子弹飞出去之后与目标此后的移动无关。
+##   这也是原版会把"僵尸将要走到的位置"算进去（提前量）的原因 ——
+##   本工程暂不做那个提前量（见 `core/projectile_ballistics.gd` 的说明）。
+func _tick_lobbed(cs: int) -> void:
+	var data = _plant.data
+	var locks: int = data.lob_locks_per_throw()
+	var firing: Array = _lob_firing_locks(locks)
+	if firing.is_empty():
+		# 没有可打的落点 -> 重置节奏（下次一有敌人就能马上扔）
+		_reset_volley()
 		return
-	_lob_warned = true
-	var id_text := str(_plant.data.id) if _plant != null and _plant.data != null else "?"
-	push_warning("植物 %s 配的是投掷形态（lob），但投掷本期只声明了变量、尚未实现功能"
-		% id_text)
+	var units: Array = _units_for_current_form(data)
+	_sync_volley_arrays(units)
+	_tick_volley(cs, units, firing)
 
 
-## 投掷形态的配置摘要（调试 / 自测用；即使未实现也能看出"声明了什么"）
+## 这一轮要朝哪几个落点扔（返回的是**落点下标**）。
+##
+## `detect_per_range` 与平射的 `detect_per_direction` 语义完全对应：
+##   true  —— 每个落点各自判断"够不够得到敌人"（缺省；卷心菜投手只有 1 个落点，
+##            因此它就是"前方有没有敌人"这一个问题）
+##   false —— 只要任意一个落点够得到敌人，就**同时**朝所有落点扔
+func _lob_firing_locks(locks: int) -> Array:
+	var result: Array = []
+	if not _plant.data.lob_detect_per_range():
+		if _lob_target_point(0) == null:
+			return result
+		for i in locks:
+			result.append(i)
+		return result
+	for i in locks:
+		if _lob_target_point(i) != null:
+			result.append(i)
+	return result
+
+
+## 第 `index` 个落点的世界坐标；没有可扔的落点时返回 null。
+func _lob_target_point(index: int):
+	var data = _plant.data
+	if data.lob_target_mode() == 1:
+		# 落在"地面"：本工程的地面就是这一行的行中心，因此只需要一个水平落点
+		return ProjectileBallistics.default_target_point(
+			_lob_launch_point(), float(GameConstants.CELL_SIZE))
+	# 锁定敌人
+	var enemy = _find_lob_enemy(index)
+	if enemy == null:
+		if data.lob_throws_without_target():
+			return ProjectileBallistics.default_target_point(
+				_lob_launch_point(), float(GameConstants.CELL_SIZE))
+		return null
+	# 落点 = 敌人的**身体中心**（原版用的是"防御域上边界"，也就是头/上半身；
+	# 占位图形阶段所有生物都居中定位，用身体中心是同一件事的等价表达）。
+	return enemy.position
+
+
+## 找出第 `index` 个落点要锁定的敌人。
+##
+## 只有一个落点时（卷心菜投手）：**前方（自己右边）最靠左的那只** —— 也就是
+## "最先走进草坪的那只"，与平射"打最靠左那只"的选择一致。
+## 有多个落点时（将来的西瓜 / 玉米）：按"从近到远"取第 index 个，
+## 于是 `locks_per_throw` = N 就是"同时朝最近的 N 个敌人各扔一颗"。
+func _find_lob_enemy(index: int):
+	var manager = _plant.find_zombie_manager()
+	if manager == null:
+		# 没有僵尸管理器（无头单测）：无法锁定敌人，交给调用方走"没有落点"的分支
+		return null
+	var self_x: float = _plant.position.x
+	var candidates: Array = []
+	for enemy in manager.zombies_in_row(_plant.cell.y):
+		if enemy == null or not is_instance_valid(enemy):
+			continue
+		if enemy.has_method("is_alive") and not enemy.is_alive():
+			continue
+		var enemy_x: float = enemy.position.x
+		if enemy_x <= self_x:
+			continue          # 只朝**前方**扔
+		candidates.append(enemy)
+	# 按 x 排序 = 从最近的（最靠左、最深入草坪）到最远的
+	candidates.sort_custom(func(a, b): return a.position.x < b.position.x)
+	if index < 0 or index >= candidates.size():
+		return null
+	return candidates[index]
+
+
+## 投掷的**发射点**：植物中心沿横向偏移 `start_offset_px`
+## （缺省 = 体型半宽 + 2，与平射同一个函数，于是"换一株体型不同的投手"不用改代码）。
+func _lob_launch_point() -> Vector2:
+	var offset: float = _plant.data.shot_offset_px()
+	return Vector2(_plant.position.x + offset, _plant.position.y)
+
+
+## 朝第 `index` 个落点扔一颗（真正的发射）。
+##
+## 弹道的两个初速度与重力全部来自 `core/projectile_ballistics.gd`
+## —— 本函数不自己算任何物理，只把"从哪到哪 + 两个倍率"交给它。
+func _fire_lobbed(index: int, _unit) -> void:
+	var data = _plant.data
+	var bullet: Resource = data.bullet()
+	if bullet == null:
+		push_warning("植物 %s 声明了投掷但没有可用的子弹数据" % str(data.id))
+		return
+	var manager = _plant.find_projectile_manager()
+	if manager == null:
+		return
+	var target = _lob_target_point(index)
+	if target == null:
+		return
+	var launch: Vector2 = _lob_launch_point()
+	var ballistics: Dictionary = ProjectileBallistics.lobbed_spec(
+		launch, target, data.lob_speed_x_multiplier(), data.lob_speed_y_multiplier())
+	var spec: Dictionary = {
+		# 子弹自带伤害：这里**不覆写**（业主："尽可能使用子弹默认的伤害"）
+		"velocity_px_per_cs": ballistics["velocity_px_per_cs"],
+		"gravity_px_per_cs2": ballistics["gravity_px_per_cs2"],
+		"flight_time_cs": ballistics["flight_time_cs"],
+		"source": _plant,
+	}
+	manager.fire(_plant.cell.y, launch.x, launch.y, bullet, spec)
+	shots_fired += 1
+
+
+## 投掷形态的配置摘要（调试 / 自测用）
 func lobbed_config() -> Dictionary:
 	if _plant == null or _plant.data == null:
 		return {}
-	var config: Dictionary = _plant.data.projectile_attack
+	var data = _plant.data
 	return {
-		"target_mode": int(config.get("target_mode", 0)),
-		"locks_per_throw": maxi(1, int(config.get("locks_per_throw", 1))),
-		"detect_per_range": bool(config.get("detect_per_range", true)),
-		"shots_per_lock": maxi(1, int(config.get("shots_per_lock", 1))),
-		"shot_gap_cs": maxi(0, int(config.get("shot_gap_cs", 0))),
-		"speed_x_multiplier": float(config.get("speed_x_multiplier", 1.0)),
-		"speed_y_multiplier": float(config.get("speed_y_multiplier", 1.0)),
+		"target_mode": data.lob_target_mode(),
+		"locks_per_throw": data.lob_locks_per_throw(),
+		"detect_per_range": data.lob_detect_per_range(),
+		"shots_per_lock": data.lob_shots_per_lock(),
+		"shot_gap_cs": data.lob_shot_gap(),
+		"speed_x_multiplier": data.lob_speed_x_multiplier(),
+		"speed_y_multiplier": data.lob_speed_y_multiplier(),
+		"throw_when_no_target": data.lob_throws_without_target(),
 	}
+
+
+## 调试用：为"这个方向还不支持"报**一次**警告（免得每帧刷屏）。
+## 上下 / 斜向需要 `directions` 之外的飞行角度数据入口（见文件头）。
+func _warn_unsupported_direction(direction: int) -> void:
+	var key := str(direction)
+	if _unsupported_warned.has(key):
+		return
+	_unsupported_warned[key] = true
+	var id_text := str(_plant.data.id) if _plant != null and _plant.data != null else "?"
+	push_warning("植物 %s 声明的方向 %d 目前不支持（只实现了 ±1 的水平方向）"
+		% [id_text, direction])
 
 
 # ---------------------------------------------------------------------------
@@ -374,6 +558,7 @@ func cooldown_remaining_cs() -> int:
 ## 调试显示用
 func describe() -> String:
 	if _plant != null and _plant.data != null and _plant.data.attack_form == AttackForm.LOB:
-		return "projectile_attack(lob, declared-only) %s" % str(lobbed_config())
+		return "projectile_attack(lob) cd=%d shots=%d targets=%s cfg=%s" % [
+			_cooldown_cs, shots_fired, str(last_throw_targets), str(lobbed_config())]
 	return "projectile_attack(straight) cd=%d shots=%d dirs=%s" % [
 		_cooldown_cs, shots_fired, str(last_volley_directions)]

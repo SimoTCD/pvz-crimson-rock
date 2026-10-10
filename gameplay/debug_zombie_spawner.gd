@@ -9,6 +9,7 @@ extends Node
 ## ── 启动参数（放在 `--` 之后，便于无头 / 截图验证）──────────
 ##   `-- --spawn-zombies`      立即在每行放一只僵尸
 ##   `-- --attack-demo`        摆好"豌豆射手 + 僵尸"的对照场景（见 `_attack_demo()`）
+##   `-- --lob-demo`           摆好"卷心菜投手 + 远处僵尸"的投掷场景（第 22 轮，见 `_lob_demo()`）
 ##
 ## ── 这个文件为什么属于临时调试 ───────────────────────────────
 ##   路线图 E 阶段的波次系统会接管"什么时候出什么僵尸"，那时本文件整体删除（G4）。
@@ -47,6 +48,8 @@ func auto_spawn_if_requested() -> void:
 		spawn_one_per_row()
 	elif _arg_present("--stage-demo"):
 		_stage_demo()
+	elif _arg_present("--lob-demo"):
+		_lob_demo()
 	elif _arg_present("--attack-demo"):
 		_attack_demo()
 
@@ -331,6 +334,42 @@ func _attack_demo() -> void:
 	_spawned = true
 	print("[debug] attack demo ready: peashooter@(0,0) + zombie row0 @x=%.1f" % [
 		_grid_manager.grid.cell_center(maxi(0, _grid_manager.grid.cols - 3), 0).x])
+
+
+# ---------------------------------------------------------------------------
+# 投掷演示（第 22 轮）：一眼看到抛物线
+# ---------------------------------------------------------------------------
+
+## 摆出：第 2 行最左侧一株**卷心菜投手** + 同一行**最右侧**一只僵尸。
+## （`-- --lob-demo`）
+##
+## ── 为什么需要它 ────────────────────────────────────────────
+##   投掷是"子弹会拐弯"的形态，光看截图很难确认"它到底有没有抛起来"：
+##   用**最长的横向距离**（第 0 格 -> 第 8 格）摆，飞行时间最长、弧线最高，
+##   于是在实机里能明显看到卷心菜从头顶飞过一道弧线再落到僵尸头上。
+##   摆法沿用 `_stage_plant()`（直接生成实体，绕开经济系统）。
+##
+## ── 验收要点（截图 / 观察）──────────────────────────────────
+##   1. 卷心菜在第 2 行**上方**划过（不在僵尸那一行的直线上）；
+##   2. 命中后僵尸掉 50 血（普通僵尸 200 -> 150）；
+##   3. 投手大约每 3 秒扔一颗（`attack_interval_cs = 300`）。
+func _lob_demo() -> void:
+	if _grid_manager == null or _zombie_manager == null:
+		return
+	clear()
+	var planting = _find_planting()
+	if planting == null:
+		push_error("投掷演示：找不到 planting（战斗场景接线有问题），植物不会被种下")
+		return
+	var grid = _grid_manager.grid
+	_stage_plant(planting, "cabbagepult", Vector2i(0, 2))
+	var zombie_data := _load_zombie(ZOMBIE_ID)
+	if zombie_data != null:
+		# 放在**最右列**：横向距离最长 -> 弧线最高、飞行最久 -> 肉眼最容易确认
+		_zombie_manager.spawn(zombie_data, 2, grid.cell_center(grid.cols - 1, 2).x)
+	_spawned = true
+	print("[debug] lob demo ready: cabbagepult@(0,2) + zombie row2 @x=%.1f" % [
+		grid.cell_center(grid.cols - 1, 2).x])
 
 
 # ---------------------------------------------------------------------------

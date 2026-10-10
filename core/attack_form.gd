@@ -35,11 +35,15 @@ const NAME_KEYS := {
 	MELEE: "ui.attack_form.melee",
 }
 
-## 本阶段（第 16 轮）已**真正实现**的形态。
+## 已**真正实现**的形态。
 ##
 ## 用途：`PlantData` 的校验需要区分"这一株是故意不做攻击"和"这一株配了一个
-## 还没实现的形态"。当前只有平射一种；投掷 / 范围穿透 / 近战在路线图 D8 之后。
-const IMPLEMENTED: Array[int] = [NONE, STRAIGHT]
+## 还没实现的形态"。
+##   第 16 轮：只有平射（`NONE` + `STRAIGHT`）。
+##   第 22 轮：加入**投掷**（`LOB`）—— 卷心菜投手落地，弹道在
+##   `core/projectile_ballistics.gd` + `Projectile` 的抛物线分支里实现。
+## 仍然**未实现**：`AREA`（范围穿透）/ `MELEE`（近战），在路线图 D8 之后。
+const IMPLEMENTED: Array[int] = [NONE, STRAIGHT, LOB]
 
 
 static func is_valid(form: int) -> bool:

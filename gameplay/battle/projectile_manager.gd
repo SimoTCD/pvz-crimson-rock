@@ -5,7 +5,10 @@ extends Node
 ## ── 职责 ────────────────────────────────────────────────────
 ##   1. 按"发射者给出的参数"生成子弹（`fire()`）；
 ##   2. 每个物理步推进场上所有子弹（`tick()`，1 物理步 = 1 厘秒，见 4.8）；
-##   3. 为每发子弹筛出**同一行**的活僵尸列表交给它做命中判定（子弹自己不查网格）。
+##   3. 为每发子弹筛出**它可能打到的敌人**交给它做命中判定（子弹自己不查网格）。
+##      **平射**给的是"同一行"的活僵尸（第 16 轮起如此）；
+##      **投掷（第 22 轮）**给的是"场上全部"活僵尸 —— 因为抛物线会跨行，
+##      该由子弹自己按纵向位置筛（见 `Projectile.is_lobbed()`）。
 ##
 ## ── 为什么目标由管理器筛，而不是让子弹自己找 ─────────────────
 ##   子弹因此不需要持有 GridManager / 僵尸管理器，可测性最好（无头测试里可以
@@ -13,7 +16,9 @@ extends Node
 ##
 ## ── 明确不做的事 ────────────────────────────────────────────
 ##   不认识具体植物（数据由调用方组装成 spec 字典）、不管攻击节奏（那是
-##   `gameplay/plant_behaviors/projectile_attack.gd` 的事）、不处理投掷与范围形态。
+##   `gameplay/plant_behaviors/projectile_attack.gd` 的事）、不处理范围形态。
+##   投掷的**弹道**也不在这里算：调用方把两个初速度与重力放进 spec（算法在
+##   `core/projectile_ballistics.gd`），本类只负责"把 spec 交给子弹"。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
@@ -112,11 +117,23 @@ func tick(cs: int = 1) -> void:
 	for projectile in _projectiles.duplicate():
 		if not is_instance_valid(projectile):
 			continue
-		var targets: Array = []
-		if zombie_manager != null:
-			targets = zombie_manager.zombies_in_row(projectile.row)
-		projectile.advance(cs, targets, lawn_right)
+		projectile.advance(cs, _targets_for(projectile), lawn_right)
 	_prune()
+
+
+## 这一发子弹可能打到的敌人列表。
+##
+##   平射：**同一行**的活僵尸（第 16 轮起的行为，保持不变）。
+##   投掷：**场上全部**活僵尸 —— 抛物线的 y 在变，纵向上算不算"同一行"
+##         由子弹自己判（`Projectile.DEFAULT_ROW_TOLERANCE_PX`），
+##         这里再按行筛一次反而会把它限制死。
+func _targets_for(projectile) -> Array:
+	if zombie_manager == null:
+		return []
+	if projectile.has_method("is_lobbed") and projectile.is_lobbed():
+		if zombie_manager.has_method("zombies"):
+			return zombie_manager.zombies()
+	return zombie_manager.zombies_in_row(projectile.row)
 
 
 func _prune() -> void:

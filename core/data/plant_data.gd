@@ -138,9 +138,9 @@ func box_size() -> Vector2:
 ##   shots_per_direction(Array[int]) **每个方向**每次发射几颗（缺省 1）
 ##   shot_gap_cs(Array[int]) **每个方向**每颗之间的间隔（厘秒；缺省 0 = 同一帧全部发出）
 ##
-## 投掷（`attack_form == lob`）额外读这些键。⚠ **本期只声明、不实现功能**
-## （业主："以下内容可以暂时不用实现具体功能，而是先把变量声明了"）：
-##   target_mode(int) 落点怎么来：0 = 锁定**敌人**（追踪），1 = 落在**地面**的一点
+## 投掷（`attack_form == lob`）额外读这些键。**第 22 轮已实现**（卷心菜投手）：
+##   target_mode(int) 落点怎么来：0 = 锁定**敌人**（朝它的身体中心扔，缺省）、
+##      1 = 落在**地面**的一点（取"默认落点距离"上的那一点）
 ##   locks_per_throw(int) 一次锁定几个落点（缺省 1）
 ##   detect_per_range(bool) 有不止一个攻击范围时，是否**分别为每个范围**侦测敌人
 ##   shots_per_lock(int) 每个落点投掷几颗（缺省 1）
@@ -150,6 +150,9 @@ func box_size() -> Vector2:
 ##     —— 业主："投掷出的子弹被预期使用一套相同的公式去分别计算横坐标初速度和
 ##     纵坐标初速度，所以变量本身只通过引入倍率来体现这个子弹是很快击中落点
 ##     还是需要一点时间才能击中落点。"
+##   throw_when_no_target(bool) 没有敌人时要不要也扔一颗（缺省 false）
+##
+##   公式与常量换算**只有一处实现**：`core/projectile_ballistics.gd`。
 @export var projectile_attack: Dictionary = {}
 
 ## ── 子弹（第 17 轮重做）────────────────────────────────────
@@ -196,6 +199,9 @@ func box_size() -> Vector2:
 ##   因此豌豆射手与寒冰射手的这个开关完全一样，区别只在 `bullet_data`。
 ## `bullet()` 的缺省值要用到子弹类（缺省豌豆），见那里
 const BulletData = preload("res://core/data/bullet_data.gd")
+## 攻击形态的唯一清单（第 22 轮起本文件也用它做"调试描述"的分派，
+## 免得把 `1` / `2` 这种序号散落在代码里）
+const AttackForm = preload("res://core/attack_form.gd")
 
 const BEHAVIOR_PROJECTILE_ATTACK := &"projectile_attack"
 ## 有敌人进入**爆炸范围**时触发（`gameplay/plant_behaviors/explode_on_contact.gd`）。
@@ -461,6 +467,61 @@ func line_shot_gap_for(index: int) -> int:
 	return maxi(0, attack_burst_gap_cs)
 
 
+# ---------------------------------------------------------------------------
+# 投掷（lob）的发射形式（第 22 轮实现；第 21 轮只声明了这些键）
+# ---------------------------------------------------------------------------
+##
+## 与平射一样：**不写就是最朴素的那一种**，所以"只想向前方一个敌人投掷"的植物
+## 只需要写 `bullet`，其余全部走缺省。
+##
+## ⚠ 与平射的"方向"对应，投掷的单位是"**落点**"：
+##   `locks_per_throw` 个落点，每个落点 `shots_per_lock` 颗、每颗间隔 `shot_gap_cs`。
+##   于是两种形态可以共用同一套"一轮齐射"的调度（见 `projectile_attack.gd`）。
+
+## 落点怎么来：0 = 锁定**敌人**（朝着它的身体中心扔），1 = 落在**地面**上的一点。
+## 缺省 0（"向前方的第一个敌人投掷"）。
+func lob_target_mode() -> int:
+	return int(projectile_attack.get("target_mode", 0))
+
+
+## 一次锁定几个落点（缺省 1）。
+func lob_locks_per_throw() -> int:
+	return maxi(1, int(projectile_attack.get("locks_per_throw", 1)))
+
+
+## 有不止一个攻击范围时，是否**分别为每个范围**侦测敌人（缺省 true）。
+## 语义与平射的 `detect_per_direction` 完全对应。
+func lob_detect_per_range() -> bool:
+	return bool(projectile_attack.get("detect_per_range", true))
+
+
+## 每个落点投掷几颗（缺省 1）。
+func lob_shots_per_lock() -> int:
+	return maxi(1, int(projectile_attack.get("shots_per_lock", 1)))
+
+
+## 每个落点每颗之间的间隔（厘秒；缺省 0 = 同一帧全部发出）。
+func lob_shot_gap() -> int:
+	return maxi(0, int(projectile_attack.get("shot_gap_cs", 0)))
+
+
+## **横坐标初速度倍率**（缺省 1）。见 `core/projectile_ballistics.gd` 的说明：
+## 它只改"多快到达落点"（倍率 2 = 飞行时间减半），**落点不变**。
+func lob_speed_x_multiplier() -> float:
+	return float(projectile_attack.get("speed_x_multiplier", 1.0))
+
+
+## **纵坐标初速度倍率**（缺省 1）。放大它会把弧线拉高，**落点同样不变**。
+func lob_speed_y_multiplier() -> float:
+	return float(projectile_attack.get("speed_y_multiplier", 1.0))
+
+
+## 没有敌人时要不要也扔一颗（缺省 false = 与平射一致："有敌人才出手"）。
+## 写了它就会朝 `core/projectile_ballistics.gd` 的默认落点扔（演示 / 将来的迫击炮用）。
+func lob_throws_without_target() -> bool:
+	return bool(projectile_attack.get("throw_when_no_target", false))
+
+
 ## 这个植物有"武装状态"吗（未准备好时不会被触发）
 func has_arming() -> bool:
 	return activation_delay_cs > 0
@@ -489,10 +550,20 @@ func produces_sun() -> bool:
 ## 调试显示用的一句话描述
 func describe_behavior() -> String:
 	var parts := PackedStringArray()
-	if has_behavior(BEHAVIOR_PROJECTILE_ATTACK):
-		parts.append("projectile_attack x%d/%dcs->%s" % [
-			attack_burst_count, attack_interval_cs,
-			str(bullet_data.id) if bullet_data != null else "NO_BULLET"])
+	if has_behavior(BEHAVIOR_PROJECTILE_ATTACK) and attack_form == AttackForm.STRAIGHT:
+		# ⚠ 用 `bullet()` 而不是旧字段 `bullet_data`：第 21 轮起子弹写在
+		#   `projectile_attack.bullet` 里，只读旧字段会让调试读数显示成 NO_BULLET。
+		var straight_count: int = line_shots_for(0)
+		parts.append("projectile_attack x%d/%dcs dirs=%s -> %s" % [
+			straight_count, attack_interval_cs, str(line_directions()),
+			str(bullet().id) if bullet() != null else "NO_BULLET"])
+	if has_behavior(BEHAVIOR_PROJECTILE_ATTACK) and attack_form == AttackForm.LOB:
+		# 投掷（第 22 轮）：把"落点怎么来 + 倍率"读出来，免得调试时只看到一个空字典
+		var target := "enemy" if lob_target_mode() == 0 else "ground"
+		parts.append("lob %d lock x%d shot gap=%dcs %s x%.2f/%.2f -> %s" % [
+			lob_locks_per_throw(), lob_shots_per_lock(), lob_shot_gap(), target,
+			lob_speed_x_multiplier(), lob_speed_y_multiplier(),
+			str(bullet().id) if bullet() != null else "NO_BULLET"])
 	if produces_sun():
 		parts.append("sun +%d/%dcs start=%.2f" % [
 			sun_produce_amount, sun_produce_interval_cs, sun_produce_initial_progress])

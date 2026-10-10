@@ -132,6 +132,13 @@ What does **not** belong there:
   timeout, and kill only that PID. **Never** clean up by process name such as
   `Get-Process -Name "Godot*" | Stop-Process` — this has already killed the project owner's
   running Godot editor once.
+- **PowerShell scripts in the project root cannot be run directly** (execution policy rejects
+  unsigned scripts). Copy the script to `%TEMP%` first, or run it with `powershell -File`
+  from a copy. This applies to `tools/*.ps1`.
+- **If Godot's `user://` directory is not writable**, the engine dies with `signal 11`
+  right after printing `Failed to open 'user://logs/...'`. `--import` may still succeed, so
+  a broken `--check-only` / `--script` run can look like a script error when it is really a
+  permissions problem. Check whether the path in the message is writable before debugging code.
 - On this machine PowerShell is **5.1**: no ternary operator (`?:`), and never rewrite source
   files containing Chinese text with `Get-Content -Raw` + `Set-Content` (it corrupts them to
   mojibake). Use `[System.IO.File]::WriteAllText($p, $t, (New-Object System.Text.UTF8Encoding($false)))`.

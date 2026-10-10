@@ -1,5 +1,6 @@
 keys,zh_CN
 name.armor.cone,路障
+name.bullet.cabbage,卷心菜
 name.bullet.ice_pea,冰豌豆
 name.bullet.pea,豌豆
 name.condition.chilled,寒冷
@@ -21,6 +22,7 @@ name.damage_type.radiant,光耀
 name.damage_type.sonic,音波
 name.damage_type.typeless,无类型
 name.level.level_1,第 1 关
+name.plant.cabbagepult,卷心菜投手
 name.plant.iceberglettuce,冰冻生菜
 name.plant.peashooter,豌豆射手
 name.plant.potatomine,土豆地雷

@@ -8,9 +8,9 @@ script = ExtResource("1_plant_data")
 id = &"peashooter"
 name_key = "name.plant.peashooter"
 design_note = ""
-cost = 4
+cost = 3
 attack_form = 1
-attack_interval_cs = 140
+attack_interval_cs = 150
 projectile_attack = {
 "bullet": ExtResource("2_bullet"),
 "directions": [1],

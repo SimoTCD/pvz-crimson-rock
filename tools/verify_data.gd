@@ -17,6 +17,10 @@ extends RefCounted
 ##   ❌ **玩法逻辑**（打不打得到、伤害算得对不对、时序对不对）。
 ##      那些要靠无头断言脚本，不放进游戏本体。
 ##
+##   攻击形态的检查**按形态分别做**：平射查 `directions` 那一套，投掷查
+##   `target_mode` / 倍率那一套（第 22 轮新增）。两者不能混着查 ——
+##   投掷根本没有 `directions`，照搬平射的检查会报出假问题。
+##
 ## ── 为什么可以留在正式版本里 ────────────────────────────────
 ##   它**只读数据、不生成任何节点、不改任何状态**，而且只在显式传 `--verify` 时运行。
 ##   因此不违反"G4 移除调试代码"（那条针对的是调试按键与调试叠层）。
@@ -184,6 +188,8 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 		_problem("%s：会发射但拿不到任何子弹（连缺省豌豆都不可用）" % where)
 	if plant.attack_form == AttackForm.STRAIGHT:
 		_check_straight_config(plant, where)
+	if plant.attack_form == AttackForm.LOB:
+		_check_lob_config(plant, where)
 
 	# 行为开关 -> 同名脚本必须存在
 	for token in plant.behaviors:
@@ -234,6 +240,41 @@ func _check_straight_config(plant: Resource, where: String) -> void:
 			_problem("%s：第 %d 个方向的发射颗数为负" % [where, i])
 		if plant.line_shot_gap_for(i) < 0:
 			_problem("%s：第 %d 个方向的发射间隔为负" % [where, i])
+
+
+## 投掷形态的配置自洽性（第 22 轮新增；第 21 轮只有"声明"没有实现，因此也没有检查）
+##
+## ⚠ 与平射的检查**有意不同**：投掷**不看** `directions` / `speed_px_per_cs`
+##   —— 投掷的"朝哪扔"由 `target_mode` + 落点决定，两个初速度由
+##   `core/projectile_ballistics.gd` 按落点算出来（业主："两个方向用一套相同的公式"）。
+##   因此把平射那几条检查照搬过来会报出**假问题**（第 21 轮自检第一版就是这个毛病）。
+func _check_lob_config(plant: Resource, where: String) -> void:
+	# ⚠ 这里的 `plant` 是 `Resource`（不是 `PlantData`），所以 `:=` 推断不出上面那些
+	#   访问器的返回类型 —— 必须显式标类型（本工程的一条硬规则）。
+	var mode: int = plant.lob_target_mode()
+	if mode != 0 and mode != 1:
+		_problem("%s：投掷的 target_mode = %d（只有 0 = 锁定敌人 / 1 = 地面落点）"
+			% [where, mode])
+	if plant.lob_locks_per_throw() < 1:
+		_problem("%s：投掷的 locks_per_throw < 1（一次一个落点都不锁，永远不发射）" % where)
+	if plant.lob_shots_per_lock() < 1:
+		_problem("%s：投掷的 shots_per_lock < 1（每个落点一颗都不扔）" % where)
+	if plant.lob_shot_gap() < 0:
+		_problem("%s：投掷的 shot_gap_cs 为负" % where)
+	# 倍率必须为正：0 或负数会让 `projectile_ballistics.gd` 退化成"按 1 处理"，
+	# 那说明数据写错了（想表达"慢一点"就该写 0.5 而不是 0）
+	if plant.lob_speed_x_multiplier() <= 0.0:
+		_problem("%s：投掷的 speed_x_multiplier = %.2f（必须 > 0）"
+			% [where, plant.lob_speed_x_multiplier()])
+	if plant.lob_speed_y_multiplier() <= 0.0:
+		_problem("%s：投掷的 speed_y_multiplier = %.2f（必须 > 0）"
+			% [where, plant.lob_speed_y_multiplier()])
+	# 矛盾组合：`locks_per_throw` 写了多个，但写成"整轮都锁在同一个敌人身上"没有意义
+	# （多个落点要能分别落在不同敌人上，否则不如把 shots_per_lock 调大）。
+	if plant.lob_locks_per_throw() > 1 and not plant.lob_detect_per_range():
+		_problem("%s：投掷配了 %d 个落点，但 detect_per_range = false"
+			% [where, plant.lob_locks_per_throw()]
+			+ "（多个落点会同时砸向同一个位置；要么改成 true，要么把落点减到 1）")
 
 
 ## 攻击形态与配置是否匹配（`projectile_attack.mode` 若写了就必须与 `attack_form` 一致）

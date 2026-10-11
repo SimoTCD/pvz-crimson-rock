@@ -1,4 +1,4 @@
-[gd_resource type="Resource" load_steps=9 format=3]
+[gd_resource type="Resource" load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
 [ext_resource type="Resource" path="res://data/plants/iceberglettuce.tres" id="2_card"]
@@ -8,12 +8,15 @@
 [ext_resource type="Resource" path="res://data/plants/sunflower.tres" id="6_card"]
 [ext_resource type="Resource" path="res://data/plants/wallnut.tres" id="5_card"]
 [ext_resource type="Resource" path="res://data/plants/cabbagepult.tres" id="3_card"]
+[ext_resource type="Resource" path="res://data/plants/starfruit.tres" id="9_card"]
+[ext_resource type="Resource" path="res://data/plants/threepeater.tres" id="10_card"]
+[ext_resource type="Resource" path="res://data/plants/pumpkin.tres" id="11_card"]
 
 [resource]
 script = ExtResource("1_level_data")
 id = &"level_1"
 name_key = "name.level.level_1"
-design_note = "首个关卡。只写本关真正关心的字段，其余全部走关卡字段表的缺省值（见 2.8）：初始阳光用缺省 5（4.7 第 3 条）、速率用缺省 +4/厘秒、随机种子用固定缺省（4.7 第 4 条）、难度系数用缺省 0.5（8.2）。lawn_rows / lawn_cols 显式写出（1.1：草坪尺寸由关卡提供）。available_plants 列的是本关**可用**的 7 个植物：repeater 只能通过融合获得（12.1），因此不在名单里；玩家实际能带几张由卡槽数量决定（初始 5 个，见 11.4）。第 22 轮把卷心菜投手加入本关（业主新增的植物，需要有地方能种出来）。waves 待路线图 E1 阶段定义 WaveData 后填充。"
+design_note = "首个关卡。只写本关真正关心的字段，其余全部走关卡字段表的缺省值（见 2.8）：初始阳光用缺省 5（4.7 第 3 条）、速率用缺省 +4/厘秒、随机种子用固定缺省（4.7 第 4 条）、难度系数用缺省 0.5（8.2）。lawn_rows / lawn_cols 显式写出（1.1：草坪尺寸由关卡提供）。available_plants 列的是本关**可用**的 10 个植物：repeater 只能通过融合获得（12.1），因此不在名单里；玩家实际能带几张由卡槽数量决定（初始 5 个，见 11.4），**现在能带的就是前 5 张**（冰冻生菜 / 卷心菜投手 / 土豆地雷 / 坚果墙 / 向日葵）—— 第 27/28 轮新增的星星果、三线射手、南瓜头**都追加在末尾**（第 6~8 张），因此要用卡槽玩到它们需要把它们的顺序往前调（检查器里可以直接拖动数组元素），或者用调试入口 -- --new-plants-demo / -- --pumpkin-demo 直接把它们摆到草坪上。第 22 轮把卷心菜投手加入本关（业主新增的植物，需要有地方能种出来）。waves 待路线图 E1 阶段定义 WaveData 后填充。"
 lawn_rows = 5
 lawn_cols = 9
-available_plants = Array[Resource]([ExtResource("2_card"), ExtResource("3_card"), ExtResource("4_card"), ExtResource("5_card"), ExtResource("6_card"), ExtResource("7_card"), ExtResource("8_card")])
+available_plants = Array[Resource]([ExtResource("2_card"), ExtResource("3_card"), ExtResource("4_card"), ExtResource("5_card"), ExtResource("6_card"), ExtResource("7_card"), ExtResource("8_card"), ExtResource("9_card"), ExtResource("10_card"), ExtResource("11_card")])

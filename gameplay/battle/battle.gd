@@ -149,8 +149,9 @@ func _build_nodes() -> void:
 	add_child(plant_layer)
 
 	# SECTION: 子弹层（第 16 轮：平射子弹由 gameplay/battle/projectile_manager.gd 生成到这里）
-	# 层级安排在植物之上、僵尸之下（`Z_PROJECTILE` = 30 < `Z_ZOMBIE` = 40）：
-	# 子弹打在僵尸身上时会被僵尸挡住，观感更自然。
+	# 层级安排在植物与僵尸**之上**（`Z_PROJECTILE` = 45 > `Z_PLANT` = 20、`Z_ZOMBIE` = 40）：
+	# 业主第 28 轮要求"子弹应当尽可能显示在植物、僵尸等的上层，而不是下层"
+	# （第 16~27 轮是放在僵尸下面的，见 `GameConstants.Z_PROJECTILE` 的注释）。
 	projectile_layer = Node2D.new()
 	projectile_layer.name = "ProjectileLayer"
 	projectile_layer.z_index = GameConstants.Z_PROJECTILE

@@ -196,18 +196,25 @@ func _build_text() -> String:
 
 ## **全部调试按键的清单**（第 17 轮，业主要求显示在屏幕上）。
 ##
-## 集中在一处：加按键时只改这里，屏幕上的说明自动跟上，
-## 不会出现"代码里加了按键、说明忘了写"的情况。
+## 集中在一处：加按键时只改这里（+ 在 `strings.csv` 里补一行译文），
+## 屏幕上的说明自动跟上，不会出现"代码里加了按键、说明忘了写"的情况。
 ##
-## 格式：每行若干条，用两个空格分隔，形如 `F1=debug mode`。
+## ⚠ **第 28 轮起文字改成中文**（业主：*"我希望将调试文本中的调试功能按键提示改为中文。"*），
+##   并且**走国际化键**（11.1：代码里不得出现自然语言字面串）——
+##   于是改文案只改 `translations/strings.csv`，不必动代码。
+const LEGEND_KEYS: Array[String] = [
+	"ui.debug.legend.1",
+	"ui.debug.legend.2",
+	"ui.debug.legend.3",
+	"ui.debug.legend.4",
+	"ui.debug.legend.5",
+]
+
+
 func _key_legend() -> String:
-	var rows := [
-		"ESC=quit  F1=debug view  F2=sun numbers  F3=samples  F5=resolution",
-		"J/K/L=zoom 3x/4x/5x   -=finish all cooldowns   Z=+sun progress   X=+1 sun",
-		"F6=zombies per row/clear  F7=zombie pair",
-		"F9=health display  F10=damage numbers  F11=card cooldown",
-		"1-9=select card (main/numpad)   click card again or right-click=deselect",
-	]
+	var rows := PackedStringArray()
+	for key in LEGEND_KEYS:
+		rows.append(tr(key))
 	return "\n".join(rows)
 
 

@@ -5,7 +5,8 @@ extends Node
 ## ── 一条种植请求要过哪几关 ──────────────────────────────────
 ##   1. 植物数据有效？（`cost > 0`；0 表示"未设置"，见字段表 2.5）
 ##   2. 目标格在草坪内？
-##   3. 目标格是空的？（**融合**将来会在这里分支，见 5.1；本期只处理空地）
+##   3. 目标格**放得下这一株**吗？（第 28 轮起是**分层**判据：同层已有植物就放不下，
+##      每格最多 4 株 —— 见 `cell_accepts()`；**融合**将来也在这里分支，见 5.1）
 ##   4. 该植物不在冷却中？
 ##   5. 阳光够？
 ##   全部通过才扣阳光、进冷却、占格、生成植物实体。
@@ -35,6 +36,8 @@ extends Node
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
 const Plant = preload("res://gameplay/entities/plant.gd")
+## 植物分层的清单（第 28 轮）：判据是"这一层空着吗、每格最多 4 株"
+const PlantLayers = preload("res://core/plant_layers.gd")
 
 ## 种植成功（参数：植物节点、它用的数据）
 signal planted(plant, data)
@@ -202,9 +205,34 @@ func plantability(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT)
 		return KEY_INVALID_PLANT
 	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
 		return KEY_INVALID_CELL
-	if _grid_manager.is_occupied(cell.x, cell.y):
+	if not cell_accepts(data, cell):
 		return KEY_CELL_OCCUPIED
 	return card_block_reason(data, card_slot)
+
+
+## 这一格**能不能放下**这株植物（第 27 轮抽出的唯一入口；第 28 轮真正用上了）。
+##
+## ── 判据（第 28 轮起是"分层"的）─────────────────────────────
+##   业主第 27 轮：*"同一个格子理论上最多可以种植 4 个植物"*；
+##   第 28 轮做了南瓜头（外壳植物）之后这条规则真的生效了：
+##     · 每格最多 `PlantLayers.MAX_PER_CELL`（4）株；
+##     · **每一层最多一株** —— 同层已经有植物了就放不下（`plant_layer` 的清单
+##       与啃食优先级见 `core/plant_layers.gd`）。
+##   于是"普通植物 + 南瓜头"可以同格（主要 + 外壳），两株普通植物不行（都是主要）。
+##
+## ⚠ 判据只有这一个落点：种植流程（`plant()`）、卡槽 UI、失败提示都走它，
+##   所以改规则不必碰那三处。
+func cell_accepts(data: Resource, cell: Vector2i) -> bool:
+	var layer: StringName = PlantLayers.MAIN
+	if data != null:
+		layer = PlantLayers.normalize(data.plant_layer)
+	var occupants: Array = _grid_manager.occupants(cell.x, cell.y)
+	if occupants.size() >= PlantLayers.MAX_PER_CELL:
+		return false
+	for occupant in occupants:
+		if PlantLayers.layer_of(occupant) == layer:
+			return false
+	return true
 
 
 ## **只看卡牌本身**（不看格子）的可用性：返回 "" = 可用，否则是失败原因键。
@@ -252,10 +280,12 @@ func _start_cooldown(data: Resource, card_slot: int = NO_CARD_SLOT) -> void:
 		_cooldowns[_cooldown_key(data, card_slot)] = data.cooldown_cs
 
 
-## 植物死亡：把格位放回去（9 节 / B1 的约定：释放格位由管理器负责）。
+## 植物死亡：把它自己从格位上摘掉（9 节 / B1 的约定：释放格位由管理器负责）。
+##
+## ⚠ **第 28 轮起不能清空整格**：同一格里可能还有别的植物（南瓜头 + 里面那一株），
+##   因此只移除死掉的那一株（`remove_occupant`），剩下的照旧留在格位上。
 func _on_plant_died(plant_node) -> void:
-	if _grid_manager.get_occupant(plant_node.cell.x, plant_node.cell.y) == plant_node:
-		_grid_manager.free_cell(plant_node.cell.x, plant_node.cell.y)
+	_grid_manager.remove_occupant(plant_node.cell.x, plant_node.cell.y, plant_node)
 	_plants.erase(plant_node)
 
 

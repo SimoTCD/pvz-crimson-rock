@@ -95,14 +95,22 @@ static func find_value(from_node, key: String):
 	var spec: Dictionary = VALUE_CAPABILITIES.get(key, {})
 	if spec.is_empty():
 		# 没登记 -> 退回"找持有同名属性的节点，再把属性的值返回"
-		var owner_node = find_owner(from_node, key)
+		var owner_node = _property_holder(from_node, key)
 		if owner_node == null:
 			return null
 		return owner_node.get(key)
 	var props: Array = spec.get("props", [])
 	var methods: Array = spec.get("methods", [])
 	for property_name in props:
-		var holder = find_owner(from_node, property_name)
+		# ⚠ **这里必须用 `_property_holder()`，不能用 `find_owner()`**（第 28 轮修的真 bug）：
+		#   `find_owner()` 走的是 `matches()` —— 也就是 `CAPABILITIES[key]` 那套
+		#   "这个**节点**本身具不具备这几种方法"的判据。而 `sun_energy` 是
+		#   **RefCounted，永远不是一个节点**：`CAPABILITIES` 里那条同名条目
+		#   于是让"按属性名兜底"的分支永远走不到，`find_value()` 一直返回 null。
+		#   症状：第 17 轮之后所有"演示要先补阳光"的入口都静默失效
+		#   （`--stage-demo` 打印 `sun_energy not reachable`、我新加的
+		#   `--pumpkin-demo` 因为买不起南瓜头而只种下一株，实测抓到的）。
+		var holder = _property_holder(from_node, property_name)
 		if holder == null:
 			continue
 		var value = holder.get(property_name)
@@ -110,6 +118,43 @@ static func find_value(from_node, key: String):
 			continue
 		if _value_has_methods(value, methods):
 			return value
+	return null
+
+
+## 找出"持有某个**非 null** 属性"的节点（与 `find_owner` 同一套搜索顺序，
+## 但判据是"属性非 null"，**不看 `CAPABILITIES`**）。
+##
+## 第 28 轮抽出：给 `find_value()` 用。属性可能是 RefCounted（如 `sun_energy`），
+## 因此不能要求"节点自己具备那套方法"。
+static func _property_holder(from_node, property_name: String):
+	if from_node == null or not is_instance_valid(from_node):
+		return null
+	if not from_node.is_inside_tree():
+		return null
+	var tree = from_node.get_tree()
+	if tree == null:
+		return null
+	var found = _search_property(tree.current_scene, property_name)
+	if found != null:
+		return found
+	var node = from_node
+	while node != null:
+		if node.get(property_name) != null:
+			return node
+		node = node.get_parent()
+	return _search_property(tree.root, property_name)
+
+
+## 与 `search()` 同构，但判据换成"属性非 null"（见 `_property_holder()`）
+static func _search_property(node, property_name: String):
+	if node == null or not is_instance_valid(node):
+		return null
+	for child in node.get_children():
+		var found = _search_property(child, property_name)
+		if found != null:
+			return found
+	if node.get(property_name) != null:
+		return node
 	return null
 
 

@@ -10,11 +10,11 @@ name_key = "name.plant.repeater"
 design_note = ""
 cost = 6
 card_plantable = false
-attack_form = 1
+attack_form = &"straight"
 attack_interval_cs = 150
 projectile_attack = {
 "bullet": ExtResource("2_bullet"),
-"directions": [1],
+"directions": ["right"],
 "shots_per_direction": [2],
 "shot_gap_cs": [15],
 "speed_px_per_cs": 0.96

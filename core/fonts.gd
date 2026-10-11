@@ -65,12 +65,24 @@ const FAMILIES_DEFAULT := [
 	"sans-serif",
 ]
 
-## 常规字重 / 粗体字重（可变字体由系统匹配）
+## 字重（可变字体由系统匹配真正的字面；数值用 CSS 的常用档位）。
+##
+## ⚠ **第 28 轮起可以按任意字重取字体**（`of_weight()`）——业主说"一些文字的字重太小
+## （笔画看上去太细），我想自行尝试修改一些文字的字重"。用法见 `docs/STYLE_GUIDE.md`：
+##   ① 想改**某一处**文字的字重：把那处的 `Fonts.regular()` 换成 `Fonts.of_weight(...)`
+##      或下面的语义化入口（`medium()` / `semibold()` / `black()` …）；
+##   ② 想改**全局**正文的字重：直接改 `WEIGHT_REGULAR` 的数值。
+const WEIGHT_LIGHT := 300
 const WEIGHT_REGULAR := 400
+const WEIGHT_MEDIUM := 500
+const WEIGHT_SEMIBOLD := 600
 const WEIGHT_BOLD := 700
+const WEIGHT_BLACK := 900
 
 static var _regular: SystemFont = null
 static var _bold: SystemFont = null
+## 按字重缓存的字体（同一个字重只建一次；`_make()` 会为每个家族各建一份并串成回退链）
+static var _by_weight: Dictionary = {}
 static var _locale: String = ""
 static var _families: PackedStringArray = FAMILIES_DEFAULT
 
@@ -81,8 +93,11 @@ static var _families: PackedStringArray = FAMILIES_DEFAULT
 static func setup(locale: String = "") -> void:
 	_locale = locale if locale != "" else TranslationServer.get_locale()
 	_families = families_for(_locale)
+	_by_weight.clear()
 	_regular = _make(WEIGHT_REGULAR)
 	_bold = _make(WEIGHT_BOLD)
+	_by_weight[WEIGHT_REGULAR] = _regular
+	_by_weight[WEIGHT_BOLD] = _bold
 	_apply_default(_regular)
 	print("[fonts] locale=%s families=%s" % [_locale, ", ".join(_families)])
 
@@ -100,16 +115,42 @@ static func families_for(locale: String) -> PackedStringArray:
 
 ## 常规字重（正文、卡片上的植物名等）
 static func regular() -> Font:
-	if _regular == null:
-		setup()
-	return _regular
+	return of_weight(WEIGHT_REGULAR)
 
 
-## 粗体（卡牌上的阳光消耗数字等）
+## 粗体（卡牌上的阳光消耗数字、伤害数字等）
 static func bold() -> Font:
-	if _bold == null:
+	return of_weight(WEIGHT_BOLD)
+
+
+## 中黑（笔画比常规略粗，用于"字太小看着太细"的地方）
+static func medium() -> Font:
+	return of_weight(WEIGHT_MEDIUM)
+
+
+## 半粗
+static func semibold() -> Font:
+	return of_weight(WEIGHT_SEMIBOLD)
+
+
+## 极粗（伤害数字这种要"跳出来"的东西）
+static func black() -> Font:
+	return of_weight(WEIGHT_BLACK)
+
+
+## **按字重取字体**（第 28 轮新增）。同一个字重只建一次并缓存。
+##
+## `weight` 用上面的 `WEIGHT_*`（也可以直接给 100~900 的任意值，
+## 系统会在可变字体里挑最接近的字面；找不到就退回常规字面）。
+static func of_weight(weight: int) -> Font:
+	var wanted := clampi(weight, 100, 900)
+	if _by_weight.has(wanted):
+		return _by_weight[wanted]
+	if _families.is_empty():
 		setup()
-	return _bold
+	var font := _make(wanted)
+	_by_weight[wanted] = font
+	return font
 
 
 static func locale() -> String:
@@ -136,6 +177,11 @@ static func _make(weight: int) -> SystemFont:
 		chain[i].fallbacks = [chain[i + 1]]
 
 	return chain[0] as SystemFont
+
+
+## **一行文字想换个字重**：把那一处绘制代码里的 `Fonts.regular()` / `Fonts.bold()`
+## 换成 `Fonts.of_weight(600)` 之类即可，其余绘制代码不用动。
+## 每个界面的文字在哪个文件的哪一行绘制，见 `docs/STYLE_GUIDE.md` 的对照表。
 
 static func _apply_default(font: Font) -> void:
 	var theme := ThemeDB.get_default_theme()

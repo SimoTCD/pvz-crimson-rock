@@ -33,6 +33,14 @@ const AttackForm = preload("res://core/attack_form.gd")
 const BulletData = preload("res://core/data/bullet_data.gd")
 const PlantData = preload("res://core/data/plant_data.gd")
 const Effects = preload("res://core/effects.gd")
+## 方向的唯一表达（第 26 轮）：校验时要把 `directions` 解析出来看有没有重复/写错
+const Directions = preload("res://core/directions.gd")
+## 植物分层的唯一清单（第 27 轮）：层序号与"边路补偿"是否有意义
+const PlantLayers = preload("res://core/plant_layers.gd")
+## 体型的清单（第 28 轮起僵尸的 `size` 是字符串记号）
+const EntitySize = preload("res://core/entity_size.gd")
+## 防具的分类 / 防护方向的清单（第 28 轮起是字符串记号）
+const ArmorData = preload("res://core/data/armor_data.gd")
 
 ## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
 const STRINGS_CSV := "res://translations/strings.csv"
@@ -172,10 +180,17 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 	if plant.cooldown_initial_progress < 0.0 or plant.cooldown_initial_progress > 1.0:
 		_problem("%s：cooldown_initial_progress = %.2f（应在 0~1）"
 			% [where, plant.cooldown_initial_progress])
+	# 植物分层（第 27 轮）：序号必须在清单里（0 外壳 / 1 悬浮 / 2 主要 / 3 底座）。
+	# 这一条防的是"`.tres` 里手写了一个不存在的层名"——那会让它既不算任何一层、
+	# 又悄悄落进"读不到就按 MAIN 处理"的兜底路径。
+	if not PlantLayers.is_valid(plant.plant_layer):
+		_problem("%s：plant_layer = %s 不在清单里（shell / suspended / main / base）"
+			% [where, str(plant.plant_layer)])
 
 	# 攻击形态 / 攻击间隔 / 子弹
 	if not AttackForm.is_valid(plant.attack_form):
-		_problem("%s：attack_form = %d 不在清单里" % [where, plant.attack_form])
+		_problem("%s：attack_form = %s 不在清单里（none/straight/lob/area/melee）"
+			% [where, str(plant.attack_form)])
 	_check_attack_form_consistency(plant, where)
 	# ⚠ 只有"按间隔出手"的形态才需要攻击间隔。
 	#   `area`（范围穿透）是**由爆炸结算的**（土豆地雷 / 冰冻生菜），它没有"每 N 厘秒
@@ -219,32 +234,66 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 
 
 ## 平射形态的配置自洽性
+##
+## ⚠ **第 26 轮起不再检查"方向支不支持"**：方向现在是任意向量（`core/directions.gd`），
+##   上下与斜向都真的能打了，那条"只实现了 ±1"的限制已经消失。
+##   改成检查"数据写着的东西有没有被解析出来"（写错名字/写 (0,0) 会被丢掉）。
 func _check_straight_config(plant: Resource, where: String) -> void:
+	var raw: Array = plant.projectile_attack.get("directions", [])
 	var directions: Array = plant.line_directions()
-	if directions.is_empty():
-		_problem("%s：平射但 directions 是空的（永不发射）" % where)
+	if not raw.is_empty() and directions.size() < raw.size():
+		_problem("%s：directions 有 %d 项，只有 %d 项解析成功（名字写错？写了 (0,0)？）"
+			% [where, raw.size(), directions.size()])
 	var seen := {}
 	for direction in directions:
-		var dir := int(direction)
-		if seen.has(dir):
-			_problem("%s：directions 里有重复方向 %d" % [where, dir])
-		seen[dir] = true
-		if not _is_supported_direction(dir):
-			_problem("%s：direction %d 目前不支持（只实现了 ±1 的水平方向，"
-				% [where, dir] + "上下与斜向需要给子弹加飞行角度）")
+		var key := "%.3f,%.3f" % [direction.x, direction.y]
+		if seen.has(key):
+			_problem("%s：directions 里有重复方向 %s" % [where, Directions.name_of(direction)])
+		seen[key] = true
+	# ⚠ **单位数 = 行数 × 方向数**（第 26 轮：target_rows × directions 的笛卡尔积），
+	#   而不是方向数 —— 三线射手写 3 行 1 方向时，这两个数会不一样。
+	var unit_count: int = plant.target_row_offsets().size() * directions.size()
 	var shots: Array = plant.projectile_attack.get("shots_per_direction", [])
-	if shots.size() > 0 and shots.size() != directions.size():
-		_problem("%s：shots_per_direction 有 %d 项，directions 有 %d 项（必须一一对应）"
-			% [where, shots.size(), directions.size()])
+	if shots.size() > 0 and shots.size() != unit_count:
+		_problem("%s：shots_per_direction 有 %d 项，单位数（行 %d × 方向 %d）是 %d（必须一一对应）"
+			% [where, shots.size(), plant.target_row_offsets().size(),
+				directions.size(), unit_count])
 	var gaps: Array = plant.projectile_attack.get("shot_gap_cs", [])
-	if gaps.size() > 0 and gaps.size() != directions.size():
-		_problem("%s：shot_gap_cs 有 %d 项，directions 有 %d 项（必须一一对应）"
-			% [where, gaps.size(), directions.size()])
-	for i in directions.size():
+	if gaps.size() > 0 and gaps.size() != unit_count:
+		_problem("%s：shot_gap_cs 有 %d 项，单位数（行 %d × 方向 %d）是 %d（必须一一对应）"
+			% [where, gaps.size(), plant.target_row_offsets().size(),
+				directions.size(), unit_count])
+	_check_target_rows(plant, where)
+	# 矛盾组合（第 27 轮）：开了**边路补偿**却没写 `target_rows` ——
+	# 缺省的 `[0]` 永远不会越界（"自己这一行"在任何一行上都合法），
+	# 于是这个开关什么都不会做，而写它的人多半以为它生效了。
+	if plant.edge_compensation and plant.projectile_attack.get("target_rows", []).is_empty():
+		_problem("%s：edge_compensation = true 但没写 target_rows"
+			% where + "（缺省的 [0] 永远不会越界，这个开关不会生效）")
+	for i in unit_count:
 		if plant.line_shots_for(i) < 0:
-			_problem("%s：第 %d 个方向的发射颗数为负" % [where, i])
+			_problem("%s：第 %d 个单位的发射颗数为负" % [where, i])
 		if plant.line_shot_gap_for(i) < 0:
-			_problem("%s：第 %d 个方向的发射间隔为负" % [where, i])
+			_problem("%s：第 %d 个单位的发射间隔为负" % [where, i])
+
+
+## `target_rows`（"打哪几行"）的自洽性（第 26 轮新增，平射与投掷共用）
+func _check_target_rows(plant: Resource, where: String) -> void:
+	var rows: Array = plant.target_row_offsets()
+	var raw: Array = plant.projectile_attack.get("target_rows", [])
+	if not raw.is_empty() and rows.size() < raw.size():
+		_problem("%s：target_rows 有 %d 项，只有 %d 项是整数（行偏移必须写成整数）"
+			% [where, raw.size(), rows.size()])
+	var seen := {}
+	for row_delta in rows:
+		if seen.has(row_delta):
+			_problem("%s：target_rows 里有重复的行偏移 %d" % [where, row_delta])
+		seen[row_delta] = true
+		# 上界只是"防止打字打出一个荒谬的行号"（例如漏打一个小数点写成 10），
+		# 真正的越界行不会有敌人，因此不会报错、只是白打一发。
+		if absi(row_delta) > 5:
+			_problem("%s：target_rows 里有离谱的行偏移 %d（本作草坪最多 6 行）"
+				% [where, row_delta])
 
 
 ## 投掷形态的配置自洽性（第 22 轮新增；第 21 轮只有"声明"没有实现，因此也没有检查）
@@ -256,10 +305,12 @@ func _check_straight_config(plant: Resource, where: String) -> void:
 func _check_lob_config(plant: Resource, where: String) -> void:
 	# ⚠ 这里的 `plant` 是 `Resource`（不是 `PlantData`），所以 `:=` 推断不出上面那些
 	#   访问器的返回类型 —— 必须显式标类型（本工程的一条硬规则）。
-	var mode: int = plant.lob_target_mode()
-	if mode != 0 and mode != 1:
-		_problem("%s：投掷的 target_mode = %d（只有 0 = 锁定敌人 / 1 = 地面落点）"
-			% [where, mode])
+	var raw_mode = plant.projectile_attack.get("target_mode", PlantData.LOB_TARGET_ENEMY)
+	var mode: StringName = plant.lob_target_mode()
+	if not (raw_mode is StringName or raw_mode is String or raw_mode is int or raw_mode is float) \
+			or not (mode == PlantData.LOB_TARGET_ENEMY or mode == PlantData.LOB_TARGET_GROUND):
+		_problem("%s：投掷的 target_mode = %s（只有 enemy = 锁定敌人 / ground = 地面落点）"
+			% [where, str(raw_mode)])
 	if plant.lob_locks_per_throw() < 1:
 		_problem("%s：投掷的 locks_per_throw < 1（一次一个落点都不锁，永远不发射）" % where)
 	if plant.lob_shots_per_lock() < 1:
@@ -278,20 +329,32 @@ func _check_lob_config(plant: Resource, where: String) -> void:
 			or plant.projectile_attack.has("speed_y_multiplier"):
 		_problem("%s：投掷写了已删除的旧键 `speed_*_multiplier`" % where
 			+ "（第 24 轮起改用 `impact_haste`，写了旧键不会有任何效果）")
-	# 矛盾组合：`locks_per_throw` 写了多个，但写成"整轮都锁在同一个敌人身上"没有意义
-	# （多个落点要能分别落在不同敌人上，否则不如把 shots_per_lock 调大）。
-	if plant.lob_locks_per_throw() > 1 and not plant.lob_detect_per_range():
-		_problem("%s：投掷配了 %d 个落点，但 detect_per_range = false"
-			% [where, plant.lob_locks_per_throw()]
-			+ "（多个落点会同时砸向同一个位置；要么改成 true，要么把落点减到 1）")
+	# 矛盾组合：`locks_per_throw` 与 `target_rows` 都写了、但数量对不上
+	# （第 26 轮起真正决定"有几个落点"的是 `target_rows`，所以对不上时数据里那句
+	#   `locks_per_throw` 是**死代码**，而写它的人多半以为它还在生效）
+	var raw_rows: Array = plant.projectile_attack.get("target_rows", [])
+	if not raw_rows.is_empty() and plant.lob_locks_per_throw() != raw_rows.size():
+		_problem("%s：locks_per_throw = %d 与 target_rows 的 %d 项对不上"
+			% [where, plant.lob_locks_per_throw(), raw_rows.size()]
+			+ "（第 26 轮起以 target_rows 为准，locks_per_throw 只是兼容字段）")
+	_check_target_rows(plant, where)
+	# 矛盾组合：多个预期行（= 多个落点），却写成"整轮都砸同一个位置"
+	if maxi(1, raw_rows.size()) > 1 and not plant.lob_detect_per_range():
+		_problem("%s：投掷有 %d 个预期行（落点），但 detect_per_range = false"
+			% [where, maxi(1, raw_rows.size())]
+			+ "（多个落点会同时砸向同一个位置；要么改成 true，要么把行减到 1）")
 
 
 ## 攻击形态与配置是否匹配（`projectile_attack.mode` 若写了就必须与 `attack_form` 一致）
+##
+## 第 28 轮起两者都写字符串记号，因此比较前先各自归一（旧序号写法也照常认）。
 func _check_attack_form_consistency(plant: Resource, where: String) -> void:
-	var declared: float = float(plant.projectile_attack.get("mode", float(plant.attack_form)))
-	if int(declared) != plant.attack_form:
-		_problem("%s：projectile_attack.mode = %d 与 attack_form = %d 不一致（以 attack_form 为准）"
-			% [where, int(declared), plant.attack_form])
+	var declared = plant.projectile_attack.get("mode", null)
+	if declared == null:
+		return
+	if AttackForm.normalize(declared) != AttackForm.normalize(plant.attack_form):
+		_problem("%s：projectile_attack.mode = %s 与 attack_form = %s 不一致（以 attack_form 为准）"
+			% [where, str(declared), str(plant.attack_form)])
 
 
 ## 这个攻击形态是不是"按间隔反复出手"的那种（需要 `attack_interval_cs`）。
@@ -300,13 +363,14 @@ func _check_attack_form_consistency(plant: Resource, where: String) -> void:
 ##   area                   -> **不是**：它由爆炸结算（见 `PlantData.on_death_effects`），
 ##                             没有"每 N 厘秒一次"的概念
 ##   none                   -> 不适用
-func _form_needs_interval(form: int) -> bool:
-	return form == AttackForm.STRAIGHT or form == AttackForm.LOB or form == AttackForm.MELEE
+func _form_needs_interval(form) -> bool:
+	var token := AttackForm.normalize(form)
+	return token == AttackForm.STRAIGHT or token == AttackForm.LOB or token == AttackForm.MELEE
 
 
-## 只实现了 ±1 两个水平方向
-func _is_supported_direction(direction: int) -> bool:
-	return direction == 1 or direction == -1
+## ⚠ 第 26 轮删除：以前这里是"只实现了 ±1 两个水平方向"的判据。
+##   方向现在由 `core/directions.gd` 解析成任意单位向量，上下与斜向都真的能打，
+##   因此**不存在"不支持的方向"**了；数据写错会被"解析失败的条目数"那条检查抓住。
 
 
 func _check_bullet(bullet: Resource) -> void:
@@ -324,8 +388,9 @@ func _check_bullet(bullet: Resource) -> void:
 		var damage_type = entry.get("damage_type", &"")
 		if not DamageTypes.is_known(damage_type):
 			_problem("%s：伤害类型「%s」不在 14 种清单里" % [where, str(damage_type)])
-	if bullet.on_hit < 0 or bullet.on_hit >= BulletData.ON_HIT_TOKENS.size():
-		_problem("%s：on_hit = %d 不在清单里" % [where, bullet.on_hit])
+	if not BulletData.is_valid_on_hit(bullet.on_hit):
+		_problem("%s：on_hit = %s 不在清单里（vanish/pierce/explode）"
+			% [where, str(bullet.on_hit)])
 	if bullet.box_size().x <= 0.0 or bullet.box_size().y <= 0.0:
 		_problem("%s：体型非法 %s" % [where, str(bullet.box_size())])
 	for effect in bullet.on_hit_effects:
@@ -371,8 +436,15 @@ func _check_zombie(zombie: Resource, armors: Array) -> void:
 	if not DamageTypes.is_known(zombie.bite_damage_type):
 		_problem("%s：bite_damage_type「%s」不在 14 种清单里"
 			% [where, str(zombie.bite_damage_type)])
+	if not EntitySize.is_valid(zombie.size):
+		_problem("%s：size = %s 不在清单里（tiny/small/medium/large/huge）"
+			% [where, str(zombie.size)])
 	if zombie.box_size().x <= 0.0 or zombie.box_size().y <= 0.0:
 		_problem("%s：体型非法 %s" % [where, str(zombie.box_size())])
+	# 第一次啃食的延迟：与植物同一条规则（负数会让计时器变负 -> 变成"每一帧咬一口"）
+	if zombie.first_attack_delay_cycles < 0.0:
+		_problem("%s：first_attack_delay_cycles = %.2f（不能为负；缺省 0.25，0 = 立刻咬）"
+			% [where, zombie.first_attack_delay_cycles])
 	# ⚠ **空 armors 是完全正常的**（普通僵尸不穿防具）。
 	#   第 21 轮自检第一版把它报成错误，也是**检查写错了**。
 	for armor in zombie.armors:
@@ -386,14 +458,17 @@ func _check_armor(armor: Resource) -> void:
 		_problem("%s：health = %d" % [where, armor.health])
 	if armor.name_key == "":
 		_problem("%s：没有 name_key" % where)
-	if not _armor_slot_valid(armor):
-		_problem("%s：slot = %d 不在 helmet/shield/special 里" % [where, armor.slot])
+	if not ArmorData.is_valid_slot(armor.slot):
+		_problem("%s：slot = %s 不在 helmet/shield/special 里" % [where, str(armor.slot)])
+	if not ArmorData.is_valid_guard(armor.guard_direction):
+		_problem("%s：guard_direction = %s 不在 none/left/right/top/all 里"
+			% [where, str(armor.guard_direction)])
 	if armor.box_size().x <= 0.0 or armor.box_size().y <= 0.0:
 		_problem("%s：体型非法 %s" % [where, str(armor.box_size())])
 
 
-func _armor_slot_valid(armor: Resource) -> bool:
-	return armor.slot >= 0 and armor.slot <= 2
+## ⚠ 第 28 轮删除：分类与防护方向的判据搬到了 `ArmorData.is_valid_slot/is_valid_guard`
+##   （数据类自己知道清单长什么样，自检不必再抄一遍 0~2 这种数字）。
 
 
 ## 关卡引用的植物必须真的能用（第 19 轮那个 bug 的症状正是"关卡里有 cost<=0 的植物"）
@@ -434,14 +509,16 @@ func _check_explosion(effect: Dictionary, where: String) -> void:
 		_problem("%s：效应类型必须是 explosion，实际是「%s」"
 			% [where, str(effect.get("type", ""))])
 		return
-	var shape := int(effect.get("shape", Effects.Shape.RECTANGLE))
-	if shape != Effects.Shape.RECTANGLE and shape != Effects.Shape.CIRCLE:
-		_problem("%s：shape = %d 不是矩形也不是圆形" % [where, shape])
+	# 第 28 轮起形状与中心都写字符串记号（旧的序号仍然认，因此这里先"认不认得"再"合不合法"）
+	if not Effects.is_valid_shape(effect.get("shape", Effects.SHAPE_RECTANGLE)):
+		_problem("%s：shape = %s 不是 rectangle 也不是 circle"
+			% [where, str(effect.get("shape"))])
 		return
-	var center := int(effect.get("center", Effects.Center.CELL))
-	if center != Effects.Center.CELL and center != Effects.Center.CREATURE:
-		_problem("%s：center = %d 不是「所在格」也不是「实体」" % [where, center])
-	if shape == Effects.Shape.CIRCLE:
+	var shape := Effects.normalize_shape(effect.get("shape", Effects.SHAPE_RECTANGLE))
+	if not Effects.is_valid_center(effect.get("center", Effects.CENTER_CELL)):
+		_problem("%s：center = %s 不是「所在格 cell」也不是「实体 creature」"
+			% [where, str(effect.get("center"))])
+	if shape == Effects.SHAPE_CIRCLE:
 		if float(effect.get("radius_px", 0.0)) <= 0.0:
 			_problem("%s：圆形爆炸的半径 <= 0（炸不到任何东西）" % where)
 	else:

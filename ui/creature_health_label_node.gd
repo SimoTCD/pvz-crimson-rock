@@ -34,11 +34,15 @@ func _draw() -> void:
 	var entries: Array = owner_creature.health_label_entries()
 	if entries.is_empty():
 		return
-	# "脚部" = 碰撞箱的下缘。碰撞箱以实体中心为基准（见各实体的 `box_size()` 注释）。
-	var half_height := 14.0
-	if owner_creature.has_method("box_size"):
-		half_height = owner_creature.box_size().y * 0.5
-	HealthLabels.draw_health_entries(self, entries, half_height)
+	# "脚部" = 碰撞箱的下缘（+ 占位图形的偏移，第 28 轮：南瓜头只占格子下半截）。
+	# 碰撞箱以实体中心为基准（见各实体的 `box_size()` 注释）。
+	var foot_y := 14.0
+	if owner_creature.has_method("label_foot_offset_y"):
+		# 植物提供了"脚在哪"的完整答案（含 `body_offset`）
+		foot_y = owner_creature.label_foot_offset_y()
+	elif owner_creature.has_method("box_size"):
+		foot_y = owner_creature.box_size().y * 0.5
+	HealthLabels.draw_health_entries(self, entries, foot_y)
 
 
 ## 生命值显示是否打开（由 `gameplay/battle_ui.gd` 的开关决定）。

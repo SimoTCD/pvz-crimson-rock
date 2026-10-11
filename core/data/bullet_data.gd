@@ -32,10 +32,52 @@ extends "res://core/data/entity_data.gd"
 ## 身份字段（id / name_key / design_note）与防御字段继承自
 ## `core/data/entity_data.gd`（子弹自己也会被打掉时用得上防御字段，本期不用）。
 
-## 命中后的行为。**顺序不能改**（`.tres` 里存序号）。
-enum OnHit { VANISH, PIERCE, EXPLODE }
+## 命中后的行为（**第 28 轮起写成字符串**，业主："能使用字符串就尽可能不要使用数字"）。
+##
+## `.tres` 里写 **`&"vanish"`**（与 `damage_type` 同一种写法），不再是序号；
+## 旧序号（0/1/2）仍然认（见 `LEGACY_INTS`）。加新行为只要追加一个常量。
+const ON_HIT_VANISH := &"vanish"
+const ON_HIT_PIERCE := &"pierce"
+const ON_HIT_EXPLODE := &"explode"
 
+## 全部取值（校验 / 遍历用）
+const ON_HIT_ALL: Array[StringName] = [ON_HIT_VANISH, ON_HIT_PIERCE, ON_HIT_EXPLODE]
+
+## 英文记号（`translations/strings.csv` 里的键名也用它拼：`ui.bullet.on_hit.<token>`）
 const ON_HIT_TOKENS: Array[String] = ["vanish", "pierce", "explode"]
+
+## **旧写法**（第 17~27 轮）：`.tres` 里存序号。只为不破坏既有数据而保留。
+const ON_HIT_LEGACY_INTS := {0: ON_HIT_VANISH, 1: ON_HIT_PIERCE, 2: ON_HIT_EXPLODE}
+
+## 下拉框提示文本（`@export_custom` 要一个逗号分隔的字符串）
+const ON_HIT_HINT := "vanish,pierce,explode"
+
+
+## 把数据里写的"命中后做什么"归一成上面三个记号（字符串推荐 / 旧序号兼容）
+static func normalize_on_hit(value) -> StringName:
+	if value is StringName or value is String:
+		var token := StringName(String(value).strip_edges().to_lower())
+		if ON_HIT_ALL.has(token):
+			return token
+		return ON_HIT_VANISH
+	if value is int or value is float:
+		return ON_HIT_LEGACY_INTS.get(int(value), ON_HIT_VANISH)
+	return ON_HIT_VANISH
+
+
+static func is_valid_on_hit(value) -> bool:
+	if value is StringName or value is String:
+		return ON_HIT_ALL.has(StringName(String(value).strip_edges().to_lower()))
+	if value is int or value is float:
+		return ON_HIT_LEGACY_INTS.has(int(value))
+	return false
+
+
+## 调试显示用的记号
+static func describe_on_hit(value) -> String:
+	if not is_valid_on_hit(value):
+		return "invalid(%s)" % str(value)
+	return String(normalize_on_hit(value))
 
 
 # ---------------------------------------------------------------------------
@@ -52,9 +94,9 @@ const ON_HIT_TOKENS: Array[String] = ["vanish", "pierce", "explode"]
 @export var damages: Array[Dictionary] = []
 
 ## 命中后是否消失（业主：普通豌豆与冰豌豆都是"命中一个敌人后消失"）。
-## 这是 `OnHit.VANISH` 的便捷字段：想表达"穿透"时把 `on_hit` 改成 PIERCE，
+## 这是 `&"vanish"` 的便捷字段：想表达"穿透"时把 `on_hit` 改成 `&"pierce"`，
 ## 但那时本字段的含义要一起想清楚（见 `on_hit` 的注释）。
-@export var on_hit: int = OnHit.VANISH
+@export_custom(PROPERTY_HINT_ENUM, "vanish,pierce,explode") var on_hit: StringName = ON_HIT_VANISH
 
 ## 穿透时最多命中几个敌人（`on_hit = PIERCE` 时才有意义；1 = 等同消失）
 @export var pierce_count: int = 1
@@ -174,9 +216,7 @@ func describe() -> String:
 				str(entry.get("condition", &"")), int(entry.get("duration_cs", 0))])
 		else:
 			effect_text.append(effect_type)
-	var on_hit_token := "?"
-	if on_hit >= 0 and on_hit < ON_HIT_TOKENS.size():
-		on_hit_token = ON_HIT_TOKENS[on_hit]
+	var on_hit_token := describe_on_hit(on_hit)
 	return "%s dmg[%s] on_hit=%s effects[%s]" % [
 		str(id), ";".join(parts), on_hit_token, ";".join(effect_text)]
 

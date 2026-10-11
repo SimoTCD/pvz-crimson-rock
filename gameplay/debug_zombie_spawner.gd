@@ -11,6 +11,8 @@ extends Node
 ##   `-- --attack-demo`        摆好"豌豆射手 + 僵尸"的对照场景（见 `_attack_demo()`）
 ##   `-- --lob-demo`           摆好"卷心菜投手 + 远处僵尸"的投掷场景（第 22 轮，见 `_lob_demo()`）
 ##   `-- --bite-demo`          摆好"坚果墙正在被啃"的场景（第 23 轮，见 `_bite_demo()`）
+##   `-- --new-plants-demo`    摆好"三线射手 + 星星果"的场景（第 27 轮，见 `_new_plants_demo()`）
+##   `-- --pumpkin-demo`       摆好"同一格里的南瓜头 + 豌豆射手"（第 28 轮，见 `_pumpkin_demo()`）
 ##
 ## `--lob-demo` 还会把每一发的**真实弹道参数**打到控制台（第 24 轮），
 ## 业主调 `ARC_APEX_PX`（弧高）时用它对照。
@@ -58,6 +60,10 @@ func auto_spawn_if_requested() -> void:
 		_lob_demo()
 	elif _arg_present("--bite-demo"):
 		_bite_demo()
+	elif _arg_present("--new-plants-demo"):
+		_new_plants_demo()
+	elif _arg_present("--pumpkin-demo"):
+		_pumpkin_demo()
 	elif _arg_present("--attack-demo"):
 		_attack_demo()
 
@@ -240,8 +246,11 @@ func _stage_plant(planting, id: String, cell: Vector2i):
 		print("[debug-stage] %s: data missing" % id)
 		return null
 	if _grid_manager.is_occupied(cell.x, cell.y):
-		print("[debug-stage] %s at %s -> SKIPPED (cell occupied)" % [id, str(cell)])
-		return null
+		# 第 28 轮起"这一格能不能放下"要按**层**判断（同格可以有多株），
+		# 因此优先问种植管理器（它是那条规则的唯一实现）；问不到才退回"空着才能种"。
+		if not planting.has_method("cell_accepts") or not planting.cell_accepts(data, cell):
+			print("[debug-stage] %s at %s -> SKIPPED (cell occupied)" % [id, str(cell)])
+			return null
 	var plant = Plant.new()
 	plant.name = "StagePlant_%s_%d_%d" % [id, cell.x, cell.y]
 	plant.position = _grid_manager.grid.cell_center(cell.x, cell.y)
@@ -467,6 +476,128 @@ func _bite_demo() -> void:
 				cell_center.x])
 	_spawned = true
 	print("[debug] bite demo ready: wallnut@(3,2) + zombie biting it on row 2")
+
+
+# ---------------------------------------------------------------------------
+# 新植物的演示（第 27 轮）：一眼看到"三行齐发 + 边路补偿"与"五方向星星"
+# ---------------------------------------------------------------------------
+
+## 摆出：**第 0 行（最上面一行）**一株三线射手 + **第 4 行**一株星星果，以及 5 只僵尸。
+## （`-- --new-plants-demo`）
+##
+## ── 摆法为什么是这样 ────────────────────────────────────────
+##   第 0 行是**最上面一行**，正好是"边路补偿"的边界情形：三线射手声明的是
+##   "上一行 / 同行 / 下一行"，而第 0 行没有"上一行"，于是那一颗豌豆
+##   **被夹回来打在第 0 行**，所以你会看到**第 0 行两颗、第 1 行一颗**（而不是两颗）。
+##
+##   星星果摆在第 4 行，僵尸放在第 3 行第 2 格上：右上 30 度那颗斜星正好穿进上一行打中它。
+##   ⚠ **第 4 行（星星果自己那一行）故意不放僵尸**：30 度的斜线只在**一格以内**
+##   才够得着同行的僵尸，而那么近的僵尸会在 3 秒内把 300 血的星星果啃掉
+##   （第 27 轮实测：截图里只剩僵尸、植物已经没了）—— 想让业主看清这株植物，
+##   就不能让它一开局就被啃。星星果的"同一行远处打不到、贴近能打到"这条性质
+##   写在设计文档 16.26 ③ 里，不靠这个演示来体现。
+##
+## ── 验收要点（观察前几秒）───────────────────────────────────
+##   1. 三线射手一次打出**三颗豌豆**：第 0 行两颗（⚠ 它们**完全重叠**，看起来像一颗）、
+##      第 1 行一颗；
+##   2. 第 2 行第 8 格那只僵尸**一直不掉血**（三线射手从第 0 行够不到第 2 行，
+##      星星果的斜线到那么远也早就升走了）—— 这是"三行"与"边路补偿"的对照；
+##   3. 星星果一次打出**五颗星星**（上 / 下 / 左 / 右上 / 右下），荧光黄；
+##   4. 第 3 行第 2 格那只**掉血**（被右上那颗斜星打到），而星星果自己安然无恙。
+##
+## ⚠ 这是**临时调试**入口（G4 阶段随本文件一起删除）：它用的 `_stage_plant()`
+##   直接生成植物实体、绕开阳光与冷却，目的只是"能一眼看到这两株植物"。
+func _new_plants_demo() -> void:
+	if _grid_manager == null or _zombie_manager == null:
+		return
+	clear()
+	var planting = _find_planting()
+	if planting == null:
+		push_error("新植物演示：找不到 planting（战斗场景接线有问题），植物不会被种下")
+		return
+	var grid = _grid_manager.grid
+	_stage_plant(planting, "threepeater", Vector2i(0, 0))
+	_stage_plant(planting, "starfruit", Vector2i(0, 4))
+	var zombie_data := _load_zombie(ZOMBIE_ID)
+	if zombie_data != null:
+		# 第 0 / 1 行：给三线射手（第 0 行是它自己那一行，第 1 行是被补偿的那一行）
+		_zombie_manager.spawn(zombie_data, 0, grid.cell_center(6, 0).x)
+		_zombie_manager.spawn(zombie_data, 1, grid.cell_center(6, 1).x)
+		# 第 2 行第 8 格：**对照组**，谁都不该打到它
+		_zombie_manager.spawn(zombie_data, 2, grid.cell_center(8, 2).x)
+		# 第 3 行第 2 格：给星星果的右上斜星（它在别的行，因此永远啃不到星星果）
+		_zombie_manager.spawn(zombie_data, 3, grid.cell_center(2, 3).x)
+	_spawned = true
+	print("[debug] new plants demo ready: threepeater@(0,0) [top row -> edge compensation]"
+		+ " + starfruit@(0,4); zombies row0/1 cell6, row2 cell8 (control), row3 cell2")
+	print("[debug] 期望看到：三线射手一次三颗豌豆（第 0 行两颗**完全重叠** + 第 1 行一颗）；"
+		+ "星星果一次五颗荧光黄星星；第 2 行第 8 格那只一直满血；第 3 行第 2 格那只掉血")
+
+
+# ---------------------------------------------------------------------------
+# 南瓜头 / 同一格多株植物（第 28 轮）
+# ---------------------------------------------------------------------------
+
+## 摆出：**同一个格子**里的一株豌豆射手（主要层）+ 一个南瓜头（外壳层），
+## 以及一只从右侧走过来的僵尸。（`-- --pumpkin-demo`）
+##
+## ── 这个演示为什么用**真实种植流程**（而不是 `_stage_plant()`）──
+##   它要展示的正是**分层种植规则**本身：
+##     ① 先种豌豆射手 -> 成功；
+##     ② **再往同一格种一株豌豆射手 -> 必须失败**（同层只能一株，卡槽会报"该格已被占用"）；
+##     ③ 往同一格种南瓜头 -> 成功（外壳层是空的）。
+##   因此这里必须走 `planting.plant()`（走规则），而不是直接建实体。
+##
+## ── 验收要点 ────────────────────────────────────────────────
+##   1. 那一格里有**两个**占位图形：一个 28x28 的豌豆射手 + 它**下方**一条
+##      28x8 的短条（南瓜头，只占格子的下 1/4）；
+##   2. 血条**两行**，从下到上是"外壳（纯蓝描边）"与"主要（黑描边）"，
+##      与僵尸"护甲在上、本体在下"是同一种排版；
+##   3. 僵尸走到那一格时会**先啃南瓜头**（蓝描边那一行的数字在掉），
+##      里面那株豌豆射手一直满血；
+##   4. 第 ② 步在控制台里会打印失败原因（`ui.planting.cell_occupied`）。
+func _pumpkin_demo() -> void:
+	if _grid_manager == null or _zombie_manager == null:
+		return
+	clear()
+	var planting = _find_planting()
+	if planting == null:
+		push_error("南瓜头演示：找不到 planting（战斗场景接线有问题），植物不会被种下")
+		return
+	var grid = _grid_manager.grid
+	var sun = _find_sun_energy(planting)
+	if sun != null and sun.sun < 30:
+		sun.gain(30 - sun.sun)
+	var cell := Vector2i(2, 2)
+	var peashooter: Resource = _load_plant("peashooter")
+	var pumpkin: Resource = _load_plant("pumpkin")
+	var first = planting.plant(peashooter, cell)
+	var second = planting.plant(peashooter, cell)
+	var shell_reason: String = planting.plantability(pumpkin, cell)
+	var third = planting.plant(pumpkin, cell)
+	print("[debug] pumpkin demo: 主要层第一株=%s（应为 ok）；同层第二株=%s（应为 null，原因 %s）；"
+		% [str(first != null), str(second != null), str(planting.plantability(peashooter, cell))]
+		+ "外壳层南瓜头=%s（应为 ok，种之前的原因是 %s，阳光 %s）；该格现在有 %d 株" % [
+			str(third != null), shell_reason,
+			str(sun.sun) if sun != null else "n/a",
+			_grid_manager.occupant_count(cell.x, cell.y)])
+
+	var zombie_data := _load_zombie(ZOMBIE_ID)
+	if zombie_data != null:
+		# ⚠ 把僵尸直接放在**贴着那一格**的位置（与 `--bite-demo` 同一个做法）：
+		#   它从第 0 帧就开始啃，截图/观察时不必等它走 4 格（实测要 19 秒）。
+		#   `spawn()` 的 `x` 是**中心**，而啃食判定用的是**前缘**，所以要按半宽算。
+		var center: Vector2 = grid.cell_center(cell.x, cell.y)
+		var half: float = zombie_data.box_size().x * 0.5
+		var zombie = _zombie_manager.spawn(zombie_data, cell.y, center.x + half * 1.5)
+		if zombie != null:
+			print("[debug] pumpkin demo: zombie front cell = %s（应当就是植物那一格 %s）" % [
+				str(grid.world_to_cell(Vector2(zombie.front_x(), zombie.position.y))),
+				str(cell)])
+	_spawned = true
+	print("[debug] pumpkin demo ready: peashooter(main) + pumpkin(shell) 同格 @%s" % str(cell))
+	print("[debug] 期望看到：南瓜头显示为格子下沿的一条短矩形；血条两行（外壳纯蓝、主要黑）；"
+		+ "僵尸先啃南瓜头（蓝描边那行的数字先掉，里面那株一直 300/300）")
 
 
 # ---------------------------------------------------------------------------

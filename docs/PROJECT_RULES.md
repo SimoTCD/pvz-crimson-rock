@@ -79,6 +79,8 @@ After making changes:
 - Explain what was changed.
 - Explain how the developer should test it.
 - Report any assumptions or unresolved issues.
+- **List the concrete items the project owner should test** (see "Every report ends with a test
+  list" below). This is not optional.
 
 ## Architecture
 
@@ -110,6 +112,31 @@ The developer does not need extensive programming tutorials unless requested.
 Use plain language when explaining technical issues.
 
 When technical terminology is necessary, briefly explain what it means in the context of this project.
+
+### Every report ends with a test list
+
+(Added in round 27 at the project owner's request: *"以后汇报工作时请告诉我有哪些东西需要测试，
+并且把「每次汇报工作时汇报建议用户测试的具体项目」这个原则写进工作原则文档里。"*)
+
+The project owner is a game designer, not a programmer: they verify the work **by playing the
+game**, not by reading diffs. A report that does not say what to try leaves the owner guessing,
+and a feature that nobody played is not finished.
+
+Therefore **every work report must end with a list of concrete things the owner can test**:
+
+* one line per item, written in the owner's terms (`按 F5`、`点卡槽`、`种在第 0 行`), not in
+  code terms (`_effective_row_offset()`);
+* say **how to launch it** (which key, which command-line flag, which file to edit) and
+  **what to look at** ("第 0 行应该有两颗豌豆、第 1 行一颗");
+* include the **expected result** so a deviation is obvious — and say what a failure would
+  look like;
+* keep the items the owner genuinely needs to judge: **feel, balance and visual results**.
+  Anything already provable headlessly has been proven; do not push that work onto the owner.
+* if an item can only be judged in a real window, say so explicitly (`--headless` never draws,
+  see the "Verification and safety" section).
+
+The generic verification numbers (assertion counts, `--verify` exit code, gate results) still
+belong in the report — but as **supporting evidence**, not as a substitute for the test list.
 
 ## Session handoff and context economy
 

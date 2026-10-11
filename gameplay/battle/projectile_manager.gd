@@ -113,27 +113,32 @@ func fire(row: int, x: float, y: float, bullet_data: Resource, spec: Dictionary 
 func tick(cs: int = 1) -> void:
 	if cs <= 0 or _projectiles.is_empty():
 		return
-	var lawn_right: float = grid_manager.grid.end_point().x
+	var lawn := Rect2(grid_manager.grid.origin, grid_manager.grid.pixel_size())
 	for projectile in _projectiles.duplicate():
 		if not is_instance_valid(projectile):
 			continue
-		projectile.advance(cs, _targets_for(projectile), lawn_right)
+		projectile.advance(cs, _targets_for(projectile), lawn)
 	_prune()
 
 
 ## 这一发子弹可能打到的敌人列表。
 ##
-##   平射：**同一行**的活僵尸（第 16 轮起的行为，保持不变）。
-##   投掷：**场上全部**活僵尸 —— 抛物线的 y 在变，纵向上算不算"同一行"
-##         由子弹自己判（`Projectile.DEFAULT_ROW_TOLERANCE_PX`），
-##         这里再按行筛一次反而会把它限制死。
-func _targets_for(projectile) -> Array:
+## ── 第 26 轮起**两条弹道都拿场上全部活僵尸**，不再按行预筛 ──────
+##   业主第 26 轮的规格：**平射没有 z 轴**，子弹在屏幕平面上真的斜着飞，
+##   所以"向上射的星星果"必须能看到上面几行的僵尸；按行预筛会让它永远打不到。
+##   投掷则由子弹自己按"预期行"（`Projectile.ground_line_y()`）筛掉别的行。
+##
+## ⚠ **性能**（见 PROJECT_RULES 的"低端机流畅"原则）：每发子弹每步都要遍历全部僵尸。
+##   单次判定是"线段 vs 矩形"（约 10 次浮点比较），在本作的规模下
+##   （≤ 40 只僵尸 × ≤ 20 发子弹 × 100 步/秒）约 0.8 M 次浮点比较/秒 —— 可忽略。
+##   如果将来真的成为瓶颈，正确的做法是给管理器加一个"按行分桶"的索引，
+##   而**不是**回到按行预筛（那会让斜向子弹失效）。
+func _targets_for(_projectile) -> Array:
 	if zombie_manager == null:
 		return []
-	if projectile.has_method("is_lobbed") and projectile.is_lobbed():
-		if zombie_manager.has_method("zombies"):
-			return zombie_manager.zombies()
-	return zombie_manager.zombies_in_row(projectile.row)
+	if zombie_manager.has_method("zombies"):
+		return zombie_manager.zombies()
+	return []
 
 
 func _prune() -> void:

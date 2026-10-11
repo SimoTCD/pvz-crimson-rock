@@ -35,6 +35,13 @@ extends Node2D
 ##     - `HealthLabels`（`ui/creature_health_label_node.gd`）：生命值文字，**要保留**。
 ##   因此两者不共用一个节点。
 ##
+## ── 第 28 轮：分层与"同一格多株"的外观 ──────────────────────
+##   1. **占位图形不再一律居中**：位置 = 格中心 + `data.body_offset`
+##      （南瓜头只占格子的下 1/4，见 `PlantData.body_offset`）；
+##   2. **外轮廓描边色 = 这一株的血条描边色**（业主："测试阶段，植物的外轮廓描边和
+##      植物的血量描边应当是同一个颜色"），由 `core/plant_layers.gd` 的层色表给出；
+##   3. **同一格多株时由"最先被啃的那一株"统一画整叠血条**（见 `health_label_entries()`）。
+##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
 const PlaceholderVisual = preload("res://gameplay/placeholder_visual.gd")
@@ -50,6 +57,8 @@ const HealthLabelNode = preload("res://ui/creature_health_label_node.gd")
 const HitReport = preload("res://core/hit_report.gd")
 ## 受击闪烁的计时规则（第 20 轮）
 const HitFlash = preload("res://ui/hit_flash.gd")
+## 植物分层的唯一清单（第 28 轮）：外轮廓描边色 = 血条描边色 = 由层决定
+const PlantLayers = preload("res://core/plant_layers.gd")
 
 ## 死亡时发出（参数是自己）。种植管理器收到后释放格位。
 ## 注意：本节点随后会 queue_free()，因此接收方必须在这一帧内读走需要的东西。
@@ -74,6 +83,10 @@ signal pre_cast_finished(plant)
 
 ## 行为模块所在的目录（**开关名 = 文件名**）
 const BEHAVIOR_DIR := "res://gameplay/plant_behaviors/"
+
+## **前摇期间渐变到的颜色**（第 28 轮新增；业主："由原本的绿色匀速渐变到黄色"）。
+## 只调这一个数就能换颜色（渐变起点永远是这株植物"本来那个颜色"，见 `_base_visual_color()`）。
+const PRE_CAST_TINT_COLOR := Color(1.0, 0.90, 0.10)
 
 ## 这一株植物用的数据（PlantData）
 var data: Resource = null
@@ -283,6 +296,9 @@ func tick(cs: int = 1) -> void:
 	for behavior in _behaviors:
 		if behavior != null and is_instance_valid(behavior):
 			behavior.tick(cs)
+	# ⚠ **前摇的配色必须在行为推进之后同步**（第 28 轮）：
+	#   前摇计时是 `pre_cast` 行为推进的，早一步取到的就是上一帧的进度。
+	_sync_pre_cast_visual()
 	EntityStatus.tick(status, cs)
 	_refresh_status_visual()
 	# 每帧同步一次"生命值开关 -> 文字上移"：开关随时可能被按键切换，
@@ -618,8 +634,8 @@ func _trigger_spec(spec: Dictionary) -> Dictionary:
 			and not spec.has("trigger_center"):
 		return spec
 	var result := spec.duplicate()
-	result["shape"] = spec.get("trigger_shape", spec.get("shape", Effects.Shape.RECTANGLE))
-	result["center"] = spec.get("trigger_center", spec.get("center", Effects.Center.CELL))
+	result["shape"] = spec.get("trigger_shape", spec.get("shape", Effects.SHAPE_RECTANGLE))
+	result["center"] = spec.get("trigger_center", spec.get("center", Effects.CENTER_CELL))
 	result["width_px"] = spec.get("trigger_width_px", spec.get("width_px", 0.0))
 	result["height_px"] = spec.get("trigger_height_px", spec.get("height_px", 0.0))
 	result["radius_px"] = spec.get("trigger_radius_px", spec.get("radius_px", 0.0))
@@ -677,6 +693,11 @@ func _build_visual() -> void:
 	_visual.name = "Visual"
 	# 名字走国际化键（11.1）；尺寸来自数据
 	_visual.configure(PlaceholderVisual.CATEGORY_PLANT, display_name(), data.box_size())
+	# **位置**：占位图形相对格中心的偏移（第 28 轮；南瓜头贴在格子下沿）
+	_visual.position = data.body_offset
+	# **外轮廓描边色 = 血条描边色**（第 28 轮业主指定的测试阶段规则），按层取色；
+	# 文字描边保持深色（否则南瓜头的蓝色描边会让名字发蓝、不好读）
+	_visual.outline_color = PlantLayers.health_outline_color(data.plant_layer)
 	# 名字下面那行"还需要多久准备好"由占位图形自己画（业主第 17 轮的要求）
 	_visual.sub_text_provider = Callable(self, "visual_sub_text")
 	add_child(_visual)
@@ -768,11 +789,65 @@ func countdown_entries() -> Array:
 func _sync_armed_visual() -> void:
 	if _visual == null:
 		return
+	_visual.fill_color = _wanted_visual_color()
+	_visual.queue_redraw()
+
+
+## **这株植物"现在应该是什么颜色"**（第 28 轮抽出）：
+##   类别底色 × 是否准备好（调暗）× 状态染色 × **前摇渐变**。
+##
+## ── 为什么必须收成一个函数（第 28 轮实测踩到的坑）──────────────
+##   `_refresh_status_visual()` 会按 `EntityStatus.describe(status)` 去重，
+##   而那个字符串**包含状态的剩余时间**（`invulnerable:26`）——所以只要身上有任何一个
+##   状态在倒数，它每一步都会认为"状态变了"，于是**每一步都调 `_sync_armed_visual()`
+##   把填充色重写一遍**。
+##
+##   第一版把"前摇渐变的颜色"只写在 `_sync_pre_cast_visual()` 里，于是它刚设好、
+##   同一 tick 里就被 `_sync_armed_visual()` 覆盖回绿色（自测当场抓到：进度 0.5 时
+##   颜色仍是纯绿）。**结论：任何"每帧可能不同的颜色"都必须是这个函数的输出之一**，
+##   否则会被"状态变了就重写颜色"这条路悄悄抹掉。
+func _wanted_visual_color() -> Color:
 	var base: Color = PlaceholderVisual.style_for(PlaceholderVisual.CATEGORY_PLANT)["color"]
 	var ready_color := base if armed else base.darkened(0.55)
-	# 状态染色叠加在"是否准备好"之上（寒冷 / 冻结优先显示，否则玩家看不出状态）
-	_visual.fill_color = HealthLabels.color_for_status(status, ready_color)
+	# 状态染色叠在"是否准备好"之上（寒冷 / 冻结优先显示，否则玩家看不出状态）
+	var color := HealthLabels.color_for_status(status, ready_color)
+	# 前摇期间：从上面那个颜色**匀速**渐变到黄色（业主第 28 轮的要求）
+	if data != null and data.pre_cast_cs > 0 and pre_cast_started:
+		return color.lerp(PRE_CAST_TINT_COLOR, pre_cast_progress())
+	return color
+
+
+## **前摇期间的配色**：从"本来那个颜色"**匀速**渐变到黄色（第 28 轮新增）。
+##
+## 业主：*"我希望冰冻生菜和土豆地雷在引信的这 50 厘秒期间，其植物颜色会由原本的绿色
+## 匀速渐变到黄色，来作为视觉提示。"*
+##
+## 颜色本身由 `_wanted_visual_color()` 统一算（见那里的说明：不能单独写一份，
+## 否则会被"状态变了就重写颜色"那条路覆盖）。本函数只负责
+## "**前摇期间每一步都把颜色对齐到目标值**"，因为前摇的进度每步都在变，
+## 而状态没变时没人会重画。
+##
+## ⚠ 它必须**在行为模块推进之后**调用（`tick()` 里放在行为循环之后）：
+##   前摇计时是被 `pre_cast` 行为推进的，早一步取到的就是上一帧的进度。
+func _sync_pre_cast_visual() -> void:
+	if _visual == null or data == null:
+		return
+	if not pre_cast_started or data.pre_cast_cs <= 0:
+		return
+	var wanted := _wanted_visual_color()
+	if _visual.fill_color.is_equal_approx(wanted):
+		return
+	_visual.fill_color = wanted
 	_visual.queue_redraw()
+
+
+## 前摇走了多少（0 = 刚触发、1 = 前摇结束）。没有前摇 / 没被触发时返回 0。
+func pre_cast_progress() -> float:
+	if data == null or data.pre_cast_cs <= 0 or not pre_cast_started:
+		return 0.0
+	if pre_cast_remaining_cs <= 0:
+		return 1.0
+	return clampf(1.0 - float(pre_cast_remaining_cs) / float(data.pre_cast_cs), 0.0, 1.0)
 
 
 func _refresh_status_visual() -> void:
@@ -858,26 +933,106 @@ func _report_hit(report: Dictionary) -> void:
 	damaged.emit(self, report, damage_number_origin())
 
 
-## 伤害数字出现的世界坐标（身体上缘略往上）
+## 伤害数字出现的世界坐标（身体上缘略往上；第 28 轮带上占位图形的偏移）
 func damage_number_origin() -> Vector2:
 	var half := 14.0
+	var offset := Vector2.ZERO
 	if data != null:
 		half = data.box_size().y * 0.5
-	return position + Vector2(0.0, -half - 4.0)
+		offset = data.body_offset
+	return position + offset + Vector2(0.0, -half - 4.0)
 
 
 ## 生命值文字要用的数据（`ui/creature_health_label_node.gd` 读它）。
-## 植物没有防具，因此只有本体一行。
+##
+## ── 同一格多株时怎么显示（第 28 轮）──────────────────────────
+##   业主：*"由于南瓜头会挡住正常的植物的血量显示，所以当同一格有多个植物且血量显示
+##   功能开启时，按照和僵尸显示防具血量类似的方式那样去显示多个植物的血量，按照植物
+##   被啃食的顺序，外壳植物的血量是纯蓝色描边，底座植物的血量是暗黄色描边，而浮空植物
+##   的血量是灰青色描边。"*
+##
+##   实现方式与僵尸的血条**同构**：僵尸是"一个节点画出 护甲行 + 本体行"，
+##   植物这边则是"**由最先被啃的那一株**（`PlantLayers.BITE_ORDER` 的第一个）
+##   把整格的植物按啃食顺序一次画完"，其余同格植物返回空数组。
+##
+##   为什么必须这样分工：血条的排版是"从一个基线往上叠"，如果每株各画各的，
+##   南瓜头的基线与里面那株的基线不同（一个在格子下沿、一个在格子中心下方），
+##   整叠文字就会错位。只让一株画，基线、行距、顺序就都只有一份。
 func health_label_entries() -> Array:
-	return [{
-		"text": "%d/%d" % [health, max_health],
-		"outline": HealthLabels.BODY_OUTLINE_COLOR,
-	}]
+	var stack := cell_plant_stack()
+	if stack.size() <= 1:
+		return [{
+			"text": "%d/%d" % [health, max_health],
+			"outline": PlantLayers.health_outline_color(data.plant_layer) if data != null else HealthLabels.BODY_OUTLINE_COLOR,
+		}]
+	if stack[0] != self:
+		# 同格多株：由最先被啃的那一株统一画（它自己也在 stack 里）
+		return []
+	var entries: Array = []
+	for plant in stack:
+		if not is_instance_valid(plant) or plant.data == null:
+			continue
+		entries.append({
+			"text": "%d/%d" % [plant.health, plant.max_health],
+			"outline": PlantLayers.health_outline_color(plant.data.plant_layer),
+		})
+	return entries
+
+
+## **同一格里全部活着的植物**，按"僵尸先啃谁"排好序（第 28 轮）。
+##
+## 找不到网格宿主（无头单测里的替身植物）时只有自己一个。
+func cell_plant_stack() -> Array:
+	var result: Array = [self]
+	var grid_host = find_grid_host()
+	if grid_host == null or cell.x < 0 or not grid_host.has_method("occupants"):
+		return result
+	var plants: Array = []
+	for occupant in grid_host.occupants(cell.x, cell.y):
+		if occupant == null or not is_instance_valid(occupant):
+			continue
+		if not occupant.has_method("health_label_entries"):
+			continue          # 不是植物（将来的其它占位物）就不算
+		if occupant.has_method("is_alive") and not occupant.is_alive():
+			continue
+		plants.append(occupant)
+	if plants.is_empty():
+		return result
+	return PlantLayers.sort_by_bite_priority(plants)
 
 
 ## 碰撞箱（`ui/creature_health_label_node.gd` 用它算"脚部"）
 func box_size() -> Vector2:
 	return data.box_size() if data != null else Vector2.ZERO
+
+
+## **占位图形相对格中心的偏移**（第 28 轮；南瓜头那种"只占格子下半截"的植物用它）。
+## 没有数据时返回零向量。
+func body_offset() -> Vector2:
+	return data.body_offset if data != null else Vector2.ZERO
+
+
+## **血条基线的竖直位置**（相对实体中心，正数 = 在中心下方）。
+##
+## = 碰撞箱下缘 + 占位图形的偏移。抽成一个函数是因为血条那一侧只拿得到
+## `box_size()`，而南瓜头的"脚"在格子下沿、不在格子中心 —— 少了偏移量，
+## 它的血条会画在图形中间（第 28 轮）。
+##
+## ── 还有一种情形要处理：形状只占格子的**下半截**（第 28 轮实测）──────
+##   南瓜头是"贴在格子下沿的 28×8 短条"，而血条是**从基线往上**排的
+##   （见 `ui/creature_health_labels.gd`）。如果基线取它自己的下缘（+16），
+##   两行文字会**正好压在那条短条上** —— 实测截图里"南瓜头"三个字与两行血量
+##   叠在一起，正是业主想避免的"被挡住"。
+##   因此规则是：**形状的上缘落在格子中心以下时，基线取那个上缘**
+##   （文字整体退到形状之上）。普通植物（居中、上缘在 -14）不受影响，
+##   行为与第 27 轮逐字一致。
+func label_foot_offset_y() -> float:
+	var half := box_size().y * 0.5
+	var offset := body_offset().y
+	var top_edge := offset - half
+	if top_edge > 0.0:
+		return top_edge
+	return offset + half
 
 
 ## **死亡：先结算亡语，再发 `died`**。

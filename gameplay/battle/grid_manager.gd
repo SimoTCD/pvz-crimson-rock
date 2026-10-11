@@ -12,7 +12,17 @@ extends Node2D
 ##   - 不处理鼠标输入与种植规则（那是后续任务）
 ##   - 不知道阳光、波次、融合的存在
 ##
-## 占用状态存放在以地格坐标 Vector2i(x, y) 为键的字典里，值是该格上的实体引用（可以为 null）。
+## 占用状态存放在以地格坐标 Vector2i(x, y) 为键的字典里。
+##
+## ── ⚠ 第 28 轮：值从"一个实体"变成"一个实体**数组**"────────────
+##   业主第 28 轮要做南瓜头（外壳植物，可以和别的植物种在同一格）：
+##   *"同一个格子理论上最多可以种植 4 个植物"*（每层一株，见 `core/plant_layers.gd`）。
+##   于是这一格必须能存**多株**，读的一侧统一走 `occupants()`。
+##
+##   兼容：`get_occupant()` 仍然返回"一个"（最先放进去的那株），
+##   `is_occupied()` / `is_free()` 的语义不变（"有没有"），
+##   `free_cell()` 仍然能把整格清空（返回最后放进去的那株）。
+##
 ## 地格坐标的约定：左上角是 (0,0)，x 是"列"向右增加，y 是"行"向下增加（见 core/grid.gd）。
 ## 之所以不用二维数组：字典天然支持任意行数/列数，不需要"先建满再填"，也不怕越界。
 ##
@@ -72,38 +82,89 @@ func set_debug_visible(enabled: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func is_free(x: int, y: int) -> bool:
-	return grid.is_valid_cell(x, y) and not _occupants.has(Vector2i(x, y))
+	return grid.is_valid_cell(x, y) and occupants(x, y).is_empty()
 
 
 func is_occupied(x: int, y: int) -> bool:
-	return _occupants.has(Vector2i(x, y))
+	return not occupants(x, y).is_empty()
 
 
-## 占用某格。返回 false 表示该格非法或已被占用。
+## 占用某格（**追加**一株；第 28 轮起一格可以放多株）。
+##
+## 返回 false 只有一种情形：格位非法。**"已经被占用"不再是失败** ——
+## "这一株能不能放进这一格"是玩法规则，由 `Planting.cell_accepts()` 判断
+## （判据是"这一层空着吗"，见 `core/plant_layers.gd`）。
 func occupy(x: int, y: int, entity: Node = null) -> bool:
 	if not grid.is_valid_cell(x, y):
 		return false
 	var key := Vector2i(x, y)
-	if _occupants.has(key):
-		return false
-	_occupants[key] = entity
+	var list: Array = _occupants.get(key, [])
+	if entity != null and list.has(entity):
+		return true          # 已经在里面了：重复调用是幂等的
+	list.append(entity)
+	_occupants[key] = list
 	queue_redraw()
 	return true
 
 
-## 释放某格。返回被释放的实体（没有则返回 null）。
+## **移除指定的那一株**（第 28 轮新增：同格多株时必须能只删掉其中一株）。
+## 返回是否真的删掉了。
+func remove_occupant(x: int, y: int, entity: Node) -> bool:
+	var key := Vector2i(x, y)
+	if not _occupants.has(key):
+		return false
+	var list: Array = _occupants[key]
+	var index := list.find(entity)
+	if index < 0:
+		return false
+	list.remove_at(index)
+	if list.is_empty():
+		_occupants.erase(key)
+	else:
+		_occupants[key] = list
+	queue_redraw()
+	return true
+
+
+## 释放某格（**清空整格**）。返回最后放进去的那一个（没有则返回 null）。
+##
+## ⚠ 只想删掉同格里的某一株时请用 `remove_occupant()` —— 本函数的语义是
+##   "这一格整个不要了"（清场 / 换关卡）。
 func free_cell(x: int, y: int) -> Node:
 	var key := Vector2i(x, y)
 	if not _occupants.has(key):
 		return null
-	var entity: Node = _occupants[key]
+	var list: Array = _occupants[key]
+	var last: Node = list[list.size() - 1] if list.size() > 0 else null
 	_occupants.erase(key)
 	queue_redraw()
-	return entity
+	return last
 
 
+## 某一格上**最先放进去**的那一株（兼容接口）。
+##
+## ⚠ 一格有多株时它只回答"其中一株"；**要知道全部请用 `occupants()`**，
+##   要"僵尸先啃谁"请用 `Zombie._pick_bite_target()` / `core/plant_layers.gd`。
 func get_occupant(x: int, y: int) -> Node:
-	return _occupants.get(Vector2i(x, y), null)
+	var list: Array = _occupants.get(Vector2i(x, y), [])
+	return list[0] if list.size() > 0 else null
+
+
+## 某一格上的**全部**占位实体（第 27 轮新增，第 28 轮起真的会有多个）。
+##
+## 读的一侧**一律用它**：第 28 轮把占用表改成"一格一个数组"时，
+## 正是只有本文件要改，调用方（僵尸挑啃食目标、血条叠、种植规则）一行都没动。
+func occupants(x: int, y: int) -> Array[Node]:
+	var result: Array[Node] = []
+	for entity in _occupants.get(Vector2i(x, y), []):
+		if entity is Node:
+			result.append(entity)
+	return result
+
+
+## 某一格上有几个占位实体（调试 / 自测用）
+func occupant_count(x: int, y: int) -> int:
+	return occupants(x, y).size()
 
 
 func occupied_count() -> int:

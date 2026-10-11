@@ -1,0 +1,165 @@
+# 文字 · 字体 · 描边 · 颜色 —— 调整指南
+
+> 业主第 28 轮的问题：
+> *"请告诉我目前游戏内的文字都是在哪里定义的，以及应当如何让文字以指定字重（regular，bold……）
+> 的方式展现，以及修改文字或是目前游戏内各组件的描边（切换内描边/外描边，把描边的颜色和粗细
+> 进行调整），因为我发现一些文字的字重太小（换言之，笔画看上去太细），我想自行尝试修改一些
+> 文字的字重；以及一些组件（比如植物子弹）的描边太粗使其看上去太笨重……"*
+>
+> 这份文件就是那个答案：**"我想改 X，应该动哪里"** 的速查表。
+> 所有可调的值都是**常量**（写在文件顶部，一处一值），改完直接 `F5` 跑起来看即可。
+
+---
+
+## 1. 游戏内的文字在哪里定义
+
+三层，从上到下：
+
+| 层 | 位置 | 说明 |
+|---|---|---|
+| **译文** | `translations/strings.csv` | 唯一的文案来源。两列：`keys,zh_CN`（个别行还有第 3 列英文）。改文案**只改这里** |
+| **编译产物** | `translations/strings.zh_CN.translation` | 引擎用的二进制产物，**不要手改**；改完 CSV 跑一次 `--import` 会重新生成 |
+| **代码引用** | 各处 `tr("键名")` | 代码里**不得出现自然语言字面串**（11.1 的硬规则） |
+
+于是"改一句界面上的中文"= 在 `strings.csv` 里找到那一行的键、改第二个字段、跑 `--import`。
+
+常用键（对照关系）：
+
+| 界面上的文字 | 键 |
+|---|---|
+| 阳光数（`阳光 3`） | `ui.hud.sun` |
+| 植物 / 僵尸 / 子弹 / 防具 / 关卡名 | `name.plant.*` / `name.zombie.*` / `name.bullet.*` / `name.armor.*` / `name.level.*` |
+| 卡槽下方的失败原因 | `ui.planting.*`（`invalid_plant` / `invalid_cell` / `cell_occupied` / `cooling` / `not_enough_sun`） |
+| 伤害数字上的"免疫" | `ui.combat.immune` |
+| 右下角**调试按键提示**（第 28 轮改成中文） | `ui.debug.legend.1` ~ `.5` |
+
+---
+
+## 2. 字体与字重
+
+字体与字重全部由 **`core/fonts.gd`** 负责（一个文件、一套接口）：
+
+| 概念 | 在哪里 | 怎么改 |
+|---|---|---|
+| **字体家族链**（缺字往下一个字体找） | `fonts.gd` 的 `FAMILIES`（按语言） | 加/删/调顺序即可；本机没有的名字会被自动跳过 |
+| **全局默认字体** | `fonts.gd::setup()`（`scenes/main.gd` 启动时调一次） | 一般不用动 |
+| **字重常量** | `fonts.gd` 的 `WEIGHT_LIGHT/REGULAR/MEDIUM/SEMIBOLD/BOLD/BLACK`（300/400/500/600/700/900） | 想**全局**把正文调粗：把 `WEIGHT_REGULAR` 从 400 改成 500 |
+| **按字重取字体** | `Fonts.of_weight(600)`（任意 100~900，按字重缓存） | 想改**某一处**文字：把那处的 `Fonts.regular()` 换成 `Fonts.of_weight(600)` |
+
+语义化入口（都只是 `of_weight()` 的别名，方便读）：`regular()` 400 / `medium()` 500 /
+`semibold()` 600 / `bold()` 700 / `black()` 900。
+
+> ⚠ **为什么不用"把常规字面描粗"的办法**：本作中文走的是可变的系统字体
+> （HarmonyOS Sans SC / Noto Sans SC 等），`font_weight` 会让系统挑**真正的**那个字面的字，
+> 而 `FontVariation.variation_embolden` 只是把小字糊粗。所以换字重请走 `of_weight()`。
+
+### 每一处文字分别在哪、用什么字重
+
+| 文字 | 文件 | 绘制处 | 现在的字体 / 字号 |
+|---|---|---|---|
+| 生物血条（`200/200`） | `ui/creature_health_labels.gd` | `draw_health_entries()` | `Fonts.regular()`，`FONT_SIZE = 4` |
+| 占位图形上的**名字** | `gameplay/placeholder_visual.gd` | `_draw_centered_text()` | `Fonts.regular()`，`font_size = 6`（按类别，见 `style_for()`） |
+| 名字下的**倒计时**（`(3.5)`） | 同上 | `_draw_sub_text()` | `Fonts.regular()`，`sub_font_size = 5` |
+| **伤害数字** / 免疫提示 | `gameplay/battle_ui.gd` | `_draw()` | `Fonts.bold()`，屏幕字号 `SCREEN_FONT_SIZE = 14` |
+| **卡牌**上的植物名 | `ui/seed_pack.gd` | `_draw_card()` | `Fonts.regular()`，`NAME_FONT_SIZE = 6` |
+| 卡牌上的**阳光消耗**数字 | 同上 | `_draw_card()` | `Fonts.bold()`，`COST_FONT_SIZE = 7` |
+| 卡牌中央的**冷却秒数** | 同上 | `_draw_cooldown_seconds()` | `Fonts.regular()`，`COOLDOWN_FONT_SIZE = 7` |
+| **阳光 HUD**（`阳光 3` + 进度数字） | `ui/sun_hud.gd` + `ui/screen_ui_layer.gd` | `make_label()` | `FONT_SIZE_BODY = 8` / `FONT_SIZE_SMALL = 6`（引擎 `Label`，字重走主题默认 = `WEIGHT_REGULAR`） |
+| 右下角**调试读数** | `ui/debug_overlay.gd` | `_build_text()` | `FONT_SIZE_DEBUG = 5`（同上，`Label`） |
+
+> ⚠ **两类文字的实现不同**，这一点很重要：
+> - **世界里的字**（血条、名字、倒计时、伤害数字、卡牌）是自己 `_draw()` + `draw_string*`
+>   画的 —— 字号与字重都写在**各自文件的常量**里，改法就是改常量 / 换 `Fonts.*()` 调用。
+> - **屏幕上的字**（阳光 HUD、调试读数）是引擎 `Label` —— 字号走
+>   `ui/screen_ui_layer.gd` 的 `FONT_SIZE_*` + `make_label()`，描边走主题覆盖
+>   （见该文件 `make_label()` 里的 `outline_size` / `font_outline_color`）。
+
+---
+
+## 3. 描边：内描边 / 外描边、颜色、粗细
+
+### 3.1 概念
+
+| 类型 | 本作用在哪 | 怎么实现 |
+|---|---|---|
+| **外描边** | 所有**文字**（血条、名字、伤害数字、调试读数） | `draw_string_outline(...)` —— 引擎的描边是**向外**扩张的，正是"外描边" |
+| **内描边** | 所有**方块**（植物 / 僵尸 / 防具 / 子弹的占位图形） | 先按整个矩形填描边色，再 `grow(-宽度)` 填填充色（见 `placeholder_visual.gd::_draw()`） |
+| 边框线（卡牌、进度条） | 卡牌 `draw_rect(..., false, BORDER)`；进度条 `draw_rect(rect, COLOR_FRAME, false, 1.0)` | `draw_rect` 的 `filled = false` + 宽度 |
+
+**想"切换内/外"**：
+- **方块**：现在描边画在**内侧**（好处：组件占位尺寸不变）。要改成**外侧**，
+  把 `placeholder_visual.gd::_draw()` 里的两行换成"先填填充、再用
+  `draw_rect(rect.grow(宽), 描边色, false, 宽)` 画外框"——
+  代价是组件视觉尺寸会**变大**（可能压到邻格），因此现在没这么做。
+- **文字**：Godot 只有向外扩张的描边。想要"内描边"的观感，只能**减小描边宽度**并
+  加深颜色对比（例如把 `OUTLINE_WIDTH` 从 2 改成 1），没有直接的引擎开关。
+
+### 3.2 每个组件的描边常量
+
+| 组件 | 文件 | 常量 | 当前值 |
+|---|---|---|---|
+| 方块描边（植物/僵尸/防具） | `gameplay/placeholder_visual.gd` | `OUTLINE_WIDTH` | **2**（向上取整到内侧） |
+| 方块描边（**子弹**） | 同上 | `style_for()` 里的 `"outline_width"` | **1**（第 28 轮业主："子弹描边太粗、看上去太笨重"） |
+| 方块描边**颜色**（植物） | `core/plant_layers.gd` | `HEALTH_OUTLINE_COLORS` | 外壳纯蓝 / 悬浮灰青 / 主要黑 / 底座暗黄 |
+| 方块描边颜色（僵尸、防具、子弹…） | `gameplay/placeholder_visual.gd` | `outline_color`（缺省 `Color(0.04,0.07,0.04,0.95)`） | 近黑 |
+| 方块上的**文字**描边 | 同上 | `TEXT_OUTLINE` + `text_outline_color` | 宽 2 / 近黑（第 28 轮与方块描边拆开，见下） |
+| 血条文字描边宽度 | `ui/creature_health_labels.gd` | `OUTLINE_WIDTH` | 2 |
+| 血条描边**颜色** | 同上 | `BODY_OUTLINE_COLOR` / `ARMOR_OUTLINE_COLOR` | 黑 `#000000` / 纯蓝 `#0000ff` |
+| 伤害数字描边 | `gameplay/battle_ui.gd` | `OUTLINE_WIDTH` / `OUTLINE_COLOR` | 2 / 黑 |
+| 卡牌冷却秒数描边 | `ui/seed_pack.gd` | `COOLDOWN_OUTLINE` / `COOLDOWN_OUTLINE_COLOR` | 2 / 黑 |
+| 卡牌边框 | 同上 | `BORDER` / `CARD_BORDER_COLOR` | 2 / 近黑 |
+| 屏幕 `Label`（HUD/调试读数）的描边 | `ui/screen_ui_layer.gd` | `make_label()` 里的 `outline_size = max(1, size/8)`、`COLOR_TEXT_OUTLINE` | 自动 / 黑 |
+
+> **第 28 轮的一处拆分**：`placeholder_visual.gd` 原来只有一个 `outline_color`，
+> 现在拆成"**方块**描边色 `outline_color`"与"**文字**描边色 `text_outline_color`"。
+> 原因是第 28 轮要求"植物的外轮廓描边 = 它的血条描边色"（外壳纯蓝、底座暗黄……），
+> 如果共用一个字段，南瓜头上的**名字**也会变成蓝的。两者缺省值相同，不写就没有变化。
+
+### 3.3 颜色的"单一来源"清单
+
+| 想改什么颜色 | 改哪里 |
+|---|---|
+| **伤害数字**的颜色（按伤害类型） | `core/damage_types.gd` 的 `BRIGHT_COLORS`（业主自己填的那张表） |
+| 寒冷 / 冻结的染色 | `ui/creature_health_labels.gd` 的 `CHILLED_FILL_COLOR` / `FROZEN_FILL_COLOR` |
+| **血条**的颜色（本体 / 护甲 / 文字） | 同文件的 `BODY_OUTLINE_COLOR` / `ARMOR_OUTLINE_COLOR` / `TEXT_COLOR` |
+| **植物分层**的血条 + 外轮廓色 | `core/plant_layers.gd` 的 `HEALTH_OUTLINE_COLORS` |
+| 植物类别底色（所有植物共用的绿） | `gameplay/placeholder_visual.gd::style_for()` 的 `CATEGORY_PLANT` |
+| 僵尸 / 防具 / 子弹的底色 | 同上，各自的 `CATEGORY_*` |
+| 卡牌底色 / 阳光圆 / 遮罩 | `ui/seed_pack.gd` 顶部的 `CARD_COLOR` 等 |
+| 阳光 HUD 进度条 | `ui/sun_hud.gd` 的 `COLOR_SLOT_EMPTY` / `COLOR_SLOT_FILL` / `COLOR_FRAME` |
+| 受击闪烁（白色遮罩） | `gameplay/placeholder_visual.gd` 的 `FLASH_COLOR`；**节奏**在 `ui/hit_flash.gd`（4 个时序常量） |
+| 前摇渐变的目标色（绿→黄的那个黄） | `gameplay/entities/plant.gd` 的 `PRE_CAST_TINT_COLOR` |
+
+---
+
+## 4. 常见诉求 → 改哪里（速查）
+
+| 我想…… | 动这个 |
+|---|---|
+| 让**所有正文**的文字粗一点 | `core/fonts.gd` 的 `WEIGHT_REGULAR`（400 → 500） |
+| 让**某一处**文字粗一点 | 那一处绘制里的 `Fonts.regular()` → `Fonts.of_weight(600)`（或 `Fonts.semibold()`） |
+| 让**血条数字**更清楚 | `ui/creature_health_labels.gd` 的 `FONT_SIZE`（4 → 5）与 `OUTLINE_WIDTH` |
+| 让**子弹**的描边更细/更粗 | `gameplay/placeholder_visual.gd` 的 `style_for()` → `CATEGORY_PROJECTILE` 的 `outline_width`（现在是 1） |
+| 让**所有方块**的描边更细 | 同文件的 `OUTLINE_WIDTH`（缺省值，2） |
+| 让**所有方块**的描边改成外描边 | 同文件 `_draw()` 的两行（见 3.1，代价是尺寸变大） |
+| 让**伤害数字**更粗更大 | `gameplay/battle_ui.gd` 的 `Fonts.bold()`（可换 `Fonts.black()`）、`SCREEN_FONT_SIZE` |
+| 让血条**往上/下挪一点** | `ui/creature_health_labels.gd` 的 `BOTTOM_GAP` / `LINE_SPACING` |
+| 让"血量显示打开时名字上移"更多/更少 | 同文件的 `NAME_LIFT_WHEN_HEALTH_VISIBLE` |
+| 改**南瓜头**这类植物的色条位置 | `data/plants/*.tres` 的 `body_size` 与 `body_offset` |
+| 改**分层**的血条 / 轮廓颜色 | `core/plant_layers.gd` 的 `HEALTH_OUTLINE_COLORS` |
+| 改**调试按键提示**的文案 | `translations/strings.csv` 的 `ui.debug.legend.*` |
+| 改**任何**玩家可见的文案 | 同上（找不到键就在文件里搜中文） |
+
+---
+
+## 5. 两条必须遵守的工程约定
+
+1. **代码里不得出现自然语言字面串**（11.1）：所有玩家可见文字走 `tr("键")`，
+   键写进 `translations/strings.csv`。调试读数里的英文技术标记（`base 480x270`）不受此限，
+   但**按键提示与提示语**属于玩家可见文字，第 28 轮已全部改成走键。
+2. **`.tres` / `.tscn` 的字符串里禁止裸 ASCII 双引号**（2.10.1，第 19 轮那个静默 bug）：
+   引用业主原话请用全角 `「」`。改完数据跑
+   `tools/check_tres_quotes.ps1`（复制到 `%TEMP%` 再跑，见 `HANDOFF_PROMPT.md` 第 3 节）。
+   ⚠ 第 28 轮又踩了一次：`pumpkin.tres` 的 `design_note` 里写了 ASCII 引号，
+   结果是**后面的 `cost = 5` 被静默吞掉**、游戏里报"植物数据无效" ——
+   由 `-- --verify` 当场抓出来（它会报 `cost = 0`）。

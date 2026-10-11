@@ -9,11 +9,11 @@ id = &"snowpea"
 name_key = "name.plant.snowpea"
 design_note = ""
 cost = 5
-attack_form = 1
+attack_form = &"straight"
 attack_interval_cs = 150
 projectile_attack = {
 "bullet": ExtResource("2_bullet"),
-"directions": [1],
+"directions": ["right"],
 "shots_per_direction": [1],
 "speed_px_per_cs": 0.96
 }

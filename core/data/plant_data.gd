@@ -60,6 +60,34 @@ extends "res://core/data/entity_data.gd"
 ## 直接写尺寸即可；将来若植物也需要体型，可复用 `core/entity_size.gd`。
 @export var body_size: Vector2 = Vector2(28, 28)
 
+## **这一株属于哪一层**（第 27 轮新增；清单与规则见 `core/plant_layers.gd`）。
+##
+## 业主第 27 轮的规格：*"同一个格子理论上最多可以种植 4 个植物，僵尸的啃食的
+## 攻击优先级顺序是：外壳[如南瓜头] > 悬浮[如咖啡豆] > 主要[如普通的植物]
+## > 底座[如莲叶]。"*
+##
+##   缺省 = **main**（主要），因此**不写这个字段的植物就是普通植物**，行为完全不变。
+##   层决定两件事：
+##     1. **能不能同格共存**：每层最多一株、一格最多 4 株；
+##     2. **僵尸先啃谁**：外壳 > 悬浮 > 主要 > 底座（= `PlantLayers.BITE_ORDER` 的顺序）。
+##
+## ⚠ **第 28 轮起 `.tres` 里写字符串**（`&"shell"`），不再是序号；优先级表在
+##   `core/plant_layers.gd`，改优先级只改那张表。同格多株的实际规则见文档 16.27 ④。
+@export_custom(PROPERTY_HINT_ENUM, "shell,suspended,main,base") var plant_layer: StringName = PlantLayers.MAIN
+
+## **占位图形相对格中心的偏移**（虚拟像素，第 28 轮新增）。
+##
+## 因为南瓜头这类植物"占的形状不是一整个方格"（业主：*"它不要显示成一个完整的占据
+## 一整格的正方形，而是一个宽度正常、但高度只占下 1/4 格的矩形"*），
+## 所以"画在哪"不能一律用"格子中心"：`body_size` 决定它多大，本字段决定它偏到哪。
+##
+## 缺省 `(0, 0)` = 居中（所有既有植物都是这样，行为不变）。
+## 南瓜头写成"高 8 像素、贴格子下沿"，也就是偏移 `(0, 12)`。
+##
+## ⚠ 它同时影响**占位图形**与**生命值文字的位置**（血条画在"脚部"，
+##   而脚部 = `body_size / 2 + body_offset`），否则血条会画在图形中间。
+@export var body_offset: Vector2 = Vector2.ZERO
+
 
 ## 实际使用的碰撞箱 / 占位图形尺寸。植物没有覆写机制，直接返回 `body_size`。
 ## 提供这个函数是为了让"读取实体尺寸"的代码在植物/僵尸/防具之间写法一致。
@@ -75,8 +103,10 @@ func box_size() -> Vector2:
 ##   平射 straight / 投掷 lob / 范围穿透 area / 近战 melee / 无 none
 ##
 ## 第 16 轮起，取值的**唯一清单**是 `core/attack_form.gd`（玩法脚本也要引用它）。
-## ⚠ **顺序与那份清单必须完全一致**（`.tres` 里存的是序号 0 ~ 4），改序要同步改两处。
-@export_enum("none", "straight", "lob", "area", "melee") var attack_form: int = 0
+## ⚠ **第 28 轮起 `.tres` 里写的是字符串记号**（`&"straight"`），不再是序号 ——
+##   业主：*"在不看定义的情况下，天知道你是怎么编码的。"*
+##   旧的序号写法仍然认（`AttackForm.LEGACY_INTS`），但新数据一律写字符串。
+@export_custom(PROPERTY_HINT_ENUM, "none,straight,lob,area,melee") var attack_form: StringName = AttackForm.NONE
 ## 攻击间隔（**厘秒**）。含义是"两轮攻击之间"的间隔，见 `attack_burst_gap_cs`。
 ##
 ## ⚠ 状态会乘它：**寒冷状态下攻击间隔 ×2**（业主第 17 轮确立的规则，
@@ -106,6 +136,23 @@ func box_size() -> Vector2:
 ## 实现落在 `gameplay/plant_behaviors/projectile_attack.gd` 的
 ## `_arm_first_attack_cooldown()`（"没有敌人时"的那条分支装的就是它）。
 @export var first_attack_delay_cycles: float = 0.5
+## **边路补偿**（第 27 轮新增；业主给"三线射手"指定的额外机制）。
+##
+## ── 业主的规格（原文）────────────────────────────────────────
+##   *"此外，本作中的三线射手有一个额外的机制：边路补偿（如果三线射手被种在最上面
+##   一行或者最下面一行，那么他不会少发射一颗豌豆，而是把那颗豌豆发射在同一行。
+##   例如，如果三线射手在第一行，那么他每次朝第一行发射两颗豌豆，朝第二行发射一颗豌豆，
+##   发射间隔用缺省值。如果三线射手在第 2 行，那么他每次如常朝第 1、2、3 行各发射一颗豌豆）。"*
+##
+##   true  = `target_rows` 里**越出草坪**的那几行被**夹回最近的一条合法行**
+##           （于是"最上面一行打三行"变成"同一行两颗 + 下面一行一颗"，
+##           单位数不变、只是一部分落在同一行）；
+##   false（缺省）= 越界的行**原样保留**：那一行上没有敌人，于是那一发自然什么都不打
+##           （不会崩、也不会乱打别的行）。
+##
+## 实现落在 `gameplay/plant_behaviors/projectile_attack.gd` 的 `_effective_row_offset()`；
+## 平射与投掷**都**认这个开关（将来的苹果迫击炮之类的投手也能用同一条规则）。
+@export var edge_compensation: bool = false
 ## **前摇**（厘秒）：从"决定要出手"到"真的出手"之间的固定延迟。
 ##
 ##   土豆地雷 / 冰冻生菜用它做"碰到敌人后短暂前摇再自爆"（业主定为 0.5 秒 = 50 厘秒）。
@@ -146,7 +193,7 @@ func box_size() -> Vector2:
 ##   所以**不写这个字段的植物 = 现在的豌豆射手**，不必为每株植物重复一遍。
 ##
 ## 顶层键（两种形态共用）：
-##   mode(int)        取值见 `core/attack_form.gd`（`straight` / `lob`）
+##   mode(StringName)  取值见 `core/attack_form.gd`（`&"straight"` / `&"lob"`）
 ##   bullet(Resource) **发射哪颗子弹**。⚠ 留空时用 `BulletData.default_bullet()`
 ##                    （普通豌豆）—— 业主："缺省为豌豆"
 ##   speed_px_per_cs(float) 这个植物发射的子弹速度（每次发射的所有子弹共用一个）
@@ -156,15 +203,34 @@ func box_size() -> Vector2:
 ##   detect_per_direction(bool) 是否**分别**为每个方向侦测敌人。缺省 true。
 ##      true  = 双向射手：前面有敌人就向前打、后面有敌人就向后打，各自独立
 ##      false = 星星果：只要**任意**方向能打到敌人，就同时朝所有方向发射
-##   directions(Array[int]) 朝哪几个方向发射：+1 = 右（前）、-1 = 左（后）、
-##      0 = 上、2 = 下。⚠ 本期只实现**水平**两个方向（+1 / -1）；
-##      上下与斜向需要给子弹加"飞行角度"，属于未实现（见 16.20 的待办）。
-##   shots_per_direction(Array[int]) **每个方向**每次发射几颗（缺省 1）
-##   shot_gap_cs(Array[int]) **每个方向**每颗之间的间隔（厘秒；缺省 0 = 同一帧全部发出）
+##   directions(Array) 朝哪几个方向发射。每一项可以写成（第 26 轮起，见 `core/directions.gd`）：
+##      · **预定义名字**（字符串，推荐）："right" / "left" / "up" / "down" /
+##        "up_right" / "up_left" / "down_right" / "down_left"（另有 forward/back 等别名）
+##      · **自定义向量**：Vector2(1, -1)（解析时归一化，因此"总速度"不变）
+##      · ⚠ 旧写法（第 21~25 轮）：整数 +1 = 右、-1 = 左、0 = 上、2 = 下（兼容保留）
+##      缺省 = ["right"]（只向前）。
+##   target_rows(Array[int]) **打哪几行**（第 26 轮新增）：相对自己所在行的偏移，
+##      0 = 自己这一行、-1 = 上面一行、+1 = 下面一行。缺省 = [0]。
+##      ⚠ 平射的"单位"是 **target_rows × directions 的笛卡尔积**（先行后方向），
+##      于是"三线射手"= `target_rows = [-1, 0, 1]` + `directions = ["right"]`（三发横向子弹，
+##      分别沿三行飞）；而"星星果"= `target_rows = [0]` +
+##      `directions = ["up","down","left","right","up_right"]`（五发都从自己这一行射出）。
+##   shots_per_direction(Array[int]) **每个单位**每次发射几颗（缺省 1）。
+##      ⚠ 下标 = **单位下标**（按"先行后方向"数），不是方向下标 —— 只在两种写法
+##        数量不一致时才有区别，见 `line_shots_for()`。
+##   shot_gap_cs(Array[int]) **每个单位**每颗之间的间隔（厘秒；缺省 0 = 同一帧全部发出）
+##
+##   ⚠ **平射与投掷的根本区别**（第 26 轮写进规范，见设计文档 16.25 ①）：
+##      · **平射没有 z 轴**：子弹就在屏幕平面上按初速度直线飞，**谁挡在路上就打谁**
+##        （命中判定是真正的二维扫掠）—— 所以星星果向上的子弹可以打到上面几行的敌人，
+##        只要它们在合适的位置。它的"行"**不是**限制，`target_rows` 只决定"从哪一行射出去"。
+##      · **投掷有假想 z 轴**：视觉上的抛物线不参与命中判定，命中只看
+##        "目标在不在**预期行**上"（`target_rows` 决定预期行；卷心菜投手的预期行就是自己这一行）。
+##        于是投掷**永远不会**误伤别的行，而那正是业主第 25 轮要求的效果。
 ##
 ## 投掷（`attack_form == lob`）额外读这些键。**第 22 轮实现，第 23 轮整理语义**：
-##   target_mode(int) 落点怎么来：0 = 锁定**敌人**（朝它的身体中心扔，缺省）、
-##      1 = 落在**地面**的一点（取"默认落点距离"上的那一点）
+##   target_mode(StringName) 落点怎么来：`&"enemy"` = 锁定**敌人**（朝它的身体中心扔，缺省）、
+##      `&"ground"` = 落在**地面**的一点
 ##   locks_per_throw(int) 一次锁定几个落点（缺省 1）
 ##   detect_per_range(bool) 有不止一个攻击范围时，是否**分别为每个范围**侦测敌人
 ##   shots_per_lock(int) 每个落点投掷几颗（缺省 1）
@@ -231,6 +297,31 @@ const BulletData = preload("res://core/data/bullet_data.gd")
 ## 攻击形态的唯一清单（第 22 轮起本文件也用它做"调试描述"的分派，
 ## 免得把 `1` / `2` 这种序号散落在代码里）
 const AttackForm = preload("res://core/attack_form.gd")
+## 方向的唯一表达（第 26 轮）：`directions` 里可以写 "right" / Vector2 / 旧的整数代号
+const Directions = preload("res://core/directions.gd")
+## 植物分层的唯一清单（第 27 轮）：同一格多株植物时"谁能和谁同格、僵尸先啃谁"
+const PlantLayers = preload("res://core/plant_layers.gd")
+
+## ── 投掷的"落点怎么来"（第 28 轮起字符串，清单写在这里）──────
+## 只有两种取值，因此不再单独开一个文件；取值与含义见 `lob_target_mode()`。
+const LOB_TARGET_ENEMY := &"enemy"
+const LOB_TARGET_GROUND := &"ground"
+const LOB_TARGET_ALL: Array[StringName] = [LOB_TARGET_ENEMY, LOB_TARGET_GROUND]
+## 旧写法（第 22~27 轮）：0 = 敌人 / 1 = 地面
+const LOB_TARGET_LEGACY_INTS := {0: LOB_TARGET_ENEMY, 1: LOB_TARGET_GROUND}
+## 下拉框提示文本（`@export_custom` 要一个逗号分隔的字符串）
+const LOB_TARGET_HINT := "enemy,ground"
+
+## 把数据里写的"落点怎么来"归一成上面两个记号（字符串推荐 / 旧序号兼容）
+static func normalize_lob_target(value) -> StringName:
+	if value is StringName or value is String:
+		var token := StringName(String(value).strip_edges().to_lower())
+		if LOB_TARGET_ALL.has(token):
+			return token
+		return LOB_TARGET_ENEMY
+	if value is int or value is float:
+		return LOB_TARGET_LEGACY_INTS.get(int(value), LOB_TARGET_ENEMY)
+	return LOB_TARGET_ENEMY
 
 const BEHAVIOR_PROJECTILE_ATTACK := &"projectile_attack"
 ## 有敌人进入**爆炸范围**时触发（`gameplay/plant_behaviors/explode_on_contact.gd`）。
@@ -416,7 +507,7 @@ func has_behavior(token: StringName) -> bool:
 ## （自己配了 `projectile_attack.bullet`，或者没有配但有 `bullet_data`，
 ## 或者两者都没有但缺省豌豆可用 —— 业主："缺省为豌豆"）。
 func has_attack() -> bool:
-	if attack_form == 0 or attack_interval_cs <= 0:
+	if attack_form == AttackForm.NONE or attack_interval_cs <= 0:
 		return false
 	return bullet() != null
 
@@ -457,12 +548,43 @@ func shot_speed_px_per_cs() -> float:
 	return bullet_speed_px_per_cs
 
 
-## 平射：朝哪几个方向发射（+1 = 右/前、-1 = 左/后）。缺省只有前方一个方向。
-func line_directions() -> Array:
-	var configured: Array = projectile_attack.get("directions", [])
-	if configured.is_empty():
-		return [1]
-	return configured
+## 平射：朝哪几个方向发射（**单位向量**；第 26 轮起由 `core/directions.gd` 解析）。
+##
+## 数据里可以写预定义名字（`"right"` / `"up"` …）、自定义 `Vector2`，
+## 或旧写法的整数（+1/-1/0/2，兼容保留）。缺省只有**前方**一个方向。
+## 解析不了或写成 (0,0) 的条目会被**丢掉**（并各有一条警告），
+## 因此"写了错的方向"表现为"少打一个方向"，不会乱飞。
+func line_directions() -> Array[Vector2]:
+	var configured = projectile_attack.get("directions", null)
+	if configured == null:
+		return [Directions.RIGHT] as Array[Vector2]
+	var parsed := Directions.parse_list(configured)
+	if parsed.is_empty():
+		return [Directions.RIGHT] as Array[Vector2]
+	return parsed
+
+
+## 这个植物**打哪几行**（相对自己所在行的偏移；`0` = 自己这一行）。
+##
+## 第 26 轮新增。平射与投掷**共用**这一个字段：
+##   · 平射：决定"从哪一行把子弹射出去"（三线射手 = `[-1, 0, 1]`）；
+##   · 投掷：决定"预期行"（= 只能打到这几行上的敌人；卷心菜投手缺省 `[0]`）。
+##
+## 缺省 = `[0]`（只有自己这一行），因此不写它的植物行为完全不变。
+## 越界的偏移（例如第 0 行的植物写 `-1`）**默认被保留**并照常使用 ——
+## 那些行上没有敌人，于是那一发自然什么都不打（不会崩、也不会乱打别的行）。
+## 想让它们"夹回草坪里"（业主给三线射手指定的**边路补偿**）就把
+## `edge_compensation` 设为 true，见那个字段。
+func target_row_offsets() -> Array[int]:
+	var configured = projectile_attack.get("target_rows", null)
+	var result: Array[int] = []
+	if configured is Array:
+		for entry in configured:
+			if entry is int or entry is float:
+				result.append(int(entry))
+	if result.is_empty():
+		result.append(0)
+	return result
 
 
 ## 平射：是否**分别**为每个方向侦测敌人（缺省 true）。
@@ -473,7 +595,20 @@ func line_detect_per_direction() -> bool:
 	return bool(projectile_attack.get("detect_per_direction", true))
 
 
-## 平射：第 `index` 个方向每次发射几颗。
+## 平射：第 `index` 个**单位**每次发射几颗。
+##
+## ⚠ 下标是**单位下标**，不是方向下标：单位 = `target_rows × directions` 的笛卡尔积，
+## 顺序是"先行后方向"（见 `target_row_offsets()`）。
+## 只写 `directions` 而没写 `target_rows` 时，行只有一行，于是单位下标的顺序
+## 就是方向下标的顺序 —— 既有数据因此完全不受影响。
+##
+## ⚠ **第 26 轮改了"数组比单位数短"时的回退**：以前是"这一项没写 -> 该单位**不发**"，
+##   现在改成**按 1 处理**。原因是单位数从此是"行数 × 方向数"的乘积，
+##   数组写短了**极其容易**是"没跟着加一项"的笔误；而旧回退的表现是
+##   **静默地永不发射**（本轮自测当场踩到：三线射手式写了 2 行、数组只写 1 项，
+##   结果第二个目标行一颗子弹都不发，屏幕上完全看不出来）。
+##   "某些单位不发射"这个表达仍然保留：**显式写 0** 即可（`[1, 0]`）。
+##   数组长度对不对由 `--verify` 报出来（"单位数（行 × 方向）是 N"那一条）。
 ##
 ## 读取顺序：`projectile_attack.shots_per_direction[index]`
 ##   -> 旧字段 `attack_burst_count`（兼容第 16~20 轮的数据）
@@ -481,14 +616,11 @@ func line_detect_per_direction() -> bool:
 func line_shots_for(index: int) -> int:
 	var configured: Array = projectile_attack.get("shots_per_direction", [])
 	if index >= 0 and index < configured.size():
-		return maxi(1, int(configured[index]))
-	if projectile_attack.has("shots_per_direction"):
-		# 明确写了这个数组但这一项没写 -> 该方向不发（业主用它表达"某些方向不发射"）
-		return 0
+		return maxi(0, int(configured[index]))
 	return maxi(1, attack_burst_count)
 
 
-## 平射：第 `index` 个方向每颗之间的间隔（厘秒）。
+## 平射：第 `index` 个**单位**每颗之间的间隔（厘秒）。下标含义同上。
 func line_shot_gap_for(index: int) -> int:
 	var configured: Array = projectile_attack.get("shot_gap_cs", [])
 	if index >= 0 and index < configured.size():
@@ -504,16 +636,29 @@ func line_shot_gap_for(index: int) -> int:
 ## 只需要写 `bullet`，其余全部走缺省。
 ##
 ## ⚠ 与平射的"方向"对应，投掷的单位是"**落点**"：
-##   `locks_per_throw` 个落点，每个落点 `shots_per_lock` 颗、每颗间隔 `shot_gap_cs`。
+##   每个落点 `shots_per_lock` 颗、每颗间隔 `shot_gap_cs`。
 ##   于是两种形态可以共用同一套"一轮齐射"的调度（见 `projectile_attack.gd`）。
+##
+## ⚠ **第 26 轮起，"有几个落点"由 `target_rows` 决定**（"预期行"）：
+##   每一行一个落点，落点在该行上（取那一行最靠左的敌人）。卷心菜投手缺省 `[0]`
+##   = 只打自己这一行，因此行为完全不变。
+##   `locks_per_throw` 从此是**兼容字段**（第 22 轮的写法"一次锁 N 个敌人"）；
+##   两者都写时以 `target_rows` 为准，不一致会被 `--verify` 报出来。
 
-## 落点怎么来：0 = 锁定**敌人**（朝着它的身体中心扔），1 = 落在**地面**上的一点。
-## 缺省 0（"向前方的第一个敌人投掷"）。
-func lob_target_mode() -> int:
-	return int(projectile_attack.get("target_mode", 0))
+## 落点怎么来（第 28 轮起写成**字符串**）：
+##   `&"enemy"` = 锁定**敌人**（朝着它的身体中心扔，缺省）
+##   `&"ground"` = 落在**地面**的一点（取"默认落点距离"上的那一点）
+##   ⚠ 旧的序号写法（0 = 敌人 / 1 = 地面）仍然认，但新数据一律写字符串。
+func lob_target_mode() -> StringName:
+	return normalize_lob_target(projectile_attack.get("target_mode", LOB_TARGET_ENEMY))
 
 
-## 一次锁定几个落点（缺省 1）。
+## 一次锁定几个落点。
+##
+## ⚠ 第 26 轮起**只作为兼容回退**：真正决定"有几个落点"的是 `target_rows`
+## （每一行一个落点）。只有在数据**没写** `target_rows` 时才会用到这个数
+## —— 而那时行只有一行，所以它实际上已经不影响任何事了。
+## 保留读取是为了让 `--verify` 能检查"两者写了但数量不一致"。
 func lob_locks_per_throw() -> int:
 	return maxi(1, int(projectile_attack.get("locks_per_throw", 1)))
 
@@ -601,18 +746,25 @@ func produces_sun() -> bool:
 ## 调试显示用的一句话描述
 func describe_behavior() -> String:
 	var parts := PackedStringArray()
+	# 只在**不是缺省层**时打出来：绝大多数植物都是 main，打出来只会淹没真正有用的信息
+	if plant_layer != PlantLayers.MAIN:
+		parts.append("layer=%s" % PlantLayers.describe(plant_layer))
 	if has_behavior(BEHAVIOR_PROJECTILE_ATTACK) and attack_form == AttackForm.STRAIGHT:
 		# ⚠ 用 `bullet()` 而不是旧字段 `bullet_data`：第 21 轮起子弹写在
 		#   `projectile_attack.bullet` 里，只读旧字段会让调试读数显示成 NO_BULLET。
 		var straight_count: int = line_shots_for(0)
-		parts.append("projectile_attack x%d/%dcs dirs=%s -> %s" % [
-			straight_count, attack_interval_cs, str(line_directions()),
+		# 边路补偿只在这个开关打开时才影响读数（`rows` 是**声明**的行，实际打哪几行
+		# 取决于植物被种在第几行 —— 那件事在 `projectile_attack.gd` 里现算）
+		var edge := " edge" if edge_compensation else ""
+		parts.append("straight rows=%s%s dirs=%s x%d/%dcs -> %s" % [
+			str(target_row_offsets()), edge, Directions.describe_list(line_directions()),
+			straight_count, attack_interval_cs,
 			str(bullet().id) if bullet() != null else "NO_BULLET"])
 	if has_behavior(BEHAVIOR_PROJECTILE_ATTACK) and attack_form == AttackForm.LOB:
-		# 投掷（第 22 轮）：把"落点怎么来 + 倍率"读出来，免得调试时只看到一个空字典
-		var target := "enemy" if lob_target_mode() == 0 else "ground"
-		parts.append("lob %d lock x%d shot gap=%dcs %s haste=%.2f lead=%s -> %s" % [
-			lob_locks_per_throw(), lob_shots_per_lock(), lob_shot_gap(), target,
+		# 投掷（第 22 轮）：把"落点/预期行怎么来 + 命中快慢"读出来，免得调试时只看到一个空字典
+		var target := String(lob_target_mode())
+		parts.append("lob rows=%s x%d shot gap=%dcs %s haste=%.2f lead=%s -> %s" % [
+			str(target_row_offsets()), lob_shots_per_lock(), lob_shot_gap(), target,
 			lob_impact_haste(), str(lob_leads_moving_target()),
 			str(bullet().id) if bullet() != null else "NO_BULLET"])
 	if produces_sun():

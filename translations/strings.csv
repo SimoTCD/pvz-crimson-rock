@@ -3,10 +3,16 @@ name.armor.cone,路障
 name.bullet.cabbage,卷心菜
 name.bullet.ice_pea,冰豌豆
 name.bullet.pea,豌豆
+name.bullet.star,星星
 name.condition.chilled,寒冷
 name.condition.frozen,冻结
 name.condition.invulnerable,无敌,Invulnerable
 ui.combat.immune,免疫,Immunized
+ui.debug.legend.1,ESC=退出　F1=调试视图　F2=阳光数值　F3=占位样例　F5=分辨率
+ui.debug.legend.2,J/K/L=放大 3/4/5 倍　-=一键冷却　Z=+阳光进度　X=+1 阳光
+ui.debug.legend.3,F6=每行一只僵尸/清场　F7=僵尸一对
+ui.debug.legend.4,F9=生命值显示　F10=伤害数字　F11=卡牌冷却
+ui.debug.legend.5,1-9=选卡（主键盘/小键盘）　再点一次卡或右键=取消选中
 name.damage_type.bludgeoning,钝击
 name.damage_type.cold,冰霜
 name.damage_type.corrosion,腐蚀
@@ -26,9 +32,12 @@ name.plant.cabbagepult,卷心菜投手
 name.plant.iceberglettuce,冰冻生菜
 name.plant.peashooter,豌豆射手
 name.plant.potatomine,土豆地雷
+name.plant.pumpkin,南瓜头
 name.plant.repeater,双发射手
 name.plant.snowpea,寒冰射手
+name.plant.starfruit,星星果
 name.plant.sunflower,向日葵
+name.plant.threepeater,三线射手
 name.plant.wallnut,坚果墙
 name.zombie.coneheadzombie,路障僵尸
 name.zombie.zombie,普通僵尸

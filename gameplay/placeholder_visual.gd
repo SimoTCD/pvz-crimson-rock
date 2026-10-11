@@ -34,7 +34,13 @@ const CATEGORY_ARMOR := "armor"
 const CATEGORY_PROJECTILE := "projectile"
 const CATEGORY_OTHER := "other"
 
-## 矩形描边宽度（虚拟像素）
+## 矩形描边宽度的**缺省值**（虚拟像素）。
+##
+## ⚠ 第 28 轮起它是"每个类别自己的值"（见 `style_for()` 里的 `outline_width`）：
+##   业主：*"一些组件（比如植物子弹）的描边太粗使其看上去太笨重，我希望你将其变细"*
+##   —— 6×6 的子弹用 2 像素描边时，里面只剩 2×2 的填充，看上去就是个空心框。
+##   现在子弹用 **1**，其它类别仍是 2。改这里就是改"缺省值"，
+##   改具体某个类别请看 `style_for()` 里那一行。
 const OUTLINE_WIDTH := 2
 ## 文字描边宽度（虚拟像素）
 const TEXT_OUTLINE := 2
@@ -54,7 +60,16 @@ const FROZEN_COLOR := Color(0.80, 0.92, 1.00)
 var box_size := Vector2(28, 28)
 var fill_color := Color(0.30, 0.95, 0.35)
 var outline_color := Color(0.04, 0.07, 0.04, 0.95)
+## **文字描边的颜色**（第 28 轮拆出来的）。
+##
+## 为什么要与 `outline_color` 分开：方块的描边按"植物的层"上色（第 28 轮：南瓜头是纯蓝、
+## 莲叶是暗黄……见 `core/plant_layers.gd`），而**文字**如果跟着变成蓝色会在色块上发糊。
+## 因此两者各有一个字段，缺省值相同（都不写时与第 27 轮完全一致）。
+var text_outline_color := Color(0.04, 0.07, 0.04, 0.95)
 var text_color := Color(1, 1, 1)
+## **方块的描边宽度**（虚拟像素；第 28 轮起按类别给，见 `style_for()`）。
+## 描边画在矩形**内侧**，所以加粗描边只会吃掉填充，不会把组件撑大。
+var outline_width := OUTLINE_WIDTH
 var text := ""
 var font_size := 6
 var show_text := true
@@ -117,6 +132,7 @@ func configure(category: String, p_text: String, p_size := Vector2.ZERO) -> void
 	fill_color = style["color"]
 	font_size = style["font_size"]
 	show_text = style["show_text"]
+	outline_width = int(style.get("outline_width", OUTLINE_WIDTH))
 	text = p_text
 	queue_redraw()
 
@@ -138,6 +154,7 @@ static func style_for(category: String) -> Dictionary:
 				"color": Color(0.30, 0.95, 0.35),
 				"font_size": 6,
 				"show_text": true,
+				"outline_width": OUTLINE_WIDTH,
 			}
 		CATEGORY_ZOMBIE:
 			# 僵尸比植物**更瘦、更"站立"**（12.6）
@@ -146,6 +163,7 @@ static func style_for(category: String) -> Dictionary:
 				"color": Color(0.95, 0.25, 0.25),
 				"font_size": 6,
 				"show_text": true,
+				"outline_width": OUTLINE_WIDTH,
 			}
 		CATEGORY_ARMOR:
 			return {
@@ -153,13 +171,16 @@ static func style_for(category: String) -> Dictionary:
 				"color": Color(0.95, 0.60, 0.20),
 				"font_size": 5,
 				"show_text": true,
+				"outline_width": OUTLINE_WIDTH,
 			}
 		CATEGORY_PROJECTILE:
+			# 子弹最小（6×6），描边也最细：2 像素会把它画成一个空心框（第 28 轮业主报的）
 			return {
 				"size": Vector2(6, 6),
 				"color": Color(1.0, 0.90, 0.30),
 				"font_size": 5,
 				"show_text": false,
+				"outline_width": 1,
 			}
 		_:
 			return {
@@ -167,6 +188,7 @@ static func style_for(category: String) -> Dictionary:
 				"color": Color(0.85, 0.85, 0.95),
 				"font_size": 6,
 				"show_text": true,
+				"outline_width": OUTLINE_WIDTH,
 			}
 
 
@@ -180,7 +202,7 @@ func _draw() -> void:
 	# 1) 整块描边
 	draw_rect(rect, outline_color, true)
 	# 2) 向内缩一圈画填充（描边在内侧，总尺寸不变）
-	var inner := rect.grow(-float(OUTLINE_WIDTH))
+	var inner := rect.grow(-float(outline_width))
 	if inner.size.x <= 0.0 or inner.size.y <= 0.0:
 		return
 	draw_rect(inner, fill_color, true)
@@ -253,7 +275,7 @@ func _draw_sub_text(area: Rect2) -> void:
 	var baseline := area.end.y - SUB_TEXT_BOTTOM_GAP + name_offset()
 	var pos := Vector2(roundf(-half), roundf(baseline))
 	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		sub_font_size, TEXT_OUTLINE, outline_color)
+		sub_font_size, TEXT_OUTLINE, text_outline_color)
 	draw_string(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		sub_font_size, text_color)
 
@@ -285,7 +307,7 @@ func _draw_centered_text(area: Rect2) -> void:
 			roundf(top + line_height * float(i) + font.get_ascent(font_size)))
 		# 文字描边：先画描边再画字身，保证在任何背景上都看得清（12.6）
 		draw_string_outline(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			font_size, TEXT_OUTLINE, outline_color)
+			font_size, TEXT_OUTLINE, text_outline_color)
 		draw_string(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1,
 			font_size, text_color)
 

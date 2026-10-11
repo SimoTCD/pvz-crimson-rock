@@ -43,19 +43,66 @@ const DamageTypes = preload("res://core/damage_types.gd")
 const EntityStatus = preload("res://core/entity_status.gd")
 const TimeFormat = preload("res://core/time_format.gd")
 
-## 爆炸/范围的形状。**顺序不能改**（`.tres` 里存序号）。
-enum Shape { RECTANGLE, CIRCLE }
-
+## 爆炸/范围的形状（**第 28 轮起写成字符串**，业主："能使用字符串就尽可能不要使用数字"）。
+##
+## `.tres` 里写 **`&"rectangle"`** / `&"circle"`（与 `damage_type` 同一种写法），
+## 不再是序号；旧序号（0/1）仍然认（见 `SHAPE_LEGACY_INTS`）。
+const SHAPE_RECTANGLE := &"rectangle"
+const SHAPE_CIRCLE := &"circle"
+const SHAPE_ALL: Array[StringName] = [SHAPE_RECTANGLE, SHAPE_CIRCLE]
+## **旧写法**（第 17~27 轮）：`.tres` 里存序号
+const SHAPE_LEGACY_INTS := {0: SHAPE_RECTANGLE, 1: SHAPE_CIRCLE}
+## 下拉框提示文本（`@export_custom` 要一个逗号分隔的字符串）
+const SHAPE_HINT := "rectangle,circle"
+## 英文记号（打印 / 文档用）
 const SHAPE_TOKENS: Array[String] = ["rectangle", "circle"]
 
-## **中心**指的是什么。**顺序不能改**（`.tres` 里存序号）。
+## **中心**指的是什么（同样在第 28 轮改成字符串）。
 ##
 ## 两种都可能用得上，因此做成开关而不是写死：
-##   - 格子中心：土豆地雷 / 冰冻生菜的爆炸是"以该植物所在格的中心为中心"（业主原话）；
-##   - 实体中心：将来"以自己身体为中心"的效果（例如自爆僵尸）用这个。
-enum Center { CELL, CREATURE }
-
+##   - `&"cell"` 格子中心：土豆地雷 / 冰冻生菜的爆炸是"以该植物所在格的中心为中心"（业主原话）；
+##   - `&"creature"` 实体中心：将来"以自己身体为中心"的效果（例如自爆僵尸）用这个。
+const CENTER_CELL := &"cell"
+const CENTER_CREATURE := &"creature"
+const CENTER_ALL: Array[StringName] = [CENTER_CELL, CENTER_CREATURE]
+const CENTER_LEGACY_INTS := {0: CENTER_CELL, 1: CENTER_CREATURE}
+const CENTER_HINT := "cell,creature"
 const CENTER_TOKENS: Array[String] = ["cell", "creature"]
+
+
+## 把数据里写的形状归一成上面两个记号（字符串推荐 / 旧序号兼容）
+static func normalize_shape(value) -> StringName:
+	if value is StringName or value is String:
+		var token := StringName(String(value).strip_edges().to_lower())
+		return token if SHAPE_ALL.has(token) else SHAPE_RECTANGLE
+	if value is int or value is float:
+		return SHAPE_LEGACY_INTS.get(int(value), SHAPE_RECTANGLE)
+	return SHAPE_RECTANGLE
+
+
+static func is_valid_shape(value) -> bool:
+	if value is StringName or value is String:
+		return SHAPE_ALL.has(StringName(String(value).strip_edges().to_lower()))
+	if value is int or value is float:
+		return SHAPE_LEGACY_INTS.has(int(value))
+	return false
+
+
+static func normalize_center(value) -> StringName:
+	if value is StringName or value is String:
+		var token := StringName(String(value).strip_edges().to_lower())
+		return token if CENTER_ALL.has(token) else CENTER_CELL
+	if value is int or value is float:
+		return CENTER_LEGACY_INTS.get(int(value), CENTER_CELL)
+	return CENTER_CELL
+
+
+static func is_valid_center(value) -> bool:
+	if value is StringName or value is String:
+		return CENTER_ALL.has(StringName(String(value).strip_edges().to_lower()))
+	if value is int or value is float:
+		return CENTER_LEGACY_INTS.has(int(value))
+	return false
 
 
 # ---------------------------------------------------------------------------
@@ -69,9 +116,11 @@ const CENTER_TOKENS: Array[String] = ["cell", "creature"]
 ##   `center_point` 是实体中心的世界坐标（`Center.CREATURE` 时直接用）；
 ##   `cell_center` 是"所在格中心"的世界坐标（`Center.CELL` 时用它；
 ##                 调用方没有格子概念时可以传 `center_point`）。
-static func footprint_rect(shape: int, center: int, center_point: Vector2,
+static func footprint_rect(shape, center, center_point: Vector2,
 		cell_center: Vector2, width_px: float, height_px: float) -> Rect2:
-	var origin := cell_center if center == Center.CELL else center_point
+	# 形状与中心都可能是"数据里写的字符串或旧序号"，统一在这里归一（第 28 轮）。
+	# 传进来的值在这之后一律是 StringName，下面各函数直接与常量比较即可。
+	var origin := cell_center if normalize_center(center) == CENTER_CELL else center_point
 	return Rect2(origin - Vector2(width_px, height_px) * 0.5,
 		Vector2(width_px, height_px))
 
@@ -80,9 +129,9 @@ static func footprint_rect(shape: int, center: int, center_point: Vector2,
 ##
 ## 判定用的是**目标的中心点**。占位图形阶段所有生物都以中心定位，
 ## 用中心点既简单又与"格子游戏"的直觉一致（12.6 的占位图形也都是居中的）。
-static func contains_point(shape: int, rect: Rect2, center_point: Vector2,
+static func contains_point(shape, rect: Rect2, center_point: Vector2,
 		radius_px: float, target_point: Vector2) -> bool:
-	if shape == Shape.CIRCLE:
+	if normalize_shape(shape) == SHAPE_CIRCLE:
 		return center_point.distance_to(target_point) <= radius_px
 	return rect.has_point(target_point)
 
@@ -106,11 +155,11 @@ static func contains_point(shape: int, rect: Rect2, center_point: Vector2,
 ##
 ##   两种判定都保留：`resolve_explosion()` 的 `contact_by_overlap` 决定用哪一种。
 ##   需要"中心点判定"的场合（例如"光环只作用于站在正中间的敌人"）仍然可用。
-static func overlaps_creature(shape: int, rect: Rect2, center_point: Vector2,
+static func overlaps_creature(shape, rect: Rect2, center_point: Vector2,
 		radius_px: float, target) -> bool:
 	var size: Vector2 = target.box_size()
 	var target_rect := Rect2(target.position - size * 0.5, size)
-	if shape == Shape.CIRCLE:
+	if normalize_shape(shape) == SHAPE_CIRCLE:
 		# 圆与轴对齐矩形求交：把圆心**钳**到矩形上得到最近点，再比距离。
 		# 这是"矩形与圆是否相交"的标准做法，不需要逐像素采样。
 		var closest := Vector2(
@@ -126,9 +175,10 @@ static func overlaps_creature(shape: int, rect: Rect2, center_point: Vector2,
 ## `by_overlap` = true 时用**碰撞箱重叠**判定（地雷 / 生菜要的语义），
 ## false 时用**中心点**判定。理由见 `overlaps_creature()` 的说明。
 ## 返回的数组保持原顺序，便于自测写出稳定的断言。
-static func select_targets(shape: int, rect: Rect2, center_point: Vector2,
+static func select_targets(shape, rect: Rect2, center_point: Vector2,
 		radius_px: float, targets: Array, by_overlap: bool = false) -> Array:
 	var result: Array = []
+	var normalized_shape := normalize_shape(shape)
 	for target in targets:
 		if target == null or not is_instance_valid(target):
 			continue
@@ -136,9 +186,10 @@ static func select_targets(shape: int, rect: Rect2, center_point: Vector2,
 			continue
 		var hit := false
 		if by_overlap and target.has_method("box_size"):
-			hit = overlaps_creature(shape, rect, center_point, radius_px, target)
+			hit = overlaps_creature(normalized_shape, rect, center_point, radius_px, target)
 		else:
-			hit = contains_point(shape, rect, center_point, radius_px, target.position)
+			hit = contains_point(
+				normalized_shape, rect, center_point, radius_px, target.position)
 		if hit:
 			result.append(target)
 	return result
@@ -156,14 +207,14 @@ static func select_targets(shape: int, rect: Rect2, center_point: Vector2,
 ## 否则会出现"引爆了却没打到"或"打到了却没引爆"（第 17 轮踩过）。
 static func explosion_footprint(spec: Dictionary, center_point: Vector2,
 		cell_center: Vector2) -> Dictionary:
-	var shape: int = int(spec.get("shape", Shape.RECTANGLE))
-	var center_kind: int = int(spec.get("center", Center.CELL))
+	var shape := normalize_shape(spec.get("shape", SHAPE_RECTANGLE))
+	var center_kind := normalize_center(spec.get("center", CENTER_CELL))
 	var width_px: float = float(spec.get("width_px", 0.0))
 	var height_px: float = float(spec.get("height_px", 0.0))
 	var radius_px: float = float(spec.get("radius_px", 0.0))
 	var rect := footprint_rect(shape, center_kind, center_point, cell_center,
 		width_px, height_px)
-	var origin := cell_center if center_kind == Center.CELL else center_point
+	var origin := cell_center if center_kind == CENTER_CELL else center_point
 	return {
 		"shape": shape,
 		"rect": rect,
@@ -182,7 +233,7 @@ static func covers_creature(spec: Dictionary, center_point: Vector2, cell_center
 	# 缺省用"碰撞箱重叠"（业主："contact_by_overlap 缺省是，但可以被覆写"）
 	var by_overlap := bool(spec.get("contact_by_overlap", true))
 	return not select_targets(
-		int(footprint["shape"]), footprint["rect"], footprint["center"],
+		footprint["shape"], footprint["rect"], footprint["center"],
 		float(footprint["radius_px"]), [target], by_overlap).is_empty()
 
 
@@ -245,8 +296,8 @@ static func filter_same_row(targets: Array, center_point: Vector2,
 ##   先伤害符合"命中 -> 生效"的直觉，也让"被这一击打死的东西不会再获得状态"
 ##   这句话有确定的含义（目标死了就跳过给状态）。
 static func resolve_explosion(spec: Dictionary) -> Dictionary:
-	var shape: int = int(spec.get("shape", Shape.RECTANGLE))
-	var center_kind: int = int(spec.get("center", Center.CELL))
+	var shape := normalize_shape(spec.get("shape", SHAPE_RECTANGLE))
+	var center_kind := normalize_center(spec.get("center", CENTER_CELL))
 	var center_point: Vector2 = spec.get("center_point", Vector2.ZERO)
 	var cell_center: Vector2 = spec.get("cell_center", center_point)
 	var width_px: float = float(spec.get("width_px", 0.0))
@@ -261,7 +312,7 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 
 	var rect := footprint_rect(shape, center_kind, center_point, cell_center,
 		width_px, height_px)
-	var origin := cell_center if center_kind == Center.CELL else center_point
+	var origin := cell_center if center_kind == CENTER_CELL else center_point
 
 	var candidates: Array = []
 	for enemy in enemies:
@@ -359,9 +410,9 @@ static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: 
 # ---------------------------------------------------------------------------
 
 ## 把一场"范围效果"的形状参数说成一句话（调试读数 / 数据 design_note 用）
-static func describe_shape(shape: int, width_px: float, height_px: float,
+static func describe_shape(shape, width_px: float, height_px: float,
 		radius_px: float) -> String:
-	if shape == Shape.CIRCLE:
+	if normalize_shape(shape) == SHAPE_CIRCLE:
 		return "circle r=%.0fpx" % radius_px
 	return "rect %.0fx%.0fpx" % [width_px, height_px]
 

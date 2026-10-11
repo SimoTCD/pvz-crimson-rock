@@ -54,6 +54,10 @@ const HealthLabelNode = preload("res://ui/creature_health_label_node.gd")
 const HitReport = preload("res://core/hit_report.gd")
 ## 受击闪烁的计时规则（第 20 轮）
 const HitFlash = preload("res://ui/hit_flash.gd")
+## 植物分层的唯一清单（第 27 轮）：同一格有多株时"先啃谁"（外壳 > 悬浮 > 主要 > 底座）
+const PlantLayers = preload("res://core/plant_layers.gd")
+## 防具的分类 / 防护方向的清单（第 28 轮起是字符串记号，见 `ArmorInstance`）
+const ArmorData = preload("res://core/data/armor_data.gd")
 
 ## 死亡（参数是自己）。管理器收到后从列表里移除。
 signal died(zombie)
@@ -92,10 +96,10 @@ class ArmorInstance:
 	var data: Resource = null
 	var health: int = 0
 	var max_health: int = 0
-	## 防具分类（ArmorData.slot：0 = helmet / 1 = shield / 2 = special）
-	var slot: int = 0
-	## 防护方向（ArmorData.guard_direction：0 = none / 1 = left / … / 4 = all）
-	var guard_direction: int = 4
+	## 防具分类（`ArmorData.SLOT_*`：`helmet` / `shield` / `special`；第 28 轮起是字符串）
+	var slot: StringName = ArmorData.SLOT_HELMET
+	## 防护方向（`ArmorData.GUARD_*`：`none` / `left` / `right` / `top` / `all`）
+	var guard_direction: StringName = ArmorData.GUARD_ALL
 
 	func is_alive() -> bool:
 		return health > 0
@@ -127,6 +131,16 @@ var crossed_left_edge: bool = false
 var _x: float = 0.0
 ## 当前正在啃的植物（null = 没在啃，正常前进）
 var _target = null
+## **上一个啃食目标**所在的那一格（第 27 轮）。
+##
+## 用途只有一个："**换目标时要不要重新等第一口**"（见 `_switch_target()`）——
+## 业主第 27 轮：*"每次换目标都会重新等一次 first_attack_delay_cycles，
+## 但前提是目标不位于同一个格子里。"*
+## 因此光比较"目标对象是不是同一个"不够（同一格里的两株植物是两个对象），
+## 还要记住"上次那株站在哪一格"。
+var _bite_cell := Vector2i.ZERO
+## 上面那个格子是否有效（还没啃过任何东西时为 false）
+var _has_bite_cell: bool = false
 ## 距离下次啃食还有多少厘秒（**按攻击间隔累计**，见 `_eat()`）
 var _eat_timer_cs: int = 0
 var _visual = null
@@ -387,11 +401,10 @@ func advance(cs: int, grid_host) -> void:
 ## 常规行为（僵尸目前有且只有一种：攻击 = 啃食）
 func _tick_behavior(cs: int, grid_host, move_scale: float) -> void:
 	# 1) 先看正前方有没有能啃的植物
+	var cell := _front_cell(grid_host)
 	var target = _blocking_cell_occupant(grid_host)
 	if target != _target:
-		# 换目标（或目标消失）时重置啃食计时：新目标要重新咬第一口。
-		_target = target
-		_eat_timer_cs = 0
+		_switch_target(target, cell)
 
 	if _target != null:
 		_eat(cs)
@@ -406,6 +419,88 @@ func _tick_behavior(cs: int, grid_host, move_scale: float) -> void:
 	_x -= step
 	_apply_position()
 	_check_left_edge(grid_host)
+
+
+## **换目标**（`target` 可能是 null = 目标消失）。
+## `cell` 是僵尸**前缘当前**所在的那一格（见 `_front_cell()`）。
+##
+## ── 什么时候重新等第一口（第 27 轮收紧）──────────────────────
+##   业主第 27 轮：*"我希望以啃食作为攻击手段的僵尸每次换目标都会重新等一次
+##   first_attack_delay_cycles，但前提是目标不位于同一个格子里。"*
+##
+##   于是判据从"目标对象变了"改成"**新目标换到了另一格**"：
+##     · 换了格（啃死一株、走到下一格）-> 重新等 `_first_bite_offset_cs()`；
+##     · **同一格**里换了对象 -> **不重新等**，接着用已经积累的计时器咬。
+##
+##   后者是为"同一个格子里有多个植物"准备的（业主第 27 轮预告的莲叶 / 南瓜头）：
+##   外壳被打爆之后僵尸接着啃同格的下一株，中间**不该**再空等四分之一个周期。
+##
+##   ⚠ 目标变成 null 时**不清掉** `_bite_cell`：僵尸在没目标时会继续往左走，
+##     于是"前缘所在格"会自己变小；只有当它真的走进了另一格、并在那里找到植物时，
+##     新目标和记录的格子才会不同 —— 正是我们要的判据。
+##     （也意味着"同一格里补种了一株"仍然算同一格，与业主的措辞一致：
+##      他判的是"目标位于哪一格"，不是"中间有没有断过"。）
+func _switch_target(target, cell: Vector2i) -> void:
+	_target = target
+	if target == null:
+		return
+	var same_cell := _has_bite_cell and cell == _bite_cell
+	_bite_cell = cell
+	_has_bite_cell = true
+	if not same_cell:
+		# ⚠ 装的不是 0，而是"**还差多少才凑满第一口的周期**"——
+		#   见 `_first_bite_offset_cs()`。业主的规格是"检测到可啃的植物之后，
+		#   隔 `first_attack_delay_cycles`（缺省 0.25）个啃食周期才咬第一口"。
+		_eat_timer_cs = _first_bite_offset_cs()
+
+
+## 僵尸**前缘**（左边缘）所在的地格坐标；不在草坪内时返回 `(-1,-1)`。
+##
+## 判定"啃到哪一格"用的是前缘而不是中心（见文件头），因此"换目标时是不是同一格"
+## 也用同一个判据 —— 两者必须是同一个格子，否则会出现"啃的是这一格、判断的却是那一格"。
+func _front_cell(grid_host) -> Vector2i:
+	if grid_host == null:
+		return Vector2i(-1, -1)
+	return grid_host.grid.world_to_cell(Vector2(front_x(), position.y))
+
+
+## "换目标时把啃食计时器预置成多少"，等价于"第一口要等多久"。
+##
+## `_eat()` 的推进方式是"累加到 `eat_interval_cs` 就咬一口"，所以：
+##   预置 `interval - delay` -> 再过 `delay` 厘秒就咬第一口 ✓
+##   预置 0（第 16~25 轮的做法）-> 要等**整整一个** `interval` 才咬第一口
+##
+## `delay = first_attack_delay_cycles × 当前啃食间隔`，而"当前啃食间隔"已经含
+## 寒冷带来的 ×2（见 `_eat()`），所以这个"第一口延迟"在寒冷时也会一起变长 ——
+## 与植物那边（`_arm_first_attack_cooldown()`）的处理完全一致。
+##
+## ── `first_attack_delay_cycles = 0` 时（业主第 27 轮明确要求）──────
+##   业主：*"按理来说，以啃食作为攻击手段的僵尸的 first_attack_delay_cycles 如果是 0，
+##   那么它一接触到植物就会立即开始啃食，立即发动第一次攻击。我不知道现在是不是这样的，
+##   如果不是，请修改为符合我的预期。"*
+##
+##   现在**就是这样**：`delay = 0` -> 预置 `interval` -> 同一次 `_eat(cs)` 里
+##   `_eat_timer_cs` 立刻 >= `interval`，于是**检测到目标的那一个物理步就咬下去**
+##   （不是"下一步"、更不是"等满一个周期"）。第 27 轮自测对此有专门断言。
+##
+## 倍率 >= 1 时夹到 `interval`（=`delay` 夹到 0），免得出现负的计时器。
+func _first_bite_offset_cs() -> int:
+	if data == null:
+		return 0
+	var interval := _current_eat_interval_cs()
+	var delay := int(round(float(interval) * maxf(0.0, data.first_attack_delay_cycles)))
+	return maxi(0, interval - delay)
+
+
+## 当前这一口与下一口之间隔多少厘秒（含寒冷带来的 ×2；冻结走不到这里）
+func _current_eat_interval_cs() -> int:
+	if data == null:
+		return 1
+	var interval: int = maxi(1, data.eat_interval_cs)
+	var multiplier := EntityStatus.attack_interval_multiplier(status)
+	if is_finite(multiplier):
+		interval = maxi(1, int(round(float(data.eat_interval_cs) * multiplier)))
+	return interval
 
 
 ## 当前 x 属于哪一列（用于调试读数与"进入射程"判定）
@@ -444,8 +539,8 @@ func _build_armors() -> void:
 		instance.data = armor_data
 		instance.max_health = armor_data.health
 		instance.health = armor_data.health
-		instance.slot = armor_data.slot
-		instance.guard_direction = armor_data.guard_direction
+		instance.slot = ArmorData.normalize_slot(armor_data.slot)
+		instance.guard_direction = ArmorData.normalize_guard(armor_data.guard_direction)
 		armors.append(instance)
 
 
@@ -495,26 +590,65 @@ func _check_left_edge(grid_host) -> void:
 # 内部：攻击（啃食）
 # ---------------------------------------------------------------------------
 
-## 前缘所在格子上有没有植物。没有则返回 null。
+## 前缘所在格子上**最该被啃的**那一株植物。没有则返回 null。
+##
+## ── 第 27 轮：改成"按啃食优先级挑一株"（为同一格多株植物预留）────
+##   取材用 `occupants()`（一格上的**全部**占位物）而不是 `get_occupant()`
+##   （只要一个）—— 现在两者返回的东西完全一样（占用表一格一个实体），
+##   但业主第 27 轮预告了"同一个格子最多可以种植 4 个植物"，
+##   那时**只有这一处与 `GridManager` 要改**，其余代码一行都不用动。
+##   优先级清单（外壳 > 悬浮 > 主要 > 底座）在 `core/plant_layers.gd`。
+##
+##   为什么用 `has_method` 而不是类型判断：保持僵尸对植物类解耦（它只跟
+##   "格位上那些能 `take_damage()` 的东西"打交道，见文件头）。
 func _blocking_cell_occupant(grid_host):
 	if grid_host == null or data == null:
 		return null
-	var cell: Vector2i = grid_host.grid.world_to_cell(Vector2(front_x(), position.y))
+	var cell := _front_cell(grid_host)
 	if cell.x < 0:
 		return null
-	var occupant = grid_host.get_occupant(cell.x, cell.y)
-	if occupant == null:
+	return _pick_bite_target(_occupants_in_cell(grid_host, cell))
+
+
+## 某一格上的全部占位物（可能是空的数组）。
+##
+## 优先问 `occupants()`（第 27 轮新增的接口）；只有老宿主没实现它时才退回
+## `get_occupant()` —— 这样"支持多株同格"这件事是**加接口**，不是改所有调用方。
+func _occupants_in_cell(grid_host, cell: Vector2i) -> Array:
+	if grid_host.has_method("occupants"):
+		return grid_host.occupants(cell.x, cell.y)
+	var single = grid_host.get_occupant(cell.x, cell.y)
+	var result: Array = []
+	if single != null:
+		result.append(single)
+	return result
+
+
+## 从一格上的若干个占位物里挑出"僵尸先啃哪一个"。
+##
+## 判据两条（顺序有意）：
+##   1. **只认"能被打、而且还活着"的对象**（用 `has_method` 而不是类型判断）。
+##      ⚠ **必须判断还活着**（第 16 轮实测出的 bug）：植物被打死后，格位要到
+##      `planting` 收到 `died` 回调才会释放；在那之前 `occupants()` 仍会返回
+##      那株**已经死了**的植物。若不判断，僵尸会一直"啃"一具尸体而停在原地。
+##   2. 活着的候选取**啃食优先级最高**的一株（`PlantLayers`：外壳 > 悬浮 > 主要 > 底座）。
+##      现在每格最多一株，因此这一步是恒等变换。
+func _pick_bite_target(candidates: Array):
+	var edible: Array = []
+	for occupant in candidates:
+		if occupant == null or not is_instance_valid(occupant):
+			continue
+		if not occupant.has_method("take_damage"):
+			continue
+		if occupant.has_method("is_alive") and not occupant.is_alive():
+			continue
+		edible.append(occupant)
+	if edible.is_empty():
 		return null
-	# 只认"能被打、而且还活着"的对象（植物）。
-	# 用 has_method 而不是类型判断，保持僵尸对植物类解耦。
-	if not occupant.has_method("take_damage"):
-		return null
-	# ⚠ **必须判断还活着**（第 16 轮实测出的 bug）：植物被打死后，格位要到
-	# `planting` 收到 `died` 回调才会释放；在那之前 `get_occupant()` 仍会返回
-	# 那株**已经死了**的植物。若不判断，僵尸会一直"啃"一具尸体而停在原地。
-	if occupant.has_method("is_alive") and not occupant.is_alive():
-		return null
-	return occupant
+	if edible.size() == 1:
+		return edible[0]
+	var ordered: Array = PlantLayers.sort_by_bite_priority(edible)
+	return ordered[0]
 
 
 ## 啃食：每 `eat_interval_cs` 咬一口。
@@ -527,13 +661,10 @@ func _eat(cs: int) -> void:
 	if _target == null or not is_instance_valid(_target):
 		_target = null
 		return
-	var multiplier := EntityStatus.attack_interval_multiplier(status)
 	# `attack_interval_multiplier()` 在冻结时返回 INF，但冻结走不到这里
 	# （`advance()` 已经用 `can_act()` 拦住了"常规行为"）。仍然显式判一次，
 	# 这样将来若有人绕过 `advance()` 直接调 `_eat()` 也不会得到荒谬的间隔。
-	var interval: int = maxi(1, data.eat_interval_cs)
-	if is_finite(multiplier):
-		interval = maxi(1, int(round(float(data.eat_interval_cs) * multiplier)))
+	var interval := _current_eat_interval_cs()
 	_eat_timer_cs += cs
 	while _eat_timer_cs >= interval:
 		_eat_timer_cs -= interval

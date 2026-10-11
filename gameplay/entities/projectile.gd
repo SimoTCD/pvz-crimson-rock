@@ -79,6 +79,14 @@ const DEFAULT_SIZE := Vector2(6, 6)
 ##   平射子弹的 y 从不变化，而目标本来就由管理器按行筛过，因此本字段对它无影响。
 const DEFAULT_ROW_TOLERANCE_PX := 12.0
 
+## 平射"飞得多远就再也打不到东西了"的纵向余量（虚拟像素，第 26 轮新增）。
+##
+## 只用在**纵向**越界判定上（横向沿用第 19 轮的"越过草坪右边缘即销毁"，有意的没变）：
+## 斜向子弹会飞出草坪的上下边界，而僵尸的碰撞箱最高 56 像素、行中心一定在草坪内，
+## 因此超出一格（32）之后它不可能再与任何目标相交。加这个余量而不是"立刻销毁"，
+## 是为了不误杀"贴着上边界那一行、身体还露在草坪外一点"的目标。
+const STRAIGHT_CULL_MARGIN_PX := 32.0
+
 ## 这一发用的子弹数据（`BulletData`）
 var bullet_data: Resource = null
 ## **本发实际使用的伤害列表**（缺省 = 子弹自带的；被 `spec` 覆写时用覆写的）
@@ -126,7 +134,6 @@ var _origin := Vector2.ZERO
 var _ground_y: float = NAN
 ## 纵向上"算作同一行"的容差（见 `DEFAULT_ROW_TOLERANCE_PX`）
 var row_tolerance_px: float = DEFAULT_ROW_TOLERANCE_PX
-
 var row: int = -1
 ## 谁发射的（将来的"伤害归属"、成就统计之类会用到；现在只用于"不要把发射者自己炸到"）
 var source = null
@@ -256,37 +263,64 @@ func _is_spent() -> bool:
 
 ## 推进 `cs` 厘秒，并检测命中。两条弹道（见文件头）：
 ##
-## `targets` 是管理器筛过的敌人列表 —— 平射时是**同一行**的活敌人，
-## 投掷时是**场上全部**活敌人（由本文件自己按"在不在同一条地面线上"再筛一次，
-## ⚠ **不是**按视觉高度筛：高度是假想 z 轴，见 `_ground_y` 的说明）。
+## `targets` 是管理器筛过的敌人列表 —— **两条弹道都拿"场上全部活敌人"**
+## （第 26 轮起）：平射会在屏幕平面上真的斜着飞（星星果向上的子弹要能打到上面几行），
+## 投掷按"预期行"筛。两边的筛选都**由子弹自己做**，管理器不再按行预筛。
 ## 每个目标需要有：`is_alive()` / `position` / `box_size()` / `take_damage()`，
 ## 可选 `apply_status()`。
 ##
-## `lawn_right_x` 是草坪右边缘的世界 x：平射飞过它就销毁。
-## 投掷不看它（落点由"落点距离"决定，可能落在草坪外一点点），
-## 而是在飞行时间走完时**落地销毁**。
-func advance(cs: int, targets: Array, lawn_right_x: float) -> void:
+## `lawn` 是草坪矩形（世界坐标）：平射飞出它就被销毁（投掷不看它，
+## 而是在飞行时间走完时**落地销毁**）。
+func advance(cs: int, targets: Array, lawn: Rect2) -> void:
 	if cs <= 0 or _is_spent():
 		return
 	if is_lobbed():
 		_advance_arc(cs, targets)
 		return
-	_advance_straight(cs, targets, lawn_right_x)
+	_advance_straight(cs, targets, lawn)
 
 
-## 平射：横向扫掠 + 出界销毁（第 21 轮的行为，未改）
-func _advance_straight(cs: int, targets: Array, lawn_right_x: float) -> void:
-	var x_from := _x
-	_x += speed_px_per_cs * float(cs)
-	position = Vector2(_x, position.y)
+## 平射：按**初速度向量**直线前进，然后做**二维**扫掠命中判定（第 26 轮改）。
+##
+## ── 第 26 轮改了什么（业主的规格）────────────────────────────
+##   业主：*"平射永远是水平的发射。也就是说，星星果可以打到任意行的敌人，
+##   只要他们在合适的位置。"*
+##   第 21~25 轮的平射只会动 `x`（`_x += speed * cs`），而且管理器只把**同一行**的僵尸
+##   交给它 —— 于是"向上/向下/斜向"根本没法实现。
+##   现在平射沿 `velocity_px_per_cs` 走，命中判定是真正的二维线段扫掠，
+##   因此**谁挡在弹道上就打谁**（与在哪一行无关）。
+##   横向子弹的 y 不变，所以它的行为与第 25 轮**逐字相同**（只是判定换成了二维写法）。
+func _advance_straight(cs: int, targets: Array, lawn: Rect2) -> void:
+	var from := Vector2(_x, position.y)
+	position = from + velocity_px_per_cs * float(cs)
+	_x = position.x
 
-	var victim = _first_hit_swept(targets, x_from)
+	var victim = _first_hit_on_path(targets, from, position)
 	if victim != null:
 		_apply_hit(victim, targets)
 		return
 
-	if _x - box_size.x * 0.5 > lawn_right_x:
+	if _outside_lawn(lawn):
 		_destroy()
+
+
+## 平射是否已经"飞得不可能再打到任何东西了"。
+##
+## ⚠ **横向沿用第 19 轮的判据**（子弹完全越过草坪右边缘就销毁），
+##   这样"刚生成、还没走进草坪的僵尸"不会被隔着边界打到 —— 那条行为有意的没变。
+##   纵向是第 26 轮补的（斜向子弹会飞出上下边界）：**只允许超出一格**，
+##   因为僵尸的碰撞箱最高 56 像素、行中心一定在草坪内，超出一格之后不可能再相交。
+func _outside_lawn(lawn: Rect2) -> bool:
+	var half := box_size * 0.5
+	if position.x - half.x > lawn.end.x:
+		return true
+	if position.x + half.x < lawn.position.x:
+		return true
+	if position.y + half.y < lawn.position.y - STRAIGHT_CULL_MARGIN_PX:
+		return true
+	if position.y - half.y > lawn.end.y + STRAIGHT_CULL_MARGIN_PX:
+		return true
+	return false
 
 
 ## 闭式解：飞到第 `t` 厘秒时**画在哪**（= 地面位置再把 z 投影到 y）。
@@ -396,11 +430,11 @@ func _target_rect(target) -> Rect2:
 
 ## 找出本步**扫掠**过程中相交的敌人里**最靠左**的那个（最深入草坪、最接近发射者）。
 ##
-## ── 两个方向的判据（第 25 轮改）──────────────────────────────
+## 只用于**投掷**（平射走 `_first_hit_on_path()`）。判据两条：
 ##   **横向**：本步的位移区间（`x_from` -> `_x`）与目标的 x 范围相交，把目标按自己的
 ##     半宽向外扩张，避免单步位移大于目标宽度时"穿过"敌人。
 ##   **纵向**：目标必须落在**同一条地面线**上（`_on_ground_line()`）——
-##     ⚠ 判的是"目标在不在我方那一行"，**不是**"子弹现在画在哪个 y"。
+##     ⚠ 判的是"目标在不在我方那一行（预期行）"，**不是**"子弹现在画在哪个 y"。
 ##     后者是第 22~24 轮的写法，会让子弹在抛物线飞到上一行那一段时打死上一行的僵尸
 ##     （一行只有 32 像素高，而弧顶有 56 像素 —— 抛物线**真的**会从上一行的 y 穿过去）。
 func _first_hit_swept(targets: Array, x_from: float):
@@ -421,6 +455,77 @@ func _first_hit_swept(targets: Array, x_from: float):
 				best_x = tx
 				best = target
 	return best
+
+
+## 找出本步**二维线段**（`from` -> `to`）上**最先**相交的敌人。**只用于平射。**
+##
+## 第 26 轮新增，取代第 21~25 轮那条"只判横向"的写法。原来那样写是因为
+## "子弹与目标都在同一行、都只做水平移动"—— 而第 26 轮起平射会斜着飞，
+## 那个前提不再成立。
+##
+## 取**最早相交**（而不是"最靠左"）才是"谁挡在弹道上"的正确含义：
+## 向右飞时最早相交的就是最靠左的那只（与旧行为一致），向左飞时则是最近的那只。
+func _first_hit_on_path(targets: Array, from: Vector2, to: Vector2):
+	var best = null
+	var best_t := INF
+	var delta := to - from
+	var half := box_size * 0.5
+	for target in targets:
+		if target == null or not is_instance_valid(target):
+			continue
+		if target.has_method("is_alive") and not target.is_alive():
+			continue
+		# 把目标按**自己的半宽/半高**向外扩张 = "子弹是一个有体积的盒子"，
+		# 这样"子弹擦着边飞过去"也算命中（与第 21 轮的横向扩张同一个思路，只是补上了纵向）
+		var padded := _target_rect(target).grow_individual(half.x, half.y, half.x, half.y)
+		var params := _segment_rect_params(from, delta, padded)
+		if params.x <= params.y and params.x < best_t:
+			best_t = params.x
+			best = target
+	return best
+
+
+## 线段是否与矩形相交（**公开**，第 26 轮新增）。
+##
+## 给 `gameplay/plant_behaviors/projectile_attack.gd` 的"这一发打出去会不会碰到东西"
+## 复用**同一套几何** —— 这样"判定说能打到"与"子弹真的打到"永远是同一个数学，
+## 不会出现两处规则打架（第 26 轮之前正是两套：侦测按"行 + 左右"，命中按"横向扫掠"）。
+static func segment_reaches_rect(from: Vector2, delta: Vector2, rect: Rect2) -> bool:
+	var params := _segment_rect_params(from, delta, rect)
+	return params.x <= params.y
+
+
+## 线段与矩形求交（Liang–Barsky 的 slab 法）：返回 `(进入参数, 离开参数)`。
+##
+## 参数是 0 ~ 1 的比值（相对 `delta`），因此调用方可以直接比较"谁先被碰到"。
+## **`x > y` 表示不相交**（用一个不可能的区间表示"没碰到"，省掉一个布尔返回值）。
+## `delta` 为零向量时退化成"点是否在矩形内"（静止的子弹照样能命中）。
+static func _segment_rect_params(origin: Vector2, delta: Vector2, rect: Rect2) -> Vector2:
+	var span := Vector2(0.0, 1.0)
+	span = _slab(origin.x, delta.x, rect.position.x, rect.end.x, span)
+	if span.x > span.y:
+		return span
+	return _slab(origin.y, delta.y, rect.position.y, rect.end.y, span)
+
+
+## 把一条线段在一个轴上的区间与 `[lo, hi]` 求交，返回更新后的 `(进入, 离开)`。
+static func _slab(o: float, d: float, lo: float, hi: float, span: Vector2) -> Vector2:
+	if is_zero_approx(d):
+		# 与该轴平行：只要原点落在带内就"整个区间都在里面"，否则完全不相交
+		if o < lo or o > hi:
+			return Vector2(1.0, 0.0)
+		return span
+	var t_lo := (lo - o) / d
+	var t_hi := (hi - o) / d
+	if t_lo > t_hi:
+		var swap := t_lo
+		t_lo = t_hi
+		t_hi = swap
+	var enter := maxf(span.x, t_lo)
+	var exit := minf(span.y, t_hi)
+	if enter > exit:
+		return Vector2(1.0, 0.0)
+	return Vector2(enter, exit)
 
 
 ## 目标是否与子弹在同一条地面线上（容差 `row_tolerance_px`）。
@@ -462,7 +567,7 @@ func _apply_hit(target, targets: Array) -> void:
 func _should_vanish_on_hit() -> bool:
 	if bullet_data == null:
 		return true
-	return bullet_data.on_hit == bullet_data.OnHit.VANISH or _pierce_left <= 0
+	return bullet_data.on_hit == bullet_data.ON_HIT_VANISH or _pierce_left <= 0
 
 
 func _build_visual() -> void:

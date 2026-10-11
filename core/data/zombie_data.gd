@@ -23,7 +23,9 @@ const EntitySize = preload("res://core/entity_size.gd")
 ## **体型**：微型 Tiny < 小型 Small < 中型 Medium < 大型 Large < 巨型 Huge。
 ## 体型本身不带特殊规则，但它决定**碰撞箱的缺省尺寸**，
 ## 并且会被别的机制读取（例：chomper 只吞噬"中型或更小"的僵尸，消化耗时取决于体型）。
-@export_enum("tiny", "small", "medium", "large", "huge") var size: int = EntitySize.MEDIUM
+##
+## ⚠ **第 28 轮起 `.tres` 里写字符串**（`&"medium"`），不再是序号（旧序号仍然认）。
+@export_custom(PROPERTY_HINT_ENUM, "tiny,small,medium,large,huge") var size: StringName = EntitySize.MEDIUM
 
 ## **覆写**碰撞箱 / 占位图形尺寸。**Vector2.ZERO = 用体型的缺省尺寸**（一般不用写）。
 ## 只有在"这个僵尸的判定箱不该跟体型走"时才填。
@@ -51,6 +53,28 @@ func box_size() -> Vector2:
 @export var eat_damage: int = 50
 ## 啃食间隔（**厘秒**）
 @export var eat_interval_cs: int = 50
+## **第一次啃食的延迟**（单位 = **啃食周期的个数**，缺省 0.25，第 26 轮新增）。
+##
+## ── 业主的规格（原文）────────────────────────────────────────
+##   *"僵尸也是周期性发动啃食攻击的。所以除了植物之外，僵尸也应当有一个
+##   first_attack_delay_cycles。对于僵尸而言，这个数据的缺省值为 0.25。
+##   除此之外 first_attack_delay_cycles 的含义都相同。目前的两个僵尸就用缺省值。"*
+##
+##   含义与植物的同名字段**完全一致**（见 `core/data/plant_data.gd` 的说明）：
+##   僵尸"检测到可以啃的植物"之后，要先等
+##   `first_attack_delay_cycles × eat_interval_cs` 才咬**第一口**；
+##   之后照旧每 `eat_interval_cs` 咬一口。
+##
+##   0.25（缺省）= 检测到植物后等**四分之一个啃食周期**（普通僵尸 50 厘秒 -> 12.5 厘秒）
+##   0.0         = 一贴上就咬（第 26 轮之前的行为，等价于"等满一个周期"的反面）
+##   1.0         = 等满一个周期
+##
+## ⚠ **每次换目标都会重新等一次**（第 16 轮起 `_eat()` 里就有"换目标要重新咬第一口"）：
+##   所以啃死一株、走到下一株时，会再等这四分之一个周期 ——
+##   这正是"检测到（新的）敌人之后隔多久才动手"的意思。
+## ⚠ 寒冷会让 `eat_interval_cs` ×2，这个"四分之一周期"因此**跟着一起变长**
+##   （与植物那边同一个处理，见 `_arm_first_attack_cooldown()`）。
+@export var first_attack_delay_cycles: float = 0.25
 ## 啃食造成的**伤害类型**（业主第 17 轮：**僵尸的啃食伤害默认为穿刺伤害**）。
 ##
 ## 第 17 轮之前这里没有伤害类型，啃食走的是"空类型"（效果上等于吃满伤害）。

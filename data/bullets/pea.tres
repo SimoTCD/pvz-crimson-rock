@@ -12,7 +12,7 @@ damages = Array[Dictionary]([{
 "damage_type": &"bludgeoning",
 "resistance_penetration": 0
 }])
-on_hit = 0
+on_hit = &"vanish"
 pierce_count = 1
 on_hit_effects = Array[Dictionary]([])
 body_size = Vector2(6, 6)

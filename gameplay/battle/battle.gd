@@ -33,6 +33,12 @@ const BattleUi = preload("res://gameplay/battle_ui.gd")
 const DebugPlaceholderSpawner = preload("res://gameplay/debug_placeholder_spawner.gd")
 const DebugZombieSpawner = preload("res://gameplay/debug_zombie_spawner.gd")
 const SeedPack = preload("res://ui/seed_pack.gd")
+## 波次推进（第 29 轮，路线图 E1~E3）：数据 -> 判定 -> 生成
+const WaveDirector = preload("res://gameplay/battle/wave_director.gd")
+## 开局动画 "READY... SET... PLANT!"（第 29 轮）
+const ReadySetPlant = preload("res://gameplay/battle/ready_set_plant.gd")
+## 旗帜波的"一大波僵尸正在接近"横幅（第 29 轮）
+const WaveBanner = preload("res://ui/wave_banner.gd")
 
 ## 当前关卡的数据文件。将来由关卡选择界面提供，现在固定第一个关卡。
 ## 命名约定（2.1）：编号从 1 开始、**不补零**（level_1 / level_2 / … / level_10）。
@@ -74,6 +80,14 @@ var projectile_manager = null
 var debug_zombie_spawner = null
 ## **玩法显示层的总开关 + 伤害数字**（第 17 轮，见 gameplay/battle_ui.gd）
 var battle_ui = null
+
+## **波次推进**（第 29 轮，见 gameplay/battle/wave_director.gd）：
+## 开局等待、下一波判定、按队列生成僵尸、最后一波清场判胜。
+var wave_director = null
+## 开局动画 "READY... SET... PLANT!"（第 29 轮）
+var ready_set_plant = null
+## 旗帜波的预警横幅（第 29 轮）
+var wave_banner = null
 
 
 func _ready() -> void:
@@ -251,6 +265,44 @@ func _build_nodes() -> void:
 	debug_zombie_spawner.setup(grid_manager, zombie_manager, level)
 	add_child(debug_zombie_spawner)
 
+	# SECTION: 波次推进（第 29 轮，路线图 E1~E3）
+	# ⚠ 顺序：它要用 `zombie_manager.spawn()` 作为生成回调，因此必须在僵尸管理器之后；
+	#   而 `begin()` 要等开场动画结束，所以真正的"开始"在下面接信号时才发生。
+	#   网格在 `_ready()` 里早已 configure 过（GridManager 建好时就配了行列数），
+	#   因此这里可以直接读 `grid_manager.grid`。
+	wave_director = WaveDirector.new()
+	wave_director.name = "WaveDirector"
+	wave_director.setup(level, grid_manager.grid, _spawn_wave_zombie)
+	wave_director.flag_warning.connect(_on_flag_warning)
+	wave_director.finished.connect(_on_wave_finished)
+	add_child(wave_director)
+
+	# **临时调试**（G4 阶段随 `gameplay/debug_zombie_spawner.gd` 一起删除）：
+	# `-- --flag-demo` / `-- --wave-demo` 把波次的时间参数改小，
+	# 这样实机截图能等到"成波出怪"与"一大波僵尸正在接近"。
+	# ⚠ 必须在 `ready_set_plant` 建好**之前**（它的 `_ready()` 里就可能
+	#   因为无头 / 快速跳过而当场 `wave_director.begin()`）。
+	if debug_zombie_spawner != null:
+		debug_zombie_spawner.apply_wave_demo_timings(wave_director, level)
+
+	# 旗帜波的预警横幅（画在屏幕 UI 层上）—— 必须在 `wave_director` 的
+	# `flag_warning` 信号接上之前建好，否则第一批预警会没有横幅可显示。
+	wave_banner = WaveBanner.new()
+	wave_banner.name = "WaveBanner"
+	wave_banner.setup(screen_ui_layer)
+	screen_ui_layer.add_child(wave_banner)
+
+	# 开场动画（第 29 轮）：播完（或被跳过）才 `wave_director.begin()`。
+	#
+	# ⚠ 顺序有意：`add_child()` 会**立刻**触发 `_ready()`，而 `_ready()` 里就可能
+	#   因为"无头环境自动跳过"而当场发出 `finished`。因此必须**先接信号、再加节点**，
+	#   否则无头 / 快速跳过的那一帧会丢掉"开始"这件事（表现是首波永远不来）。
+	ready_set_plant = ReadySetPlant.new()
+	ready_set_plant.name = "ReadySetPlant"
+	ready_set_plant.setup(screen_ui_layer)
+	ready_set_plant.finished.connect(_on_ready_set_plant_finished)
+	add_child(ready_set_plant)
+
 	# SECTION: 植物卡槽（路线图 B2）
 	# 竖排卡牌列，挂在屏幕 UI 层上（坐标 = 虚拟画布坐标，天然悬浮于世界之上）。
 	# 第一张卡距屏幕顶端 32 像素，上方留给阳光数与进度条。
@@ -277,6 +329,8 @@ func _build_nodes() -> void:
 
 	# 调试叠层要显示这三个开关的状态与按键列表（第 17 轮）
 	debug_overlay.setup_battle_ui(battle_ui)
+	# 调试叠层还要显示波次读数（第 29 轮）
+	debug_overlay.setup_wave_director(wave_director)
 
 
 ## 一个"玩法显示"开关变了 -> **立刻**让场上所有生物重画一遍。
@@ -329,6 +383,53 @@ func _on_plant_planted(plant, _data) -> void:
 func _on_zombie_spawned(zombie, _data) -> void:
 	if zombie != null and zombie.has_signal("damaged"):
 		zombie.damaged.connect(_on_creature_damaged)
+
+
+# ---------------------------------------------------------------------------
+# 波次（第 29 轮，路线图 E1~E3）
+# ---------------------------------------------------------------------------
+
+## 波次管理器要生成一只僵尸时调它（这就是"注入的生成回调"）。
+##
+## ⚠ 返回值必须是**僵尸节点**（波次管理器要用它统计"本波的敌人还剩多少血"）——
+##   `ZombieManager.spawn()` 返回的正是它，直接透传即可。
+##
+## ⚠ 还要接上 `died`：波次的"最后一波清场 -> 胜利"靠"本波名单里一个都不剩"，
+##   而名单必须靠 `died` 维护（见 `WaveDirector.forget_zombie()` 的说明）。
+func _spawn_wave_zombie(data: Resource, row: int):
+	if zombie_manager == null:
+		return null
+	var zombie = zombie_manager.spawn(data, row)
+	if zombie != null and is_instance_valid(zombie) and wave_director != null:
+		if zombie.has_signal("died") and wave_director.has_method("forget_zombie"):
+			zombie.died.connect(wave_director.forget_zombie)
+	return zombie
+
+
+## 开场动画播完了（或被玩家跳过）-> 游戏正式开始，首波倒计时开始。
+func _on_ready_set_plant_finished() -> void:
+	if wave_director != null:
+		wave_director.begin()
+
+
+## 进入旗帜波：播"一大波僵尸正在接近"的横幅。
+##
+## ⚠ 横幅（预警动画）与"僵尸什么时候出场"是**两件事**（见 `wave_director.gd`）：
+##   横幅会飘 `WaveBanner.ANIMATION_CS` 那么久，而僵尸按
+##   `next_wave_countdown_flag_hint` 的倒计时出现，两者互不等待。
+func _on_flag_warning(hint_cs: int) -> void:
+	if wave_banner != null:
+		wave_banner.show_for(wave_banner.duration_for(hint_cs))
+
+
+## 整关结束（第 29 轮只实现**胜利**；失败流程属于 E4）。
+func _on_wave_finished(result: StringName) -> void:
+	if debug_overlay != null:
+		debug_overlay.note_click("wave %s" % String(result))
+	print("[wave] finished: %s（第 %d 波，共 %d 波）" % [
+		String(result),
+		wave_director.current_wave_number(),
+		wave_director.wave_count()])
 
 
 ## 任何一个生物受到一次命中 -> 报告给"命中提示"层（伤害数字 / 免疫提示）。
@@ -502,6 +603,10 @@ func _physics_process(_delta: float) -> void:
 		projectile_manager.tick(1)
 	if zombie_manager != null:
 		zombie_manager.tick(1)
+	# 波次推进放在**僵尸之后**：这一步里新生成的僵尸要等到下一步才移动，
+	# 而"本波还剩多少血"读到的是这一步结算完的状态（顺序与判定都更直观）。
+	if wave_director != null:
+		wave_director.tick(1)
 	if battle_ui != null:
 		# 伤害数字的寿命按厘秒推进（第 17 轮：持续 1 秒 + 淡出 1 秒）
 		battle_ui.tick(1)

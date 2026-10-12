@@ -41,6 +41,12 @@ const PlantLayers = preload("res://core/plant_layers.gd")
 const EntitySize = preload("res://core/entity_size.gd")
 ## 防具的分类 / 防护方向的清单（第 28 轮起是字符串记号）
 const ArmorData = preload("res://core/data/armor_data.gd")
+## 难度清单（第 29 轮）：关卡里的 difficulty / 两个系数表都要对得上它
+const Difficulty = preload("res://core/difficulty.gd")
+## 波次数据（第 29 轮）：固定出怪条目的形状与校验函数在它里面
+const WaveData = preload("res://core/data/wave_data.gd")
+## 出怪队列（第 29 轮）：干跑时要调**真实的**解锁累积函数
+const WaveSpawnQueue = preload("res://gameplay/battle/wave_spawn_queue.gd")
 
 ## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
 const STRINGS_CSV := "res://translations/strings.csv"
@@ -472,6 +478,7 @@ func _check_armor(armor: Resource) -> void:
 
 
 ## 关卡引用的植物必须真的能用（第 19 轮那个 bug 的症状正是"关卡里有 cost<=0 的植物"）
+## 第 29 轮起还检查**波次数据**（E1~E3 新增的那一整块）。
 func _check_levels(plants: Array) -> void:
 	_checks_run += 1
 	var dir := DirAccess.open("res://data/levels")
@@ -481,6 +488,7 @@ func _check_levels(plants: Array) -> void:
 	var by_id := {}
 	for plant in plants:
 		by_id[String(_id_of(plant))] = plant
+	var zombie_ids := _zombie_ids()
 	for file_name in dir.get_files():
 		if not file_name.ends_with(".tres"):
 			continue
@@ -501,6 +509,221 @@ func _check_levels(plants: Array) -> void:
 			if plant.cost <= 0:
 				_problem("%s：植物「%s」的 cost <= 0，游戏里会报「植物数据无效」"
 					% [path, id_text])
+		_check_level_waves(level, path, zombie_ids)
+
+
+## `data/zombies` 里所有僵尸的 id（波次数据只能引用它们）
+func _zombie_ids() -> Dictionary:
+	var ids := {}
+	var dir := DirAccess.open("res://data/zombies")
+	if dir == null:
+		_problem("目录不存在：res://data/zombies")
+		return ids
+	for file_name in dir.get_files():
+		if not file_name.ends_with(".tres"):
+			continue
+		var res := load("res://data/zombies/" + file_name)
+		if res != null:
+			ids[String(_id_of(res))] = res
+	return ids
+
+
+## **波次数据的自检**（第 29 轮新增）。
+##
+## ── 为什么必须查（业主第 29 轮明确规定的一条）─────────────────
+##   业主规则第 3 条：*"本关卡的每一波分别会解锁或锁定哪些种类的僵尸。只有已经解锁过的
+##   僵尸才可能会被选择。（如果关卡没写，那么除非每一波都是覆盖的固定出怪，
+##   否则直接报错。）"*
+##
+##   也就是说"一张波次表却没有任何解锁信息"是**数据错误**，不是"暂时没做"。
+##   它会表现为"僵尸永远出不来"（已解锁集合为空 -> 每一次抽取都抽不到任何东西），
+##   而且**不报任何运行时错误**（出怪队列有"抽不到就什么都不出"的兜底，见业主第 5 条）。
+##   因此这里必须把它拦住。
+##
+## ── 还查什么 ────────────────────────────────────────────────
+##   波次表的每一项在运行时会被读到的地方：难度记号、两道时间的下限、
+##   固定出怪条目的形状与行号、解锁/锁定引用的僵尸存不存在、
+##   以及"每一波到底能不能出得出僵尸"（用真实的出怪规则干跑一遍）。
+func _check_level_waves(level: Resource, path: String, zombie_ids: Dictionary) -> void:
+	_checks_run += 1
+	var waves: Array = level.waves
+
+	# ── 时间参数：负值会让倒计时变成"倒着走" ───────────────────
+	for entry in [
+		["next_wave_countdown_first_wave", level.next_wave_countdown_first_wave],
+		["next_wave_countdown", level.next_wave_countdown],
+		["next_wave_countdown_range_max", level.next_wave_countdown_range_max],
+		["next_wave_countdown_before_flag", level.next_wave_countdown_before_flag],
+		["next_wave_countdown_min", level.next_wave_countdown_min],
+		["next_wave_countdown_flag_hint", level.next_wave_countdown_flag_hint],
+	]:
+		if int(entry[1]) < 0:
+			_problem("%s：波次时间参数 %s = %d（不能为负）" % [path, entry[0], int(entry[1])])
+
+	# ── 难度与两个系数表 ────────────────────────────────────────
+	if not Difficulty.is_valid(level.difficulty):
+		_problem("%s：difficulty = %s 不在清单里（easy / normal / hard）"
+			% [path, str(level.difficulty)])
+	var factor := float(level.current_difficulty_factor())
+	if factor <= 0.0 or factor >= 1.0:
+		_problem("%s：难度系数 = %.4f（应当在 0~1 之间；0 会让条件 1 立刻成立、"
+			% [path, factor] + "1 会让它永远不成立）")
+	for key in level.difficulty_factors:
+		if not Difficulty.is_valid(key):
+			_problem("%s：difficulty_factors 里有未知难度「%s」" % [path, str(key)])
+		elif float(level.difficulty_factors[key]) <= 0.0:
+			_problem("%s：difficulty_factors「%s」<= 0（难度系数必须为正）"
+				% [path, str(key)])
+	for key in level.spawn_budget_factors:
+		if not Difficulty.is_valid(key):
+			_problem("%s：spawn_budget_factors 里有未知难度「%s」" % [path, str(key)])
+		elif float(level.spawn_budget_factors[key]) < 0.0:
+			_problem("%s：spawn_budget_factors「%s」< 0（预算不能是负数）"
+				% [path, str(key)])
+
+	# ── 展示名单（纯展示，但引用的僵尸必须存在）─────────────────
+	for zombie in level.zombie_roster:
+		if zombie == null:
+			_problem("%s：zombie_roster 里有一项是 null" % path)
+		elif not zombie_ids.has(String(_id_of(zombie))):
+			_problem("%s：zombie_roster 引用的僵尸「%s」不在 data/zombies 里"
+				% [path, String(_id_of(zombie))])
+
+	# 没有波次表 = 这一关打不起来（玩家永远等不到敌人）
+	if waves.is_empty():
+		_problem("%s：waves 是空的（这一关永远不会有僵尸出场）" % path)
+		return
+
+	# ── 逐波检查 ────────────────────────────────────────────────
+	var any_unlock_or_lock := false
+	var any_override := false
+	var any_flag := false
+	for index in waves.size():
+		var wave: Resource = waves[index]
+		var where := "%s 第 %d 波" % [path, index + 1]
+		if wave == null:
+			_problem("%s：是 null" % where)
+			continue
+		if wave.spawn_budget < 1 and wave.overridden_spawns.is_empty():
+			_problem("%s：spawn_budget = %d（< 1，而且没有覆盖的固定出怪 -> "
+				% [where, wave.spawn_budget] + "这一波一个僵尸都出不来）")
+		if wave.is_flag_wave:
+			any_flag = true
+		if not wave.unlock_zombies.is_empty() or not wave.lock_zombies.is_empty():
+			any_unlock_or_lock = true
+		if not wave.overridden_spawns.is_empty():
+			any_override = true
+		for entry in [["extra_spawns", wave.extra_spawns],
+				["overridden_spawns", wave.overridden_spawns]]:
+			for problem in WaveData.check_spawn_list(entry[1], "%s 的 %s" % [where, entry[0]]):
+				_problem(problem)
+		_check_wave_spawn_rows(wave.extra_spawns, where, "extra_spawns", level)
+		_check_wave_spawn_rows(wave.overridden_spawns, where, "overridden_spawns", level)
+		for entry in [["unlock_zombies", wave.unlock_zombies],
+				["lock_zombies", wave.lock_zombies]]:
+			var list: Array = entry[1]
+			var seen := {}
+			for zombie in list:
+				if zombie == null:
+					_problem("%s 的 %s 里有一项是 null" % [where, entry[0]])
+					continue
+				var id_text := String(_id_of(zombie))
+				if not zombie_ids.has(id_text):
+					_problem("%s 的 %s 引用的僵尸「%s」不在 data/zombies 里"
+						% [where, entry[0], id_text])
+				if seen.has(id_text):
+					_problem("%s 的 %s 里「%s」写了两遍" % [where, entry[0], id_text])
+				seen[id_text] = true
+		if not wave.extra_spawns.is_empty() and wave.extra_spawns_overridden:
+			# 这不算错：显式覆盖 + 同一个列表只是罗嗦。但"覆盖了却写空"是**有意的**
+			# 语义（这一波一个额外的怪都不要），因此这里什么都不报，
+			# 只把"写了列表却不覆盖"当成可疑（因为它会**同时**覆盖缺省值 —— 其实等价）
+			pass
+
+	# ── 业主第 3 条："如果关卡没写，那么除非每一波都是覆盖的固定出怪，否则直接报错" ──
+	#
+	# ⚠ 报**一条总账**（而不是让每一波各报一条"抽不出僵尸"）：这两种写法的根因完全一样，
+	#   而"抽不出僵尸"会连着刷十来条，业主很难一眼看出是**同一个**原因。
+	#   下面的干跑仍然会逐波报明细，所以两边的信息都不缺。
+	if not any_unlock_or_lock and not any_override:
+		_problem("%s：整张波次表里**没有任何** unlock_zombies / lock_zombies，"
+			% path + "也没有任何一波是覆盖的固定出怪 -> 已解锁集合永远是空的，"
+			+ "每一波都抽不出僵尸（业主第 29 轮第 3 条：这种情况直接报错）")
+
+	# ── 旗帜波的缺省额外出怪必须真的拿得到 ──────────────────────
+	if any_flag:
+		var defaults: Array = level.flag_default_extra_spawns()
+		if defaults.is_empty():
+			_problem("%s：有旗帜波，但 flag_default_extra_spawns() 是空的"
+				% path + "（业主的缺省规则是「旗帜波为一个旗帜僵尸」；"
+				+ "请检查 data/zombies/flagzombie.tres 是否存在）")
+		for problem in WaveData.check_spawn_list(defaults, "%s 的旗帜波缺省额外出怪" % path):
+			_problem(problem)
+
+	# ── 干跑：每一波到底能不能出得出僵尸（用**真实的**出怪规则）──
+	_check_waves_can_spawn(level, path, waves)
+
+
+## 固定出怪条目里的 `row` 必须在草坪范围内
+## （运行时会被"跳过并报告"，但那是兜底；数据错应当在这里被拦住）
+func _check_wave_spawn_rows(entries: Array, where: String, field: String, level: Resource) -> void:
+	var rows := maxi(1, int(level.lawn_rows))
+	for index in entries.size():
+		var entry = entries[index]
+		if not (entry is Dictionary):
+			continue
+		var item: Dictionary = entry
+		if item.has("spawns"):
+			var nested = item.get("spawns")
+			if nested is Array:
+				_check_wave_spawn_rows(nested, where, field, level)
+			continue
+		if not item.has("row"):
+			continue
+		var row := int(item.get("row"))
+		if row < 0 or row >= rows:
+			_problem("%s 的 %s 第 %d 项：row = %d 越界（本关只有 %d 行，0~%d）"
+				% [where, field, index + 1, row, rows, rows - 1])
+
+
+## **干跑一遍出怪规则**：逐波累积解锁集合，检查每一波至少能抽出一种僵尸。
+##
+## ── 为什么这是必要的（而不是"多余的一层"）──────────────────
+##   业主第 5 条要求"抽不到就什么也不出，并且不要让游戏陷入死锁或崩溃" ——
+##   因此"抽不到"在运行时**是合法行为、不报错**。后果就是
+##   "数据写错"与"这一波设计成空的"在实机里长得一模一样（都是没有僵尸）。
+##   自检要替业主把"数据写错"这一类挑出来。
+##
+## ⚠ 用**固定种子**的 RNG（不是 GameConstants 的随机种子），因此自检结果可复现。
+func _check_waves_can_spawn(level: Resource, path: String, waves: Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240501
+	var unlocked: Array = []
+	for index in waves.size():
+		var wave: Resource = waves[index]
+		if wave == null:
+			continue
+		# 用**真实的**累积函数（唯一实现处），不要在这里抄一遍解锁规则
+		unlocked = WaveSpawnQueue.accumulate_unlocks(waves, index, unlocked)
+		if not wave.overridden_spawns.is_empty():
+			continue      # 覆盖的固定出怪不依赖解锁集合
+		var budget := int(wave.spawn_budget)
+		if budget < 1:
+			# 上面已经报过"预算 < 1"，这里不必重复
+			continue
+		var affordable: Array = []
+		for zombie in unlocked:
+			if zombie == null:
+				continue
+			if zombie.spawn_weight <= 0.0:
+				continue
+			if level.unlimited_spawning or int(zombie.spawn_cost) <= budget:
+				affordable.append(zombie)
+		if affordable.is_empty():
+			_problem("%s 第 %d 波：按当前的解锁集合抽不出任何僵尸"
+				% [path, index + 1]
+				+ "（已解锁 = %s；预算 = %d，要满足每只僵尸的 spawn_cost）"
+				% [WaveSpawnQueue.describe_unlocked(unlocked), budget])
 
 
 ## 检查一组效应的爆炸参数（`core/effects.gd` 的约定）

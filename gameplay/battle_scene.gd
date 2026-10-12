@@ -64,6 +64,9 @@ const CAPABILITIES := {
 	"grid_manager": {"methods": ["get_occupant"], "props": ["grid"]},
 	"planting": {"methods": ["plant", "plantability"], "props": []},
 	"sun_energy": {"methods": ["can_afford", "spend"], "props": []},
+	## 波次推进（第 29 轮）：调试生成器清场时要让它忘掉本波的僵尸名单。
+	## 判据用 `tick` + `describe`（都是它独有的方法），不会命中别的管理器。
+	"wave_director": {"methods": ["tick", "describe", "forget_spawned"], "props": []},
 	## "这个节点是不是战斗场景"：用**同时具备**两个无关管理器接口来判断，
 	## 避免被"某个管理器恰好也持有另一个管理器的引用"骗到
 	"__battle__": {"methods": ["zombies_in_row", "plant"], "props": []},

@@ -13,6 +13,15 @@ ui.debug.legend.2,J/K/L=放大 3/4/5 倍　-=一键冷却　Z=+阳光进度　X=
 ui.debug.legend.3,F6=每行一只僵尸/清场　F7=僵尸一对
 ui.debug.legend.4,F9=生命值显示　F10=伤害数字　F11=卡牌冷却
 ui.debug.legend.5,1-9=选卡（主键盘/小键盘）　再点一次卡或右键=取消选中
+ui.difficulty.easy,简单
+ui.difficulty.hard,困难
+ui.difficulty.normal,普通
+ui.lifecycle.plant,种植！
+ui.lifecycle.ready,准备……
+ui.lifecycle.set,安放……
+ui.wave.flag_warning,一大波僵尸正在接近！
+ui.wave.label,第 %d / %d 波
+ui.wave.legend,空格/鼠标=跳过开局动画
 name.damage_type.bludgeoning,钝击
 name.damage_type.cold,冰霜
 name.damage_type.corrosion,腐蚀
@@ -40,6 +49,7 @@ name.plant.sunflower,向日葵
 name.plant.threepeater,三线射手
 name.plant.wallnut,坚果墙
 name.zombie.coneheadzombie,路障僵尸
+name.zombie.flagzombie,旗帜僵尸
 name.zombie.zombie,普通僵尸
 ui.attack_form.area,范围穿透
 ui.attack_form.lob,投掷

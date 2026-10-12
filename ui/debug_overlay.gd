@@ -44,6 +44,8 @@ var _click_total: int = 0
 var _click_note: String = "none"
 ## 玩法显示层的开关（第 17 轮）：生命值 / 伤害数字 / 卡牌冷却秒数
 var _battle_ui = null
+## 波次推进（第 29 轮）：读数里显示"第几波 / 还要等多久 / 本波还剩多少血"
+var _wave_director = null
 
 
 func setup(grid, screen_ui_layer) -> void:
@@ -54,6 +56,11 @@ func setup(grid, screen_ui_layer) -> void:
 ## 由 Battle 注入"玩法显示层"（第 17 轮）。它持有三个显示开关，本层负责按键切换。
 func setup_battle_ui(battle_ui) -> void:
 	_battle_ui = battle_ui
+
+
+## 由 Battle 注入"波次推进"（第 29 轮）。它提供 `describe()`（见 `_wave_text()`）。
+func setup_wave_director(wave_director) -> void:
+	_wave_director = wave_director
 
 
 func _ready() -> void:
@@ -189,9 +196,23 @@ func _build_text() -> String:
 		_grid.cols, _grid.rows, _grid.origin.x, _grid.origin.y])
 	lines.append("mouse %s" % _mouse_cell_text())
 	lines.append("clicks %d  last: %s" % [_click_total, _click_note])
+	lines.append(_wave_text())
 	# 按键清单放在最后：它是"参考信息"，滚上去看的时候不影响前面的实时读数
 	lines.append(_key_legend())
 	return "\n".join(lines)
+
+
+## 波次读数（第 29 轮）。
+##
+## ⚠ 这里**不 import** `gameplay/battle/wave_director.gd`：本层只要求"注入的对象有一个
+##   返回字符串的 `describe()`"。这样调试叠层与波次实现的耦合只剩一个方法名，
+##   将来换实现时本文件一行都不用改。
+func _wave_text() -> String:
+	if _wave_director == null:
+		return "wave: (n/a)"
+	if not _wave_director.has_method("describe"):
+		return "wave: (no describe())"
+	return "wave: %s" % String(_wave_director.describe())
 
 
 ## **全部调试按键的清单**（第 17 轮，业主要求显示在屏幕上）。
@@ -208,6 +229,7 @@ const LEGEND_KEYS: Array[String] = [
 	"ui.debug.legend.3",
 	"ui.debug.legend.4",
 	"ui.debug.legend.5",
+	"ui.wave.legend",
 ]
 
 

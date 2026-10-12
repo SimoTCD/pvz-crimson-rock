@@ -29,6 +29,45 @@ func _ready() -> void:
 	battle = BATTLE_SCENE.instantiate()
 	battle.name = "Battle"
 	add_child(battle)
+	_setup_auto_quit()
+
+
+## **临时调试**（G4 阶段连同其它调试入口一起清理）：
+## `-- --quit-after-cs <厘秒>` 让游戏跑够这么多**物理步**之后自己退出
+## （1 物理步 = 1 厘秒，见 4.8）。
+##
+## ── 为什么需要它 ────────────────────────────────────────────
+##   波次系统是**按时间推进**的（第 29 轮），而"一局游戏"在实机里没有终点
+##   （失败流程属于 E4）。想在命令行里观察"一整关的波次序列"就必须有个
+##   能自己停下来的开关 —— 否则只能靠外部超时杀进程，那样读数会被截断。
+##
+##   ⚠ 用**物理帧计数**而不是墙钟计时：无头下的物理步比实时慢不少
+##     （实测约 0.75 倍速），按墙钟算会白等好几倍的时间。
+##   ⚠ 它**只**在显式传参时生效；不传时游戏行为一个字节都不变。
+var _auto_quit_left_cs: int = -1
+
+
+func _setup_auto_quit() -> void:
+	var args := OS.get_cmdline_args()
+	args.append_array(OS.get_cmdline_user_args())
+	var index := args.find("--quit-after-cs")
+	if index < 0 or index + 1 >= args.size():
+		return
+	var limit_cs := int(args[index + 1])
+	if limit_cs <= 0:
+		return
+	_auto_quit_left_cs = limit_cs
+	print("[debug] auto quit after %d 厘秒（按物理步计）" % limit_cs)
+
+
+## 物理步计数：到点就退出（只有 `--quit-after-cs` 生效时才有事可做）
+func _physics_process(_delta: float) -> void:
+	if _auto_quit_left_cs < 0:
+		return
+	_auto_quit_left_cs -= 1
+	if _auto_quit_left_cs <= 0:
+		print("[debug] auto quit now")
+		get_tree().quit(0)
 
 
 ## 语言设置。

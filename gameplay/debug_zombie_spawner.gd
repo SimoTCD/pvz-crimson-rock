@@ -13,6 +13,8 @@ extends Node
 ##   `-- --bite-demo`          摆好"坚果墙正在被啃"的场景（第 23 轮，见 `_bite_demo()`）
 ##   `-- --new-plants-demo`    摆好"三线射手 + 星星果"的场景（第 27 轮，见 `_new_plants_demo()`）
 ##   `-- --pumpkin-demo`       摆好"同一格里的南瓜头 + 豌豆射手"（第 28 轮，见 `_pumpkin_demo()`）
+##   `-- --wave-demo`          **加速波次**，让实机在几秒内就能看到成波出怪（第 29 轮）
+##   `-- --flag-demo`          立即进入旗帜波并播放"一大波僵尸正在接近"（第 29 轮）
 ##
 ## `--lob-demo` 还会把每一发的**真实弹道参数**打到控制台（第 24 轮），
 ## 业主调 `ARC_APEX_PX`（弧高）时用它对照。
@@ -66,6 +68,36 @@ func auto_spawn_if_requested() -> void:
 		_pumpkin_demo()
 	elif _arg_present("--attack-demo"):
 		_attack_demo()
+
+
+## `--wave-demo` / `--flag-demo` 用的**加速时间表**（第 29 轮新增，纯调试）。
+##
+## ── 为什么需要它 ────────────────────────────────────────────
+##   真关卡的两波之间要等 28~47 秒（业主给定的缺省时间），
+##   而 `tools/capture_gui.ps1` 截一张图只要几秒 —— 靠它根本等不到旗帜波的预警横幅。
+##   这里只在**传了这个命令行开关**时把时间参数改小，好让"成波出怪"与
+##   "一大波僵尸正在接近"能在一次截图里被看到。
+##   ⚠ 它**只改运行时读到的值**，不碰任何 `.tres`；不传开关时一个字节都不变。
+func apply_wave_demo_timings(wave_director, level: Resource) -> void:
+	if wave_director == null or level == null:
+		return
+	if _arg_present("--flag-demo"):
+		# 立刻给一波成规模的僵尸，然后马上进旗帜波（预警 5 秒 -> 截图正好抓到）
+		level.next_wave_countdown_first_wave = 100
+		level.next_wave_countdown_min = 1
+		level.next_wave_countdown = 200
+		level.next_wave_countdown_range_max = 0
+		level.next_wave_countdown_before_flag = 200
+		level.next_wave_countdown_flag_hint = 500
+		print("[debug] flag demo: 时间已加速（预警 5 秒），等约 3 秒就能看到横幅")
+		return
+	if _arg_present("--wave-demo"):
+		level.next_wave_countdown_first_wave = 200
+		level.next_wave_countdown_min = 100
+		level.next_wave_countdown = 400
+		level.next_wave_countdown_range_max = 0
+		level.next_wave_countdown_before_flag = 400
+		print("[debug] wave demo: 时间已加速（首波 2 秒、每波约 4 秒）")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -131,6 +163,12 @@ func spawn_pair() -> void:
 func clear() -> void:
 	if _zombie_manager != null:
 		_zombie_manager.clear_all()
+	# 第 29 轮：波次管理器记着"本波出了哪些僵尸"。清场之后那些节点已经没了，
+	# 让它把名单也忘掉，否则调试读数与"条件 1 的剩余生命值"会一直看着旧引用
+	# （`is_instance_valid` 已经保证结果正确，但读数是脏的）。
+	var director = BattleScene.find_owner(self, "wave_director")
+	if director != null and director.has_method("forget_spawned"):
+		director.forget_spawned()
 	_spawned = false
 	print("[debug] zombies cleared")
 

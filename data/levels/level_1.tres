@@ -1,6 +1,9 @@
-[gd_resource type="Resource" load_steps=12 format=3]
+[gd_resource type="Resource" load_steps=28 format=3]
 
 [ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
+[ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
+[ext_resource type="Resource" path="res://data/zombies/zombie.tres" id="12_zombie"]
+[ext_resource type="Resource" path="res://data/zombies/coneheadzombie.tres" id="13_conehead"]
 [ext_resource type="Resource" path="res://data/plants/iceberglettuce.tres" id="9_card"]
 [ext_resource type="Resource" path="res://data/plants/peashooter.tres" id="8_card"]
 [ext_resource type="Resource" path="res://data/plants/potatomine.tres" id="11_card"]
@@ -12,11 +15,66 @@
 [ext_resource type="Resource" path="res://data/plants/threepeater.tres" id="5_card"]
 [ext_resource type="Resource" path="res://data/plants/pumpkin.tres" id="4_card"]
 
+[sub_resource type="Resource" id="WaveData_w1"]
+script = ExtResource("2_wave_data")
+design_note = "第 1 波：小波。解锁普通僵尸，预算 2 —— 因此必定出两只普通僵尸（每只 spawn_cost = 1）。业主第 29 轮给的极简例子里第 1 波就是这个形状。"
+spawn_budget = 2
+unlock_zombies = Array[Resource]([ExtResource("12_zombie")])
+
+[sub_resource type="Resource" id="WaveData_w2"]
+script = ExtResource("2_wave_data")
+design_note = "第 2 波：小波。解锁路障僵尸，预算 2（不锁定普通僵尸，因此两者都可能被抽到）。"
+spawn_budget = 2
+unlock_zombies = Array[Resource]([ExtResource("13_conehead")])
+
+[sub_resource type="Resource" id="WaveData_w3"]
+script = ExtResource("2_wave_data")
+design_note = "第 3 波：小波。不解锁也不锁定任何僵尸（继承前两波：普通 + 路障），预算 4。业主的例子里第 3 波正是这个形状。"
+spawn_budget = 4
+
+[sub_resource type="Resource" id="WaveData_w4"]
+script = ExtResource("2_wave_data")
+design_note = "第 4 波：小波。预算 5，在上一波的基础上又多解锁了一层。"
+spawn_budget = 5
+
+[sub_resource type="Resource" id="WaveData_w5"]
+script = ExtResource("2_wave_data")
+design_note = "第 5 波：小波。预算 6。"
+spawn_budget = 6
+
+[sub_resource type="Resource" id="WaveData_w6"]
+script = ExtResource("2_wave_data")
+design_note = "第 6 波：小波。预算 7。"
+spawn_budget = 7
+
+[sub_resource type="Resource" id="WaveData_w7"]
+script = ExtResource("2_wave_data")
+design_note = "第 7 波：小波。预算 8。"
+spawn_budget = 8
+
+[sub_resource type="Resource" id="WaveData_w8"]
+script = ExtResource("2_wave_data")
+design_note = "第 8 波：小波。预算 9。"
+spawn_budget = 9
+
+[sub_resource type="Resource" id="WaveData_w9"]
+script = ExtResource("2_wave_data")
+design_note = "第 9 波：小波。预算 10。"
+spawn_budget = 10
+
+[sub_resource type="Resource" id="WaveData_w10"]
+script = ExtResource("2_wave_data")
+design_note = "第 10 波（最后一波）：大波（旗帜波）。预算 14。这一波是最后一波，因此不再「提前推进」，只能清场通关（8.4）。它没有写 extra_spawns，所以走业主规定的缺省值：先免费出一只旗帜僵尸（LevelData.flag_default_extra_spawns）。"
+is_flag_wave = true
+spawn_budget = 14
+
 [resource]
 script = ExtResource("1_level_data")
 id = &"level_1"
 name_key = "name.level.level_1"
-design_note = "首个关卡。只写本关真正关心的字段，其余全部走关卡字段表的缺省值（见 2.8）：初始阳光用缺省 5（4.7 第 3 条）、速率用缺省 +4/厘秒、随机种子用固定缺省（4.7 第 4 条）、难度系数用缺省 0.5（8.2）。lawn_rows / lawn_cols 显式写出（1.1：草坪尺寸由关卡提供）。available_plants 列的是本关**可用**的 10 个植物：repeater 只能通过融合获得（12.1），因此不在名单里；玩家实际能带几张由卡槽数量决定（初始 5 个，见 11.4），**现在能带的就是前 5 张**（冰冻生菜 / 卷心菜投手 / 土豆地雷 / 坚果墙 / 向日葵）—— 第 27/28 轮新增的星星果、三线射手、南瓜头**都追加在末尾**（第 6~8 张），因此要用卡槽玩到它们需要把它们的顺序往前调（检查器里可以直接拖动数组元素），或者用调试入口 -- --new-plants-demo / -- --pumpkin-demo 直接把它们摆到草坪上。第 22 轮把卷心菜投手加入本关（业主新增的植物，需要有地方能种出来）。waves 待路线图 E1 阶段定义 WaveData 后填充。"
+design_note = "首个关卡。只写本关真正关心的字段，其余全部走关卡字段表的缺省值（见 2.9）：初始阳光用缺省（4.7 第 3 条）、速率用缺省 +4/厘秒、随机种子用固定缺省（4.7 第 4 条）、难度用缺省 normal（难度系数 0.5，8.2）。lawn_rows / lawn_cols 显式写出（1.1：草坪尺寸由关卡提供）。available_plants 列的是本关**可用**的 10 个植物：repeater 只能通过融合获得（12.1），因此不在名单里；玩家实际能带几张由卡槽数量决定（初始 5 个，见 11.4），**现在能带的就是前 5 张**（冰冻生菜 / 卷心菜投手 / 土豆地雷 / 坚果墙 / 向日葵）—— 第 27/28 轮新增的星星果、三线射手、南瓜头**都追加在末尾**（第 6~8 张），因此要用卡槽玩到它们需要把它们的顺序往前调（检查器里可以直接拖动数组元素），或者用调试入口 -- --new-plants-demo / -- --pumpkin-demo 直接把它们摆到草坪上。第 22 轮把卷心菜投手加入本关（业主新增的植物，需要有地方能种出来）。第 29 轮（路线图 E1~E3）填上了 waves：10 波、第 10 波是旗帜波、只有两种僵尸（普通 / 路障），所有时间参数与难度系数都用关卡字段表的缺省值（业主第 29 轮给定的那一套）。zombie_roster 是**纯展示**用的「本关会出哪些僵尸」名单 —— 它不定义实际出怪（业主明确）。"
 lawn_rows = 5
 lawn_cols = 9
 available_plants = Array[Resource]([ExtResource("2_card"), ExtResource("3_card"), ExtResource("4_card"), ExtResource("5_card"), ExtResource("6_card"), ExtResource("7_card"), ExtResource("8_card"), ExtResource("9_card"), ExtResource("10_card"), ExtResource("11_card")])
+waves = Array[Resource]([SubResource("WaveData_w1"), SubResource("WaveData_w2"), SubResource("WaveData_w3"), SubResource("WaveData_w4"), SubResource("WaveData_w5"), SubResource("WaveData_w6"), SubResource("WaveData_w7"), SubResource("WaveData_w8"), SubResource("WaveData_w9"), SubResource("WaveData_w10")])
+zombie_roster = Array[Resource]([ExtResource("12_zombie"), ExtResource("13_conehead")])

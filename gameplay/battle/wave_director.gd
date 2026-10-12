@@ -1,0 +1,576 @@
+extends Node
+
+## **波次推进**（第 29 轮新增，路线图 E2 + E3）。
+##
+## ── 它负责什么 ──────────────────────────────────────────────
+##   1. **开局等待**：READY... SET... PLANT! 动画结束后（由 `begin()` 告知），
+##      再等 `next_wave_countdown_first_wave × (1 − 难度系数)` 厘秒，进入第一波；
+##   2. **下一波判定**（业主第 29 轮的规则，逐条见 `_tick_wave()`）；
+##   3. **出怪**：进入一波时向 `wave_spawn_queue.gd` 要一份队列，然后按队列里的
+##      `delay_cs` 逐个生成僵尸（生成动作交给外面注入的 `spawn_handler`）；
+##   4. **旗帜波预警**："一大波僵尸正在接近"的预警窗口
+##      （`next_wave_countdown_flag_hint` 厘秒）**先于**僵尸出场，
+##      这与业主"预警动画开始播放的第一帧就同时开始倒计时"一致；
+##   5. **胜利判定**：最后一波出完且场上一个敌人都不剩 -> `finished("victory")`。
+##
+## ── 它不负责什么（划清界限）─────────────────────────────────
+##   - **不建节点**：真正"生成一只僵尸"由注入的 `spawn_handler` 做
+##     （实机是 `ZombieManager.spawn()`，无头自测是一个记录用的替身）。
+##     这样"什么时候出怪、出几只、出在哪一行"这套逻辑可以完全无头验证。
+##   - **不做失败判定**：僵尸进家的那条路在 `ZombieManager.zombie_reached_house`
+##     （7.2 的接入点），属于 E4。
+##   - **不画任何东西**：预警横幅由 `ui/wave_banner.gd` 画，本类只发 `flag_warning`。
+##
+## ── 时间单位 ────────────────────────────────────────────────
+##   全程**厘秒**、全程整数（1 物理步 = 1 厘秒，见 4.8）。
+##   乱数只用于"倒计时的随机量"与"出怪的行 / 权重"，
+##   全部来自 `level.random_seed` 的固定种子（4.7 第 4 条），因此可复现。
+##
+## 实现约定：不使用 class_name，一律通过
+##   const WaveDirector = preload("res://gameplay/battle/wave_director.gd")
+## 引用。
+
+const WaveSpawnQueue = preload("res://gameplay/battle/wave_spawn_queue.gd")
+
+## 阶段（本类是显式的状态机：每个阶段做什么一目了然，也便于调试读数）
+##   0 空闲（还没开始）：等 `begin()`
+##   1 等首波：`next_wave_countdown_first_wave × (1 − 难度系数)` 的倒计时
+##   2 旗帜波预警：不能被打断的窗口，倒计时到 0 就出怪
+##   3 一波进行中：按队列出怪 + 判定是否进入下一波
+##   4 全部结束（胜或负）
+const PHASE_IDLE := 0
+const PHASE_FIRST_WAIT := 1
+const PHASE_FLAG_WARNING := 2
+const PHASE_IN_WAVE := 3
+const PHASE_DONE := 4
+
+## 结束原因
+const RESULT_VICTORY := &"victory"
+const RESULT_DEFEAT := &"defeat"
+
+## 首波倒计时开始了（参数：等待多少厘秒）。调试与自测用。
+signal first_wave_scheduled(wait_cs: int)
+## 进入了一波（参数：波次序号，**从 1 数起**、是不是旗帜波）。
+## 旗帜波在这个信号**之后**还有一个 `next_wave_countdown_flag_hint` 的预警窗口。
+signal wave_started(wave_number: int, is_flag: bool)
+## 旗帜波的预警窗口开始（参数：多少厘秒之后出怪）。
+signal flag_warning(hint_cs: int)
+## 一波的僵尸开始出场（参数：波次序号、这一波出多少只）。
+## ⚠ 它比 `wave_started` **晚**（普通波晚 0 厘秒、旗帜波晚一个预警窗口）。
+signal wave_deployed(wave_number: int, count: int)
+## 生成了一只僵尸（参数：僵尸节点、`ZombieData`、行号、是不是"额外的固定出怪"）
+signal zombie_spawned(zombie, data, row: int, is_extra: bool)
+## 这一波出出来的僵尸被清光了（参数：波次序号）
+signal wave_cleared(wave_number: int)
+## 整关结束（参数：`RESULT_VICTORY` / `RESULT_DEFEAT`）
+signal finished(result: StringName)
+
+var level: Resource = null
+var grid = null
+
+## 阶段（见上面的 `PHASE_*`）
+var phase: int = PHASE_IDLE
+## 当前波次下标（**从 0 数起**；-1 = 还没进过任何一波）
+var wave_index: int = -1
+## 当前这一波的已解锁集合（跨波累积，见 `wave_spawn_queue.accumulate_unlocks()`）
+var unlocked: Array = []
+
+## 开始一个等待窗口（首波倒计时 / 旗帜波预警）。
+##
+## ⚠ **唯一入口**：`_wait_cs` 与 `_wait_total_cs` 必须成对维护，否则调试读数会
+##   出现"剩余比总量还大"的鬼数字（第 29 轮实机截图抓到过一次）。
+func _begin_wait(total_cs: int, then: String) -> void:
+	_wait_total_cs = maxi(0, total_cs)
+	_wait_cs = _wait_total_cs
+	_wait_then = then
+
+## 生成回调：`func(data: Resource, row: int) -> Node`。
+## 返回生成出来的僵尸节点（`null` = 生成失败，本类会照常继续）。
+var spawn_handler = null
+
+## 当前这一波的出怪队列（见 `wave_spawn_queue.gd`）与"已经出到第几只"
+var _queue: Array = []
+var _queue_cursor: int = 0
+## 当前这一波直接生成的僵尸（**不含衍生物**由 `is_derivative` 判定）。
+## 业主用它算"条件 1：提前推进"的剩余生命值总和。
+var _wave_zombies: Array = []
+## 本波开始时的生命值总和（本体 + 防具），条件 1 的分母
+var _wave_total_health: int = 0
+## 本波已经经历了多少厘秒（B 与 C 比较的就是它）
+var _wave_elapsed_cs: int = 0
+## 本波的强制推进时间（B + C，进入本波时抽一次并固定下来）
+var _wave_force_time_cs: int = 0
+## 还剩多少厘秒进入下一波（首波等待 / 旗帜波预警；`-1` = 不在等待）
+var _wait_cs: int = -1
+## 旗帜波预警窗口的总时长（调试读数用）
+var _wait_total_cs: int = 0
+## 等待结束后要做的事：`""` / `"first_wave"` / `"deploy_wave"` / `"next_wave"`
+var _wait_then: String = ""
+## 队列里**计划**生成的总数（= 这一波会出多少只，不管后来死没死）
+var _wave_spawned_total: int = 0
+## 已经生成出来的数量
+var _wave_spawned_count: int = 0
+## 已经发过 `wave_cleared` 的那一波（避免重复发）
+var _cleared_reported_for: int = -1
+## 结束原因（`phase == PHASE_DONE` 之后有效）
+var _result: StringName = &""
+## 本关的随机数发生器（固定种子，见文件头）
+var _rng := RandomNumberGenerator.new()
+
+
+func setup(level_ref: Resource, grid_ref, spawn_handler_ref = null) -> void:
+	level = level_ref
+	grid = grid_ref
+	spawn_handler = spawn_handler_ref
+	var seed_value: int = 20240501
+	if level != null and "random_seed" in level:
+		seed_value = int(level.random_seed)
+	if seed_value == 0:
+		seed_value = 20240501      # Godot 把种子 0 当作"未初始化"
+	_rng = RandomNumberGenerator.new()
+	_rng.seed = seed_value
+	if not unlocked.is_empty():
+		return
+	# 第一波之前没有任何僵尸解锁；`wave_spawn_queue` 会按波次表逐波解锁
+	unlocked = []
+
+
+# ---------------------------------------------------------------------------
+# 生命周期
+# ---------------------------------------------------------------------------
+
+## 开局动画播完了 -> 正式开始（业主："该动画结束后，游戏正式开始"）。
+##
+## 调用之后立刻进入"等首波"阶段：等待
+## `next_wave_countdown_first_wave × (1 − 难度系数)` 厘秒。
+## 重复调用无效（只在 IDLE 阶段生效）。
+func begin() -> void:
+	if phase != PHASE_IDLE or level == null:
+		return
+	var wait := _first_wave_wait_cs()
+	phase = PHASE_FIRST_WAIT
+	_begin_wait(wait, "first_wave")
+	first_wave_scheduled.emit(wait)
+
+
+## 首波还要等多少厘秒（业主的公式，见 `level_data.gd` 里的说明）。
+##
+## ⚠ `1 − 难度系数` 意味着**难度越高、首波来得越快**。这是业主给的公式，
+##   照抄，不与"条件 1 里难度越高越晚提前推进"做任何统一。
+func _first_wave_wait_cs() -> int:
+	if level == null:
+		return 0
+	# ⚠ 显式标类型：`level` 是 Resource（无类型成员），读出来的都是 Variant，
+	#   而本工程把"从 Variant 推断类型"当作错误（第 21/29 轮都踩过）。
+	var base: float = float(level.next_wave_countdown_first_wave)
+	var factor: float = 1.0 - float(level.current_difficulty_factor())
+	return maxi(0, int(round(base * factor)))
+
+
+## 每个物理步调用一次（由 `Battle._physics_process()`）。
+func tick(cs: int = 1) -> void:
+	if cs <= 0 or phase == PHASE_IDLE or phase == PHASE_DONE:
+		return
+	# 等待阶段（首波 / 旗帜波预警）：先处理它，处理完可能立刻开始一波。
+	# ⚠ 时间必须**精确**结转：`_wait_cs` 是"还剩多少厘秒"，因此"过了头"的那点时间
+	#   会原样进到下一阶段（写出来是为了让 `tick(cs > 1)` 也严格正确；
+	#   本项目 1 步 = 1 厘秒时通常正好是 0）。
+	var leftover := 0
+	if _wait_cs >= 0:
+		var remaining := _wait_cs - cs
+		if remaining > 0:
+			_wait_cs = remaining
+			return
+		leftover = -remaining
+		_wait_cs = -1
+		var then := _wait_then
+		_wait_then = ""
+		match then:
+			"first_wave":
+				_start_wave(0)
+			"deploy_wave":
+				_deploy_current_wave()
+			_:
+				_advance_to_next_wave()
+		# ── ⚠ 这里必须**再判一次**"现在还在等吗"（第 29 轮实机截图抓到的真 bug）──
+		#   上面那几个入口里，`_start_wave()` 可能又开了一个**新的**等待窗口
+		#   （旗帜波的预警）。若不再判一次就往下走 `_tick_wave()`，同一个物理步会
+		#   "既在倒计时预警、又在按队列出怪"，症状有两处：
+		#     ① 调试读数里出现 `wait 4800cs/500cs` 这种"剩余比总量还大"的鬼数字
+		#        （`_wait_cs` 被这一步重复扣减，`_wait_total_cs` 又是上一轮的旧值）；
+		#     ② 预警横幅还在飘，僵尸却已经**全出来了** ——
+		#        业主的规格是"倒计时到了才生成"，两者必须一致。
+		if _wait_cs >= 0:
+			return
+
+	# 一波进行中：出该出的怪、并判定要不要进下一波
+	if phase == PHASE_IN_WAVE:
+		_tick_wave(cs + leftover)
+
+
+## 一波进行中的每一步：
+##   1. 按队列把到时间的僵尸生成出来；
+##   2. 判定"是否进入下一波"（业主的两条件）；
+##   3. 没有下一波时判定胜利。
+func _tick_wave(cs: int) -> void:
+	_deploy_due_entries()
+	_wave_elapsed_cs += cs
+	_prune_wave_zombies()
+	_report_cleared_if_any()
+
+	# ── 最后一波：不判定"提前推进"（8.4 已授权：最后一波不提前推进），
+	#    只能通过清场通关（业主："当且仅当场上已经没有任何敌人的时候，游戏结束，玩家获胜"）
+	if _is_last_wave():
+		if _is_field_empty():
+			_finish(RESULT_VICTORY)
+		return
+
+	# 还没到最小间隔：无论其它条件如何都不能推进（8.2 的"最小间隔时间"）
+	if _wave_elapsed_cs < int(level.next_wave_countdown_min):
+		return
+
+	# ── 条件 A：本波直接生成的敌人（含防具）的生命值之和
+	#    降至"本波开始时的初始值 × 难度系数"或更低
+	var condition_a := _health_ratio_reached()
+	# ── 条件 B + C：本波经历的时间 >= B + C
+	var condition_b := _wave_elapsed_cs >= _wave_force_time_cs
+	if condition_a or condition_b:
+		_begin_next_wave_with_telegraph()
+
+
+## 条件 A（业主规则原文的直译）。
+##
+## 阈值 = 本波开始时的生命值总和 × 难度系数；
+## 当前总和 = 这一波直接生成的、**还活着**的敌人（本体 + 防具）生命值之和。
+##
+## ⚠ 三个必须写清的点：
+##   1. **衍生物不计入**（8.2 / 9 节）。判据是数据上的 `is_derivative`
+##      （僵尸的 `--- 是否为衍生物`，第 13 轮起就在数据里）。
+##   2. **不要求"全部死光"**：只要降到阈值就推进 —— 例如阈值比例 0.5、
+##      两个各 500 血的僵尸里死掉一个就满足。
+##   3. 阈值可能等于 0（例如难度系数算出 0）：那时"当前总和 <= 0"即成立，
+##      也就是"本波的怪全清光了" —— 这是公式的自然结果，不做特判。
+func _health_ratio_reached() -> bool:
+	if _wave_total_health <= 0:
+		# 本波一只怪都没有（例如被覆盖成空表）：没有"剩余生命值"可言，
+		# 因此条件 A 不成立（让它靠条件 B 推进，而不是原地卡死）
+		return false
+	var threshold := int(floor(float(_wave_total_health)
+		* float(level.current_difficulty_factor())))
+	return _remaining_wave_health() <= threshold
+
+
+## 当前这一波直接生成的敌人（本体 + 防具）的剩余生命值之和。
+##
+## 「本体 + 防具」= `Zombie.total_health()`（它的定义就在那里，**唯一**实现）。
+func _remaining_wave_health() -> int:
+	var total := 0
+	for zombie in _wave_zombies:
+		if is_instance_valid(zombie) and zombie.has_method("total_health"):
+			total += int(zombie.total_health())
+	return total
+
+
+## 场上还有没有敌人（**包括衍生物**，业主："不论是由一波直接生成的敌人，还是衍生物"）。
+##
+## 判据 = "这一波计划要出的都出完了" 且 "这一波出出来的还一个都没剩"。
+## ⚠ **必须两个条件都成立**：只看 `_wave_zombies` 会在"队列还没出完"时
+##   误判成清场（大波的第一只刚被打死、后面还有十九只没出）。
+func _is_field_empty() -> bool:
+	if _queue_cursor < _queue.size():
+		return false
+	return _wave_zombies.is_empty()
+
+
+# ---------------------------------------------------------------------------
+# 波次切换
+# ---------------------------------------------------------------------------
+
+## 开始第 `index` 波。普通波立即出怪；旗帜波先走一个预警窗口。
+func _start_wave(index: int) -> void:
+	wave_index = index
+	_wave_elapsed_cs = 0
+	_wave_zombies.clear()
+	_wave_spawned_count = 0
+	_cleared_reported_for = -1
+	var wave: Resource = level.waves[index] if index < level.waves.size() else null
+	var is_flag: bool = wave != null and wave.is_flag_wave
+	wave_started.emit(index + 1, is_flag)
+	# 出怪队列在这一刻就算好（它决定"这一波会出多少只"）。
+	# ⚠ 队列里的 `delay_cs` 是**从出怪那一刻**起算的，因此旗帜波虽然先播预警、
+	#   队列仍然是按预警结束后的那一刻开始计时（与业主"倒计时一到就生成"一致）。
+	var built: Dictionary = WaveSpawnQueue.build(level, index, unlocked, _rng)
+	_queue = built["queue"]
+	unlocked = built["unlocked_after"]
+	_queue_cursor = 0
+	_wave_spawned_total = _queue.size()
+	# 条件 2 的 B + C 在"进入这一波"时抽一次并固定
+	var b := _force_base_cs()
+	var c := _rng.randi_range(0, maxi(0, int(level.next_wave_countdown_range_max)))
+	_wave_force_time_cs = b + c
+
+	if is_flag:
+		# 旗帜波：预警窗口先走，窗口结束才出怪（业主："不论该预警动画是否被播放完毕，
+		# 旗帜波的僵尸都会在这个 next_wave_countdown_flag_hint 厘秒的倒计时到时后立即生成"）
+		var hint := maxi(0, int(level.next_wave_countdown_flag_hint))
+		if hint > 0:
+			phase = PHASE_FLAG_WARNING
+			_begin_wait(hint, "deploy_wave")
+			flag_warning.emit(hint)
+			return
+	# 普通波（或预警时长为 0）：立即出怪
+	_deploy_current_wave()
+
+
+## 条件 2 里的 B：普通波用 `next_wave_countdown`，**下一波是旗帜波**时用
+## `next_wave_countdown_before_flag`。
+##
+## ⚠ "下一波是旗帜波"看的是**下一波**（不是当前波）—— 这正是业主那句
+##   "如果下一波是旗帜波则改为 next_wave_countdown_before_flag"的意思。
+func _force_base_cs() -> int:
+	var next_is_flag := false
+	var next_index := wave_index + 1
+	if next_index < level.waves.size():
+		var next_wave: Resource = level.waves[next_index]
+		next_is_flag = next_wave != null and next_wave.is_flag_wave
+	if next_is_flag:
+		return maxi(0, int(level.next_wave_countdown_before_flag))
+	return maxi(0, int(level.next_wave_countdown))
+
+
+## 把当前这一波的僵尸放出来（进入 `PHASE_IN_WAVE`）。
+func _deploy_current_wave() -> void:
+	phase = PHASE_IN_WAVE
+	wave_deployed.emit(wave_index + 1, _queue.size())
+	_deploy_due_entries()
+
+
+## 把队列里"到时间了"的僵尸生成出来（一步可能生成多只）。
+##
+## ⚠ 不能只生成一只：同一个延迟上可能挤着好几只（大波的额外旗帜僵尸 + 队列本身，
+##   或者"同一行错峰"恰好给出同样的延迟）。
+func _deploy_due_entries() -> void:
+	while _queue_cursor < _queue.size():
+		var entry: Dictionary = _queue[_queue_cursor]
+		if int(entry["delay_cs"]) > _wave_elapsed_cs:
+			return
+		_queue_cursor += 1
+		_spawn_entry(entry)
+
+
+func _spawn_entry(entry: Dictionary) -> void:
+	var data: Resource = entry["data"]
+	var row := int(entry["row"])
+	var is_extra := bool(entry.get("is_extra", false))
+	var zombie = null
+	if spawn_handler != null:
+		zombie = spawn_handler.call(data, row)
+	_wave_spawned_count += 1
+	if zombie != null and is_instance_valid(zombie):
+		# 本波直接生成的敌人：只登记**非衍生物**（衍生物不计入条件 1 的统计，8.2）
+		if data != null and not bool(data.is_derivative):
+			_wave_zombies.append(zombie)
+			if _wave_spawned_count == 1:
+				# 第一只落地之后才知道"本波的初始生命值总和"。
+				# ⚠ 为什么要等到这一刻：本波开始的那一帧队列可能还没出怪，
+				#   而那正是业主说的"本波开始时的初始值"——
+				#   因此用**本波计划生成的全部条目**算初始总和（与出场先后无关）。
+				_wave_total_health = _planned_total_health()
+		zombie_spawned.emit(zombie, data, row, is_extra)
+
+
+## 本波**计划生成**的全部非衍生物僵尸的（本体 + 防具）生命值之和。
+##
+## 这就是业主说的"本波生成出的所有敌人的生命值及其防具的生命值之和"的
+## **初始值**：它只取决于队列（谁、什么数据），与"出到第几只"无关。
+func _planned_total_health() -> int:
+	var total := 0
+	for entry in _queue:
+		var data: Resource = entry["data"]
+		if data == null or bool(data.is_derivative):
+			continue
+		total += int(data.health)
+		for armor in data.armors:
+			if armor != null:
+				total += int(armor.health)
+	return total
+
+
+## 条件 1 或条件 2 成立 -> 准备进入下一波。
+##
+## 普通下一波：立刻开始（"进入普通波时，僵尸立即生成"）。
+## 旗帜下一波：先走预警窗口 —— 但**预警窗口本身也要尊重最小间隔**吗？
+##   业主的规则里，"最小间隔"是推进到下一波的**前提**（8.2），
+##   而预警是"进入旗帜波"之后的动画。因此这里把预警当作"进入下一波"的一部分：
+##   已经满足最小间隔才会走到这里，所以预警不需要再等一次。
+func _begin_next_wave_with_telegraph() -> void:
+	var next_index := wave_index + 1
+	if next_index >= level.waves.size():
+		# 没有下一波了（理论上走不到这里，因为最后一波在上面就 return 了）
+		return
+	# 本波的怪清完了，给调试读数一个明确的里程碑
+	_report_cleared_if_any()
+	_start_wave(next_index)
+
+
+## 旗帜波预警结束之后的推进（`_wait_then == "next_wave"` 时走这里，当前未使用，
+## 保留它是为了让"预警窗口服务于下一波"这种写法将来能一行接上）
+func _advance_to_next_wave() -> void:
+	var next_index := wave_index + 1
+	if next_index >= level.waves.size():
+		return
+	_start_wave(next_index)
+
+
+# ---------------------------------------------------------------------------
+# 查询
+# ---------------------------------------------------------------------------
+
+## 当前波次序号（**从 1 数起**，给玩家 / 调试读数看）；还没进过任何一波时返回 0
+func current_wave_number() -> int:
+	return wave_index + 1
+
+
+func wave_count() -> int:
+	return level.waves.size() if level != null else 0
+
+
+func current_wave() -> Resource:
+	if level == null or wave_index < 0 or wave_index >= level.waves.size():
+		return null
+	return level.waves[wave_index]
+
+
+## 还要等多少厘秒（首波等待 / 旗帜波预警）；不在等待时返回 -1
+func wait_remaining_cs() -> int:
+	return _wait_cs
+
+
+## 本波已经经历了多少厘秒
+func wave_elapsed_cs() -> int:
+	return _wave_elapsed_cs
+
+
+## 本波的条件 2 阈值（B + C）
+func wave_force_time_cs() -> int:
+	return _wave_force_time_cs
+
+
+## 本波直接生成的敌人的剩余 / 初始生命值（条件 1 的两个量，调试读数用）
+func wave_health() -> Vector2i:
+	return Vector2i(_remaining_wave_health(), _wave_total_health)
+
+
+## 已经结束了吗
+func is_finished() -> bool:
+	return phase == PHASE_DONE
+
+
+## 结束原因（`RESULT_VICTORY` / `RESULT_DEFEAT`；没结束时是空）
+func result() -> StringName:
+	return _result
+
+
+## 有没有开始过（`begin()` 之后为 true）
+func is_running() -> bool:
+	return phase != PHASE_IDLE and phase != PHASE_DONE
+
+
+# ---------------------------------------------------------------------------
+# 内部
+# ---------------------------------------------------------------------------
+
+func _is_last_wave() -> bool:
+	return level != null and wave_index >= level.waves.size() - 1
+
+
+## 把已经无效（被释放）的引用从本波名单里清掉
+func _prune_wave_zombies() -> void:
+	var alive: Array = []
+	for zombie in _wave_zombies:
+		if is_instance_valid(zombie):
+			alive.append(zombie)
+	_wave_zombies = alive
+
+
+## "这一波的怪清光了"只报一次
+func _report_cleared_if_any() -> void:
+	if _cleared_reported_for == wave_index:
+		return
+	if _queue_cursor < _queue.size():
+		return
+	if not _wave_zombies.is_empty():
+		return
+	if wave_index < 0:
+		return
+	_cleared_reported_for = wave_index
+	wave_cleared.emit(wave_index + 1)
+
+
+## 关掉整关（发 `finished`）
+func _finish(result: StringName) -> void:
+	if phase == PHASE_DONE:
+		return
+	phase = PHASE_DONE
+	_result = result
+	finished.emit(result)
+
+
+## **供 E4 用**：僵尸进了家 -> 判负。
+##
+## 本类只提供这一个入口，胜负流程本身（重试 / 回放）属于 E4。
+func report_defeat() -> void:
+	_finish(RESULT_DEFEAT)
+
+
+## **调试用**（`F6` 清场 / G4 阶段随调试代码一起处理）：
+## 外面的"清掉场上所有僵尸"发生之后，让波次把本波名单也忘掉。
+##
+## 需要它的理由：本波名单存的是**节点引用**，那些节点已经被释放；
+## 若不理会，`describe()` 与"条件 1 的剩余生命值"会一直看着一串早已无效的引用
+## （虽然 `is_instance_valid` 已经把结果算对了，但读数是脏的）。
+## 注意它**不改变**波次进度（不重置倒计时、不跳波）。
+func forget_spawned() -> void:
+	_wave_zombies.clear()
+
+
+## 把某一具僵尸从"本波名单"里去掉（参数是僵尸节点）。
+##
+## ── 谁调它 ──────────────────────────────────────────────────
+##   实机由 `Battle._spawn_wave_zombie()` 接住 `Zombie.died` 之后调用；
+##   无头自测的替身同样接 `died`（见 `verify_round29.gd`）。
+##
+## ── 为什么光靠"引用失效"不够（第 29 轮自测当场抓到）────────────
+##   `Zombie._die()` 是"先发 `died`、再 `queue_free()`"。而 `queue_free()` 的
+##   真正释放发生在**帧末**，`is_instance_valid()` 在那一瞬间仍然为 true；
+##   更要紧的是：**测试替身根本不进场景树**（`queue_free()` 对树外节点不会立刻生效）。
+##   于是"最后一波清场 -> 胜利"会永远等不到（名单里一直有那具尸体）。
+##   因此死亡必须**显式**从名单里摘掉，而不是依赖引用失效。
+func forget_zombie(zombie) -> void:
+	_wave_zombies.erase(zombie)
+
+
+# ---------------------------------------------------------------------------
+# 调试读数（`ui/debug_overlay.gd` 与 headless 自测都用它）
+# ---------------------------------------------------------------------------
+
+func describe() -> String:
+	if level == null:
+		return "wave: (no level)"
+	var phase_name: String = ["idle", "first-wait", "flag-warning", "in-wave", "done"][phase]
+	var parts := PackedStringArray()
+	parts.append("wave %d/%d %s" % [
+		maxi(0, current_wave_number()), wave_count(), phase_name])
+	if _wait_cs >= 0:
+		parts.append("wait %dcs/%dcs" % [_wait_cs, _wait_total_cs])
+	if phase == PHASE_IN_WAVE or phase == PHASE_FLAG_WARNING:
+		parts.append("elapsed %dcs" % _wave_elapsed_cs)
+		if not _is_last_wave():
+			parts.append("force@%dcs" % _wave_force_time_cs)
+		parts.append("queue %d/%d" % [_queue_cursor, _queue.size()])
+		var health := wave_health()
+		parts.append("hp %d/%d" % [health.x, health.y])
+	parts.append("alive %d" % _wave_zombies.size())
+	if phase == PHASE_DONE:
+		parts.append("result=%s" % String(_result))
+	return "  ".join(parts)

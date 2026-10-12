@@ -12,6 +12,8 @@ extends "res://core/data/entity_data.gd"
 ## 身份与防御字段继承自 core/data/entity_data.gd。
 
 const EntitySize = preload("res://core/entity_size.gd")
+## 僵尸移动速度缺省值的唯一出处（第 29 轮统一口径：0.066667）
+const GameConstants = preload("res://core/game_constants.gd")
 
 # ---------------------------------------------------------------------------
 # 生命与体型（第 14 轮：体型 = 枚举，碰撞箱缺省值由体型决定，可覆写）
@@ -48,7 +50,11 @@ func box_size() -> Vector2:
 
 ## 移动速度，单位 **虚拟像素 / 厘秒**（1 物理步 = 1 厘秒，见 4.8）。
 ## 方向不写在这里：僵尸一律沿所在行向左走。
-@export var move_speed_px_per_cs: float = 0.068
+##
+## ⚠ **第 29 轮统一口径**：缺省值引用 `GameConstants.ZOMBIE_MOVE_SPEED_DEFAULT`
+##   （= 0.066667）。此前字段表缺省值是 0.066667、而 `docs` 的 2.6 节写 0.068，
+##   业主第 29 轮要求"把所有地方都对齐成 0.066667"，于是**唯一出处**落到常量上。
+@export var move_speed_px_per_cs: float = GameConstants.ZOMBIE_MOVE_SPEED_DEFAULT
 ## 每次啃食对植物造成的伤害
 @export var eat_damage: int = 50
 ## 啃食间隔（**厘秒**）

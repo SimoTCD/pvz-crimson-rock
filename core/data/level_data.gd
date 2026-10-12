@@ -17,11 +17,16 @@ extends Resource
 
 const GameConstants = preload("res://core/game_constants.gd")
 const SunEnergy = preload("res://core/sun_energy.gd")
+## 难度清单（第 29 轮）：关卡可以逐档覆写难度系数
+const Difficulty = preload("res://core/difficulty.gd")
 
 
 # ---------------------------------------------------------------------------
 # 身份
 # ---------------------------------------------------------------------------
+
+## 生成点数预算系数的**缺省值**（业主规则第 5 条：三个难度的缺省值都为 1.0）。
+const SPAWN_BUDGET_FACTOR_DEFAULT := 1.0
 
 ## 资源 ID（2.1）
 @export var id: StringName = &""
@@ -68,10 +73,168 @@ const SunEnergy = preload("res://core/sun_energy.gd")
 ##      具体怎么挑（卡牌选择界面）仍属未定事项 14.4 第 29 项。
 @export var available_plants: Array[Resource] = []
 
-## 难度系数（8.2：普通难度 = 0.5，由玩家选择的难度决定，也与关卡有关）。
-## 整套难度默认值待路线图 E6 整理（14.3 第 21 项）。
-@export var difficulty_factor: float = 0.5
-
 ## 波次表。设计文档 8.5：波次的基础时间参数有全局默认值，关卡可覆写。
-## WaveData 在路线图 E1 阶段定义，本期只留字段。
+## 元素是 `WaveData`（`core/data/wave_data.gd`，路线图 E1 定义）。
+##
+## 这一关有几波、每波分别是普通波还是旗帜波、每波出什么，全在这张表里。
 @export var waves: Array[Resource] = []
+
+
+# ---------------------------------------------------------------------------
+# 玩家看得到的"本关会出哪些僵尸"（第 29 轮新增，**纯展示**）
+# ---------------------------------------------------------------------------
+##
+## ⚠ **它不定义本关实际会出什么**（业主第 29 轮明确："这个东西只是给玩家看的，
+##   它本身不定义本关卡实际上出哪些僵尸"）。实际出怪完全由 `waves` 里
+##   每一波的解锁 / 锁定与预算决定。
+##
+## 它服务的是"开始游戏之前"的关卡介绍（还没做界面），因此**允许为空**
+## （为空就是"这一关不做预告"），也允许列得比实际更宽泛。
+@export var zombie_roster: Array[Resource] = []
+
+
+# ---------------------------------------------------------------------------
+# 出怪规则（第 29 轮：业主给定的完整关卡出怪机制）
+# ---------------------------------------------------------------------------
+
+## 本关是否采用**无限制出怪**（业主规则第 2 条，缺省 false = 不采用）。
+##
+##   false（缺省）：只会抽到"剩余点数足以支付这个僵尸的 `spawn_cost`"的僵尸；
+##   true         ：可以抽到任何已解锁的僵尸，**即使会导致点数用超预算**。
+@export var unlimited_spawning: bool = false
+
+## **每个难度对应的"生成点数预算系数"**（业主规则第 5 条，浮点数，三个难度缺省都是 1.0）。
+##
+## 键是难度记号（`&"easy"` / `&"normal"` / `&"hard"`，见 `core/difficulty.gd`），
+## 值是这个难度下"预算要乘多少"。写成 `{&"hard": 1.5}` 就是"困难难度多出 50% 的怪"。
+##
+## ⚠ 与 `difficulty_factors`（难度**系数**）是**两个不同的东西**：
+##   - `difficulty_factors` 决定"难度系数"（影响波次推进的提前量阈值）；
+##   - `spawn_budget_factors` 决定"每一波能出多少怪"。
+@export var spawn_budget_factors: Dictionary = {}
+
+
+## 取某个难度下的生成点数预算系数（没写就用缺省的 1.0）。
+##
+## ⚠ 与 `Difficulty.factor()` 不同：**这里没有"非法难度 -> 兜底值"这一说**，
+##   因为系数缺省就是 1.0，非法难度自然会落到它上面。
+func spawn_budget_factor(difficulty) -> float:
+	var token := Difficulty.normalize(difficulty)
+	if spawn_budget_factors.has(token):
+		return float(spawn_budget_factors[token])
+	return SPAWN_BUDGET_FACTOR_DEFAULT
+
+
+# ---------------------------------------------------------------------------
+# 波次的时间参数（第 29 轮业主给定，**关卡可以逐项覆写**）
+# ---------------------------------------------------------------------------
+##
+## ── 机制（业主第 29 轮的原文，实现见 `gameplay/battle/wave_director.gd`）──
+##   1. 选完植物卡后播放 "READY... SET... PLANT!"（约 1.5 秒，可跳过），
+##      动画结束后游戏正式开始；
+##   2. 再过 `next_wave_countdown_first_wave × (1 − 难度系数)` 厘秒进入第一波；
+##   3. 若存在下一波：当"本波经历的时间 >= `next_wave_countdown_min`"**且**
+##      (A **或** 本波经历的时间 >= B + C) 为真时进入下一波。其中
+##        A = 本波**直接生成**的敌人（不含衍生物）及其防具的生命值之和
+##            降至"本波开始时的初始值 × 难度系数"或更低；
+##        B = `next_wave_countdown`（下一波是旗帜波时改为 `next_wave_countdown_before_flag`）；
+##        C = `rand(next_wave_countdown_range_max + 1)`（每波重新抽一次）；
+##   4. 若不存在下一波（最后一波）：当且仅当场上没有任何敌人（含衍生物）时获胜；
+##   5. 普通波立即生成僵尸；旗帜波先播放"一大波僵尸正在接近"（约 5 秒、不可跳过），
+##      并在预警第一帧同时开始 `next_wave_countdown_flag_hint` 厘秒的倒计时，
+##      倒计时一到就生成僵尸（**不等动画放完**）。
+##
+## ⚠ 第 2 条里那个 `× (1 − 难度系数)` 的读法：业主的原话是
+##   "在经过了 `next_wave_countdown_first_wave*(1-难度系数)` 厘秒之后"，
+##   因此**难度越高、首波来得越快**（困难 0.666667 -> 只用 1/3 的等待时间）。
+##   这与"条件 1 里难度越高、阈值越高、越晚提前推进"是**两个不同方向**的作用，
+##   两者都照业主的公式实现，不做"统一"。
+
+## 首波出怪倒计时常量（厘秒）。实际等待 = 本值 × (1 − 难度系数)。
+@export var next_wave_countdown_first_wave: int = 3600
+## 普通波出怪倒计时**基准**（厘秒）。用作条件 2 里的 B。
+@export var next_wave_countdown: int = 2800
+## 倒计时的**随机范围参数上限**（厘秒）：C = `rand(本值 + 1)`，即 [0, 本值] 的整数。
+@export var next_wave_countdown_range_max: int = 400
+## **旗帜波之前**的倒计时基准（厘秒）：下一波是旗帜波时用它替换 `next_wave_countdown`。
+@export var next_wave_countdown_before_flag: int = 4300
+## 出怪倒计时**下限**常量（厘秒）：两波之间的最小间隔（8.2 的"最小间隔时间"）。
+@export var next_wave_countdown_min: int = 400
+## 旗帜波预警之后多久生成僵尸（厘秒）。与预警动画的时长一致（约 5 秒）。
+@export var next_wave_countdown_flag_hint: int = 500
+
+
+# ---------------------------------------------------------------------------
+# 难度（第 29 轮新增：关卡可以逐档覆写难度系数）
+# ---------------------------------------------------------------------------
+
+## 玩家/关卡选的难度（`core/difficulty.gd` 的记号：`&"easy"` / `&"normal"` / `&"hard"`）。
+## 缺省 = 普通难度。
+##
+## ⚠ 将来"玩家在关卡开始前选难度"接进来时，改的是**这一处**（或者由关卡选择界面
+##   在载入本资源后覆写它）；本字段决定 `difficulty_factor` 取哪一档。
+## ⚠ 用 `@export_custom` + `PROPERTY_HINT_ENUM` 而**不是** `@export_enum`：
+##   `@export_enum` 不接受 `StringName` 变量（引擎会报
+##   "annotation requires a variable of type int / String / …"）。
+##   本工程另外两个枚举类字段（`PlantData.attack_form` / `ZombieData.size`）
+##   用的也是 `@export_custom`，这样三处写法一致。
+@export_custom(PROPERTY_HINT_ENUM, Difficulty.HINT) var difficulty: StringName = Difficulty.NORMAL
+
+## **每个难度的难度系数覆写表**（键 = 难度记号，值 = 系数）。
+## 缺省为空 = 三档都用 `Difficulty.DEFAULT_FACTORS` 的缺省值
+## （简单 0.333333 / 普通 0.5 / 困难 0.666667）。
+##
+## ⚠ 与 `spawn_budget_factors`（预算系数）不是一回事，见那里的说明。
+@export var difficulty_factors: Dictionary = {}
+
+
+## **本关当前的难度系数**（8.2 条件 1 与出怪预算系数都用它）。
+##
+## 这是"难度系数"的**唯一读取入口** —— 调用方不要自己去查表，
+## 否则"关卡覆写"与"非法难度兜底"这两条规则会在各处被抄成不同的样子。
+##
+## 第 29 轮之前这里是一个可自由赋值的 `@export var difficulty_factor: float`；
+## 现在改成函数，值由 `difficulty` + `difficulty_factors` 推出来。
+func current_difficulty_factor() -> float:
+	return Difficulty.factor(difficulty, difficulty_factors)
+
+
+# ---------------------------------------------------------------------------
+# 旗帜波的缺省额外出怪（第 29 轮）
+# ---------------------------------------------------------------------------
+
+## **旗帜波在没有明确指定"额外出怪"时，默认额外出哪些怪**。
+##
+## 业主第 29 轮给的缺省规则：*"普通波没有；旗帜波为一个旗帜僵尸"*。
+## 因此本字段的缺省值是 `[{"zombie": 旗帜僵尸, "count": 1}]`，
+## 由 `_default_flag_extra_spawns()` 实现（**只有一处**，便于将来换成别的怪）。
+##
+## 关卡可以整关覆写它（例如"本关的旗帜波多出一只路障僵尸"）；
+## 单波可以用 `WaveData.extra_spawns_overridden = true` 单独覆盖。
+##
+## ⚠ 留空 = **用缺省规则**（旗帜僵尸），不是"什么都不要出"。
+##   要表达"什么都不要出"请写 `extra_spawns_overridden = true` + 空的 `extra_spawns`。
+@export var default_flag_extra_spawns: Array[Dictionary] = []
+
+
+## 取"旗帜波的缺省额外出怪"（本关没写 -> 业主规定的缺省规则：一只旗帜僵尸）。
+##
+## 返回的是**条目列表**（`WaveData` 的固定出怪格式），不是资源数组 ——
+## 这样"关卡覆写"与"缺省规则"在调用方看来完全一样。
+func flag_default_extra_spawns() -> Array:
+	if not default_flag_extra_spawns.is_empty():
+		return default_flag_extra_spawns
+	return _default_flag_extra_spawns()
+
+
+## 业主规定的缺省值：**一只旗帜僵尸**。
+##
+## 资源路径写在这里而不是"让 .tres 去引用"，是为了让缺省值在
+## "关卡文件里一个字都没写"的情况下也成立（字段缺省值机制的要求）。
+static func _default_flag_extra_spawns() -> Array:
+	var result: Array = []
+	var path := "res://data/zombies/flagzombie.tres"
+	if ResourceLoader.exists(path):
+		result.append({"zombie": load(path), "count": 1})
+	return result
+

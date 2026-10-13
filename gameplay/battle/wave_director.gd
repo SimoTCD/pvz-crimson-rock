@@ -62,6 +62,11 @@ signal wave_deployed(wave_number: int, count: int)
 signal zombie_spawned(zombie, data, row: int, is_extra: bool)
 ## 这一波出出来的僵尸被清光了（参数：波次序号）
 signal wave_cleared(wave_number: int)
+## **玩家拿到了一个叶绿素**（参数：当前总数）
+##
+## 第 29 轮：携带者死亡时发出。叶绿素的**具体功能本期不实现**（业主明确），
+## 因此这里只做"计数 + 通知"。
+signal plant_food_gained(total: int)
 ## 整关结束（参数：`RESULT_VICTORY` / `RESULT_DEFEAT`）
 signal finished(result: StringName)
 
@@ -74,6 +79,13 @@ var phase: int = PHASE_IDLE
 var wave_index: int = -1
 ## 当前这一波的已解锁集合（跨波累积，见 `wave_spawn_queue.accumulate_unlocks()`）
 var unlocked: Array = []
+
+## **玩家当前的叶绿素数量**（第 29 轮）。
+##
+## 只由"携带者死亡"增加；本期**没有任何消耗途径**（叶绿素功能是预留，业主明确）。
+var plant_food: int = 0
+## **上一波没发完、要顺延到这一波的叶绿素数量**（业主："多余的 plant food 会额外加到下一波"）
+var _plant_food_carryover: int = 0
 
 ## 开始一个等待窗口（首波倒计时 / 旗帜波预警）。
 ##
@@ -304,6 +316,8 @@ func _start_wave(index: int) -> void:
 	unlocked = built["unlocked_after"]
 	_queue_cursor = 0
 	_wave_spawned_total = _queue.size()
+	# 叶绿素（第 29 轮）：上一波没发完的顺延过来，与本波配额一起分配到**随机**几只身上
+	_assign_plant_food()
 	# 条件 2 的 B + C 在"进入这一波"时抽一次并固定
 	var b := _force_base_cs()
 	var c := _rng.randi_range(0, maxi(0, int(level.next_wave_countdown_range_max)))
@@ -322,7 +336,49 @@ func _start_wave(index: int) -> void:
 	_deploy_current_wave()
 
 
-## 条件 2 里的 B：普通波用 `next_wave_countdown`，**下一波是旗帜波**时用
+## **把这一波的叶绿素分配到随机的几只僵尸身上**（第 29 轮业主的规格）。
+##
+## ── 规则 ────────────────────────────────────────────────────
+##   1. 本波要发的数量 = `上一波没发完的顺延` + `WaveData.plant_food_for(难度)`；
+##   2. 从**这一波会出场的全部僵尸**里**随机**挑，而不是固定挑前几只
+##      （业主："这波的随机 X 个僵尸（而不是固定的某几个）"）；
+##   3. 配额多于僵尸总数时，**多余的留给下一波**（业主："多余的 plant food
+##      会额外加到下一波"）；
+##   4. 一只僵尸最多带一个 —— 所以这里只做"挑下标"，不去重计数。
+##
+## ── 为什么在"进入这一波"时就算好，而不是生成那一刻现摇 ──────
+##   因为"多余的留给下一波"必须在**这一波开始之前**就知道要留多少。
+##   若在生成时现摇，等到发现"僵尸不够发"时这一波已经过去了。
+##
+## ── 覆盖的固定出怪也算 ──────────────────────────────────────
+##   业主没有对"固定出怪"做例外说明，而"随机 X 个僵尸携带"这句话对
+##   固定出怪同样成立，因此一视同仁（额外的那只旗帜僵尸也可能被抽中）。
+func _assign_plant_food() -> void:
+	var wave := current_wave()
+	if wave == null:
+		return
+	var quota: int = _plant_food_carryover + int(wave.plant_food_for(level.active_difficulty()))
+	_plant_food_carryover = 0
+	if quota <= 0 or _queue.is_empty():
+		_plant_food_carryover = quota
+		return
+	# 随机挑不重复的下标（部分洗牌：只把前 quota 个位置换成随机的几只）
+	var count := mini(quota, _queue.size())
+	var indexes: Array[int] = []
+	for i in _queue.size():
+		indexes.append(i)
+	for i in count:
+		var swap_with := _rng.randi_range(i, indexes.size() - 1)
+		var tmp := indexes[i]
+		indexes[i] = indexes[swap_with]
+		indexes[swap_with] = tmp
+		var entry: Dictionary = _queue[indexes[i]]
+		entry["carries_plant_food"] = true
+		_queue[indexes[i]] = entry
+	_plant_food_carryover = quota - count
+
+
+## **条件 2 里的 B**：普通波用 `next_wave_countdown`，**下一波是旗帜波**时用
 ## `next_wave_countdown_before_flag`。
 ##
 ## ⚠ "下一波是旗帜波"看的是**下一波**（不是当前波）—— 这正是业主那句
@@ -362,11 +418,18 @@ func _spawn_entry(entry: Dictionary) -> void:
 	var data: Resource = entry["data"]
 	var row := int(entry["row"])
 	var is_extra := bool(entry.get("is_extra", false))
+	var carries_plant_food := bool(entry.get("carries_plant_food", false))
 	var zombie = null
 	if spawn_handler != null:
 		zombie = spawn_handler.call(data, row)
 	_wave_spawned_count += 1
 	if zombie != null and is_instance_valid(zombie):
+		# 叶绿素标记：队列里就算好了"这一只带不带"，生成之后立刻打上去
+		if carries_plant_food and zombie.has_method("set_carries_plant_food"):
+			zombie.set_carries_plant_food(true)
+			if zombie.has_signal("plant_food_dropped") \
+					and not zombie.plant_food_dropped.is_connected(_on_plant_food_dropped):
+				zombie.plant_food_dropped.connect(_on_plant_food_dropped)
 		# 本波直接生成的敌人：只登记**非衍生物**（衍生物不计入条件 1 的统计，8.2）
 		if data != null and not bool(data.is_derivative):
 			_wave_zombies.append(zombie)
@@ -377,6 +440,15 @@ func _spawn_entry(entry: Dictionary) -> void:
 				#   因此用**本波计划生成的全部条目**算初始总和（与出场先后无关）。
 				_wave_total_health = _planned_total_health()
 		zombie_spawned.emit(zombie, data, row, is_extra)
+
+
+## 携带叶绿素的僵尸死了 -> 玩家的叶绿素 +1（业主："在死亡后会直接使玩家的
+## plant food 数量增加 1"）。
+##
+## ⚠ 本期**没有任何消耗途径**（叶绿素功能是预留），因此这里只做计数与通知。
+func _on_plant_food_dropped(_zombie, amount: int) -> void:
+	plant_food += maxi(0, amount)
+	plant_food_gained.emit(plant_food)
 
 
 ## 本波**计划生成**的全部非衍生物僵尸的（本体 + 防具）生命值之和。

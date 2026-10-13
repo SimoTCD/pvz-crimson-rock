@@ -11,6 +11,8 @@ const BATTLE_SCENE = preload("res://gameplay/battle/battle.tscn")
 const Fonts = preload("res://core/fonts.gd")
 ## 数据自检入口（第 21 轮）：`-- --verify` 时只检查数据然后退出，不进战斗
 const VerifyData = preload("res://tools/verify_data.gd")
+## 玩家设置（第 31 轮）：全局难度等。命令行 `-- --difficulty <记号>` 可以覆盖它。
+const GameSettings = preload("res://core/game_settings.gd")
 
 var battle: Node2D = null
 
@@ -23,6 +25,8 @@ func _ready() -> void:
 		var problems := VerifyData.run()
 		get_tree().quit(1 if problems > 0 else 0)
 		return
+	# 玩家设置要在载入关卡**之前**读：难度必须"进关之前定下来"（第 31 轮）
+	GameSettings.apply_command_line()
 	_setup_locale()
 	_setup_fonts()
 	_setup_display()

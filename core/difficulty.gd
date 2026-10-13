@@ -121,3 +121,72 @@ static func factor(value, overrides: Dictionary = {}) -> float:
 ## 难度名走国际化键（11.1：代码里不得出现自然语言字面串）
 static func name_key(value) -> String:
 	return "ui.difficulty.%s" % String(normalize(value))
+
+
+## 这个难度在**三档里的下标**（`easy` -> 0、`normal` -> 1、`hard` -> 2）。
+##
+## 用于"数组形式的按难度取值"（见 `array_value()`）与调试读数。
+static func index_of(value) -> int:
+	return ALL.find(normalize(value))
+
+
+## **按难度取一个"可以是标量、也可以是三档数组"的数值**（第 29 轮新增）。
+##
+## ── 写法（业主第 29 轮的要求："关卡的 spawn_budget 和 unlock_zombies
+##    都需要能够根据难度来变化"，并提议用数组）─────────────────
+##
+##   `2`            -> 三档都是 2（**标量 = 对所有难度通用**）
+##   `[1, 2, 2]`    -> 简单 1 / 普通 2 / 困难 2（顺序**固定**按 `ALL`：easy, normal, hard）
+##   `[1, 2]`       -> 数据不完整：按"缺的档沿用最后一档"处理（这里 -> 简单 1 / 普通 2 / 困难 2）
+##   `[]`           -> 一个都没有：返回 `fallback`
+##
+## ⚠ 顺序是**由易到难**（与 `ALL` 一致），不是"普通优先"。写数据时请显式写满三个，
+##   免得将来加难度档时对不上。
+##
+## `fallback` 只在"传进来的东西既不是数也不是数组"时用（数据坏了）。
+static func array_value(value, difficulty, fallback: float = 0.0) -> float:
+	if value is Array or value is PackedInt32Array or value is PackedFloat32Array:
+		var list: Array = value
+		if list.is_empty():
+			return fallback
+		var index := index_of(difficulty)
+		if index < 0:
+			index = ALL.find(NORMAL)
+		# 数组比三档短时，"缺的档沿用最后一档"（比"报 0"更符合直觉，且 --verify 会提醒写满）
+		index = mini(index, list.size() - 1)
+		var item = list[index]
+		if item is int or item is float:
+			return float(item)
+		return fallback
+	if value is int or value is float:
+		return float(value)
+	return fallback
+
+
+## 同上，但返回整数（预算、叶绿素个数这类）
+static func array_int(value, difficulty, fallback: int = 0) -> int:
+	return int(round(array_value(value, difficulty, float(fallback))))
+
+
+## **这个难度在不在名单里**（第 29 轮新增）。
+##
+## 用于"按难度解锁僵尸"：每个解锁/锁定条目可以带一份 `difficulties` 名单，
+## 只有名单里的难度才生效。
+##
+##   `difficulties` 没写 / 是 null / 不是数组 -> **所有难度都生效**（缺省 = 全难度）
+##   `["normal", "hard"]`                     -> 只有普通与困难生效
+##   `[]`                                     -> **哪个难度都不生效**（这一条等于没写，
+##                                               `--verify` 会把它报成可疑数据）
+static func includes(list, difficulty) -> bool:
+	if list == null:
+		return true
+	if not (list is Array or list is PackedStringArray):
+		return true
+	var entries: Array = list
+	if entries.is_empty():
+		return false
+	var wanted := normalize(difficulty)
+	for entry in entries:
+		if normalize(entry) == wanted:
+			return true
+	return false

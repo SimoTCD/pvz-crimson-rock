@@ -39,6 +39,8 @@ const WaveDirector = preload("res://gameplay/battle/wave_director.gd")
 const ReadySetPlant = preload("res://gameplay/battle/ready_set_plant.gd")
 ## 旗帜波的"一大波僵尸正在接近"横幅（第 29 轮）
 const WaveBanner = preload("res://ui/wave_banner.gd")
+## 叶绿素计数 HUD（第 29 轮）：贴屏幕右侧，给右上角的倍速/暂停按钮留位
+const PlantFoodHud = preload("res://ui/plant_food_hud.gd")
 
 ## 当前关卡的数据文件。将来由关卡选择界面提供，现在固定第一个关卡。
 ## 命名约定（2.1）：编号从 1 开始、**不补零**（level_1 / level_2 / … / level_10）。
@@ -88,6 +90,8 @@ var wave_director = null
 var ready_set_plant = null
 ## 旗帜波的预警横幅（第 29 轮）
 var wave_banner = null
+## 叶绿素计数 HUD（第 29 轮）
+var plant_food_hud = null
 
 
 func _ready() -> void:
@@ -275,6 +279,8 @@ func _build_nodes() -> void:
 	wave_director.setup(level, grid_manager.grid, _spawn_wave_zombie)
 	wave_director.flag_warning.connect(_on_flag_warning)
 	wave_director.finished.connect(_on_wave_finished)
+	# 叶绿素计数（第 29 轮）：波次管理器是唯一的记账方，HUD 只显示它报的数
+	wave_director.plant_food_gained.connect(_on_plant_food_gained)
 	add_child(wave_director)
 
 	# **临时调试**（G4 阶段随 `gameplay/debug_zombie_spawner.gd` 一起删除）：
@@ -302,6 +308,12 @@ func _build_nodes() -> void:
 	ready_set_plant.setup(screen_ui_layer)
 	ready_set_plant.finished.connect(_on_ready_set_plant_finished)
 	add_child(ready_set_plant)
+
+	# 叶绿素计数 HUD（第 29 轮）：挂在屏幕 UI 层上，贴右侧、避开右上角的预留区
+	plant_food_hud = PlantFoodHud.new()
+	plant_food_hud.name = "PlantFoodHud"
+	plant_food_hud.setup(screen_ui_layer)
+	screen_ui_layer.add_child(plant_food_hud)
 
 	# SECTION: 植物卡槽（路线图 B2）
 	# 竖排卡牌列，挂在屏幕 UI 层上（坐标 = 虚拟画布坐标，天然悬浮于世界之上）。
@@ -410,6 +422,12 @@ func _spawn_wave_zombie(data: Resource, row: int):
 func _on_ready_set_plant_finished() -> void:
 	if wave_director != null:
 		wave_director.begin()
+
+
+## 玩家拿到了一个叶绿素 -> 刷新 HUD（第 29 轮）
+func _on_plant_food_gained(total: int) -> void:
+	if plant_food_hud != null:
+		plant_food_hud.set_count(total)
 
 
 ## 进入旗帜波：播"一大波僵尸正在接近"的横幅。

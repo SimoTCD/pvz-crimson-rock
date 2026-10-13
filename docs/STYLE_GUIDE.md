@@ -163,3 +163,78 @@
    ⚠ 第 28 轮又踩了一次：`pumpkin.tres` 的 `design_note` 里写了 ASCII 引号，
    结果是**后面的 `cost = 5` 被静默吞掉**、游戏里报"植物数据无效" ——
    由 `-- --verify` 当场抓出来（它会报 `cost = 0`）。
+---
+
+## 6. 两个「大字号演出」动画（第 29 轮新增）
+
+> 业主第 29 轮的需求：*"开局的「ready set plant」动画和「一大波僵尸正在接近」的演出效果
+> 我感觉不太好"*，并给出了明确规格（放大字号、black 字重、纯红、更粗的描边；
+> 三个词硬切、`PLANT!` 更大；横幅改为"极快地从左边飞入 -> 停留 -> 极快飞向右边"）。
+>
+> **这两个动画的全部可调值都在 `ui/big_text_banner.gd`（外观）与各自的文件（时间轴）里。**
+
+### 6.1 外观：`ui/big_text_banner.gd`（两个动画共用）
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| **文字颜色** | `COLOR_TEXT` | 纯红 `Color(1, 0, 0, 1)` |
+| **描边颜色** | `COLOR_OUTLINE` | 纯黑 |
+| **字号**（正文档） | `FONT_SIZE_NORMAL` | 16（虚拟像素；屏幕上 × 世界放大倍数） |
+| **字号**（加大档，给 `PLANT!`） | `FONT_SIZE_LARGE` | 24 |
+| **字重** | `FONT_WEIGHT` | 900（black）。可换 300/400/500/600/700 |
+| **描边粗细** | `OUTLINE_WIDTH_NORMAL` / `OUTLINE_WIDTH_LARGE` | 2 / 3（0 = 不要描边） |
+| **换字体**（只换这两个动画） | `make_text()` 里的 `Fonts.of_weight(FONT_WEIGHT)` | 现在走全局字体链（见第 2 节） |
+
+> ⚠ 这两个动画**不走** `ui/screen_ui_layer.gd` 的 `make_label()`：
+> 那个入口的描边粗细是按字号自动算的、颜色固定白，与本处的规格相冲。
+> 因此它们自己配一遍主题覆盖 —— **只有这一个文件需要改**。
+
+### 6.2 开场动画的时间轴：`gameplay/battle/ready_set_plant.gd`
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 整个动画多长 | `TOTAL_CS` | 150 厘秒 = 1.5 秒（业主的规格） |
+| 每个词**显示**多久 | `WORD_SHOW_CS` | 30 厘秒 |
+| 两个词之间**空白**多久 | `WORD_HIDE_CS` | 30 厘秒 |
+| 哪个词更大 | `WORD_TIERS` | `[0, 0, 1]`（0 = 正文档、1 = 加大档） |
+| 每个词显示什么 | `WORD_KEYS` -> `translations/strings.csv` 的 `ui.lifecycle.*` | READY / SET / PLANT! |
+
+⚠ **三个词之间是硬切**（业主：*"三者之间没有渐变，都是直接出现、突变/消失"*）：
+`_visible_index_at()` 把"第几厘秒"映射到"显示第几个词或什么都不显示"，
+显示区间之间是空白。**不要**在这里加透明度渐变 —— 那是业主明确否掉的。
+
+### 6.3 旗帜波横幅的时间轴与运镜：`ui/wave_banner.gd`
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 横幅总共飘多久 | `ANIMATION_CS` | 500 厘秒 = 5 秒（业主的规格） |
+| **飞入**多快 | `SLIDE_IN_CS` | 12 厘秒（业主：*"极快速"*） |
+| **飞出**多快 | `SLIDE_OUT_CS` | 12 厘秒 |
+| 淡入 / 淡出多快 | `FADE_IN_CS` / `FADE_OUT_CS` | 8 / 8 厘秒 |
+| 停留多久 | 不用改，= `ANIMATION_CS − SLIDE_IN_CS − SLIDE_OUT_CS` | 476 厘秒 |
+| 运镜曲线（快慢） | `_ease()` | `3t² − 2t³`（平滑起步与收尾；改成 `t` 就是匀速） |
+| 横幅的**上下位置** | `_vertical_offset()` | 画面正中往上 12% |
+
+> ⚠ 横幅**没有纵向运动**。第 29 轮第一版是"缓缓上升"，业主明确否掉了：
+> *"目前的缓缓上升不够平滑且太机械了"*。现在只有横向位移 + 淡入淡出。
+
+### 6.4 叶绿素携带者的闪光：`gameplay/entities/zombie.gd` + `ui/placeholder_visual.gd`
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 闪光的**颜色** | `placeholder_visual.gd` 的 `PLANT_FOOD_GLOW_COLOR` | 黄绿 `(0.62, 1.0, 0.20)` |
+| 闪光**最亮**的程度 | 同上 `PLANT_FOOD_GLOW_MAX_ALPHA` | 0.75（1.0 会把僵尸糊成一块黄绿） |
+| 闪光的**快慢** | `zombie.gd` 的 `PLANT_FOOD_GLOW_PERIOD_CS` | 100 厘秒一个来回 |
+| 闪光的**明暗范围** | `zombie.gd` 的 `PLANT_FOOD_GLOW_PEAK` / `PLANT_FOOD_GLOW_FLOOR` | 1.0 / 0.35（不取 0：那是"闪烁"而不是"呼吸"） |
+| 闪光的**曲线** | `zombie.gd::_tick_plant_food_glow()` 的 `wave * wave` | `sin²`（柔和呼吸）；改成 `wave` 就是三角波 |
+
+### 6.5 叶绿素计数 HUD：`ui/plant_food_hud.gd`
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 贴右边多远 | `MARGIN` | 4 |
+| **给右上角按钮预留的高度** | `TOP_RESERVED_PX` | 18（将来倍速/暂停按钮放这一块） |
+| 圆点大小 | `DOT_RADIUS` | 4 |
+| 圆点颜色 | `COLOR_DOT` | 黄绿（与携带者的闪光同色系） |
+| 文案 | `translations/strings.csv` 的 `ui.hud.plant_food` | `叶绿素 %d` |
+

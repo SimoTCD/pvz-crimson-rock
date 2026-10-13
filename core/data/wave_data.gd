@@ -47,6 +47,9 @@ extends Resource
 ##   const WaveData = preload("res://core/data/wave_data.gd")
 ## 引用。
 
+## 难度清单（第 29 轮）："按难度取值 / 按难度生效"的统一实现
+const Difficulty = preload("res://core/difficulty.gd")
+
 # ---------------------------------------------------------------------------
 # 身份
 # ---------------------------------------------------------------------------
@@ -73,26 +76,108 @@ extends Resource
 # 出怪预算（业主规则第 6 条）
 # ---------------------------------------------------------------------------
 
-## **这一波的生成点数预算**（整数，缺省 1）。
+## **这一波的生成点数预算**（缺省 1）。
 ##
-## ⚠ 它与"难度对应的生成点数预算系数"（`LevelData.spawn_budget_factors`）
-##   **相乘**之后才是系统真正拿到的点数；而且系统是**直接赋值**成那个乘积
-##   （上一波的剩余点数**不继承**，业主第 29 轮明确）。
-##   相乘后不是整数时按小数部分的概率取整（见 `wave_spawn_queue.gd`）。
-@export var spawn_budget: int = 1
+## ⚠ 它可以写成**标量**（三档难度通用）或**三档数组**（业主第 29 轮的要求）：
+##
+##   `spawn_budget = 2`            -> 简单 / 普通 / 困难 都是 2
+##   `spawn_budget = [1, 2, 2]`    -> 简单 1 / 普通 2 / 困难 2
+##
+## ⚠ 数组的顺序**固定按由易到难**（easy, normal, hard），与 `core/difficulty.gd`
+##   的 `ALL` 一致。取值一律走 `budget_for(difficulty)`，不要在别处自己判类型。
+##
+## 它再与"难度对应的生成点数预算系数"（`LevelData.spawn_budget_factors`）
+## **相乘**之后才是系统真正拿到的点数；系统是**直接赋值**成那个乘积
+## （上一波的剩余点数**不继承**，业主第 29 轮明确）。
+@export var spawn_budget: Variant = 1
+
+
+## 这一波在 `difficulty` 下的**生成点数预算**（唯一的读取入口）
+func budget_for(difficulty) -> int:
+	return Difficulty.array_int(spawn_budget, difficulty, 1)
 
 
 # ---------------------------------------------------------------------------
 # 解锁 / 锁定（业主规则第 3 条）
 # ---------------------------------------------------------------------------
 
-## 这一波**解锁**哪些僵尸（元素是 `ZombieData`）。解锁是累积的。
+## 这一波**解锁**哪些僵尸。解锁是累积的（见 `wave_spawn_queue.accumulate_unlocks()`）。
 ##
-## ⚠ 至少要有一波写过 `unlock_zombies`（或 `lock_zombies`），否则
-##   "已解锁集合"永远是空的 -> 任何波都抽不出僵尸。`--verify` 会拦住这种数据。
-@export var unlock_zombies: Array[Resource] = []
-## 这一波**锁定**（从已解锁集合里移除）哪些僵尸（元素是 `ZombieData`）。
-@export var lock_zombies: Array[Resource] = []
+## ── 两种写法 ────────────────────────────────────────────────
+##
+## **① 简单写法**（对所有难度都一样，与旧数据完全兼容）——直接放 `ZombieData`：
+## ```
+## unlock_zombies = Array[Resource]([ExtResource("201_zombie")])
+## ```
+##
+## **② 按难度写法**（业主第 29 轮的要求："unlock_zombies 也需要能够根据难度来变化"）
+## ——每项是一个字典，`difficulties` 列出**这一条在哪些难度下生效**：
+## ```
+## unlock_zombies = Array[Dictionary]([
+##     {"zombie": ExtResource("201_zombie")},
+##     {"zombie": ExtResource("203_coneheadzombie"), "difficulties": ["normal", "hard"]},
+## ])
+## ```
+## `difficulties` 不写 = 所有难度都生效；写成 `[]` = 哪个难度都不生效（可疑数据）。
+##
+## ── 为什么不用"数组套数组" ──────────────────────────────────
+##   `unlock_zombies = [[僵尸A], [僵尸A, 僵尸B], [僵尸A, 僵尸B, 僵尸C]]` 这种写法
+##   Godot 能存、也能读，但**必须在每一层都写死类型**（`Array[Array[Resource]]`），
+##   在 `.tres` 里会变成一大串类型标注，而且同一个僵尸要在三个子数组里各写一遍 ——
+##   改一次"把某个僵尸提到第 3 波"要动三处。因此改成上面②那种"每条自带难度标签"，
+##   加一个难度、改一条规则的代价都是**一行**。
+@export var unlock_zombies: Array = []
+## 这一波**锁定**（从已解锁集合里移除）哪些僵尸。写法与 `unlock_zombies` **完全相同**。
+@export var lock_zombies: Array = []
+
+
+## 把 `unlock_zombies` / `lock_zombies` 解析成"在 `difficulty` 下生效的僵尸列表"。
+##
+## 两种写法都认（见字段说明），并且**跳过坏数据**（没有 `zombie` 的字典、
+## 或者 `difficulties` 里不含当前难度）。返回 `Array`（元素是 `ZombieData`）。
+static func resolve_difficulty_list(entries: Array, difficulty) -> Array:
+	var result: Array = []
+	for entry in entries:
+		if entry == null:
+			continue
+		if entry is Resource:
+			# 简单写法：对所有难度都生效
+			result.append(entry)
+			continue
+		if entry is Dictionary:
+			var item: Dictionary = entry
+			var zombie: Resource = item.get("zombie")
+			if zombie == null:
+				continue
+			if not Difficulty.includes(item.get("difficulties"), difficulty):
+				continue
+			result.append(zombie)
+	return result
+
+
+# ---------------------------------------------------------------------------
+# 叶绿素（plant food，第 29 轮业主新增需求）
+# ---------------------------------------------------------------------------
+
+## **这一波共有几只僵尸携带叶绿素**（缺省 0）。
+##
+## ── 业主第 29 轮的规格（原文要点）────────────────────────────
+##   * 可以按难度变化，写法与 `spawn_budget` 一样（标量或三档数组）；
+##   * 若这一波有 X 只（X > 0）僵尸携带，则这波的**随机 X 只**（不是固定的某几只）
+##     在生成时携带一个叶绿素；
+##   * **多余的叶绿素会额外加到下一波**（例如这一波只出了 1 只僵尸却要带 2 个，
+##     剩下 1 个留给下一波）；
+##   * 一只僵尸**只可能带一个**（所以"是否携带"是布尔值）；
+##   * 携带者的**死亡**会直接让玩家的叶绿素 +1；
+##   * 叶绿素的**具体功能本期不实现**，只做"计数 + 显示 + 视觉提示"。
+##
+## ⚠ 空数组 `[]` 是合法数据（= 各难度都用缺省 0），与"没写"等价。
+@export var plant_food_per_wave: Variant = 0
+
+
+## 这一波在 `difficulty` 下要发出多少个叶绿素（唯一的读取入口）
+func plant_food_for(difficulty) -> int:
+	return maxi(0, Difficulty.array_int(plant_food_per_wave, difficulty, 0))
 
 
 # ---------------------------------------------------------------------------

@@ -40,6 +40,8 @@ extends RefCounted
 ## 引用。
 
 const WaveData = preload("res://core/data/wave_data.gd")
+## 难度清单（第 29 轮）：解锁/锁定可以按难度生效，取值也按难度来
+const Difficulty = preload("res://core/difficulty.gd")
 
 ## 同一行两只僵尸之间的**基础**错峰间隔的下限与上限（厘秒）。
 ##
@@ -47,8 +49,9 @@ const WaveData = preload("res://core/data/wave_data.gd")
 ## 于是"同一行的第 n 只"的间隔是**累加**的（第 2 只是上一次的间隔再加一次
 ## `rand(76)+25`），这正是业主那句"再加上上一个在本波中被出在本行的僵尸的
 ## 间隔时间"的意思 —— 见 `_row_delay_for()`。
-const ROW_GAP_MIN_CS := 25
-const ROW_GAP_RANDOM_MAX := 75
+## 为了测试，业主自行修改了这里的数值。
+const ROW_GAP_MIN_CS := 50
+const ROW_GAP_RANDOM_MAX := 500
 
 
 # ---------------------------------------------------------------------------
@@ -97,8 +100,10 @@ static func build(level: Resource, wave_index: int, unlocked: Array, rng) -> Dic
 		return result
 
 	var generator = rng if rng != null else _make_rng(level)
+	var difficulty = level.active_difficulty()
 	# 解锁 / 锁定**先于出怪**处理（业主规则第 4 条要用到"本波解锁之后"的集合）
-	var unlocked_now: Array = accumulate_unlocks(waves, wave_index, unlocked)
+	# ⚠ 解锁/锁定**可以按难度生效**（第 29 轮新增），因此必须把难度一路传下去。
+	var unlocked_now: Array = accumulate_unlocks(waves, wave_index, unlocked, difficulty)
 	result["unlocked_after"] = unlocked_now
 	result["unlimited"] = bool(level.unlimited_spawning)
 	var unlimited: bool = result["unlimited"]
@@ -121,8 +126,10 @@ static func build(level: Resource, wave_index: int, unlocked: Array, rng) -> Dic
 		return result
 
 	# ── 第 3 步：点数 = 预算 × 难度系数，按小数部分的概率取整 ──
-	var exact := float(maxi(0, wave.spawn_budget)) \
-		* float(level.spawn_budget_factor(level.difficulty))
+	# ⚠ 预算本身也可以按难度给（`spawn_budget` 是标量或三档数组），
+	#   这一步由 `WaveData.budget_for()` 负责，调用方不要自己判类型。
+	var exact := float(maxi(0, wave.budget_for(difficulty))) \
+		* float(level.spawn_budget_factor(difficulty))
 	var budget := _round_by_fraction(exact, generator)
 	result["budget"] = budget
 
@@ -180,7 +187,12 @@ static func build(level: Resource, wave_index: int, unlocked: Array, rng) -> Dic
 ## 顺序：先解锁、后锁定（同一波里两者都写了时，锁定优先 —— 这符合
 ## 业主"这一波分别会解锁或锁定哪些种类"的措辞：锁定是"这一波不要它"）。
 ## 结果按 `id` 去重并保持"首次解锁的顺序"，便于调试读数稳定可复现。
-static func accumulate_unlocks(waves: Array, wave_index: int, starting: Array) -> Array:
+static func accumulate_unlocks(waves: Array, wave_index: int, starting: Array,
+		difficulty = null) -> Array:
+	# ⚠ `difficulty` 缺省 null = 用 `Difficulty.NORMAL`（"只想看一眼结果"的调用方，
+	#   例如 `--verify` 的干跑）。关卡运行时一律显式传 `level.difficulty`。
+	if difficulty == null:
+		difficulty = Difficulty.NORMAL
 	var unlocked: Array = []
 	var seen := {}
 	for zombie in starting:
@@ -191,12 +203,11 @@ static func accumulate_unlocks(waves: Array, wave_index: int, starting: Array) -
 		var wave: Resource = waves[index]
 		if wave == null:
 			continue
-		for zombie in wave.unlock_zombies:
-			if zombie != null:
-				_add_unique(unlocked, seen, zombie)
-		for zombie in wave.lock_zombies:
-			if zombie == null:
-				continue
+		# 两种写法（裸资源 / 带难度标签的字典）都由 `resolve_difficulty_list()` 归一，
+		# 并且只返回"在这个难度下生效"的那些。
+		for zombie in WaveData.resolve_difficulty_list(wave.unlock_zombies, difficulty):
+			_add_unique(unlocked, seen, zombie)
+		for zombie in WaveData.resolve_difficulty_list(wave.lock_zombies, difficulty):
 			var id_text := String(zombie.id)
 			if seen.has(id_text):
 				seen.erase(id_text)

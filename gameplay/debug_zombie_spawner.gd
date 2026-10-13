@@ -32,6 +32,8 @@ const ProjectileBallistics = preload("res://core/projectile_ballistics.gd")
 ## `--stage-demo` 直接生成植物实体时要用（绕开种植规则，见 `_stage_plant`）
 const Plant = preload("res://gameplay/entities/plant.gd")
 const Planting = preload("res://gameplay/battle/planting.gd")
+## `--pumpkin-demo` 的显示层序读数要问它（第 30 轮）
+const PlantLayers = preload("res://core/plant_layers.gd")
 
 ## 调试里默认生成的僵尸数据文件（按 2.1 的命名：文件名 = ID）
 const ZOMBIE_DIR := "res://data/zombies/"
@@ -593,7 +595,10 @@ func _new_plants_demo() -> void:
 ##      与僵尸"护甲在上、本体在下"是同一种排版；
 ##   3. 僵尸走到那一格时会**先啃南瓜头**（蓝描边那一行的数字在掉），
 ##      里面那株豌豆射手一直满血；
-##   4. 第 ② 步在控制台里会打印失败原因（`ui.planting.cell_occupied`）。
+##   4. 第 ② 步在控制台里会打印失败原因（`ui.planting.cell_occupied`）；
+##   5. **第 30 轮新增**：格子 (4,2) 用**反过来的种植顺序**（先南瓜头、后豌豆射手）
+##      再摆一格 —— 两格的外观必须**完全一样**（南瓜头永远在上层），
+##      控制台会把两格的 `z_index` 读数打出来对照（`_stack_z_report()`）。
 func _pumpkin_demo() -> void:
 	if _grid_manager == null or _zombie_manager == null:
 		return
@@ -620,6 +625,27 @@ func _pumpkin_demo() -> void:
 			str(sun.sun) if sun != null else "n/a",
 			_grid_manager.occupant_count(cell.x, cell.y)])
 
+	# ── 第 30 轮回归：把**种植顺序反过来**在另一格再摆一次 ──────────────
+	#   业主第 30 轮报的 bug 就是这一种顺序（"先种南瓜头、再种一个植物，
+	#   那么后者会看上去显示在南瓜头的上层"）。显示层序由**啃食优先级 + 种植顺序**
+	#   决定（见 `core/plant_layers.gd::display_rank()`），因此这一格的外观
+	#   必须与上面那格**完全一样**：南瓜头（外壳）始终在上。
+	var reversed := Vector2i(4, 2)
+	# 反序格之前先把"冷却与阳光"清干净（纯调试手段）：第一格已经把豌豆射手与南瓜头
+	# 送进冷却了，而本演示要观察的是**显示层序**，不该被经济/冷却挡住
+	# （第 29 轮的 `-` 键一键冷却走的就是同一个 `finish_all_cooldowns()`）。
+	if planting.has_method("finish_all_cooldowns"):
+		planting.finish_all_cooldowns()
+	if sun != null and sun.sun < 10:
+		sun.gain(10 - sun.sun)
+	var r_shell = planting.plant(pumpkin, reversed)
+	var r_main = planting.plant(peashooter, reversed)
+	print("[debug] pumpkin demo: 反序格 %s -> 南瓜头先种=%s、豌豆射手后种=%s" % [
+		str(reversed), str(r_shell != null), str(r_main != null)])
+	print("[debug] pumpkin demo: 正序格 %s 的显示层序 %s" % [str(cell), _stack_z_report(cell)])
+	print("[debug] pumpkin demo: 反序格 %s 的显示层序 %s（两格的层序应当相同）" % [
+		str(reversed), _stack_z_report(reversed)])
+
 	var zombie_data := _load_zombie(ZOMBIE_ID)
 	if zombie_data != null:
 		# ⚠ 把僵尸直接放在**贴着那一格**的位置（与 `--bite-demo` 同一个做法）：
@@ -636,6 +662,26 @@ func _pumpkin_demo() -> void:
 	print("[debug] pumpkin demo ready: peashooter(main) + pumpkin(shell) 同格 @%s" % str(cell))
 	print("[debug] 期望看到：南瓜头显示为格子下沿的一条短矩形；血条两行（外壳纯蓝、主要黑）；"
 		+ "僵尸先啃南瓜头（蓝描边那行的数字先掉，里面那株一直 300/300）")
+	print("[debug] 第 30 轮新增：%s 是**反序种植**（先南瓜头、后豌豆射手），" % str(reversed)
+		+ "它的外观必须与 %s 完全一样（南瓜头的短条画在植物之上）" % str(cell))
+
+
+## 调试读数：这一格里每一株的"层 + 显示层序"（第 30 轮新增）。
+##
+## `z` 就是植物的 `z_index`（相对植物层），越大越靠上 —— 它应当满足
+## "外壳 > 悬浮 > 主要 > 底座"，而同层内"后种的更大"。
+func _stack_z_report(cell: Vector2i) -> String:
+	var parts := PackedStringArray()
+	for occupant in _grid_manager.occupants(cell.x, cell.y):
+		if occupant == null or not is_instance_valid(occupant):
+			continue
+		var id_text: String = str(occupant.data.id) if occupant.data != null else "?"
+		var layer_text: String = PlantLayers.describe(occupant.data.plant_layer) if occupant.data != null else "?"
+		var z := -1
+		if occupant is CanvasItem:
+			z = (occupant as CanvasItem).z_index
+		parts.append("%s(%s) z=%d" % [id_text, layer_text, z])
+	return "[%s]" % "; ".join(parts)
 
 
 # ---------------------------------------------------------------------------

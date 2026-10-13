@@ -19,6 +19,8 @@ const GameConstants = preload("res://core/game_constants.gd")
 const SunEnergy = preload("res://core/sun_energy.gd")
 ## 难度清单（第 29 轮）：关卡可以逐档覆写难度系数
 const Difficulty = preload("res://core/difficulty.gd")
+## 玩家设置（第 31 轮）："玩家在进关前选的全局难度"是他的设置，不是关卡数据
+const GameSettings = preload("res://core/game_settings.gd")
 
 
 # ---------------------------------------------------------------------------
@@ -168,17 +170,44 @@ func spawn_budget_factor(difficulty) -> float:
 # 难度（第 29 轮新增：关卡可以逐档覆写难度系数）
 # ---------------------------------------------------------------------------
 
-## 玩家/关卡选的难度（`core/difficulty.gd` 的记号：`&"easy"` / `&"normal"` / `&"hard"`）。
+## 本关**自己声明的难度**（`core/difficulty.gd` 的记号：`&"easy"` / `&"normal"` / `&"hard"`）。
 ## 缺省 = 普通难度。
 ##
-## ⚠ 将来"玩家在关卡开始前选难度"接进来时，改的是**这一处**（或者由关卡选择界面
-##   在载入本资源后覆写它）；本字段决定 `difficulty_factor` 取哪一档。
+## ── ⚠ 设计原则：**关卡不应当覆写难度**（第 31 轮业主确立）────────
+##   难度是**玩家的全局设置**（`core/game_settings.gd` 的 `global_difficulty`），
+##   在**进入关卡之前**定下来，进关之后不能改（改全局难度会让上一局的进度作废）。
+##
+##   因此这个字段在运行时**会被全局难度覆盖** —— 它只在下面那种
+##   "关卡锁定难度"的情况下才说了算。
+##
 ## ⚠ 用 `@export_custom` + `PROPERTY_HINT_ENUM` 而**不是** `@export_enum`：
 ##   `@export_enum` 不接受 `StringName` 变量（引擎会报
 ##   "annotation requires a variable of type int / String / …"）。
 ##   本工程另外两个枚举类字段（`PlantData.attack_form` / `ZombieData.size`）
 ##   用的也是 `@export_custom`，这样三处写法一致。
 @export_custom(PROPERTY_HINT_ENUM, Difficulty.HINT) var difficulty: StringName = Difficulty.NORMAL
+
+## **本关是否锁定难度**（第 31 轮新增，缺省 false）。
+##
+##   false（缺省）：用玩家的**全局难度**（本关的 `difficulty` 只是占位、会被覆盖）；
+##   true         ：用**本关自己写的** `difficulty`，忽略玩家的全局设置。
+##
+## ── 谁需要它 ────────────────────────────────────────────────
+##   ① **测试期**：想固定试某一档，又不想改全局设置；
+##   ② **将来的挑战关卡**：业主明确"挑战关卡可以就用这个方法锁定以困难难度运行，
+##      而不管玩家设置的全局难度是多少"。
+@export var lock_difficulty: bool = false
+
+
+## **这一局实际使用的难度**（**唯一**读取入口）。
+##
+## 规则见上面两个字段：没锁定就用全局设置，锁定了就用本关写的。
+## ⚠ 除它之外，**任何代码都不应该直接读 `difficulty`** ——
+##   否则"全局难度优先"这条规则会在各处被抄成不同的样子。
+func active_difficulty() -> StringName:
+	if lock_difficulty:
+		return Difficulty.normalize(difficulty)
+	return GameSettings.global_difficulty
 
 ## **每个难度的难度系数覆写表**（键 = 难度记号，值 = 系数）。
 ## 缺省为空 = 三档都用 `Difficulty.DEFAULT_FACTORS` 的缺省值
@@ -196,7 +225,7 @@ func spawn_budget_factor(difficulty) -> float:
 ## 第 29 轮之前这里是一个可自由赋值的 `@export var difficulty_factor: float`；
 ## 现在改成函数，值由 `difficulty` + `difficulty_factors` 推出来。
 func current_difficulty_factor() -> float:
-	return Difficulty.factor(difficulty, difficulty_factors)
+	return Difficulty.factor(active_difficulty(), difficulty_factors)
 
 
 # ---------------------------------------------------------------------------

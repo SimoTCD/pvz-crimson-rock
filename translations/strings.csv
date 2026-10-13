@@ -59,6 +59,7 @@ ui.attack_form.straight,平射
 ui.bullet.on_hit.vanish,消失,Vanish
 ui.bullet.on_hit.pierce,穿透,Pierce
 ui.bullet.on_hit.explode,爆炸,Explode
+ui.hud.plant_food,叶绿素 %d
 ui.hud.sun,阳光 %d
 ui.planting.cell_occupied,该格已被占用
 ui.planting.cooling,冷却中

@@ -94,6 +94,72 @@ func _run_all() -> void:
 	_check_bullet_ids(bullets)
 	_check_levels(plants)
 	_check_translations(translations)
+	_check_resource_ids()
+
+
+## **`.tres` / `.tscn` 里 `ExtResource` / `SubResource` 的 id 自检**（第 29 轮新增）。
+##
+## ── 为什么只查"重复" ────────────────────────────────────────
+##   "引用了不存在的 id" 引擎自己会报（`Can't load cached ext-resource id: xxx`），
+##   而且症状很显眼：**整个资源文件加载失败**。第 29 轮就是这么发现"植物卡全消失"的
+##   （见 16.30 ①）——那次是**引用**漏改，不是重复。
+##
+##   "重复"则是另一类问题：同一个 id 声明两次时，引擎取哪一个是不确定的
+##   （取决于实现），而人眼在同一份文件里看到两行 `id="101_card"` 很难发现。
+##   因此这里把重复拦在前面。
+##
+## ⚠ 编号约定（关卡 1+ / 植物 101+ / 僵尸 201+）**不在本检查范围内**：
+##   "这个文件该不该出现植物"取决于文件用途，不是格式问题（见 2.1.1）。
+func _check_resource_ids() -> void:
+	_checks_run += 1
+	var dirs := ["res://data", "res://core", "res://gameplay", "res://scenes", "res://ui", "res://theme"]
+	var checked := 0
+	for root_dir in dirs:
+		checked += _check_resource_ids_in(root_dir)
+	if checked == 0:
+		_problem("没有找到任何 .tres / .tscn 可以检查 id（目录列表过时了？）")
+
+
+func _check_resource_ids_in(dir_path: String) -> int:
+	var total := 0
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return 0
+	for file_name in dir.get_files():
+		var path := dir_path + "/" + file_name
+		if file_name.ends_with(".tres") or file_name.ends_with(".tscn"):
+			total += 1
+			_check_resource_ids_in_file(path)
+		elif dir.dir_exists(file_name) or _is_dir(path):
+			total += _check_resource_ids_in(path)
+	return total
+
+
+func _is_dir(path: String) -> bool:
+	var dir := DirAccess.open(path)
+	return dir != null
+
+
+func _check_resource_ids_in_file(path: String) -> void:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		_problem("打不开：%s" % path)
+		return
+	var seen := {}
+	var line_number := 0
+	while not file.eof_reached():
+		var line := file.get_line()
+		line_number += 1
+		var match := RegEx.create_from_string('^\\[(ext|sub)_resource\\b.*\\bid="([^"]+)"').search(line)
+		if match == null:
+			continue
+		var id_text := match.get_string(2)
+		if seen.has(id_text):
+			_problem("%s 第 %d 行：id「%s」重复声明（第 %d 行已经用过）"
+				% [path, line_number, id_text, int(seen[id_text])])
+		else:
+			seen[id_text] = line_number
+	file.close()
 
 
 # ---------------------------------------------------------------------------
@@ -561,13 +627,23 @@ func _check_level_waves(level: Resource, path: String, zombie_ids: Dictionary) -
 			_problem("%s：波次时间参数 %s = %d（不能为负）" % [path, entry[0], int(entry[1])])
 
 	# ── 难度与两个系数表 ────────────────────────────────────────
+	# ⚠ 第 31 轮起：`difficulty` **只在 `lock_difficulty = true` 时才有意义**
+	#   （否则它会被玩家的全局难度覆盖）。两种情况都检查：写错了要报，
+	#   而"写了却不锁定"也要提醒一句，免得数据作者以为自己改的是这一关的难度。
 	if not Difficulty.is_valid(level.difficulty):
 		_problem("%s：difficulty = %s 不在清单里（easy / normal / hard）"
 			% [path, str(level.difficulty)])
-	var factor := float(level.current_difficulty_factor())
-	if factor <= 0.0 or factor >= 1.0:
-		_problem("%s：难度系数 = %.4f（应当在 0~1 之间；0 会让条件 1 立刻成立、"
-			% [path, factor] + "1 会让它永远不成立）")
+	if not level.lock_difficulty and Difficulty.normalize(level.difficulty) != Difficulty.NORMAL:
+		_problem("%s：写了 difficulty = %s 但 lock_difficulty = false -> "
+			% [path, String(level.difficulty)]
+			+ "运行时会被**玩家的全局难度**覆盖（设计原则：关卡不应当覆写难度；"
+			+ "要锁定这一关的难度请把 lock_difficulty 设为 true）")
+	# 逐档检查难度系数（三档都要落在 0~1）
+	for difficulty in Difficulty.ALL:
+		var factor := float(Difficulty.factor(difficulty, level.difficulty_factors))
+		if factor <= 0.0 or factor >= 1.0:
+			_problem("%s：%s 难度的难度系数 = %.4f（应当在 0~1 之间；0 会让条件 1 立刻成立、"
+				% [path, String(difficulty), factor] + "1 会让它永远不成立）")
 	for key in level.difficulty_factors:
 		if not Difficulty.is_valid(key):
 			_problem("%s：difficulty_factors 里有未知难度「%s」" % [path, str(key)])
@@ -604,9 +680,15 @@ func _check_level_waves(level: Resource, path: String, zombie_ids: Dictionary) -
 		if wave == null:
 			_problem("%s：是 null" % where)
 			continue
-		if wave.spawn_budget < 1 and wave.overridden_spawns.is_empty():
-			_problem("%s：spawn_budget = %d（< 1，而且没有覆盖的固定出怪 -> "
-				% [where, wave.spawn_budget] + "这一波一个僵尸都出不来）")
+		# 预算现在可以是标量或"三档数组"（第 29 轮），因此逐档检查一遍；
+		# 只要**有任何一个难度**的预算 < 1 且没有覆盖的固定出怪，就报出来。
+		_check_difficulty_array(wave.spawn_budget, where, "spawn_budget")
+		_check_difficulty_array(wave.plant_food_per_wave, where, "plant_food_per_wave")
+		for difficulty in Difficulty.ALL:
+			if wave.budget_for(difficulty) < 1 and wave.overridden_spawns.is_empty():
+				_problem("%s：%s 难度下 spawn_budget = %d（< 1，而且没有覆盖的固定出怪 -> "
+					% [where, String(difficulty), wave.budget_for(difficulty)]
+					+ "这一波一个僵尸都出不来）")
 		if wave.is_flag_wave:
 			any_flag = true
 		if not wave.unlock_zombies.is_empty() or not wave.lock_zombies.is_empty():
@@ -621,19 +703,7 @@ func _check_level_waves(level: Resource, path: String, zombie_ids: Dictionary) -
 		_check_wave_spawn_rows(wave.overridden_spawns, where, "overridden_spawns", level)
 		for entry in [["unlock_zombies", wave.unlock_zombies],
 				["lock_zombies", wave.lock_zombies]]:
-			var list: Array = entry[1]
-			var seen := {}
-			for zombie in list:
-				if zombie == null:
-					_problem("%s 的 %s 里有一项是 null" % [where, entry[0]])
-					continue
-				var id_text := String(_id_of(zombie))
-				if not zombie_ids.has(id_text):
-					_problem("%s 的 %s 引用的僵尸「%s」不在 data/zombies 里"
-						% [where, entry[0], id_text])
-				if seen.has(id_text):
-					_problem("%s 的 %s 里「%s」写了两遍" % [where, entry[0], id_text])
-				seen[id_text] = true
+			_check_unlock_list(entry[1], where, entry[0], zombie_ids)
 		if not wave.extra_spawns.is_empty() and wave.extra_spawns_overridden:
 			# 这不算错：显式覆盖 + 同一个列表只是罗嗦。但"覆盖了却写空"是**有意的**
 			# 语义（这一波一个额外的怪都不要），因此这里什么都不报，
@@ -662,6 +732,100 @@ func _check_level_waves(level: Resource, path: String, zombie_ids: Dictionary) -
 
 	# ── 干跑：每一波到底能不能出得出僵尸（用**真实的**出怪规则）──
 	_check_waves_can_spawn(level, path, waves)
+
+
+## **"可以是标量、也可以是三档数组"的字段自检**（第 29 轮新增）。
+##
+## 业主第 29 轮要求 `spawn_budget` / `plant_food_per_wave` / `unlock_zombies`
+## 都能按难度变化，并提议用"长度 3 的数组"（顺序 = 由易到难）。
+##
+## 本函数检查写法本身，返回"这个值合法吗"：
+##   * 标量（int/float）-> 合法（对所有难度通用）；
+##   * 数组 -> 必须是 1~3 项、每项都得是数；**不足 3 项时提醒写满**
+##     （运行时按"缺的档沿用最后一档"处理，能跑，但容易让数据作者看错）；
+##   * 其它 -> 报错。
+func _check_difficulty_array(value, where: String, field: String) -> bool:
+	if value is int or value is float:
+		return true
+	if not (value is Array or value is PackedInt32Array or value is PackedFloat32Array):
+		_problem("%s 的 %s 既不是数也不是数组（实际是 %s）"
+			% [where, field, type_string(typeof(value))])
+		return false
+	var list: Array = value
+	if list.is_empty():
+		# 空数组：`spawn_budget` 会落回缺省 1、`plant_food_per_wave` 落回 0，
+		# 都能跑；但"写了个空数组"几乎一定是手滑，报出来。
+		_problem("%s 的 %s 是空数组（要么写一个数，要么写满 [简单, 普通, 困难]）"
+			% [where, field])
+		return false
+	if list.size() > Difficulty.ALL.size():
+		_problem("%s 的 %s 有 %d 项，比难度数量（%d）还多 —— 多出来的项永远不会被读到"
+			% [where, field, list.size(), Difficulty.ALL.size()])
+		return false
+	for index in list.size():
+		var item = list[index]
+		if not (item is int or item is float):
+			_problem("%s 的 %s 第 %d 项不是数（实际是 %s）"
+				% [where, field, index + 1, type_string(typeof(item))])
+			return false
+	if list.size() < Difficulty.ALL.size():
+		_problem("%s 的 %s 只写了 %d 项（建议写满 %d 项：[简单, 普通, 困难]；"
+			% [where, field, list.size(), Difficulty.ALL.size()]
+			+ "现在缺的那些档会沿用最后一项）")
+	return true
+
+
+## **解锁 / 锁定列表的自检**（第 29 轮新增）。
+##
+## 两种写法都要认（见 `WaveData.unlock_zombies` 的字段说明）：
+##   ① 裸 `ZombieData`：对所有难度生效；
+##   ② 字典 `{"zombie": .., "difficulties": ["normal", "hard"]}`：只对名单里的难度生效。
+func _check_unlock_list(list: Array, where: String, field: String,
+		zombie_ids: Dictionary) -> void:
+	var seen := {}
+	for index in list.size():
+		var entry = list[index]
+		var zombie: Resource = null
+		var difficulties = null
+		if entry == null:
+			_problem("%s 的 %s 第 %d 项是 null" % [where, field, index + 1])
+			continue
+		if entry is Resource:
+			zombie = entry
+		elif entry is Dictionary:
+			var item: Dictionary = entry
+			zombie = item.get("zombie")
+			difficulties = item.get("difficulties")
+			if zombie == null:
+				_problem("%s 的 %s 第 %d 项缺少 zombie" % [where, field, index + 1])
+				continue
+			if difficulties != null:
+				if not (difficulties is Array or difficulties is PackedStringArray):
+					_problem("%s 的 %s 第 %d 项的 difficulties 不是数组（实际是 %s）"
+						% [where, field, index + 1, type_string(typeof(difficulties))])
+					continue
+				var tokens: Array = difficulties
+				if tokens.is_empty():
+					_problem("%s 的 %s 第 %d 项写了空的 difficulties 名单 -> "
+						% [where, field, index + 1] + "这一条在**任何**难度下都不生效（等于没写）")
+					continue
+				for token in tokens:
+					if not Difficulty.is_valid(token):
+						_problem("%s 的 %s 第 %d 项的 difficulties 里有未知难度「%s」"
+							% [where, field, index + 1, str(token)])
+		else:
+			_problem("%s 的 %s 第 %d 项既不是僵尸资源也不是字典（实际是 %s）"
+				% [where, field, index + 1, type_string(typeof(entry))])
+			continue
+		var id_text := String(_id_of(zombie))
+		if not zombie_ids.has(id_text):
+			_problem("%s 的 %s 引用的僵尸「%s」不在 data/zombies 里"
+				% [where, field, id_text])
+		# 去重按"僵尸 + 难度名单"为键：同一个僵尸在不同难度下各解锁一次是合法的
+		var key := id_text + "|" + str(difficulties)
+		if seen.has(key):
+			_problem("%s 的 %s 里「%s」（同一份难度名单）写了两遍" % [where, field, id_text])
+		seen[key] = true
 
 
 ## 固定出怪条目里的 `row` 必须在草坪范围内
@@ -695,7 +859,16 @@ func _check_wave_spawn_rows(entries: Array, where: String, field: String, level:
 ##   自检要替业主把"数据写错"这一类挑出来。
 ##
 ## ⚠ 用**固定种子**的 RNG（不是 GameConstants 的随机种子），因此自检结果可复现。
+##
+## ⚠ **每个难度都干跑一遍**（第 29 轮）：解锁集合与预算现在都能按难度变化，
+##   因此"普通难度抽得出、困难难度抽不出"这种数据错误**只有逐档跑才发现得了**。
 func _check_waves_can_spawn(level: Resource, path: String, waves: Array) -> void:
+	for difficulty in Difficulty.ALL:
+		_check_waves_can_spawn_for(level, path, waves, difficulty)
+
+
+func _check_waves_can_spawn_for(level: Resource, path: String, waves: Array,
+		difficulty) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20240501
 	var unlocked: Array = []
@@ -704,10 +877,11 @@ func _check_waves_can_spawn(level: Resource, path: String, waves: Array) -> void
 		if wave == null:
 			continue
 		# 用**真实的**累积函数（唯一实现处），不要在这里抄一遍解锁规则
-		unlocked = WaveSpawnQueue.accumulate_unlocks(waves, index, unlocked)
+		unlocked = WaveSpawnQueue.accumulate_unlocks(waves, index, unlocked, difficulty)
 		if not wave.overridden_spawns.is_empty():
 			continue      # 覆盖的固定出怪不依赖解锁集合
-		var budget := int(wave.spawn_budget)
+		# ⚠ 预算也按难度取（`budget_for()` 是唯一入口，不要在这里读裸字段）
+		var budget: int = wave.budget_for(difficulty)
 		if budget < 1:
 			# 上面已经报过"预算 < 1"，这里不必重复
 			continue
@@ -720,8 +894,8 @@ func _check_waves_can_spawn(level: Resource, path: String, waves: Array) -> void
 			if level.unlimited_spawning or int(zombie.spawn_cost) <= budget:
 				affordable.append(zombie)
 		if affordable.is_empty():
-			_problem("%s 第 %d 波：按当前的解锁集合抽不出任何僵尸"
-				% [path, index + 1]
+			_problem("%s 第 %d 波（%s 难度）：按当前的解锁集合抽不出任何僵尸"
+				% [path, index + 1, String(difficulty)]
 				+ "（已解锁 = %s；预算 = %d，要满足每只僵尸的 spawn_cost）"
 				% [WaveSpawnQueue.describe_unlocked(unlocked), budget])
 

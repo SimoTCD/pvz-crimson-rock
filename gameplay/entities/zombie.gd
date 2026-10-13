@@ -79,6 +79,26 @@ signal armor_destroyed(zombie, armor_instance)
 ## 这样"僵尸"不必知道"伤害数字存在"（UI 可以由任何人接上，也可以没人接）。
 signal damaged(zombie, report: Dictionary, world_pos: Vector2)
 
+## **携带叶绿素的僵尸死亡了**（参数：僵尸、掉出来的叶绿素个数）。
+##
+## 第 29 轮业主的规格：*"携带着 plant food 的僵尸在死亡后会直接使玩家的
+## plant food 数量增加 1"*。一只僵尸最多带一个，因此参数恒为 1
+## （保留参数位是为了将来万一要做"大僵尸带两个"时不必改信号签名）。
+signal plant_food_dropped(zombie, amount: int)
+
+## 叶绿素闪光的**完整周期**（厘秒）：亮起 + 暗下算一个周期。
+##
+## 业主：*"携带着 plant food 的僵尸的全身会周期性地柔和地渐变闪烁明显的黄绿色闪光"*。
+## 取 100 厘秒 = 1 秒一个来回：既不会快得像故障灯，也不会慢到让人以为它一直亮着。
+const PLANT_FOOD_GLOW_PERIOD_CS := 100
+## 闪光**最亮**时的不透明度
+const PLANT_FOOD_GLOW_PEAK := 1.0
+## 闪光**最暗**时的不透明度。
+##
+## ⚠ 不取 0：业主的措辞是"柔和地渐变闪烁"（一直看得见、只是明暗呼吸），
+##   取 0 会变成"一会儿有、一会儿没有"，那是闪烁而不是呼吸。
+const PLANT_FOOD_GLOW_FLOOR := 0.35
+
 
 ## **防具实例**（第 17 轮）——一件防具在某个僵尸身上的运行时状态。
 ##
@@ -127,6 +147,16 @@ var armors: Array = []
 
 ## 已经过线的僵尸不再移动、不再重复发信号（但还站着，直到被打死或被清场）
 var crossed_left_edge: bool = false
+
+## **这只僵尸是否携带叶绿素**（第 29 轮）。
+##
+## 由波次系统在生成那一刻随机指定（业主："这波的随机 X 个僵尸（而不是固定的某几个）"），
+## 因此它是**实例**属性而不是 `ZombieData` 的属性（同一波里两只普通僵尸可能一只带、一只不带）。
+## 一只僵尸**最多带一个**，所以是布尔值而不是计数。
+var carries_plant_food: bool = false
+
+## 闪光已经走了多少厘秒（只有携带者才推进）
+var _plant_food_glow_cs: int = 0
 
 var _x: float = 0.0
 ## 当前正在啃的植物（null = 没在啃，正常前进）
@@ -417,6 +447,53 @@ func advance(cs: int, grid_host) -> void:
 	_refresh_status_visual()
 	# 受击闪烁（第 20 轮）：纯表现，放在最后推进
 	_tick_flash(cs)
+	# 叶绿素闪光（第 29 轮）：同样是纯表现
+	_tick_plant_food_glow(cs)
+
+
+## **叶绿素携带者的黄绿色呼吸闪光**（第 29 轮）。
+##
+## ── 为什么放在"推进"里而不是"绘制"里 ────────────────────────
+##   与受击闪烁同一个理由：占位图形（以及将来真实美术的着色器）
+##   只认一个 0~1 的"闪光量"，**计时规则只有这一份**。
+##
+## ── 曲线 ────────────────────────────────────────────────────
+##   用 `sin` 的**平方**（等价于升余弦）而不是 `sin` 本身：
+##   两端速度为 0、中段最快，观感上是"柔和地呼吸"而不是"三角波式地一明一暗"，
+##   正对应业主那句"柔和地渐变闪烁"。
+func _tick_plant_food_glow(cs: int) -> void:
+	if not carries_plant_food:
+		return
+	if _visual == null:
+		return
+	_plant_food_glow_cs = (_plant_food_glow_cs + cs) % PLANT_FOOD_GLOW_PERIOD_CS
+	var phase := float(_plant_food_glow_cs) / float(PLANT_FOOD_GLOW_PERIOD_CS)
+	var wave := sin(phase * TAU)
+	var amount := PLANT_FOOD_GLOW_FLOOR + (PLANT_FOOD_GLOW_PEAK - PLANT_FOOD_GLOW_FLOOR) * (wave * wave)
+	_set_plant_food_glow(amount)
+
+
+## 把闪光量写进占位图形（**同一个值就不重画** —— 低端机上这一步是不必要的开销）
+func _set_plant_food_glow(amount: float) -> void:
+	if _visual == null:
+		return
+	if is_equal_approx(_visual.plant_food_glow, amount):
+		return
+	_visual.plant_food_glow = amount
+	_visual.queue_redraw()
+
+
+## **指定这只僵尸是否携带叶绿素**（由波次系统在 `spawn` 之后立刻调用）。
+##
+## 打开时立刻把闪光量设成峰值，这样"刚出场就看得出它带了东西"，
+## 不必等半个周期（1 秒）才亮起来。
+func set_carries_plant_food(value: bool) -> void:
+	carries_plant_food = value
+	_plant_food_glow_cs = int(PLANT_FOOD_GLOW_PERIOD_CS * 0.25)   # 从最亮处开始
+	if value:
+		_set_plant_food_glow(PLANT_FOOD_GLOW_PEAK)
+	else:
+		_set_plant_food_glow(0.0)
 
 
 ## 常规行为（僵尸目前有且只有一种：攻击 = 啃食）
@@ -842,5 +919,11 @@ func health_label_entries() -> Array:
 
 
 func _die() -> void:
+	# ⚠ 顺序有意（第 29 轮）：**先**把叶绿素掉出来，**再**发 `died`。
+	#   因为 `died` 的接收方（`ZombieManager`）会立刻把这只僵尸从场上摘掉，
+	#   而"它带了叶绿素"这件事必须在它还算"这一只"的时候报告出去。
+	if carries_plant_food:
+		carries_plant_food = false
+		plant_food_dropped.emit(self, 1)
 	died.emit(self)
 	queue_free()

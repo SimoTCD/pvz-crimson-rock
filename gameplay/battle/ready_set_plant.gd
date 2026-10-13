@@ -8,8 +8,14 @@ extends Node
 ##   游戏正式开始后，在经过了 next_wave_countdown_first_wave*(1-难度系数) 厘秒之后，
 ##   进入第一波。"*
 ##
-##   因此本类只做一件事：**数满 150 厘秒就发 `finished`**，
-##   让 `wave_director.begin()` 从那一刻起开始算首波倒计时。
+## ── 演出规格（业主第 29 轮验收后调整，见 `ui/big_text_banner.gd` 的常量）──
+##   * 字号**放大**、字重 **black**、颜色**纯红**、**外描边更粗**；
+##   * **没有渐变**：三个词都是**直接出现、直接消失**（硬切）；
+##   * `READY` 与 `SET` **一样大**，`PLANT!` **更大**。
+##
+##   因此本类的时间轴是"离散的"：每个词只在一段固定的厘秒区间里可见，
+##   区间之外**根本不显示**（不是透明度渐变）。这样也顺带满足了
+##   "突变/消失"的观感要求。
 ##
 ## ── 玩家怎么跳过 ────────────────────────────────────────────
 ##   鼠标左/右键、空格、回车、ESC 都可以；跳过等于"立刻数满"。
@@ -17,15 +23,11 @@ extends Node
 ##   否则一局游戏会平白多等 1.5 秒，而且"还没开始"的状态会干扰自测。
 ##   命令行传 `-- --wait-ready` 可以强制保留这个动画（用来验证它本身）。
 ##
-## ── 显示 ────────────────────────────────────────────────────
-##   文本走国际化键（11.1），用屏幕 UI 层的统一字号（`make_label()`），
-##   因此文字与世界倍数解耦、在 3/4/5 倍下物理大小一致。
-##
 ## 实现约定：不使用 class_name，一律通过
 ##   const ReadySetPlant = preload("res://gameplay/battle/ready_set_plant.gd")
 ## 引用。
 
-const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+const BigTextBanner = preload("res://ui/big_text_banner.gd")
 
 ## 三个词的国际化键（顺序 = 出场顺序）
 const WORD_KEYS: Array[String] = [
@@ -34,34 +36,51 @@ const WORD_KEYS: Array[String] = [
 	"ui.lifecycle.plant",
 ]
 
+# ---------------------------------------------------------------------------
+# 时间轴（⭐ 业主想改"每个词停留多久"就改这一段）
+# ---------------------------------------------------------------------------
+#
+# 单位一律**厘秒**（1 物理步 = 1 厘秒，见 4.8）。
+#
+#   0        30        60        90        120       150
+#   | READY  |         | SET     |         | PLANT!  |
+#   |<30cs>  |<30cs>   |<30cs>   |<30cs>   |<30cs>   |
+#
+# 三个词各显示 30 厘秒、各消失 30 厘秒，合计 150 厘秒 = 业主说的"大约 1.5 秒"。
+
 ## 整个动画的总时长（厘秒）。业主："总共持续大约 1.5 秒"。
 const TOTAL_CS := 150
+## 每个词的**显示**时长
+const WORD_SHOW_CS := 30
+## 每个词的**隐藏**时长（两个词之间的空白）
+const WORD_HIDE_CS := 30
+## 每个词从第几厘秒开始显示（= 下标 × (显示 + 隐藏)）
+static func word_start_cs(index: int) -> int:
+	return index * (WORD_SHOW_CS + WORD_HIDE_CS)
 
-## 每个词"淡入"的时长；每个词显示到下一个词出现之前。
-## 三个词平均分 150 厘秒 -> 每 50 厘秒换一个词，与"总共 1.5 秒"完全对应。
-const WORD_INTERVAL_CS := 50
-
-## 字号用屏幕 UI 层的**正文**大小（比调试读数大，玩家一眼能看到）
-const FONT_SIZE := ScreenUiLayer.FONT_SIZE_BODY
+## 每个词的尺寸档：`PLANT!` 加大（业主："plant 的字号更大一些"）
+const WORD_TIERS: Array[int] = [0, 0, 1]
 
 ## 动画播放完了（或者是被跳过了）-> 游戏正式开始
 signal finished
 
-var _screen_ui = null
-var _label: Label = null
+var _banner = null
+var _labels: Array[Label] = []
 var _elapsed_cs: int = -1     # -1 = 还没开始
 var _skipped: bool = false
 
 
-## 由 Battle 调用。`screen_ui_layer` 必须是已经建好的屏幕 UI 层
-## （本类会把文字标签加进它里面）。
+## 由 Battle 调用。`screen_ui_layer` 必须是已经建好的屏幕 UI 层。
 func setup(screen_ui_layer) -> void:
-	_screen_ui = screen_ui_layer
+	_banner = BigTextBanner.new()
+	_banner.name = "BigText"
+	_banner.setup(screen_ui_layer)
+	add_child(_banner)
 
 
 func _ready() -> void:
 	set_physics_process(true)
-	_build_label()
+	_build_labels()
 	_elapsed_cs = 0
 	# 无头（`--headless`）时自动跳过：没有输入事件可以"按键跳过"，
 	# 而且一局游戏不该因为一个纯表现动画而卡在开始之前。
@@ -70,28 +89,15 @@ func _ready() -> void:
 		_skip()
 
 
-func _build_label() -> void:
-	if _screen_ui == null:
+func _build_labels() -> void:
+	if _banner == null:
 		return
-	_label = _screen_ui.make_label(FONT_SIZE)
-	_label.name = "LifecycleText"
-	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_label.visible = false
-	_screen_ui.add_child(_label)
-	_center_label()
-
-
-## 把标签放在画面正中（虚拟画布坐标；可见范围随窗口比例变化，因此每帧按实际值居中）
-func _center_label() -> void:
-	if _label == null:
-		return
-	var visible_rect := get_viewport().get_visible_rect()
-	var size := Vector2(visible_rect.size.x * 0.6, 24.0)
-	_label.size = size
-	_label.position = Vector2(
-		roundf(visible_rect.position.x + (visible_rect.size.x - size.x) * 0.5),
-		roundf(visible_rect.position.y + (visible_rect.size.y - size.y) * 0.5))
+	for index in WORD_KEYS.size():
+		var label: Label = _banner.make_text(WORD_TIERS[index])
+		label.name = "Word%d" % index
+		label.text = tr(WORD_KEYS[index])
+		label.position = _banner.center_position_for(label)
+		_labels.append(label)
 
 
 ## 保留这个动画吗（只有 `--wait-ready` 时才保留，见 `_ready()`）
@@ -106,7 +112,28 @@ func _physics_process(_delta: float) -> void:
 	if _elapsed_cs >= TOTAL_CS:
 		_skip()
 		return
-	_refresh_text()
+	_refresh_visible_word()
+
+
+## 按"第几厘秒"决定显示哪一个词 —— **硬切**，不做任何透明度渐变。
+##
+## 三个词的区间互不重叠，区间之间是"什么都不显示"的空白：
+## 正是业主说的"都是直接出现、突变/消失"。
+func _refresh_visible_word() -> void:
+	var showing := _visible_index_at(_elapsed_cs)
+	for index in _labels.size():
+		_labels[index].visible = (index == showing)
+		# 位置每帧重算：窗口比例变化（expand）时要保持居中
+		_labels[index].position = _banner.center_position_for(_labels[index])
+
+
+## 第 `cs` 厘秒时该显示第几个词（没有则返回 -1）。抽成静态函数便于自测直接验时间轴。
+static func _visible_index_at(cs: int) -> int:
+	for index in WORD_KEYS.size():
+		var start := word_start_cs(index)
+		if cs >= start and cs < start + WORD_SHOW_CS:
+			return index
+	return -1
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -133,28 +160,12 @@ func _skip() -> void:
 		return
 	_elapsed_cs = -1
 	_skipped = true
-	if _label != null:
-		_label.visible = false
+	for label in _labels:
+		label.visible = false
 	finished.emit()
-	# 动画结束后本节点没有别的事可做；留着一个空节点也无害，
-	# 但直接停掉"每物理步"的回调更省（PROJECT_RULES 的性能要求）。
+	# 动画结束后本节点没有别的事可做；停掉每物理步的回调更省
+	# （PROJECT_RULES 的性能要求）。
 	set_physics_process(false)
-
-
-## 当前该显示哪个词（第 0 / 1 / 2 个），以及它的透明度
-func _refresh_text() -> void:
-	if _label == null:
-		return
-	var index: int = clampi(_elapsed_cs / WORD_INTERVAL_CS, 0, WORD_KEYS.size() - 1)
-	_label.text = tr(WORD_KEYS[index])
-	# 每个词在自己的那 50 厘秒里做一次短促的淡入 + 轻微放大（纯表现，不影响时序）
-	var within: float = float(_elapsed_cs - index * WORD_INTERVAL_CS) / float(WORD_INTERVAL_CS)
-	var alpha := clampf(within * 4.0, 0.0, 1.0)
-	var scale_amount := 1.0 + 0.25 * (1.0 - alpha)
-	_label.visible = true
-	_label.modulate = Color(1, 1, 1, alpha)
-	_label.pivot_offset = _label.size * 0.5
-	_label.scale = Vector2(scale_amount, scale_amount)
 
 
 ## 是不是被跳过的（调试读数与自测用）
@@ -165,6 +176,13 @@ func was_skipped() -> bool:
 ## 还在播吗
 func is_playing() -> bool:
 	return _elapsed_cs >= 0
+
+
+## 当前该显示第几个词（-1 = 空白；跳过后返回 -1）
+func visible_word_index() -> int:
+	if _elapsed_cs < 0:
+		return -1
+	return _visible_index_at(_elapsed_cs)
 
 
 func _arg_present(flag: String) -> bool:

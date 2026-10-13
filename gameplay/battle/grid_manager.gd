@@ -32,6 +32,8 @@ extends Node2D
 
 const GameConstants = preload("res://core/game_constants.gd")
 const Grid = preload("res://core/grid.gd")
+## 同一格多株植物"谁画在上面"的规则（第 30 轮）定义在它里面，见 `_refresh_display_stack()`
+const PlantLayers = preload("res://core/plant_layers.gd")
 
 ## 占用格子的调试显示颜色
 ## 占用格子的调试显示颜色。用高亮青色，容易被看见（调试用，不是美术）。
@@ -103,6 +105,7 @@ func occupy(x: int, y: int, entity: Node = null) -> bool:
 		return true          # 已经在里面了：重复调用是幂等的
 	list.append(entity)
 	_occupants[key] = list
+	_refresh_display_stack(list)
 	queue_redraw()
 	return true
 
@@ -122,8 +125,34 @@ func remove_occupant(x: int, y: int, entity: Node) -> bool:
 		_occupants.erase(key)
 	else:
 		_occupants[key] = list
+		# 少了一株之后，剩下几株的种植顺序序号要重新数（同层里"谁是最后一个种下的"
+		# 可能变了），因此整格重算一次。
+		_refresh_display_stack(list)
 	queue_redraw()
 	return true
+
+
+## **重算这一格里"谁画在上面"**（第 30 轮新增）。
+##
+## ── 为什么需要它 ────────────────────────────────────────────
+##   第 28 轮实现了"同一格可以有多株植物"，但**显示顺序**当时没管：几株植物都是
+##   植物层的直接子节点、`z_index` 全是 0，于是绘制顺序 = 节点顺序 = **谁后种谁在上**
+##   —— 与啃食优先级毫无关系。业主第 30 轮实测到这一点：
+##   *"如果先种南瓜头、再种一个植物，那么后者会看上去显示在南瓜头的上层。"*
+##   要求改成：**先被啃的画在最上层；同一层里后种的画在最上层**。
+##
+## ── 为什么落在这里 ──────────────────────────────────────────
+##   规则本身在 `core/plant_layers.gd`（`display_rank()`），而"这一格现在有哪些株、
+##   按什么顺序种的"只有本文件知道（`_occupants` 的数组顺序 = 种植顺序）。
+##   于是：**占位表一变就重算一次**（`occupy()` / `remove_occupant()`），
+##   调用方（种植流程、调试直接生成）都不需要知道"显示顺序"这回事 ——
+##   两条种植路径都经过 `occupy()`，因此不可能有人漏调。
+##
+## ⚠ 参数就是**本文件维护的那个数组**（顺序 = 种植顺序）。也可以传 `occupants()` 的
+##   副本（顺序相同），但直接传它更直白、也少一次数组分配；顺序**必须**是种植顺序，
+##   因为"同层里后种的在上"这个键完全依赖它。
+func _refresh_display_stack(list: Array) -> void:
+	PlantLayers.apply_display_stack(list)
 
 
 ## 释放某格（**清空整格**）。返回最后放进去的那一个（没有则返回 null）。

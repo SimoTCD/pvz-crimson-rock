@@ -80,6 +80,22 @@ var show_text := true
 ## 本组件只把它当作"盖一层白的不透明度"，不认识计时 —— 见 `_draw_flash_overlay()`。
 var flash_amount: float = 0.0
 
+## **叶绿素携带者的闪光量**（0 = 不亮，1 = 最亮），由实体每帧写入。
+##
+## 第 29 轮业主的规格：*"携带着 plant food 的僵尸的全身会周期性地柔和地渐变闪烁
+## 明显的黄绿色闪光，作为视觉提示。"*
+## 计时（周期、曲线）在 `gameplay/entities/zombie.gd`，本组件只负责画。
+var plant_food_glow: float = 0.0
+
+## 闪光的颜色：**明显的黄绿色**（业主指定的观感）
+const PLANT_FOOD_GLOW_COLOR := Color(0.62, 1.0, 0.20)
+
+## 闪光叠上去时**最大**的不透明度。
+##
+## ⚠ 不是 1.0：满不透明会把僵尸变成一整块黄绿色、连名字都盖掉；
+##   0.75 既能"明显看得出在闪"，又保留了本来的红色与文字。
+const PLANT_FOOD_GLOW_MAX_ALPHA := 0.75
+
 ## 遮罩颜色：**白色**（业主："加上一个白色遮罩"）
 const FLASH_COLOR := Color(1, 1, 1)
 
@@ -209,6 +225,8 @@ func _draw() -> void:
 	# 3) **受击闪烁**：一层白色遮罩盖在填充之上（第 20 轮）。
 	#    画在文字**之前**，这样名字仍然可读（遮罩只压在色块上）。
 	_draw_flash_overlay(inner)
+	# 3b) **叶绿素携带者的黄绿色闪光**（第 29 轮）。同样在文字之前。
+	_draw_plant_food_glow(inner)
 	# 4) 居中画名字（带描边、必要时换行），名字下面可能还有一行小字
 	if show_text and text != "":
 		_draw_centered_text(inner)
@@ -227,6 +245,24 @@ func _draw_flash_overlay(area: Rect2) -> void:
 		return
 	var tint := FLASH_COLOR
 	tint.a = clampf(flash_amount, 0.0, 1.0)
+	draw_rect(area, tint, true)
+
+
+## **叶绿素携带者的黄绿色闪光**（第 29 轮新增）。
+##
+## `plant_food_glow` 由实体每帧写入（0 = 不亮，计时规则见
+## `gameplay/entities/zombie.gd` 的 `_tick_plant_food_glow()`）。
+##
+## 与受击闪烁同一个思路：**本组件不认识计时**，只按给定的 0~1 盖一层色，
+## 于是"闪多快、闪多亮"与"画成什么样"彻底分开（真实美术接入时只改这里）。
+##
+## 画在**受击闪烁之后、文字之前**：这样"被打了一下"的白色仍然压在最上层可辨认，
+## 而名字不会被黄绿色盖住（业主的提示要求是"明显"，但不该牺牲可读性）。
+func _draw_plant_food_glow(area: Rect2) -> void:
+	if plant_food_glow <= 0.0:
+		return
+	var tint := PLANT_FOOD_GLOW_COLOR
+	tint.a = clampf(plant_food_glow, 0.0, 1.0) * PLANT_FOOD_GLOW_MAX_ALPHA
 	draw_rect(area, tint, true)
 
 

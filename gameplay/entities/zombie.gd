@@ -43,6 +43,8 @@ extends Node2D
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
 const PlaceholderVisual = preload("res://gameplay/placeholder_visual.gd")
+## 全局常量（第 31 轮：小推车通道宽度要用它算"房屋边缘"）
+const GameConstants = preload("res://core/game_constants.gd")
 const Damage = preload("res://core/damage.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
 const EntityStatus = preload("res://core/entity_status.gd")
@@ -70,6 +72,12 @@ signal ate(zombie, plant)
 ## 这就是 7.2 / 13 节要求的"**僵尸触发最左侧 → 先询问小推车是否处理 → 再判定失败**"
 ## 的接入点：僵尸只负责"报告我过线了"，做什么决定由管理器（战斗流程）来做。
 signal reached_left_edge(zombie)
+
+## **前缘越过了房屋边缘**（第 31 轮新增）：僵尸真正进家 -> 判负。
+##
+## ⚠ 与 `reached_left_edge` 的区别见 `_check_left_edge()` 的说明：
+##   前者是"走进小推车区域"，本信号才是"进家"。小推车区域**不阻挡**僵尸。
+signal reached_house(zombie)
 
 ## 一件防具被打爆（参数：僵尸、防具实例）。3.6：被打爆后**永久丢失**。
 signal armor_destroyed(zombie, armor_instance)
@@ -147,6 +155,9 @@ var armors: Array = []
 
 ## 已经过线的僵尸不再移动、不再重复发信号（但还站着，直到被打死或被清场）
 var crossed_left_edge: bool = false
+
+## 前缘是否已经越过房屋边缘（第 31 轮）。越过之后停下不再前进。
+var crossed_house_edge: bool = false
 
 ## **这只僵尸是否携带叶绿素**（第 29 轮）。
 ##
@@ -517,6 +528,9 @@ func _tick_behavior(cs: int, grid_host, move_scale: float) -> void:
 	_x -= step
 	_apply_position()
 	_check_left_edge(grid_host)
+	# ⚠ 房屋检查**必须与草坪检查分开**，而且不能受 `crossed_left_edge` 影响：
+	#   小推车被用掉之后，僵尸要能一路走进房屋（那时小推车区不再拦人）。
+	_check_house_edge(grid_host)
 
 
 ## **换目标**（`target` 可能是 null = 目标消失）。
@@ -675,6 +689,20 @@ func _apply_position() -> void:
 
 
 ## 前缘越过草坪左边缘 -> 报告一次，然后**停下**（等战斗流程决定：小推车 or 失败）。
+## **前缘越过了草坪左边缘**，也就是走出了草坪、进入了**小推车区域**（第 31 轮改语义）。
+##
+## ⚠ 第 31 轮起：**草坪左边缘 != 房屋边缘**。两者之间隔着小推车区域（1 格宽）：
+##
+## ```
+##   房屋(阻挡)   |  小推车区域  |        草坪        |  迷雾
+##   x < origin.x | origin.x     | origin.x+32 ...    |
+## ```
+##
+##   因此本函数现在报告的是"**走进小推车区域**"（7.2 的"先问小推车"就发生在这里），
+##   而"走进房屋"由 `_check_house_edge()` 单独报告（那才是真正的失败）。
+##
+##   业主第 31 轮明确：小推车区域**对僵尸可通行、无阻挡**（僵尸要能走进去才会被压死），
+##   房屋区域**不可通行、构成阻挡**。
 func _check_left_edge(grid_host) -> void:
 	if crossed_left_edge:
 		return
@@ -682,6 +710,25 @@ func _check_left_edge(grid_host) -> void:
 	if front_x() <= lawn_left:
 		crossed_left_edge = true
 		reached_left_edge.emit(self)
+
+
+## **前缘越过了房屋边缘 -> 真正进家**（第 31 轮新增）。
+##
+## 小推车区域宽 1 格（`GameConstants.MOWER_LANE_WIDTH`），因此房屋边缘
+## = 草坪左边缘 − 那个宽度。走到这里就**停下**并发 `reached_house`，
+## 由战斗流程判定失败（7.2 / 13 节的接入点）。
+##
+## ⚠ 每步都要检查，而且**不能**只靠 `crossed_left_edge`：
+##   僵尸可能是在小推车已经被用掉之后才走进小推车区域的，
+##   那时它必须能继续走到房屋（小推车区不再拦人）。
+func _check_house_edge(grid_host) -> void:
+	if crossed_house_edge:
+		return
+	var house_right: float = grid_host.grid.origin.x \
+		- float(GameConstants.MOWER_LANE_WIDTH)
+	if front_x() <= house_right:
+		crossed_house_edge = true
+		reached_house.emit(self)
 
 
 # ---------------------------------------------------------------------------

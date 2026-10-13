@@ -13,6 +13,16 @@ ui.debug.legend.2,J/K/L=放大 3/4/5 倍　-=一键冷却　Z=+阳光进度　X=
 ui.debug.legend.3,F6=每行一只僵尸/清场　F7=僵尸一对
 ui.debug.legend.4,F9=生命值显示　F10=伤害数字　F11=卡牌冷却
 ui.debug.legend.5,1-9=选卡（主键盘/小键盘）　再点一次卡或右键=取消选中
+ui.defeat.quit,退出游戏
+ui.defeat.restart,重新开始本关
+ui.defeat.title,僵尸吃掉了你的脑子！
+ui.pause.quit,保存并返回主菜单（当前=退出游戏）
+ui.pause.restart,重玩当前关卡
+ui.pause.resume,继续游戏
+ui.pause.title,暂停
+ui.speed.fast,加速
+ui.speed.pause,暂停
+ui.speed.slow,慢动作
 ui.difficulty.easy,简单
 ui.difficulty.hard,困难
 ui.difficulty.normal,普通
@@ -37,6 +47,7 @@ name.damage_type.radiant,光耀
 name.damage_type.sonic,音波
 name.damage_type.typeless,无类型
 name.level.level_1,第 1 关
+name.mower.lawn_mower,小推车
 name.plant.cabbagepult,卷心菜投手
 name.plant.iceberglettuce,冰冻生菜
 name.plant.peashooter,豌豆射手

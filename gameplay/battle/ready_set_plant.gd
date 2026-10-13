@@ -17,8 +17,13 @@ extends Node
 ##   区间之外**根本不显示**（不是透明度渐变）。这样也顺带满足了
 ##   "突变/消失"的观感要求。
 ##
-## ── 玩家怎么跳过 ────────────────────────────────────────────
-##   鼠标左/右键、空格、回车、ESC 都可以；跳过等于"立刻数满"。
+## ── 玩家怎么跳过（第 31 轮改成"只认鼠标"）──────────────────
+##   业主第 31 轮明确：*"把目前的空格键的功能从跳过开场的 ready set plant 动画
+##   改成暂停游戏，跳过 ready set plant 动画不再受键盘控制，而是玩家点击屏幕任意位置时跳过。"*
+##
+##   因此这里**只处理鼠标点击**：屏幕任意位置按左键或右键都跳过。
+##   键盘（空格 / 回车 / ESC）不再跳过它 —— 其中空格与 ESC 由 `Battle` 拿去做暂停。
+##
 ##   ⚠ 无头自测里没有输入事件，因此本类在 `--headless` 下**自动跳过**（见 `_ready()`）：
 ##   否则一局游戏会平白多等 1.5 秒，而且"还没开始"的状态会干扰自测。
 ##   命令行传 `-- --wait-ready` 可以强制保留这个动画（用来验证它本身）。
@@ -139,15 +144,8 @@ static func _visible_index_at(cs: int) -> int:
 func _unhandled_input(event: InputEvent) -> void:
 	if _elapsed_cs < 0:
 		return
-	if event is InputEventKey:
-		var key_event := event as InputEventKey
-		if not key_event.pressed or key_event.echo:
-			return
-		var code := key_event.physical_keycode
-		if code == KEY_SPACE or code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_ESCAPE:
-			_skip()
-			get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton:
+	# 第 31 轮：**只认鼠标**（键盘的空格/ESC 已经交给"暂停"了，见文件头）
+	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
 		if mouse_event.pressed:
 			_skip()

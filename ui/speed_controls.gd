@@ -1,0 +1,170 @@
+extends Control
+
+## **屏幕右上角的三个按钮：慢动作 / 加速 / 暂停**（第 31 轮新增）。
+##
+## ── 业主的规格（原文要点）────────────────────────────────────
+##   * *"屏幕右上角有 3 个按钮，从左到右依次是慢动作、加速和暂停"*；
+##   * 慢动作（`S`）：游戏以 **0.1 倍速**进行，**玩家依然可以正常操作**；
+##   * 加速（`V`）：游戏以 **n 倍速**进行（n 是设置项，缺省 **1.75**），玩家依然可以正常操作；
+##   * **慢动作优先级高于加速**：开着慢动作时加速不生效；关掉慢动作后加速照常生效
+##     （"开启慢动作不会导致加速自动被关闭"）；
+##   * 暂停（`ESC` 或空格）：整个游戏暂停，玩家不能操作，弹出一个界面。
+##
+## ── 三个按钮长什么样 ────────────────────────────────────────
+##   占位阶段不引入美术（12.6），因此三个按钮都是**带描边的方块 + 一个字符**：
+##   `«`（慢动作）、`»`（加速）、`||`（暂停）。**点亮 = 该功能正在生效**。
+##
+##   ⚠ "按下"与"生效"是两回事，本类把两者**分开显示**：
+##     加速按钮的"按下"状态会一直亮，但在慢动作生效期间**加速并没有真的生效** ——
+##     这时加速按钮用**暗色**表示"按下了但被慢动作压住"。这样玩家一眼能看懂
+##     业主定下的优先级规则（否则他会以为"我按了加速怎么还是慢的"）。
+##
+## 实现约定：不使用 class_name，一律通过
+##   const SpeedControls = preload("res://ui/speed_controls.gd")
+## 引用。
+
+const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+const Fonts = preload("res://core/fonts.gd")
+
+## 按钮被点击 / 快捷键被按下时发出（参数：`ACTION_*`）
+signal action_requested(action: StringName)
+
+const ACTION_SLOW := &"slow"
+const ACTION_FAST := &"fast"
+const ACTION_PAUSE := &"pause"
+
+## ── 布局（虚拟像素）──────────────────────────────────────────
+##
+## ⚠ 这一排按钮就是 `ui/plant_food_hud.gd` 里 `TOP_RESERVED_PX` 预留出来的那块区域：
+##   叶绿素计数从这块区域**之下**开始排，两者不会打架。
+const BUTTON_SIZE := Vector2(14.0, 10.0)
+const BUTTON_GAP := 2.0
+const MARGIN := 4.0
+## 距屏幕上边缘（= 预留区的顶端）
+const TOP := 4.0
+
+## ── 颜色 ────────────────────────────────────────────────────
+## 未按下的底色 / 按下的底色 / 按下了但"被更高优先级压住"的底色
+const COLOR_IDLE := Color(0.20, 0.22, 0.26, 0.85)
+const COLOR_ACTIVE := Color(0.95, 0.78, 0.20, 0.95)
+const COLOR_SUPPRESSED := Color(0.52, 0.44, 0.16, 0.85)
+## 描边（12.6：占位图形一律加深色描边）
+const COLOR_OUTLINE := Color(0.04, 0.07, 0.04, 0.95)
+const COLOR_GLYPH := Color(1, 1, 1, 1)
+
+var _screen_ui = null
+## 三个按钮的矩形（屏幕/虚拟画布坐标）
+var _rects: Array[Rect2] = []
+## 是否按下
+var slow_pressed: bool = false
+var fast_pressed: bool = false
+## 当前是否**真的**在生效（由 Battle 告诉它，因为它才知道优先级）
+var slow_effective: bool = false
+var fast_effective: bool = false
+## 暂停中（暂停时三个按钮都不响应，且整体压暗）
+var suspended: bool = false
+
+
+## 必须在 add_child() 之前调用
+func setup(screen_ui_layer) -> void:
+	_screen_ui = screen_ui_layer
+
+
+func _ready() -> void:
+	# 它自己画（三个小方块），文字用 Label 会多三个节点、还要处理居中，
+	# 而这里的"字形"只是几个符号，直接 `draw_string` 更省。
+	z_index = 10
+	_layout()
+
+
+func _layout() -> void:
+	if _screen_ui == null:
+		return
+	var visible_rect := get_viewport().get_visible_rect()
+	_rects.clear()
+	# 从右往左排（暂停在最右），保证不管几个按钮都贴住右边缘
+	var total_width := BUTTON_SIZE.x * 3.0 + BUTTON_GAP * 2.0
+	var left := roundf(visible_rect.end.x - MARGIN - total_width)
+	for index in 3:
+		_rects.append(Rect2(
+			Vector2(roundf(left + index * (BUTTON_SIZE.x + BUTTON_GAP)), TOP),
+			BUTTON_SIZE))
+	queue_redraw()
+
+
+## 由 Battle 每次倍率变化时调用（它才知道优先级规则）
+func set_effective(slow: bool, fast: bool) -> void:
+	slow_effective = slow
+	fast_effective = fast
+	queue_redraw()
+
+
+## 暂停 / 恢复游戏的界面态（暂停时按钮不响应）
+func set_suspended(value: bool) -> void:
+	suspended = value
+	queue_redraw()
+
+
+## 鼠标点击：命中哪个按钮就发哪个动作。返回是否吃掉了这次点击。
+func handle_click(global_pos: Vector2) -> bool:
+	if suspended:
+		return false
+	for index in _rects.size():
+		if _rects[index].has_point(global_pos):
+			match index:
+				0:
+					action_requested.emit(ACTION_SLOW)
+				1:
+					action_requested.emit(ACTION_FAST)
+				2:
+					action_requested.emit(ACTION_PAUSE)
+			return true
+	return false
+
+
+## 窗口比例变化后重新贴右边缘
+func refresh_layout() -> void:
+	_layout()
+
+
+func _draw() -> void:
+	if _rects.is_empty():
+		return
+	var font := Fonts.black()
+	var font_size := 7
+	var glyphs := ["«", "»", "||"]
+	for index in _rects.size():
+		var rect := _rects[index]
+		var fill := COLOR_IDLE
+		var pressed := (index == 0 && slow_pressed) || (index == 1 && fast_pressed)
+		var effective := (index == 0 && slow_effective) || (index == 1 && fast_effective)
+		if pressed:
+			fill = COLOR_ACTIVE if effective else COLOR_SUPPRESSED
+		if suspended:
+			fill = Color(fill.r, fill.g, fill.b, fill.a * 0.45)
+		# 描边画在内侧（与占位图形同一套做法，尺寸不会被撑大）
+		draw_rect(rect, COLOR_OUTLINE, true)
+		var inner := rect.grow(-1.0)
+		if inner.size.x > 0.0 && inner.size.y > 0.0:
+			draw_rect(inner, fill, true)
+		# 字形居中（按墨迹居中，与工程其它文字同一套，见 core/text_metrics.gd 的原则）
+		var text_size := font.get_string_size(
+			glyphs[index], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+		var pos := Vector2(
+			roundf(rect.position.x + (rect.size.x - text_size.x) * 0.5),
+			roundf(rect.position.y + (rect.size.y + text_size.y * 0.5) * 0.5))
+		draw_string_outline(font, pos, glyphs[index],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 1, COLOR_OUTLINE)
+		draw_string(font, pos, glyphs[index],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, COLOR_GLYPH)
+
+
+## 调试读数
+func describe() -> String:
+	return "speed controls: slow=%s/%s fast=%s/%s" % [
+		_on_off(slow_pressed), _on_off(slow_effective),
+		_on_off(fast_pressed), _on_off(fast_effective)]
+
+
+func _on_off(value: bool) -> String:
+	return "on" if value else "off"

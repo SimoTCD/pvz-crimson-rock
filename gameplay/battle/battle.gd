@@ -41,6 +41,14 @@ const ReadySetPlant = preload("res://gameplay/battle/ready_set_plant.gd")
 const WaveBanner = preload("res://ui/wave_banner.gd")
 ## 叶绿素计数 HUD（第 29 轮）：贴屏幕右侧，给右上角的倍速/暂停按钮留位
 const PlantFoodHud = preload("res://ui/plant_food_hud.gd")
+## 右上角三个按钮：慢动作 / 加速 / 暂停（第 31 轮）
+const SpeedControls = preload("res://ui/speed_controls.gd")
+## 暂停与失败界面（第 31 轮）
+const GameFlowUi = preload("res://ui/game_flow_ui.gd")
+## 玩家设置（第 31 轮）：慢动作与加速的倍率来自它
+const GameSettings = preload("res://core/game_settings.gd")
+## 小推车（第 31 轮，路线图 E4 / 7 节）
+const MowerManager = preload("res://gameplay/battle/mower_manager.gd")
 
 ## 当前关卡的数据文件。将来由关卡选择界面提供，现在固定第一个关卡。
 ## 命名约定（2.1）：编号从 1 开始、**不补零**（level_1 / level_2 / … / level_10）。
@@ -92,6 +100,22 @@ var ready_set_plant = null
 var wave_banner = null
 ## 叶绿素计数 HUD（第 29 轮）
 var plant_food_hud = null
+## 小推车（第 31 轮，见 gameplay/battle/mower_manager.gd）
+var mower_manager = null
+## 小推车层（第 29 轮建的空容器，第 31 轮起真的有内容）
+var mower_layer: Node2D = null
+## 右上角三个按钮（慢动作 / 加速 / 暂停，第 31 轮）
+var speed_controls = null
+## 暂停 / 失败界面（第 31 轮）
+var game_flow_ui = null
+
+## ── 时间倍率状态（第 31 轮）────────────────────────────────
+## 慢动作是否**被按下**（⚠ 与"是否生效"不同：慢动作优先于加速，见 `_effective_speed()`）
+var slow_motion_on: bool = false
+## 加速是否**被按下**（开着慢动作时它被压住，但**不会被自动关掉**）
+var fast_forward_on: bool = false
+## 时间累加器：把"小数厘秒"攒起来，够 1 厘秒才推进一次（见 `_consume_scaled_cs()`）
+var _scaled_cs_accum: float = 0.0
 
 
 func _ready() -> void:
@@ -175,7 +199,7 @@ func _build_nodes() -> void:
 	projectile_layer.z_index = GameConstants.Z_PROJECTILE
 	add_child(projectile_layer)
 
-	# SECTION: 小推车层（预留，本期不实现任何内容）
+	# SECTION: 小推车层（第 31 轮起真的有内容：一辆小推车）
 	# SECTION: 阳光层（预留：PvZCR 的阳光直接进 bank、不落场，
 	# 本容器留给将来可能出现的场上的阳光实体）
 	sun_layer = Node2D.new()
@@ -269,6 +293,20 @@ func _build_nodes() -> void:
 	debug_zombie_spawner.setup(grid_manager, zombie_manager, level)
 	add_child(debug_zombie_spawner)
 
+	# SECTION: 小推车（第 31 轮，路线图 E4 / 7 节）
+	# ⚠ 顺序：它要用 `zombie_manager`（每步问"场上有哪些僵尸"）与 `grid_manager`
+	#   （通道位置由网格算出来），因此必须在两者之后。
+	mower_manager = MowerManager.new()
+	mower_manager.name = "MowerManager"
+	mower_manager.z_index = GameConstants.Z_MOWER
+	mower_layer = mower_manager
+	mower_manager.setup(grid_manager, mower_layer, zombie_manager)
+	add_child(mower_manager)
+	# "僵尸走到最左端 -> 先问小推车 -> 再判失败"（7.2 / 13 节的接入点）：
+	# 把小推车注册给僵尸管理器，于是 `zombie_reached_house` 只在**小推车管不了**时才发。
+	zombie_manager.mower_handler = mower_manager
+	zombie_manager.zombie_reached_house.connect(_on_zombie_reached_house)
+
 	# SECTION: 波次推进（第 29 轮，路线图 E1~E3）
 	# ⚠ 顺序：它要用 `zombie_manager.spawn()` 作为生成回调，因此必须在僵尸管理器之后；
 	#   而 `begin()` 要等开场动画结束，所以真正的"开始"在下面接信号时才发生。
@@ -324,6 +362,38 @@ func _build_nodes() -> void:
 	# 卡牌上的"剩余冷却秒数"要读显示开关（第 17 轮）
 	seed_pack.setup_battle_ui(battle_ui)
 	screen_ui_layer.add_child(seed_pack)
+
+	# SECTION: 倍率按钮与暂停/失败界面（第 31 轮）
+	# ⚠ 挂屏幕 UI 层：坐标 = 虚拟画布坐标，天然悬浮于世界之上。
+	#   三个按钮排在**右上角**，位置与 `ui/plant_food_hud.gd` 的 `TOP_RESERVED_PX` 对应。
+	speed_controls = SpeedControls.new()
+	speed_controls.name = "SpeedControls"
+	speed_controls.setup(screen_ui_layer)
+	speed_controls.action_requested.connect(_on_speed_action)
+	screen_ui_layer.add_child(speed_controls)
+
+	# 暂停 / 失败界面：**最后建**，保证它盖在其它所有 UI 之上（z_index = 100）
+	game_flow_ui = GameFlowUi.new()
+	game_flow_ui.name = "GameFlowUi"
+	game_flow_ui.setup(screen_ui_layer)
+	game_flow_ui.action_requested.connect(_on_flow_action)
+	screen_ui_layer.add_child(game_flow_ui)
+
+	# SECTION: 倍率按钮与暂停/失败界面（第 31 轮）
+	# ⚠ 挂屏幕 UI 层：坐标 = 虚拟画布坐标，天然悬浮于世界之上。
+	#   三个按钮排在**右上角**，位置与 `ui/plant_food_hud.gd` 的 `TOP_RESERVED_PX` 对应。
+	speed_controls = SpeedControls.new()
+	speed_controls.name = "SpeedControls"
+	speed_controls.setup(screen_ui_layer)
+	speed_controls.action_requested.connect(_on_speed_action)
+	screen_ui_layer.add_child(speed_controls)
+
+	# 暂停 / 失败界面：**最后建**，保证它盖在其它所有 UI 之上（z_index = 100）
+	game_flow_ui = GameFlowUi.new()
+	game_flow_ui.name = "GameFlowUi"
+	game_flow_ui.setup(screen_ui_layer)
+	game_flow_ui.action_requested.connect(_on_flow_action)
+	screen_ui_layer.add_child(game_flow_ui)
 
 	# SECTION: 开局冷却进度（第 18 轮）
 	# ⚠ 必须在 seed_pack 建好**之后**：卡组是谁由卡槽决定（取关卡的前 N 张），
@@ -477,6 +547,11 @@ func _apply_layout() -> void:
 
 	_update_ui_zoom()
 
+	# ⚠ 小推车的位置**必须在这里**才摆（网格刚刚 configure 完，见 MowerManager.on_layout_ready）
+	if mower_manager != null:
+		mower_manager.on_layout_ready()
+
+
 
 func _update_ui_zoom() -> void:
 	var viewport := get_viewport()
@@ -504,7 +579,81 @@ func _canvas_size() -> Vector2:
 ## 第 13 轮起，这个点击不再是"调试用的占用开关"：它走真正的种植流程
 ## （gameplay/battle/planting.gd），种的是**卡槽里当前选中的那一株**
 ## （ui/seed_pack.gd）。点卡牌本身由卡槽自己处理（它盖在屏幕 UI 上）。
+## **界面与快捷键的统一入口**（第 31 轮的 UI 优先处理）。
+##
+## 返回 true = 这次输入已经被界面吃掉，`_input()` 不应再往下处理。
+##
+## ── 优先级（业主："暂停具有最高的优先级"）────────────────────
+##   1. **暂停 / 失败界面**（它是模态的）：进度条上的按钮 -> 然后任何点击都被它吃掉；
+##      键盘上 `ESC` / 空格 = 继续游戏（失败界面上不响应，那一局已经结束）。
+##   2. **倍率快捷键**：`S` 慢动作、`V` 加速。
+##      ⚠ 它们只**切换状态**，暂停时也允许按（按下去只是记下来，恢复后生效）。
+##   3. **右上角三个按钮**的点击。
+##
+## ── 为什么键盘不放在 `_unhandled_input` ─────────────────────
+##   本工程的卡槽（`ui/seed_pack.gd`）是 Control，只有拿到焦点才收键盘；
+##   而 `Battle._input()` 在最外层，只要窗口有焦点就能收到 —— 快捷键必须放在这里
+##   才不会被"谁恰好有焦点"影响（第 19 轮的数字键选卡也是同一个理由）。
+func _handle_ui_input(event: InputEvent) -> bool:
+	# ── 1) 模态界面优先 ────────────────────────────────────────
+	if game_flow_ui != null and game_flow_ui.is_blocking():
+		if event is InputEventMouseButton:
+			var flow_click := event as InputEventMouseButton
+			if flow_click.pressed:
+				game_flow_ui.handle_click(flow_click.position)
+				get_viewport().set_input_as_handled()
+				return true
+			return false
+		if event is InputEventMouseMotion:
+			game_flow_ui.handle_motion((event as InputEventMouseMotion).position)
+			return true
+		if event is InputEventKey:
+			var flow_key := event as InputEventKey
+			if !flow_key.pressed || flow_key.echo:
+				return true
+			if flow_key.physical_keycode == KEY_ESCAPE \
+					|| flow_key.physical_keycode == KEY_SPACE:
+				toggle_pause()
+				get_viewport().set_input_as_handled()
+				return true
+			# 其它键在模态界面里一律不往下传
+			return true
+
+	# ── 2) 倍率快捷键 ──────────────────────────────────────────
+	if event is InputEventKey:
+		var key_event := event as InputEventKey
+		if key_event.pressed && !key_event.echo:
+			match key_event.physical_keycode:
+				KEY_S:
+					toggle_slow_motion()
+					get_viewport().set_input_as_handled()
+					return true
+				KEY_V:
+					toggle_fast_forward()
+					get_viewport().set_input_as_handled()
+					return true
+				KEY_ESCAPE, KEY_SPACE:
+					toggle_pause()
+					get_viewport().set_input_as_handled()
+					return true
+
+	# ── 3) 右上角三个按钮 ──────────────────────────────────────
+	if speed_controls != null && event is InputEventMouseButton:
+		var mouse_event := event as InputEventMouseButton
+		if mouse_event.pressed && speed_controls.handle_click(mouse_event.position):
+			get_viewport().set_input_as_handled()
+			return true
+	return false
+
+
 func _input(event: InputEvent) -> void:
+	# ── 第 31 轮：暂停 / 失败 / 倍率按钮优先，而且暂停时**封锁一切游戏内输入** ──
+	if _handle_ui_input(event):
+		return
+	if game_flow_ui != null and game_flow_ui.is_blocking():
+		# 界面开着时草坪不收任何操作（业主："期间玩家不能进行操作"）
+		return
+
 	# ── 数字键选卡（第 19 轮业主新增）──────────────────────────────
 	# 业主："按下数字键（大键盘和小键盘都可以）就可以快速选取对应的植物
 	# （按 1 就选第一个植物，按 2 就选第二个植物）。按下数字键的行为被预期为
@@ -597,34 +746,189 @@ func _on_debug_mode_changed(new_mode: int) -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	# 所有按时间推进的玩法都走物理步（**1 物理步 = 1 厘秒**，见 4.8）：
-	# 工程把 physics_ticks_per_second 设为 100，因此直接用整数 1 累加即可，
-	# 全程整数运算且不受帧率波动影响。
-	#
-	# 一个物理步里的**顺序**是有意的（第 16 轮定下）：
-	#   1. 阳光自然增长（与其它系统无耦合）
-	#   2. 植物行为（发射子弹、产阳光、武装、范围效果）
-	#   3. 子弹飞行与命中
-	#   4. 僵尸移动 / 啃食
-	# 为什么"植物先、子弹后"：`planting.tick()` 里推进的植物可能死亡（例如土豆地雷
-	#   引爆自毁），而它们的行为模块要在同一帧内先完成；子弹在植物之后推进，
-	#   于是"这一步刚发射的子弹"会在这一步内就前进一小段（观感上更连续）。
-	# 为什么"子弹先、僵尸后"：同一帧里僵尸先移动的话，子弹的命中判定用的就是
-	#   僵尸的**新**位置；子弹先走、僵尸后走，则命中用的是僵尸的**旧**位置。
-	#   两种都能自洽（本例差值 <= 1 像素/步），这里取"子弹先"，因为这样
-	#   "子弹打中正在啃食的僵尸"不会因为僵尸这一步被冻住而漏判。
+	# 第 31 轮起，本函数只负责**算出这一步该推进几厘秒**，真正的推进在 `_tick_cs()`。
+	# 理由是"慢动作 / 加速 / 暂停"必须作用在**所有**玩法推进上，
+	# 而它们只有一个入口才不会漏（见 `_effective_speed()`）。
+	var cs := _consume_scaled_cs()
+	if cs <= 0:
+		return
+	_tick_cs(cs)
+
+
+## **一个物理步里到底推进几厘秒**（第 31 轮：慢动作 / 加速 / 暂停的唯一落点）。
+##
+## ── 为什么是"自己数"而不是 `Engine.time_scale` ───────────────
+##   本工程的时间单位是**厘秒**，而且 `physics_ticks_per_second = 100`
+##   （1 物理步 = 1 厘秒，4.8）。`Engine.time_scale` 改的是"物理步多久来一次"，
+##   于是**每个物理步仍然是整整 1 厘秒**，慢动作只会让步与步之间隔得更久 ——
+##   那不是"游戏内容变慢"，而且调试读数会变得难以解释。
+##
+##   本工程改成**在累加器上乘倍率**：倍率 0.1 时"每 10 个物理步推进 1 厘秒"，
+##   于是所有按厘秒计时/计数的东西（冷却、波次、状态、闪光、小推车、伤害数字）
+##   **自动一起变慢**，而整数性质保持不变。
+##
+## ── 小数怎么处理 ────────────────────────────────────────────
+##   累加器把小数攒起来，够 1 厘秒才花掉一次。因此慢动作下**平均**倍率精确，
+##   而每一步仍然是整数 —— 不会出现"0.1 厘秒"这种不存在的东西。
+func _consume_scaled_cs() -> int:
+	var speed := _effective_speed()
+	if speed <= 0.0:
+		return 0
+	_scaled_cs_accum += speed
+	var cs := int(floor(_scaled_cs_accum))
+	if cs > 0:
+		_scaled_cs_accum -= float(cs)
+	return cs
+
+
+## **当前生效的时间倍率**（业主第 31 轮的优先级规则，落在这一处）。
+##
+##   * 暂停（或失败界面）-> **0**（整个游戏停住，但界面自己照常响应，
+##     见 `ui/game_flow_ui.gd` 的 `PROCESS_MODE_ALWAYS`）；
+##   * 慢动作 -> `GameSettings.slow_motion_multiplier`（**优先于加速**）；
+##   * 加速   -> `GameSettings.speed_up_multiplier`；
+##   * 都没有 -> 1.0。
+##
+## ⚠ 业主明确："开启慢动作不会导致加速自动被关闭，此时如果玩家关闭慢动作，
+##   加速功能会如常继续生效" —— 因此两个开关是**独立**的两个 bool，
+##   本函数只在**读取时**让慢动作赢。按钮界面上也会把这一点画出来
+##   （`ui/speed_controls.gd` 的 `COLOR_SUPPRESSED`）。
+func _effective_speed() -> float:
+	if game_flow_ui != null and game_flow_ui.is_blocking():
+		return 0.0
+	if slow_motion_on:
+		return maxf(0.0, GameSettings.slow_motion_multiplier)
+	if fast_forward_on:
+		return maxf(0.0, GameSettings.speed_up_multiplier)
+	return 1.0
+
+
+## 一个物理步里的**推进**（厘秒）。
+##
+## 一个物理步里的**顺序**是有意的（第 16 轮定下，第 31 轮把小推车插进来）：
+##   1. 阳光自然增长（与其它系统无耦合）
+##   2. 植物行为（发射子弹、产阳光、武装、范围效果）
+##   3. 子弹飞行与命中
+##   4. 僵尸移动 / 啃食
+##   5. **小推车**（用僵尸**这一步之后的**新位置判断"谁离房屋最近"）
+##   6. 波次推进
+##   7. 伤害数字的寿命
+##
+## 为什么"植物先、子弹后"：`planting.tick()` 里推进的植物可能死亡（例如土豆地雷
+##   引爆自毁），而它们的行为模块要在同一帧内先完成；子弹在植物之后推进，
+##   于是"这一步刚发射的子弹"会在这一步内就前进一小段（观感上更连续）。
+## 为什么"子弹先、僵尸后"：同一帧里僵尸先移动的话，子弹的命中判定用的就是
+##   僵尸的**新**位置；子弹先走、僵尸后走，则命中用的是僵尸的**旧**位置。
+##   两种都能自洽（本例差值 <= 1 像素/步），这里取"子弹先"，因为这样
+##   "子弹打中正在啃食的僵尸"不会因为僵尸这一步被冻住而漏判。
+func _tick_cs(cs: int) -> void:
+	if cs <= 0:
+		return
 	if sun_energy != null:
-		sun_energy.tick(1)
+		sun_energy.tick(cs)
 	if planting != null:
-		planting.tick(1)
+		planting.tick(cs)
 	if projectile_manager != null:
-		projectile_manager.tick(1)
+		projectile_manager.tick(cs)
 	if zombie_manager != null:
-		zombie_manager.tick(1)
+		zombie_manager.tick(cs)
+	# 小推车放在僵尸**之后**：这一步僵尸先移动，车再按它们的**新**位置判断
+	# （业主的规则是"实时检测哪个僵尸离房屋最近"，用最新位置才对）。
+	if mower_manager != null:
+		mower_manager.tick(cs)
 	# 波次推进放在**僵尸之后**：这一步里新生成的僵尸要等到下一步才移动，
 	# 而"本波还剩多少血"读到的是这一步结算完的状态（顺序与判定都更直观）。
 	if wave_director != null:
-		wave_director.tick(1)
+		wave_director.tick(cs)
 	if battle_ui != null:
 		# 伤害数字的寿命按厘秒推进（第 17 轮：持续 1 秒 + 淡出 1 秒）
-		battle_ui.tick(1)
+		battle_ui.tick(cs)
+
+
+# ---------------------------------------------------------------------------
+# 倍率与暂停（第 31 轮）
+# ---------------------------------------------------------------------------
+
+## 切换慢动作（快捷键 `S`）
+func toggle_slow_motion() -> void:
+	slow_motion_on = !slow_motion_on
+	_refresh_speed_ui()
+
+
+## 切换加速（快捷键 `V`）
+func toggle_fast_forward() -> void:
+	fast_forward_on = !fast_forward_on
+	_refresh_speed_ui()
+
+
+## 暂停 / 继续（快捷键 `ESC` 或空格）
+func toggle_pause() -> void:
+	if game_flow_ui == null:
+		return
+	# 失败界面上按 ESC/空格**不**回到游戏（那一局已经结束了）
+	if game_flow_ui.state() == GameFlowUi.STATE_DEFEAT:
+		return
+	if game_flow_ui.state() == GameFlowUi.STATE_PAUSED:
+		game_flow_ui.close()
+	else:
+		game_flow_ui.show_paused()
+	_refresh_speed_ui()
+
+
+## 把"当前生效状态"告诉按钮界面（它才知道该怎么点亮）
+func _refresh_speed_ui() -> void:
+	if speed_controls == null:
+		return
+	speed_controls.slow_pressed = slow_motion_on
+	speed_controls.fast_pressed = fast_forward_on
+	var blocked: bool = game_flow_ui != null && game_flow_ui.is_blocking()
+	speed_controls.set_effective(slow_motion_on && !blocked, fast_forward_on && !blocked)
+	speed_controls.set_suspended(game_flow_ui != null
+		&& game_flow_ui.state() == GameFlowUi.STATE_DEFEAT)
+
+
+## 三个按钮的点击 / 快捷键都汇到这里
+func _on_speed_action(action: StringName) -> void:
+	match action:
+		SpeedControls.ACTION_SLOW:
+			toggle_slow_motion()
+		SpeedControls.ACTION_FAST:
+			toggle_fast_forward()
+		SpeedControls.ACTION_PAUSE:
+			toggle_pause()
+
+
+## 暂停 / 失败界面上的按钮
+func _on_flow_action(action: StringName) -> void:
+	match action:
+		GameFlowUi.ACTION_RESUME:
+			toggle_pause()
+		GameFlowUi.ACTION_RESTART:
+			restart_level()
+		GameFlowUi.ACTION_QUIT:
+			get_tree().quit(0)
+
+
+## **重玩本关**（业主："重新开始本关" / "重玩当前关卡"）。
+##
+## 做法是**重新载入当前场景**：那是唯一能保证"所有运行时状态都回到初始"的方式
+## （植物、僵尸、子弹、阳光、波次、小推车……任何"忘了重置"的东西都会露馅）。
+## 代价是这一关的资源要重新加载一次，但一局游戏只会按几次重玩，不构成问题。
+func restart_level() -> void:
+	# ⚠ `reload_current_scene()` 在**场景树**上工作：重载的是"当前场景"
+	#   （本工程是 `main.tscn`，它会重新实例化战斗场景）。
+	get_tree().reload_current_scene()
+
+
+## **僵尸进家 -> 失败**（7.2 / 13 节的"先问小推车再判负"流程的最后一环）。
+##
+## ⚠ 到这里的僵尸**一定**是"小推车管不了"的（`ZombieManager` 已经问过了），
+##   所以这里不需要再问一次。
+func _on_zombie_reached_house(zombie) -> void:
+	if game_flow_ui == null || game_flow_ui.is_blocking():
+		return
+	print("[flow] 僵尸进家 -> 失败（%s）" % (zombie.describe() if zombie != null else "?"))
+	if wave_director != null:
+		wave_director.report_defeat()
+	game_flow_ui.show_defeat()
+	_refresh_speed_ui()

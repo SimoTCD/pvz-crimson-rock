@@ -289,6 +289,57 @@ func _on_plant_died(plant_node) -> void:
 	_plants.erase(plant_node)
 
 
+# ---------------------------------------------------------------------------
+# 铲子（第 32 轮，路线图 B5）
+# ---------------------------------------------------------------------------
+
+## **铲掉某一格里"最先被啃的那一株"**（业主第 32 轮）。
+##
+## ── 业主的规格 ──────────────────────────────────────────────
+##   *"选中铲子时，玩家点击一个植物可以把这个植物直接铲除（如果一格里有多个植物，
+##   那么铲掉的是最先被吃掉的植物）。"*
+##   *"使用铲子不花费阳光，铲子也没有冷却时间限制。"*
+##
+## ── 为什么落在本文件 ────────────────────────────────────────
+##   本文件是"植物与格位之间发生了什么"的**规则层**（见文件头），
+##   "哪一格上有哪些植物、谁先被啃"只有它和 `GridManager` 知道；
+##   而"玩家现在举着铲子没有"属于 UI 状态，留在 `Battle` 里。于是职责是这样切的：
+##     `Battle`：玩家点了哪一格、要不要收起铲子；
+##     本函数：那一格到底挖掉谁。
+##
+## ── "最先被吃掉的"用的是哪一套判据 ──────────────────────────
+##   与僵尸挑啃食目标**完全同一套**（`core/plant_layers.gd` 的 `BITE_ORDER`：
+##   外壳 > 悬浮 > 主要 > 底座）—— 因此"铲掉的那一株"与"僵尸最先啃的那一株"
+##   在结构上不可能出现分歧（同层多株时两者都用同一个排序函数）。
+##
+## ⚠ 铲除**不花阳光、不进冷却**：本函数根本不碰 `_sun_energy` 与 `_cooldowns`。
+##
+## 返回被铲掉的植物节点；那一格没有可铲的东西时返回 null（什么都不改）。
+func remove_plant(cell: Vector2i) -> Node:
+	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
+		return null
+	var candidates: Array = []
+	for occupant in _grid_manager.occupants(cell.x, cell.y):
+		if occupant == null or not is_instance_valid(occupant):
+			continue
+		if occupant.has_method("is_alive") and not occupant.is_alive():
+			continue
+		# 只认"能被铲掉的东西"（将来的花盆 / 墓碑之类若也要能铲，给它们实现 dig_up() 即可）
+		if not occupant.has_method("dig_up"):
+			continue
+		candidates.append(occupant)
+	if candidates.is_empty():
+		return null
+	var ordered: Array = PlantLayers.sort_by_bite_priority(candidates)
+	var target: Node = ordered[0]
+	if not target.dig_up():
+		return null
+	# ⚠ 这里**不**自己调 `_on_plant_died()`：`dig_up()` 走的是正常死亡路径，
+	#   会发 `died`，而它已经接在本管理器的 `_on_plant_died()` 上（格位由那一侧释放）。
+	#   手工再摘一次会让"同一株被移除两次"。
+	return target
+
+
 ## 场上活着的植物数量（调试 / 自测用）
 func plant_count() -> int:
 	return _plants.size()

@@ -201,13 +201,18 @@ func spawn_budget_factor(difficulty) -> float:
 
 ## **这一局实际使用的难度**（**唯一**读取入口）。
 ##
-## 规则见上面两个字段：没锁定就用全局设置，锁定了就用本关写的。
+## 规则见上面两个字段：没锁定就用玩家的难度，锁定了就用本关写的。
+##
+## ⚠ 第 32 轮起"玩家的难度"走 `GameSettings.difficulty_for_run()` 而不是直接读
+##   `global_difficulty`：关卡开始的那一刻难度就被**锁进本局**了，之后玩家改全局难度
+##   对本局不生效（见 `core/game_settings.gd` 的 `run_difficulty`）。
+##
 ## ⚠ 除它之外，**任何代码都不应该直接读 `difficulty`** ——
 ##   否则"全局难度优先"这条规则会在各处被抄成不同的样子。
 func active_difficulty() -> StringName:
 	if lock_difficulty:
 		return Difficulty.normalize(difficulty)
-	return GameSettings.global_difficulty
+	return GameSettings.difficulty_for_run()
 
 ## **每个难度的难度系数覆写表**（键 = 难度记号，值 = 系数）。
 ## 缺省为空 = 三档都用 `Difficulty.DEFAULT_FACTORS` 的缺省值

@@ -49,6 +49,18 @@ const GameFlowUi = preload("res://ui/game_flow_ui.gd")
 const GameSettings = preload("res://core/game_settings.gd")
 ## 小推车（第 31 轮，路线图 E4 / 7 节）
 const MowerManager = preload("res://gameplay/battle/mower_manager.gd")
+## 铲子按钮（第 32 轮，路线图 B5）：右下角，与选卡互斥
+const ShovelButton = preload("res://ui/shovel_button.gd")
+
+## **玩家请求重玩本关**（第 32 轮新增）。
+##
+## ⚠ 为什么用信号而不是"自己去重新载入场景"：`get_tree().reload_current_scene()`
+##   会在**调用的那一瞬间**把当前场景从树上摘下来（引擎实测，见
+##   `_handle_ui_input()` 的说明），于是调用方（本类）紧接着的任何 `get_viewport()`
+##   都会返回 null —— 业主实测到的**游戏闪退**就是这个。
+##   现在改成"报个信"，由 `scenes/main.gd` 在**延迟调用**里换掉战斗场景：
+##   换场景发生在输入处理之外，而且**不碰** SceneTree 的当前场景。
+signal restart_requested
 
 ## 当前关卡的数据文件。将来由关卡选择界面提供，现在固定第一个关卡。
 ## 命名约定（2.1）：编号从 1 开始、**不补零**（level_1 / level_2 / … / level_10）。
@@ -108,6 +120,22 @@ var mower_layer: Node2D = null
 var speed_controls = null
 ## 暂停 / 失败界面（第 31 轮）
 var game_flow_ui = null
+## 铲子按钮（第 32 轮，右下角）
+var shovel_button = null
+
+## **铲子当前是否被选中**（第 32 轮）。
+##
+## 它与"卡槽里选中的是哪张卡"**互斥**（业主："玩家选择一个植物卡后，铲子会被取消选择。
+## 玩家选中铲子后，植物卡会被取消选择"）。唯一入口是 `_set_shovel_selected()`：
+## 直接改这个 bool 会让两个工具同时被选中。
+var shovel_selected: bool = false
+
+## **成功入侵房屋的那一只僵尸**（第 32 轮）。
+##
+## 业主：*"游戏要告诉玩家是哪个僵尸成功走到了房屋跟前（这个涉及到之后的动画演出效果）"*。
+## 判负时记在这里（同时会给那只僵尸打上 `house_intruder` 标记，屏幕上画红框）。
+## 它同时是自测的观察点：`battle.house_intruder`（`null` = 还没有人进家）。
+var house_intruder = null
 
 ## ── 时间倍率状态（第 31 轮）────────────────────────────────
 ## 慢动作是否**被按下**（⚠ 与"是否生效"不同：慢动作优先于加速，见 `_effective_speed()`）
@@ -148,6 +176,13 @@ func _setup_level() -> void:
 	# 1.1：草坪行列数由关卡数据提供，不写死
 	lawn_rows = maxi(1, level.lawn_rows)
 	lawn_cols = maxi(1, level.lawn_cols)
+	# **难度在"关卡开始的那一刻"锁定**（第 32 轮业主的裁定，见 GameSettings.run_difficulty）。
+	#
+	# ⚠ 必须在这里（而不是 `wave_director.setup()` 里）：关卡一进来就定下来，
+	#   而 `WaveDirector` 要等开场动画结束才 `begin()`；而且**任何**读难度的地方
+	#   （首波倒计时、每波预算、旗帜波额外出怪……）都从这里往后。
+	# ⚠ `begin_run()` 是幂等的：重玩本关会再走一次本函数，但**不会**重新抄全局难度。
+	GameSettings.begin_run(GameSettings.global_difficulty)
 
 
 ## 建立阳光资源系统。
@@ -361,6 +396,10 @@ func _build_nodes() -> void:
 	seed_pack.setup(planting, level, sun_energy)
 	# 卡牌上的"剩余冷却秒数"要读显示开关（第 17 轮）
 	seed_pack.setup_battle_ui(battle_ui)
+	# **第 32 轮：选卡与铲子互斥**（见 `_on_seed_selection_changed()`）。
+	# ⚠ 用信号而不是"每次点击都问一遍卡槽"：`clear_selection()` 有好几个调用点
+	#   （再点一次、右键、种下成功、选铲子），信号能保证**任何**一条路都不会漏。
+	seed_pack.selection_changed.connect(_on_seed_selection_changed)
 	screen_ui_layer.add_child(seed_pack)
 
 	# SECTION: 倍率按钮与暂停/失败界面（第 31 轮）
@@ -372,21 +411,12 @@ func _build_nodes() -> void:
 	speed_controls.action_requested.connect(_on_speed_action)
 	screen_ui_layer.add_child(speed_controls)
 
-	# 暂停 / 失败界面：**最后建**，保证它盖在其它所有 UI 之上（z_index = 100）
-	game_flow_ui = GameFlowUi.new()
-	game_flow_ui.name = "GameFlowUi"
-	game_flow_ui.setup(screen_ui_layer)
-	game_flow_ui.action_requested.connect(_on_flow_action)
-	screen_ui_layer.add_child(game_flow_ui)
-
-	# SECTION: 倍率按钮与暂停/失败界面（第 31 轮）
-	# ⚠ 挂屏幕 UI 层：坐标 = 虚拟画布坐标，天然悬浮于世界之上。
-	#   三个按钮排在**右上角**，位置与 `ui/plant_food_hud.gd` 的 `TOP_RESERVED_PX` 对应。
-	speed_controls = SpeedControls.new()
-	speed_controls.name = "SpeedControls"
-	speed_controls.setup(screen_ui_layer)
-	speed_controls.action_requested.connect(_on_speed_action)
-	screen_ui_layer.add_child(speed_controls)
+	# 铲子按钮（第 32 轮）：**右下角**。与选卡互斥，逻辑见 `_set_shovel_selected()`。
+	shovel_button = ShovelButton.new()
+	shovel_button.name = "ShovelButton"
+	shovel_button.setup(screen_ui_layer)
+	shovel_button.action_requested.connect(_on_shovel_action)
+	screen_ui_layer.add_child(shovel_button)
 
 	# 暂停 / 失败界面：**最后建**，保证它盖在其它所有 UI 之上（z_index = 100）
 	game_flow_ui = GameFlowUi.new()
@@ -550,6 +580,9 @@ func _apply_layout() -> void:
 	# ⚠ 小推车的位置**必须在这里**才摆（网格刚刚 configure 完，见 MowerManager.on_layout_ready）
 	if mower_manager != null:
 		mower_manager.on_layout_ready()
+	# 贴屏幕右下角的铲子按钮（第 32 轮）：可见范围随窗口比例变化，因此每次重排都要跟着走
+	if shovel_button != null:
+		shovel_button.refresh_layout()
 
 
 
@@ -595,13 +628,30 @@ func _canvas_size() -> Vector2:
 ##   而 `Battle._input()` 在最外层，只要窗口有焦点就能收到 —— 快捷键必须放在这里
 ##   才不会被"谁恰好有焦点"影响（第 19 轮的数字键选卡也是同一个理由）。
 func _handle_ui_input(event: InputEvent) -> bool:
+	# ⚠ **第 32 轮的一条硬要求**：把视口**先取下来**再用，而且每次用之前判空。
+	#
+	#   业主实测到的**闪退**就是这一处：按"重玩本关"时
+	#   `game_flow_ui.handle_click()` -> `restart_level()` -> `reload_current_scene()`
+	#   会在**调用的那一瞬间**把当前场景从根节点上摘下来，于是紧接着的
+	#   `get_viewport()` 返回 **null**，`null.set_input_as_handled()` 报
+	#   "Cannot call method 'set_input_as_handled' on a null value" 并让游戏退出。
+	#
+	#   现在有**两层**保护：
+	#     ① 重玩不再重新载入场景（见 `restart_requested` 信号），因此这条路上
+	#        视口不会再消失；
+	#     ② 这里仍然逐次判空 —— "拿到的引用可能已经被摘下来"是这个引擎里
+	#        真实存在的状态，任何一处忘记判空都会变成一次闪退。
+	var viewport := get_viewport()
+
 	# ── 1) 模态界面优先 ────────────────────────────────────────
 	if game_flow_ui != null and game_flow_ui.is_blocking():
 		if event is InputEventMouseButton:
 			var flow_click := event as InputEventMouseButton
 			if flow_click.pressed:
 				game_flow_ui.handle_click(flow_click.position)
-				get_viewport().set_input_as_handled()
+				# ⚠ 这一行**必须**重新判空（它可能在 `handle_click()` 里被摘掉）
+				if get_viewport() != null:
+					get_viewport().set_input_as_handled()
 				return true
 			return false
 		if event is InputEventMouseMotion:
@@ -614,39 +664,67 @@ func _handle_ui_input(event: InputEvent) -> bool:
 			if flow_key.physical_keycode == KEY_ESCAPE \
 					|| flow_key.physical_keycode == KEY_SPACE:
 				toggle_pause()
-				get_viewport().set_input_as_handled()
+				if viewport != null:
+					viewport.set_input_as_handled()
 				return true
 			# 其它键在模态界面里一律不往下传
 			return true
 
-	# ── 2) 倍率快捷键 ──────────────────────────────────────────
+	# ── 2) 倍率快捷键与铲子快捷键 ──────────────────────────────
 	if event is InputEventKey:
 		var key_event := event as InputEventKey
 		if key_event.pressed && !key_event.echo:
 			match key_event.physical_keycode:
 				KEY_S:
 					toggle_slow_motion()
-					get_viewport().set_input_as_handled()
+					if viewport != null:
+						viewport.set_input_as_handled()
 					return true
 				KEY_V:
 					toggle_fast_forward()
-					get_viewport().set_input_as_handled()
+					if viewport != null:
+						viewport.set_input_as_handled()
+					return true
+				KEY_D:
+					# 第 32 轮：`D` = 铲子（与点右下角按钮同一条路，见 `_on_shovel_action`）
+					toggle_shovel()
+					if viewport != null:
+						viewport.set_input_as_handled()
 					return true
 				KEY_ESCAPE, KEY_SPACE:
 					toggle_pause()
-					get_viewport().set_input_as_handled()
+					if viewport != null:
+						viewport.set_input_as_handled()
 					return true
 
-	# ── 3) 右上角三个按钮 ──────────────────────────────────────
-	if speed_controls != null && event is InputEventMouseButton:
+	# ── 3) 右上角三个按钮 + 右下角的铲子按钮 ─────────────────────
+	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
-		if mouse_event.pressed && speed_controls.handle_click(mouse_event.position):
-			get_viewport().set_input_as_handled()
-			return true
+		if mouse_event.pressed:
+			if speed_controls != null and speed_controls.handle_click(mouse_event.position):
+				if viewport != null:
+					viewport.set_input_as_handled()
+				return true
+			if shovel_button != null and shovel_button.handle_click(mouse_event.position):
+				if viewport != null:
+					viewport.set_input_as_handled()
+				return true
 	return false
 
 
 func _input(event: InputEvent) -> void:
+	# ── 0) 开场动画期间：点屏幕**任意位置** = 跳过动画（第 32 轮修好）──────
+	#
+	# 业主第 31 轮把"跳过开场动画"改成鼠标点击；第 32 轮实测发现**点不动**：
+	# 那次点击先被本函数的"点草坪"那条路处理掉并 `set_input_as_handled()`，
+	# 于是 `ReadySetPlant._unhandled_input()` 永远收不到它（动画照旧播完，
+	# 只是玩家已经能操作了）。
+	#
+	# 因此跳过必须放在**最前面**，而且**只认鼠标**（空格 / ESC 仍然是暂停）。
+	# 这一次点击**只**用来跳过：不种植物、不取消选卡（动画期间游戏还没正式开始）。
+	if _skip_ready_animation_if_playing(event):
+		return
+
 	# ── 第 31 轮：暂停 / 失败 / 倍率按钮优先，而且暂停时**封锁一切游戏内输入** ──
 	if _handle_ui_input(event):
 		return
@@ -686,6 +764,8 @@ func _input(event: InputEvent) -> void:
 	if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
 		if seed_pack != null:
 			seed_pack.clear_selection()
+		# 第 32 轮：右键也取消铲子（业主："按鼠标右键……可以取消铲子"）
+		_set_shovel_selected(false)
 		if debug_overlay != null:
 			debug_overlay.note_click("right-click -> deselect")
 		get_viewport().set_input_as_handled()
@@ -704,11 +784,48 @@ func _input(event: InputEvent) -> void:
 		else:
 			debug_overlay.note_click("cell(%d,%d)" % [cell.x, cell.y])
 	if cell.x < 0:
+		if shovel_selected:
+			# 业主："点击一个不合法位置可以取消铲子"（点草坪外面也算）
+			_set_shovel_selected(false)
+		return
+	# ── 铲子：点草坪 = 铲除那一格"最先被啃的那一株"（第 32 轮）────────
+	#
+	# 业主的三条规则都落在这里：
+	#   * "选中铲子时，玩家点击一个植物可以把这个植物直接铲除（如果一格里有多个植物，
+	#     那么铲掉的是最先被吃掉的植物）" -> `planting.remove_plant(cell)`；
+	#   * "点击一个不合法位置可以取消铲子" -> 那一格没有植物（铲了个空）也取消选中；
+	#   * 铲子**不花阳光、没有冷却** -> 它根本不经过 `planting.plant()` 那条规则链。
+	# 成功铲掉之后同样取消选中（与"种下成功后自动取消选中"是同一条产品逻辑）。
+	if shovel_selected:
+		_use_shovel(cell)
+		get_viewport().set_input_as_handled()
 		return
 	# 选中的卡槽 -> 种植（卡槽不可用时它自己会记录失败原因）
 	if seed_pack != null:
 		seed_pack.try_plant(cell)
 	get_viewport().set_input_as_handled()
+
+
+## 开场动画还在播吗？是的话，鼠标按下 = 跳过它并吃掉这次输入。返回是否吃掉了。
+##
+## ⚠ **必须在 `_input()` 的最前面**（理由见那里的注释）：慢一步就会被"点草坪"
+##   那条路的 `set_input_as_handled()` 截胡，动画就永远不会被跳过 —— 那正是
+##   业主第 32 轮报的现象（"点击鼠标可以不让这个动画卡住玩家操作，但是
+##   ready set plant 动画本身依然正常播放，没有被跳过"）。
+func _skip_ready_animation_if_playing(event: InputEvent) -> bool:
+	if ready_set_plant == null or not ready_set_plant.is_playing():
+		return false
+	if not (event is InputEventMouseButton):
+		return false
+	if not (event as InputEventMouseButton).pressed:
+		return false
+	ready_set_plant.skip()
+	if debug_overlay != null:
+		debug_overlay.note_click("skip ready-set-plant")
+	var viewport := get_viewport()
+	if viewport != null:
+		viewport.set_input_as_handled()
+	return true
 
 
 ## 把"数字键"换算成卡槽序号（1 起）；不是数字键时返回 0。
@@ -911,24 +1028,118 @@ func _on_flow_action(action: StringName) -> void:
 
 ## **重玩本关**（业主："重新开始本关" / "重玩当前关卡"）。
 ##
-## 做法是**重新载入当前场景**：那是唯一能保证"所有运行时状态都回到初始"的方式
-## （植物、僵尸、子弹、阳光、波次、小推车……任何"忘了重置"的东西都会露馅）。
-## 代价是这一关的资源要重新加载一次，但一局游戏只会按几次重玩，不构成问题。
-func restart_level() -> void:
-	# ⚠ `reload_current_scene()` 在**场景树**上工作：重载的是"当前场景"
-	#   （本工程是 `main.tscn`，它会重新实例化战斗场景）。
-	get_tree().reload_current_scene()
-
-
-## **僵尸进家 -> 失败**（7.2 / 13 节的"先问小推车再判负"流程的最后一环）。
+## ── ⚠ 第 32 轮改了做法（业主实测到的**闪退**）──────────────────
+##   第 31 轮用的是 `get_tree().reload_current_scene()`。实测：它在**被调用的那一瞬间**
+##   就把当前场景从根节点上摘下来，于是调用方紧接着的 `get_viewport()` 返回 null ——
+##   业主的日志正是 `Cannot call method 'set_input_as_handled' on a null value`
+##   （`battle.gd` 的模态分支），而游戏随之退出。
 ##
-## ⚠ 到这里的僵尸**一定**是"小推车管不了"的（`ZombieManager` 已经问过了），
-##   所以这里不需要再问一次。
+##   现在改成**报信**：由 `scenes/main.gd` 在**延迟调用**里把战斗场景整个换掉。
+##   好处有三条：
+##     ① 换场景发生在输入处理之外，不会把"正在处理输入的那个节点"从树上摘下来；
+##     ② **不碰** SceneTree 的当前场景（`main.tscn` 一直活着，`current_scene` 不会变成 null）；
+##     ③ 中文界面 / 字体 / 显示设置都只初始化一次，不必重跑。
+##
+## ⚠ 与"重玩不消耗资源"一致（业主第 32 轮裁决）：本函数**不清任何资源、不看阳光**，
+##   只是把这一局丢掉重开。
+func restart_level() -> void:
+	restart_requested.emit()
+
+
+## **僵尸进家 -> 失败**（7.2 / 13 节的失败流程的最后一环；第 32 轮改了判据来源）。
+##
+## ⚠ 到这里的那只僵尸是**整个身体走过小推车区中线**的那一只（见
+##   `Zombie._check_house_edge()`）—— 与小推车在不在、有没有开动**完全无关**。
+##
+## 业主第 32 轮：*"游戏要告诉玩家是哪个僵尸成功走到了房屋跟前（这个涉及到之后的
+## 动画演出效果）"* —— 因此这里三件事一起做：
+##   ① 记进 `house_intruder`（战斗层可以随时问"是谁"）；
+##   ② 给那一只打上标记（占位图形会画一圈红框，屏幕上直接看得出是哪一只）；
+##   ③ 日志里打一行（含它的行号与坐标，自测与将来做演出的对账都靠它）。
 func _on_zombie_reached_house(zombie) -> void:
 	if game_flow_ui == null || game_flow_ui.is_blocking():
 		return
-	print("[flow] 僵尸进家 -> 失败（%s）" % (zombie.describe() if zombie != null else "?"))
+	house_intruder = zombie
+	var who := "?"
+	if zombie != null and is_instance_valid(zombie):
+		who = zombie.describe()
+		if zombie.has_method("mark_house_intruder"):
+			zombie.mark_house_intruder()
+	print("[flow] 僵尸进家 -> 失败（%s）" % who)
 	if wave_director != null:
 		wave_director.report_defeat()
 	game_flow_ui.show_defeat()
 	_refresh_speed_ui()
+
+
+# ---------------------------------------------------------------------------
+# 铲子（第 32 轮，路线图 B5）
+# ---------------------------------------------------------------------------
+#
+# ── 业主第 32 轮给的完整规格（逐条对应到下面几行）──────────────
+#   1. "铲子按钮放在右下角" -> `ui/shovel_button.gd`（屏幕右下角）；
+#   2. "铲子的选择和植物卡的选择使用一样的逻辑（快捷键 D）" -> `toggle_shovel()`
+#      与 `_on_shovel_action()` 共用同一个入口，键盘与点击走同一条路；
+#   3. "玩家选择一个植物卡后，铲子会被取消选择。玩家选中铲子后，植物卡会被取消选择"
+#      -> `_set_shovel_selected()` 与 `_on_seed_selection_changed()` 互为反向；
+#   4. "按鼠标右键或点击一个不合法位置可以取消铲子" -> `_input()` 的右键分支与
+#      "铲了个空 / 点在草坪外"分支；
+#   5. "再次点击铲子按钮也可以取消铲子" -> `toggle_shovel()`；
+#   6. "当前如果正选中的是铲子，铲子的按钮会发生变化" -> `ShovelButton.selected`
+#      （底色由深灰变亮黄）；
+#   7. "点击一个植物可以把这个植物直接铲除（如果一格里有多个植物，那么铲掉的是
+#      最先被吃掉的植物）" -> `planting.remove_plant(cell)`；
+#   8. "植物在被铲掉时，其死亡时的效果不生效（除非显式设置为 true）" ->
+#      `Plant.dig_up()` + `PlantData.deathrattle_on_removed`；
+#   9. "使用铲子不花费阳光，铲子也没有冷却时间限制" -> 它完全不经过种植规则链。
+
+
+## 切换铲子（快捷键 `D` / 点右下角按钮 = 同一条路）
+func toggle_shovel() -> void:
+	_set_shovel_selected(!shovel_selected)
+
+
+## **铲子选中的唯一入口**（直接改 `shovel_selected` 会让两个工具同时被选中）。
+##
+## `true`  -> 选中铲子，并**取消卡槽的选中**（业主第 3 条）；
+## `false` -> 收起铲子。
+func _set_shovel_selected(value: bool) -> void:
+	shovel_selected = value
+	if value and seed_pack != null:
+		seed_pack.clear_selection()
+	if shovel_button != null:
+		shovel_button.set_selected(shovel_selected)
+	if debug_overlay != null:
+		debug_overlay.note_click("shovel %s" % ("on" if value else "off"))
+
+
+## **卡槽的选中变了**（第 32 轮）-> 选到任何一张卡就收起铲子。
+##
+## ⚠ 参数为 -1（取消选中）时**什么都不做**：那可能是"因为选中了铲子而取消"，
+##   此时若反过来收起铲子，就成了"点铲子 -> 取消选卡 -> 收起铲子"的死循环。
+func _on_seed_selection_changed(index: int) -> void:
+	if index < 0:
+		return
+	_set_shovel_selected(false)
+
+
+## 铲子按钮被点击（参数是 `ACTION_*`）
+func _on_shovel_action(action: StringName) -> void:
+	if action == ShovelButton.ACTION_TOGGLE:
+		toggle_shovel()
+
+
+## **用铲子挖掉某一格"最先被啃的那一株"**（规则层在 `Planting.remove_plant()`）。
+##
+## 返回被铲掉的植物（没有可铲的东西时返回 null）。
+## 无论成功与否都收起铲子：业主的规则是"点不合法位置取消铲子"，
+## 而"铲掉了东西"之后继续举着铲子会与"种下成功后自动取消选中"不一致。
+func _use_shovel(cell: Vector2i):
+	var removed = null
+	if planting != null and planting.has_method("remove_plant"):
+		removed = planting.remove_plant(cell)
+	if debug_overlay != null:
+		debug_overlay.note_click("shovel cell(%d,%d) -> %s" % [
+			cell.x, cell.y, "removed" if removed != null else "nothing"])
+	_set_shovel_selected(false)
+	return removed

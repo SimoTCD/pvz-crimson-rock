@@ -128,8 +128,16 @@ var countdown_speed_remaining_cs: int = 0
 var pre_cast_started: bool = false
 ## 前摇剩余厘秒
 var pre_cast_remaining_cs: int = 0
-## 已经触发过一次亡语（防止重复结算）
+## 是否已经触发过一次亡语（防止重复结算）
 var deathrattle_done: bool = false
+
+## **这一株是不是被铲子铲掉的**（第 32 轮新增）。
+##
+## 它是**唯一**一条"亡语默认不生效"的死亡路径（业主第 32 轮：
+## *"植物在被铲掉时，其死亡时的效果不生效（除非显式设置为 true）"*）——
+## 由 `PlantData.deathrattle_on_removed`（缺省 false）决定要不要豁免。
+## 其它死因（被啃 / 被打 / 自爆）一律不看这个标记。
+var removed_by_shovel: bool = false
 
 ## 已装配的行为模块
 var _behaviors: Array = []
@@ -279,6 +287,29 @@ func kill() -> void:
 		return
 	health = 0
 	_die()
+
+
+## **被铲子铲除**（第 32 轮新增，玩家用铲子挖掉这一株时唯一的入口）。
+##
+## ── 与 `kill()` 的区别（这是本函数存在的全部理由）──────────────
+##   业主第 32 轮：*"植物在被铲掉时，其死亡时的效果不生效（除非显式设置为 true）。
+##   土豆地雷和冰冻生菜被铲掉时死亡效果都不生效。"*
+##   因此这里先打上 `removed_by_shovel` 标记，再走**同一条**死亡路径
+##   （`_die()` -> 发 `died` -> 种植管理器释放格位 -> 自己 `queue_free()`），
+##   只是 `_trigger_deathrattle()` 会因为那个标记 + `deathrattle_on_removed` 而跳过亡语。
+##
+## ⚠ 不走 `kill()` 再"事后补救"：亡语是在 `_die()` 里结算的，事后补救没有落点。
+##   也**不新增第二条死亡路径** —— 4.8 的教训（闸门要放在唯一入口）在这里同样适用：
+##   "被铲掉"与"被啃死"除了亡语那一个判据之外必须完全一致。
+##
+## 返回是否真的铲掉了（已经死了的返回 false）。
+func dig_up() -> bool:
+	if not is_alive():
+		return false
+	removed_by_shovel = true
+	health = 0
+	_die()
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -1057,10 +1088,15 @@ func _die() -> void:
 ## **没准备好时死亡就不会爆炸**（业主对土豆地雷的规定：
 ## *"土豆地雷在没有准备好的情况下死亡时不会爆炸"*）。
 ## 缺省 false 时与第 17 轮一致 —— 亡语对任何死因、任何时刻都生效。
+##
+## ⚠ **第 32 轮多了一条豁免**：被铲子铲掉（`removed_by_shovel`）时，
+##   除非数据把 `deathrattle_on_removed` 显式设为 true，否则**不结算亡语**（业主裁决）。
 func _trigger_deathrattle() -> Array:
 	if data == null or not data.has_on_death_effects():
 		return []
 	if data.deathrattle_requires_ready and not armed:
+		return []
+	if removed_by_shovel and not data.deathrattle_on_removed:
 		return []
 	var results := resolve_effects(data.on_death_effects)
 	deathrattle_triggered.emit(self, position)

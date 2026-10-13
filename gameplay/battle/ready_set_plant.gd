@@ -17,12 +17,20 @@ extends Node
 ##   区间之外**根本不显示**（不是透明度渐变）。这样也顺带满足了
 ##   "突变/消失"的观感要求。
 ##
-## ── 玩家怎么跳过（第 31 轮改成"只认鼠标"）──────────────────
+## ── 玩家怎么跳过（第 31 轮改成"只认鼠标"，第 32 轮修好）──────
 ##   业主第 31 轮明确：*"把目前的空格键的功能从跳过开场的 ready set plant 动画
 ##   改成暂停游戏，跳过 ready set plant 动画不再受键盘控制，而是玩家点击屏幕任意位置时跳过。"*
 ##
 ##   因此这里**只处理鼠标点击**：屏幕任意位置按左键或右键都跳过。
 ##   键盘（空格 / 回车 / ESC）不再跳过它 —— 其中空格与 ESC 由 `Battle` 拿去做暂停。
+##
+##   ⚠ **第 32 轮修的真 bug（业主："点击鼠标可以不让这个动画卡住玩家操作，但是
+##     ready set plant 动画本身依然正常播放，没有被跳过"）**：
+##     本类原先走 `_unhandled_input`，而 `Battle._input()` 在**点草坪**那条路上会
+##     调 `get_viewport().set_input_as_handled()` —— 于是点击**永远传不到这里**，
+##     动画照旧播完。现在跳过改由 `Battle._input()` **最前面**统一处理
+##     （见 `Battle._skip_ready_animation_if_playing()`），本类的 `_unhandled_input`
+##     只作为兜底（万一将来有谁绕开了 Battle 的入口）。
 ##
 ##   ⚠ 无头自测里没有输入事件，因此本类在 `--headless` 下**自动跳过**（见 `_ready()`）：
 ##   否则一局游戏会平白多等 1.5 秒，而且"还没开始"的状态会干扰自测。
@@ -91,7 +99,7 @@ func _ready() -> void:
 	# 而且一局游戏不该因为一个纯表现动画而卡在开始之前。
 	# 传 `--wait-ready` 可以强制保留它（用于验证动画本身）。
 	if _auto_skip_in_headless() and not _arg_present("--wait-ready"):
-		_skip()
+		skip()
 
 
 func _build_labels() -> void:
@@ -115,7 +123,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	_elapsed_cs += 1
 	if _elapsed_cs >= TOTAL_CS:
-		_skip()
+		skip()
 		return
 	_refresh_visible_word()
 
@@ -148,12 +156,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
 		if mouse_event.pressed:
-			_skip()
-			get_viewport().set_input_as_handled()
+			skip()
+			# ⚠ 第 32 轮：**不能在这里假设 `get_viewport()` 还活着** ——
+			#   业主报的闪退就是"某个流程把当前场景从树上摘下来之后又去调
+			#   `get_viewport()`"（见 Battle._handle_ui_input 的说明）。
+			#   本节点自己一定在树上，但这条守卫让教训留在代码里。
+			var viewport := get_viewport()
+			if viewport != null:
+				viewport.set_input_as_handled()
 
 
 ## 跳过（或正常播完）：把文字收掉并发信号。重复调用无效。
-func _skip() -> void:
+##
+## ⚠ 第 32 轮起是**公开入口**（`Battle` 在"玩家点屏幕任意位置"时直接调它）：
+##   走 `_unhandled_input` 的那条路会被"点草坪"的 `set_input_as_handled()` 吃掉，
+##   因此不能只靠它（这就是业主看到的"动画没有跳过"）。
+func skip() -> void:
 	if _elapsed_cs < 0:
 		return
 	_elapsed_cs = -1

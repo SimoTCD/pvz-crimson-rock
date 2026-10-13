@@ -6,7 +6,9 @@ extends Node
 ##   1. 生成僵尸（`spawn()`），把它们挂进战斗场景的僵尸层；
 ##   2. 每个物理步推进场上所有僵尸（`tick()`，1 物理步 = 1 厘秒，见 4.8）；
 ##   3. 维护"场上活着的僵尸"列表，供子弹找目标；
-##   4. 接住 `Zombie.reached_left_edge`，**先问小推车、再判定失败**（7.2 / 13 节）。
+##   4. 接住 `Zombie.reached_left_edge`（= 走进**小推车区域**），顺手把小推车派出去；
+##      **真正的失败判定**接的是 `Zombie.reached_house`（= 整个身体走过小推车区中线，
+##      第 32 轮改判据，见 7.2 / 16.32）。
 ##
 ## ── 明确不做的事 ────────────────────────────────────────────
 ##   - 不认识具体僵尸：要生成哪个僵尸一律由调用方给出 `ZombieData`；
@@ -14,14 +16,21 @@ extends Node
 ##   - 不实现失败流程本身（那是 E4），只把"问了小推车、它说不管"这个信息**上报出去**
 ##     （`zombie_reached_house` 信号），由将来的胜负判定决定怎么用。
 ##
-## ── 小推车接口（13 节的预留要求）────────────────────────────
-##   僵尸走到草坪最左侧时，本类按这个顺序处理（**这就是文档要求的接入点**）：
-##     1. 如果注册了 `mower_handler`，调用它的 `has_mower_for_row(row)`；
-##     2. 有 -> 调 `request_mower(row)`（小推车出动的具体行为将来由那个对象实现）
-##        并**不上报失败**；
-##     3. 没有（或没有注册 handler）-> 发出 `zombie_reached_house`，并把那只僵尸
-##        标记为"已停止"（它已经不会再往前走，见 `Zombie.crossed_left_edge`）。
-##   第一版没有小推车，因此 `mower_handler` 为 null，行为等价于"直接失败"（7.2）。
+## ── 小推车 / 失败判定（13 节的预留要求；第 32 轮按业主裁定改写）──────
+##   僵尸的时间线上有**两件事**，分别在两个信号里报告（第 31 轮起分开，第 32 轮定稿）：
+##
+##     1. `Zombie.reached_left_edge`（前缘越过草坪左边缘 = **走进小推车区域**）
+##        -> **不会导致失败**。这里只顺手问一句小推车（`mower_handler`），
+##           它有车就把它派出去（`request_mower`），然后**什么都不做** ——
+##           这正是业主"小推车区域对僵尸可通行、无阻挡"的落点。
+##     2. `Zombie.reached_house`（**整个身体走过小推车区域的中线**）
+##        -> 转成 `zombie_reached_house` 上报，由战斗流程判负。
+##
+##   ⚠ **第 32 轮修掉的真 bug**：第 31 轮是"走到草坪左边缘 -> 先问小推车 -> 车管不了
+##     就直接判负"，于是**同时有两只僵尸走进小推车区**时，第二只会在刚踏进区域的那一帧
+##     就判负（车已经用掉了），玩家看到的是"僵尸一碰到小推车区、小推车都来不及开动，
+##     游戏就直接结束"。现在失败判据只由几何决定（业主给的"走过一半"那条），
+##     与小推车在不在**完全无关**。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
@@ -32,10 +41,10 @@ const GameConstants = preload("res://core/game_constants.gd")
 signal spawned(zombie, data)
 ## 僵尸死亡并被移除（参数：僵尸节点）
 signal removed(zombie)
-## **僵尸到达了房屋一侧**（草坪最左侧），且小推车没有处理它。
+## **僵尸到达了房屋**（整个身体走过小推车区域的中线，第 32 轮改判据）。
 ##
-## 第一版的失败判定就用这个信号（7.2：僵尸走到草坪最左侧即失败）。
-## 这里**不直接结束战斗**，因为胜负流程属于 E4；本类只负责"报告事实"。
+## 战斗流程接到它就判负（`Battle._on_zombie_reached_house`）。参数是**那一只僵尸** ——
+## 业主明确要求"游戏要告诉玩家是哪个僵尸成功走到了房屋跟前"。
 signal zombie_reached_house(zombie)
 
 var grid_manager = null
@@ -150,6 +159,10 @@ func spawn(data: Resource, row: int, x: float = NAN) -> Node:
 	zombie.position = Vector2(center_x, center_y)
 	zombie.died.connect(_on_zombie_died)
 	zombie.reached_left_edge.connect(_on_zombie_reached_left_edge)
+	# ⚠ **第 32 轮补上的接线**：真正的失败判据在 `reached_house` 上。
+	#   第 31 轮漏了这条连接（那时失败判据挂在 `reached_left_edge` 上，看起来"能跑"），
+	#   于是换成几何判据之后必须显式接上，否则**僵尸走进房屋也不会判负**。
+	zombie.reached_house.connect(_on_zombie_reached_house)
 	zombie_layer.add_child(zombie)
 	zombie.configure_after_add(center_x, row)
 
@@ -236,18 +249,25 @@ func _on_zombie_died(zombie) -> void:
 	removed.emit(zombie)
 
 
-## 僵尸到达草坪最左侧：**先问小推车，再决定是否上报失败**（13 节的预留接入点）。
+## 僵尸**走进小推车区域**：顺手把小推车派出去，**不判负**（第 32 轮）。
+##
+## ⚠ 本函数**故意不返回失败**：小推车区域可通行（业主第 31 轮），而"进家"由
+##   `_on_zombie_reached_house()` 按几何单独判定（业主第 32 轮）。
+##   小推车真的能压死它时，它连中线都走不到。
 func _on_zombie_reached_left_edge(zombie) -> void:
-	if mower_handler != null and is_instance_valid(mower_handler):
-		var row: int = zombie.row
-		var has: bool = false
-		if mower_handler.has_method("has_mower_for_row"):
-			has = mower_handler.has_mower_for_row(row)
-		if has:
-			if mower_handler.has_method("request_mower"):
-				mower_handler.request_mower(row)
-			return
-	# 没有小推车（或它说管不了这一行）-> 报告"僵尸进家了"
+	if mower_handler == null or not is_instance_valid(mower_handler):
+		return
+	var row: int = zombie.row
+	var has: bool = false
+	if mower_handler.has_method("has_mower_for_row"):
+		has = mower_handler.has_mower_for_row(row)
+	if has and mower_handler.has_method("request_mower"):
+		# 兜底：正常情况下小推车早就因为"僵尸进通道"自己启动了（见 MowerManager.tick）
+		mower_handler.request_mower(row)
+
+
+## 僵尸**成功入侵房屋** -> 上报，由战斗流程判负（参数就是那一只僵尸）。
+func _on_zombie_reached_house(zombie) -> void:
 	zombie_reached_house.emit(zombie)
 
 

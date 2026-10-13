@@ -18,9 +18,9 @@ extends RefCounted
 ##      并结束循环（**不能死锁、不能崩**）；
 ##   6. 如果点数 <= 0，结束循环；
 ##   7. 预算 -= 抽到的僵尸的 `spawn_cost`（**可以扣成负数**）；
-##   8. 把抽到的僵尸放到随机一个合法行。如果本波已经在这一行出过僵尸，
-##      就与它错开一段时间：间隔 = `rand(76) + 25` 厘秒 **加上**
-##      上一个在本波中被出在本行的僵尸的间隔时间。
+##   8. 把抽到的僵尸放到随机一个合法行。**本波已经出过僵尸**就与上一只错开一段时间：
+##      间隔 = `rand(ROW_GAP) + ROW_GAP_MIN` **加上**上一只的间隔时间。
+##      ⚠ 第 32 轮起错峰**作用于整波的所有僵尸**（不再只看"同一行"），见 `_next_delay()`。
 ##
 ##   循环结束后剩余的生成点数**丢弃**，不留给下一波。
 ##
@@ -43,15 +43,24 @@ const WaveData = preload("res://core/data/wave_data.gd")
 ## 难度清单（第 29 轮）：解锁/锁定可以按难度生效，取值也按难度来
 const Difficulty = preload("res://core/difficulty.gd")
 
-## 同一行两只僵尸之间的**基础**错峰间隔的下限与上限（厘秒）。
+## **整波错峰**的基础间隔下限与上限（厘秒）。
 ##
-## 业主规则第 8 条：`rand(76) + 25` 厘秒，即 `[25, 100]` 的整数。
-## 于是"同一行的第 n 只"的间隔是**累加**的（第 2 只是上一次的间隔再加一次
-## `rand(76)+25`），这正是业主那句"再加上上一个在本波中被出在本行的僵尸的
-## 间隔时间"的意思 —— 见 `_row_delay_for()`。
-## 为了测试，业主自行修改了这里的数值。
+## 业主规则第 8 条：`rand(76) + 25` 厘秒，即 `[25, 100]` 的整数；
+## **业主第 31 轮自行改成了下面这两个数**（`50` / `500`），第 32 轮明确"请保持这个数值"。
+##
+## ⚠ **第 32 轮改了作用范围**（业主：*"我希望同一波的错峰出怪机制（ROW_GAP 等）现在
+## 不只应用于同一行的多只僵尸之间，而是应用于一整波的所有僵尸之间"*）：
+## 这两个常量现在描述的是**整波任意相邻两只僵尸**之间的间隔，
+## 而不再是"同一行的第 n 只"。名字保留（业主就是这么称呼它的）。
 const ROW_GAP_MIN_CS := 50
 const ROW_GAP_RANDOM_MAX := 500
+
+## **整波错峰的累加值**存在字典里的键。
+##
+## 为什么要用字典：GDScript 的 `int` 是**值传递**，而错峰要"每出一只就累加"，
+## 于是把那一份累加状态放进一个字典（引用传递），在 `build()` 里建一次、
+## 一路传给所有入队点 —— 这样"整波一条链"天然成立，也不会有人漏传。
+const STAGGER_TOTAL := "total"
 
 
 # ---------------------------------------------------------------------------
@@ -109,18 +118,19 @@ static func build(level: Resource, wave_index: int, unlocked: Array, rng) -> Dic
 	var unlimited: bool = result["unlimited"]
 
 	var queue: Array = []
-	var delay: Dictionary = {}      # 行 -> 上一次出在这一行的间隔（厘秒）
+	# 整波错峰状态（第 32 轮：一条链，见 `STAGGER_TOTAL`）
+	var stagger: Dictionary = {}
 	var spawn_counter: int = 0      # 入队序号，仅用于同延迟时的稳定排序
 
 	# ── 第 1 步：额外的固定出怪（免费、最先出）────────────────
 	var extra: Array = _extra_entries(level, wave)
-	_append_entries(queue, extra, level, delay, generator, spawn_counter, true)
+	_append_entries(queue, extra, level, stagger, generator, spawn_counter, true)
 	spawn_counter = queue.size()
 
 	# ── 第 2 步：覆盖的固定出怪 ──────────────────────────────
 	if not wave.overridden_spawns.is_empty():
 		result["overridden"] = true
-		_append_entries(queue, wave.overridden_spawns, level, delay, generator,
+		_append_entries(queue, wave.overridden_spawns, level, stagger, generator,
 			spawn_counter, false)
 		result["queue"] = _sorted(queue)
 		return result
@@ -164,7 +174,7 @@ static func build(level: Resource, wave_index: int, unlocked: Array, rng) -> Dic
 		queue.append({
 			"data": picked,
 			"row": row,
-			"delay_cs": _row_delay_for(delay, row, generator),
+			"delay_cs": _next_delay(stagger, generator),
 			"is_extra": false,
 		})
 		# 第 6 步：点数 <= 0 就结束（注意它在"扣完第 7 步"之后判断，
@@ -241,12 +251,12 @@ static func _extra_entries(level: Resource, wave: Resource) -> Array:
 ## 中途遇到坏数据（不是字典 / 没有 zombie / 行号越界）时**跳过这一只并报告**，
 ## 不让整波出不来 —— 这与业主"不要让游戏陷入死锁或崩溃"的要求一致。
 static func _append_entries(queue: Array, entries: Array, level: Resource,
-		delay: Dictionary, rng, _start_index: int, is_extra: bool) -> void:
+		stagger: Dictionary, rng, _start_index: int, is_extra: bool) -> void:
 	for entry in entries:
 		if entry is Dictionary and entry.has("spawns"):
 			var nested = entry.get("spawns")
 			if nested is Array:
-				_append_entries(queue, nested, level, delay, rng, queue.size(), is_extra)
+				_append_entries(queue, nested, level, stagger, rng, queue.size(), is_extra)
 			else:
 				push_error("[wave] 固定出怪的 spawns 不是数组：%s" % str(entry))
 			continue
@@ -265,7 +275,7 @@ static func _append_entries(queue: Array, entries: Array, level: Resource,
 			queue.append({
 				"data": data,
 				"row": row,
-				"delay_cs": _row_delay_for(delay, row, rng),
+				"delay_cs": _next_delay(stagger, rng),
 				"is_extra": is_extra,
 			})
 
@@ -299,20 +309,23 @@ static func _random_row(level: Resource, rng) -> int:
 	return rng.randi_range(0, rows - 1)
 
 
-## **同一行的错峰**（业主规则第 8 条）。
+## **整波错峰**（业主规则第 8 条；第 32 轮把作用范围从"同一行"改成"一整波"）。
 ##
-## 规则原文：*"如果本波已经有僵尸出在这一行了，那么为了不让僵尸和僵尸完全重合，
-## 让前后两个僵尸中间隔一段时间生成——这个间隔时间的缺省值是 `rand(76)+25` 厘秒
-## 再加上上一个在本波中被出在本行的僵尸的间隔时间。"*
+## ── 现在的规则（第 32 轮业主的原文）──────────────────────────
+##   *"我希望同一波的错峰出怪机制（ROW_GAP 等）现在不只应用于同一行的多只僵尸之间，
+##   而是应用于一整波的所有僵尸之间。"*
 ##
-## 因此 `delay[row]` 里存的是"这一行**累计**的错峰时间"：本次延迟 = 累计值，
-## 然后累计值再 += `randi_range(25, 100)`。累加意味着同一行的第 n 只与第 1 只
-## 之间隔了 n-1 段，而且每一段都不同 —— 这正是"不要完全重合"的做法。
+##   于是**不再分行记账**：整波只有一条累加链，
+##   本次延迟 = 累计值，然后累计值 += `randi_range(ROW_GAP_MIN_CS, ROW_GAP_RANDOM_MAX)`。
+##   本波的第一只延迟为 0（"第一只立刻出场"），第 n 只的延迟是前面 n−1 段之和 ——
+##   因此**任意相邻两只之间**都隔了 `[50, 500]` 厘秒，谁也不会与谁完全重合。
 ##
-## 本波第一只出在这一行的僵尸延迟为 0（与同波其它行的第一只同时出场）。
-static func _row_delay_for(delay: Dictionary, row: int, rng) -> int:
-	var base: int = int(delay.get(row, 0))
-	delay[row] = base + rng.randi_range(ROW_GAP_MIN_CS, ROW_GAP_RANDOM_MAX)
+## ⚠ 与"分行"相比的**后果**（有意，非 bug）：僵尸不再"同一行才错开"，
+##   所以一波的总时长会明显变长（10 只僵尸平均要 2.5 秒一只）。
+##   业主第 31 轮亲自把这两个数值改成 50 / 500 并要求保持，因此这里不做任何补偿。
+static func _next_delay(stagger: Dictionary, rng) -> int:
+	var base: int = int(stagger.get(STAGGER_TOTAL, 0))
+	stagger[STAGGER_TOTAL] = base + rng.randi_range(ROW_GAP_MIN_CS, ROW_GAP_RANDOM_MAX)
 	return base
 
 

@@ -16,6 +16,9 @@ const GameSettings = preload("res://core/game_settings.gd")
 
 var battle: Node2D = null
 
+## 是否已经排了一次"重玩本关"（防止一帧里连点两次按钮就换两遍场景）
+var _restart_pending: bool = false
+
 
 func _ready() -> void:
 	# ⚠ 自检必须放在最前面：它要能在一个"数据坏了"的工程里跑起来
@@ -30,10 +33,74 @@ func _ready() -> void:
 	_setup_locale()
 	_setup_fonts()
 	_setup_display()
-	battle = BATTLE_SCENE.instantiate()
-	battle.name = "Battle"
-	add_child(battle)
+	battle = _spawn_battle()
 	_setup_auto_quit()
+
+
+## 建一个战斗场景并挂到自己名下（`_ready()` 与"重玩本关"共用）。
+func _spawn_battle() -> Node2D:
+	var instance: Node2D = BATTLE_SCENE.instantiate()
+	instance.name = "Battle"
+	# ⚠ 第 32 轮：重玩靠这个信号（见 `_on_battle_restart_requested`），
+	#   而不是让战斗层自己去 `reload_current_scene()`。
+	if instance.has_signal("restart_requested"):
+		instance.restart_requested.connect(_on_battle_restart_requested)
+	add_child(instance)
+	return instance
+
+
+## **重玩本关**（第 32 轮新增；业主实测报的闪退就在这里修掉）。
+##
+## ── 为什么不是 `get_tree().reload_current_scene()` ──────────────
+##   引擎实测（Godot 4.7）：`reload_current_scene()` 会在**被调用的那一瞬间**
+##   把当前场景从根节点上摘下来。于是紧接着的任何 `get_viewport()` 都返回 null ——
+##   业主的日志正是 `Cannot call method 'set_input_as_handled' on a null value`
+##   （`gameplay/battle/battle.gd` 的模态分支，位于"点按钮 -> 重玩"这条路上），
+##   而游戏随后退出。
+##
+##   换成"自己把旧的战斗场景丢掉、再建一个新的"之后：全程**不碰** SceneTree 的
+##   当前场景（`main.tscn` 一直在树上），因此不可能出现"输入处理到一半场景没了"。
+##
+## ── 为什么用延迟调用 ────────────────────────────────────────
+##   本函数是在**输入处理**里被调到的（`Battle._input` -> 信号 -> 这里），
+##   而 `queue_free()` 只是"这一帧结束时释放"、`add_child()` 会立刻跑新节点的
+##   `_ready()`：两者都不与输入处理冲突，但把它推迟到空闲期最稳妥
+##   （旧场景在被释放前还会被"退休"处理一次，见下）。
+func _on_battle_restart_requested() -> void:
+	if _restart_pending:
+		return
+	_restart_pending = true
+	_swap_battle.call_deferred()
+
+
+func _swap_battle() -> void:
+	_restart_pending = false
+	if battle != null and is_instance_valid(battle):
+		_retire_battle(battle)
+		# ⚠ **必须先把旧的从树上摘下来，再建新的**：两者同名（`Battle`），
+		#   若旧的还挂在 `Main` 下，Godot 会把新加进来的那个**自动改名**成
+		#   `@Battle@2` —— 自测当场抓到（`current_scene.get_node_or_null("Battle")`
+		#   返回 null）。`remove_child()` 是立刻生效的，`queue_free()` 只是排队等释放，
+		#   因此先摘再排队即可；释放仍然发生在这一帧结束时，不与输入处理冲突。
+		remove_child(battle)
+		battle.queue_free()
+	battle = _spawn_battle()
+	print("[main] 重玩本关：已换上一个新的战斗场景")
+
+
+## 让旧的战斗场景**立刻停止一切活动**（在等到 `queue_free()` 之前）。
+##
+## 为什么需要：`queue_free()` 要等到这一帧结束才真的释放，而这段时间里旧场景
+## 仍然在树上、仍然会收输入、仍然会 `_physics_process`（虽然它的时间倍率是 0）。
+## 把它一次性静音，才谈得上"重开"。
+func _retire_battle(old_battle) -> void:
+	old_battle.set_process(false)
+	old_battle.set_physics_process(false)
+	old_battle.set_process_input(false)
+	old_battle.set_process_unhandled_input(false)
+	old_battle.set_process_unhandled_key_input(false)
+	if old_battle is CanvasItem:
+		(old_battle as CanvasItem).visible = false
 
 
 ## **临时调试**（G4 阶段连同其它调试入口一起清理）：

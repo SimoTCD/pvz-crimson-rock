@@ -31,6 +31,13 @@ const TimeFormat = preload("res://core/time_format.gd")
 ## 用它居中会让文字在 4 倍放大下有 0~4 物理像素的来回抖动（见那个文件的文件头）。
 const TextMetrics = preload("res://core/text_metrics.gd")
 
+## **选中的卡变了**（第 32 轮新增；参数是新的选中下标，-1 = 没有选中任何卡）。
+##
+## 用途只有一个：**铲子与选卡互斥**（业主第 32 轮："玩家选择一个植物卡后，
+## 铲子会被取消选择"）。战斗层接上它之后，无论玩家是点卡、按数字键、
+## 还是刚刚种下/右键取消，铲子那边的状态都自动是对的。
+signal selection_changed(index: int)
+
 ## 布局方向（本期只实现竖排；横排只留参数，见 11.4）
 const LAYOUT_VERTICAL := 0
 const LAYOUT_HORIZONTAL := 1
@@ -178,12 +185,20 @@ func selected_index() -> int:
 func select(index: int) -> void:
 	if index < 0 or index >= card_count():
 		return
+	if _selected_index == index:
+		return
 	_selected_index = index
 	_message = ""
+	selection_changed.emit(_selected_index)
 
 
 func clear_selection() -> void:
+	if _selected_index < 0:
+		return
 	_selected_index = -1
+	# ⚠ 第 32 轮：**只在真的变了的时候**发信号（见 `_on_seed_selection_changed()` ——
+	#   它靠"参数为 -1 就什么都不做"来避免"选铲子 -> 取消选卡 -> 收起铲子"的循环）。
+	selection_changed.emit(-1)
 
 
 func message() -> String:

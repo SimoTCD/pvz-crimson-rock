@@ -9,7 +9,8 @@ extends Node2D
 ##   4. 持有生命值，用 `core/damage.gd` 结算受到的伤害（3.1 / 3.3）；
 ##   5. 持有**状态表**（寒冷 / 冻结，规则见 `core/entity_status.gd`）；
 ##   6. 持有**防具实例**（第 17 轮）：每件防具各自独立生命值，先扣防具再扣本体；
-##   7. 走到草坪最左侧时先问**小推车**，再由管理器判定失败（7.2 / 13 节的预留接口）。
+##   7. 走到**小推车区域的中线**时判定失败（7.2 / 13 节；第 32 轮改判据，见
+##      `_check_house_edge()`）。
 ##
 ## ── 第 17 轮的三处改动 ──────────────────────────────────────
 ##   a. **每次受到伤害后**把"受的是什么类型的伤害"告诉状态系统，
@@ -73,10 +74,11 @@ signal ate(zombie, plant)
 ## 的接入点：僵尸只负责"报告我过线了"，做什么决定由管理器（战斗流程）来做。
 signal reached_left_edge(zombie)
 
-## **前缘越过了房屋边缘**（第 31 轮新增）：僵尸真正进家 -> 判负。
+## **前缘越过了小推车区域的**中线** -> 真正进家 -> 判负**（第 31 轮新增，第 32 轮改判据）。
 ##
 ## ⚠ 与 `reached_left_edge` 的区别见 `_check_left_edge()` 的说明：
-##   前者是"走进小推车区域"，本信号才是"进家"。小推车区域**不阻挡**僵尸。
+##   前者是"走进小推车区域"（什么都不做，小推车区可通行），本信号才是"进家"。
+##   判据本身（"整个身体都走过小推车区的一半"）见 `_check_house_edge()`。
 signal reached_house(zombie)
 
 ## 一件防具被打爆（参数：僵尸、防具实例）。3.6：被打爆后**永久丢失**。
@@ -158,6 +160,14 @@ var crossed_left_edge: bool = false
 
 ## 前缘是否已经越过房屋边缘（第 31 轮）。越过之后停下不再前进。
 var crossed_house_edge: bool = false
+
+## **它是不是"成功入侵房屋"的那一只**（第 32 轮新增）。
+##
+## 业主：*"游戏要告诉玩家是哪个僵尸成功走到了房屋跟前（这个涉及到之后的动画演出效果）"* ——
+## 因此判负那一刻会给它打上这个标记，占位图形据此画一圈醒目的红框
+## （见 `gameplay/placeholder_visual.gd` 的 `house_intruder`），
+## 于是"是哪一只"在屏幕上、在信号里、在战斗层的 `house_intruder` 字段里都拿得到。
+var house_intruder: bool = false
 
 ## **这只僵尸是否携带叶绿素**（第 29 轮）。
 ##
@@ -301,6 +311,11 @@ func box_size() -> Vector2:
 ## 前缘（左边缘）的 x
 func front_x() -> float:
 	return _x - box_size().x * 0.5
+
+
+## **后缘（右边缘）的 x**（第 32 轮新增：判"整个身体有没有走过某条线"要用它）
+func back_x() -> float:
+	return _x + box_size().x * 0.5
 
 
 ## 给 UI / 调试读数用的显示名（走国际化键，11.1）
@@ -520,7 +535,16 @@ func _tick_behavior(cs: int, grid_host, move_scale: float) -> void:
 		return
 
 	# 2) 没有目标就向左走
-	if crossed_left_edge:
+	#
+	# ⚠ **第 32 轮修掉的一句致命早退**。原来这里写的是
+	#   `if crossed_left_edge: return` —— 那意味着僵尸**一踏进小推车区域就永远停住**。
+	#   第 31 轮看不出问题（那时"踏进小推车区"当场就判负了），但第 32 轮业主改成
+	#   "小推车区可通行、走到**中线**才算入侵房屋"之后，它就变成了
+	#   **游戏再也不可能失败**（僵尸停在通道里不动，`_check_house_edge()` 再也走不到）。
+	#   自测当场抓到（B 项：走了 4000 步都没判负）。
+	#
+	#   真正该停下的条件是 `crossed_house_edge`（已经进家、游戏已经结束）。
+	if crossed_house_edge:
 		return
 	var step := 0.0
 	if data != null:
@@ -688,7 +712,7 @@ func _apply_position() -> void:
 	position = Vector2(_x, position.y)
 
 
-## 前缘越过草坪左边缘 -> 报告一次，然后**停下**（等战斗流程决定：小推车 or 失败）。
+## **前缘越过了草坪左边缘 -> 报告一次，然后**停下**（等战斗流程决定：小推车 or 失败）。
 ## **前缘越过了草坪左边缘**，也就是走出了草坪、进入了**小推车区域**（第 31 轮改语义）。
 ##
 ## ⚠ 第 31 轮起：**草坪左边缘 != 房屋边缘**。两者之间隔着小推车区域（1 格宽）：
@@ -703,6 +727,11 @@ func _apply_position() -> void:
 ##
 ##   业主第 31 轮明确：小推车区域**对僵尸可通行、无阻挡**（僵尸要能走进去才会被压死），
 ##   房屋区域**不可通行、构成阻挡**。
+##
+## ⚠ **第 32 轮起这个信号不再导致判负**（业主的裁定）：小推车区可以走进去、
+##   也可以一路走过去，只有在**整个身体都走过小推车区的一半**之后才算入侵房屋
+##   （见 `_check_house_edge()`）。于是"小推车来不及开动、游戏就直接结束"那个
+##   真 bug 被彻底去掉：走进小推车区**什么都不会发生**，最多让小推车启动。
 func _check_left_edge(grid_host) -> void:
 	if crossed_left_edge:
 		return
@@ -712,23 +741,41 @@ func _check_left_edge(grid_host) -> void:
 		reached_left_edge.emit(self)
 
 
-## **前缘越过了房屋边缘 -> 真正进家**（第 31 轮新增）。
+## **整个身体都走过了小推车区域的一半 -> 真正入侵房屋**（第 32 轮业主的裁定）。
 ##
-## 小推车区域宽 1 格（`GameConstants.MOWER_LANE_WIDTH`），因此房屋边缘
-## = 草坪左边缘 − 那个宽度。走到这里就**停下**并发 `reached_house`，
-## 由战斗流程判定失败（7.2 / 13 节的接入点）。
+## ── 业主第 32 轮的原话（这是本函数的唯一依据）────────────────
+##   *"小推车区应当不阻挡僵尸通行，并且只有当僵尸的整个身体（碰撞箱）都完全走过
+##   小推车区的一半（如果它是 32 世界像素宽，那就是它从左往右数的 16 个世界像素）
+##   的情况下，这个僵尸才会「成功入侵房屋」，导致玩家游戏失败。"*
 ##
-## ⚠ 每步都要检查，而且**不能**只靠 `crossed_left_edge`：
-##   僵尸可能是在小推车已经被用掉之后才走进小推车区域的，
-##   那时它必须能继续走到房屋（小推车区不再拦人）。
+## ── 翻译成代码 ──────────────────────────────────────────────
+##   小推车区域 = `[origin.x − 通道宽, origin.x]`，宽 `MOWER_LANE_WIDTH`（= 32）。
+##   僵尸从右往左走，"整个身体都走过中线"= **后缘（右边缘）** 越过中线：
+##
+##       back_x() <= origin.x − MOWER_LANE_WIDTH × 0.5
+##
+##   ⚠ 用后缘而不是前缘：业主说的是"**整个**身体（碰撞箱）都完全走过"，
+##     前缘过线时身体还搭在右半边（那时小推车完全来得及开动）。
+##   ⚠ 每步都要检查，而且**不能**只靠 `crossed_left_edge`：僵尸可能是在小推车
+##     已经被用掉之后才走进小推车区域的，那时它必须能继续走到中线。
 func _check_house_edge(grid_host) -> void:
 	if crossed_house_edge:
 		return
-	var house_right: float = grid_host.grid.origin.x \
-		- float(GameConstants.MOWER_LANE_WIDTH)
-	if front_x() <= house_right:
+	var halfway: float = grid_host.grid.origin.x \
+		- float(GameConstants.MOWER_LANE_WIDTH) * 0.5
+	if back_x() <= halfway:
 		crossed_house_edge = true
 		reached_house.emit(self)
+
+
+## **打上"就是它入侵了房屋"的标记**（第 32 轮；由战斗流程在判负时调用）。
+##
+## 它只改表现（占位图形多画一圈红框），不影响任何玩法数值。
+func mark_house_intruder() -> void:
+	house_intruder = true
+	if _visual != null:
+		_visual.house_intruder = true
+		_visual.queue_redraw()
 
 
 # ---------------------------------------------------------------------------

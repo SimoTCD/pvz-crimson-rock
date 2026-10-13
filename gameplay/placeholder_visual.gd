@@ -90,6 +90,18 @@ var plant_food_glow: float = 0.0
 ## 闪光的颜色：**明显的黄绿色**（业主指定的观感）
 const PLANT_FOOD_GLOW_COLOR := Color(0.62, 1.0, 0.20)
 
+## ── **"就是它入侵了房屋"的标记**（第 32 轮新增）────────────────
+##
+## 业主：*"游戏要告诉玩家是哪个僵尸成功走到了房屋跟前（这个涉及到之后的动画演出效果）"*。
+## 占位阶段用一个**醒目的红框**（画在图形外面、比描边粗）表达，
+## 由 `gameplay/entities/zombie.gd` 的 `mark_house_intruder()` 打开。
+## 真实美术接入后（G1）换成对那一只的动画/高亮即可，**计时与判定一行都不用改**。
+var house_intruder: bool = false
+const HOUSE_INTRUDER_COLOR := Color(1.0, 0.13, 0.08, 1.0)
+## 红框画在图形外多少像素、线宽多少
+const HOUSE_INTRUDER_PADDING := 3.0
+const HOUSE_INTRUDER_WIDTH := 2.0
+
 ## 闪光叠上去时**最大**的不透明度。
 ##
 ## ⚠ 不是 1.0：满不透明会把僵尸变成一整块黄绿色、连名字都盖掉；
@@ -232,6 +244,17 @@ func _draw() -> void:
 		_draw_centered_text(inner)
 	# 5) 名字下面那一行（第 17 轮：土豆地雷的"还需要多久准备好"）
 	_draw_sub_text(inner)
+	# 6) **"就是它入侵了房屋"的红框**（第 32 轮）—— 画在最后，保证不被任何东西盖住
+	_draw_house_intruder_mark(rect)
+
+
+## **入侵者的红框**（第 32 轮）。只在 `house_intruder` 为真时画，且**不做任何动画**
+## （判负那一刻整个游戏就冻住了，静态的一圈红框反而最清楚）。
+func _draw_house_intruder_mark(area: Rect2) -> void:
+	if not house_intruder:
+		return
+	draw_rect(area.grow(HOUSE_INTRUDER_PADDING), HOUSE_INTRUDER_COLOR, false,
+		HOUSE_INTRUDER_WIDTH)
 
 
 ## 受击闪烁的白色遮罩（第 20 轮）。

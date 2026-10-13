@@ -102,10 +102,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key_event := event as InputEventKey
-	# 同时兼容主键盘数字键与小键盘数字键
+	# ⚠ 第 32 轮删掉了这里的 `KEY_ESCAPE -> get_tree().quit()`：
+	#   第 31 轮起 `ESC` 的语义已经改成**暂停**（由 `Battle._input()` 处理并吞掉事件），
+	#   因此这一条是永远走不到的**死代码**，留着只会让后人以为"ESC 还会退出游戏"。
+	#   同时兼容主键盘数字键与小键盘数字键
 	match key_event.physical_keycode:
-		KEY_ESCAPE:
-			get_tree().quit()
 		KEY_F1:
 			mode = (mode + 1) % GameConstants.DEBUG_MODE_COUNT
 			_apply_mode()
@@ -229,6 +230,7 @@ const LEGEND_KEYS: Array[String] = [
 	"ui.debug.legend.3",
 	"ui.debug.legend.4",
 	"ui.debug.legend.5",
+	"ui.debug.legend.6",
 	"ui.wave.legend",
 ]
 

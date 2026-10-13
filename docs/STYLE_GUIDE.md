@@ -238,3 +238,26 @@
 | 圆点颜色 | `COLOR_DOT` | 黄绿（与携带者的闪光同色系） |
 | 文案 | `translations/strings.csv` 的 `ui.hud.plant_food` | `叶绿素 %d` |
 
+### 6.6 铲子按钮：`ui/shovel_button.gd`（第 32 轮新增）
+
+和右上角那三个按钮（`ui/speed_controls.gd`）是同一套观感：**深色描边 + 纯色填充 + 一个词**。
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 按钮大小 | `BUTTON_SIZE` | 22×14（虚拟像素，写得出"铲子"两个字） |
+| 距屏幕右下角多远 | `MARGIN` | 4 |
+| **未选中的底色** | `COLOR_IDLE` | 深灰 `(0.20,0.22,0.26,0.85)`（与右上角三个按钮一致） |
+| **选中（"按钮发生变化"）的底色** | `COLOR_SELECTED` | 亮黄 `(1.0,0.97,0.55,0.95)`（与卡槽的选中边框同色系） |
+| 选中/未选中的字色 | `COLOR_GLYPH_SELECTED` / `COLOR_GLYPH_IDLE` | 近黑 / 白（黄底上白字看不清，因此选中时反转） |
+| 描边色 | `COLOR_OUTLINE` | 深色 `(0.04,0.07,0.04,0.95)`（与占位图形同一套） |
+| 字号 | `FONT_SIZE` | 8 |
+| 文案 | `translations/strings.csv` 的 `ui.shovel.label` | `铲子` |
+
+### 6.7 "就是它入侵了房屋"的红框：`gameplay/placeholder_visual.gd`
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 颜色 | `HOUSE_INTRUDER_COLOR` | 亮红 `(1.0, 0.13, 0.08, 1.0)` |
+| 画在图形外多远 / 线宽 | `HOUSE_INTRUDER_PADDING` / `HOUSE_INTRUDER_WIDTH` | 3 / 2（虚拟像素） |
+| 谁会被标上 | `Zombie.mark_house_intruder()`（由 `Battle._on_zombie_reached_house()` 调） | 判负时的那一只 |
+

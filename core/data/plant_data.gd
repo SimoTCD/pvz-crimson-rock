@@ -1,5 +1,12 @@
 extends "res://core/data/entity_data.gd"
 
+## 植物类型的唯一清单（第 34 轮）。
+##
+## ⚠ **它必须声明在文件最前面**：下面的 `@export var plant_type` 与
+##   `@export var free_planting` 的**缺省值**直接引用它的常量，
+##   而那些缺省值在脚本初始化时就要算出来。
+const PlantTypes = preload("res://core/plant_types.gd")
+
 ## 植物数据（玩法数据，2.3：自定义 Resource + .tres）。
 ##
 ## ── 字段表与缺省值（第 13 轮）────────────────────────────────
@@ -22,14 +29,56 @@ extends "res://core/data/entity_data.gd"
 ##   只改 `.tres`；只有出现"结构上全新的行为"时才加一个行为脚本。
 
 # ---------------------------------------------------------------------------
-# 种植（阳光与冷却）
+# 植物类型（第 34 轮新增；它取代了第 13~33 轮的 `card_plantable`）
+# ---------------------------------------------------------------------------
+##
+## 三种类型、各自的底色、以及"能不能被携带 / 要不要受冷却与次数限制"的
+## 设计原则全部在 `core/plant_types.gd`。本字段只负责**这一株是哪一类**。
+##
+## 业主第 34 轮：*"现有的植物就可以轻易地被改动类型（比如目前的双发射手就应该是
+## 融合植物，但之后如果我需要，我可以随时把他改成普通植物）"*——
+## 因此它是数据上的一个词，改类型只改 `.tres`，没有任何代码分支认识具体植物。
+
+## 植物类型（`core/plant_types.gd` 的记号：`&"ordinary"` / `&"fusional"` / `&"special"`）。
+## 缺省 = **普通植物**（不写它的植物就是普通植物，行为与第 33 轮之前一致）。
+@export_custom(PROPERTY_HINT_ENUM, "ordinary,fusional,special") var plant_type: StringName = PlantTypes.ORDINARY
+
+
+# ---------------------------------------------------------------------------
+# 种植（阳光、叶绿素、冷却、每关次数）
 # ---------------------------------------------------------------------------
 
-## 阳光消耗（4.1：本作阳光价值为 1，不是原版 PvZ 的 25）。
-## 缺省 0 = **未设置**（各植物的消耗差异很大，没有共同值，必须在资源里写）
-@export var cost: int = 0
-## 种植冷却（**厘秒**；1 物理步 = 1 厘秒，见 4.8）
-@export var cooldown_cs: int = 500
+## **阳光消耗**（4.1：本作阳光价值为 1，不是原版 PvZ 的 25）。
+## 缺省 0 = **不消耗阳光**（各植物的消耗差异很大，没有共同值，必须在资源里写）。
+##
+## ⚠ **第 34 轮从 `cost` 改名为 `sun_cost`**（业主：*"这可能意味着你需要把目前的植物的
+## `cost` 变量安全地更名为 `sun_cost`。"*）。理由与叶绿素有关：现在有两种资源，
+## 一个叫 `cost` 的字段没法说清"它花的是哪一种"。
+##
+## ⚠ "0 阳光"现在是**合法**的（樱桃炸弹只花叶绿素、不花阳光），
+##   因此"这个植物数据有效吗"不再看这一个字段，而是看
+##   `is_valid_for_planting()`（阳光与叶绿素至少有一种大于 0）。
+@export var sun_cost: int = 0
+## **叶绿素消耗**（第 34 轮新增）。
+##
+## 业主：奇兵植物"仅叶绿素"——而按他给的同一条原则，**技术上一个植物可以两种都要**：
+## *"如果你为一个普通植物既指定阳光消耗又指定叶绿素消耗，那么它就又需要消耗指定数量的
+## 阳光，又需要消耗指定数量的叶绿素来种植。"*
+## 因此这里只读数值，不做任何"类型必须只花某一种"的判断。
+##
+## 缺省 0 = 不消耗叶绿素。
+@export var plant_food_cost: int = 0
+## 种植冷却（**厘秒**；1 物理步 = 1 厘秒，见 4.8）。
+##
+## ── ⚠ 第 34 轮：缺省值从 **500** 改成 **0** ────────────────────
+##   业主：*"冷却时间如果不显式填写，那么默认值为 0。……为 0 的冷却时间代表
+##   不受冷却时间的限制。"*
+##
+##   ⚠ **既有植物里凡是没有显式写冷却、而又期望"5 秒冷却"的，都已在本轮
+##     的 `.tres` 里补上 `cooldown_cs = 500`**（豌豆射手 / 双发射手 / 寒冰射手 /
+##     向日葵 / 卷心菜投手 / 星星果 / 三线射手）—— 也就是说这次改的是**缺省值**，
+##     不是任何一株既有植物的实际冷却（安全迁移，见 16.34）。
+@export var cooldown_cs: int = 0
 ## **开局时这个冷却已经走过了多少**（0.0 ~ 1.0，第 18 轮新增）。
 ##
 ## 业主原话：*"游戏开始时，并不是所有植物都是冷却完成的状态。所有的植物都应该拥有
@@ -41,10 +90,42 @@ extends "res://core/data/entity_data.gd"
 ##   0.5 = 开局时已经走了一半
 ##   1.0 = 开局就**可以种**
 ##
-## 现在的覆写：向日葵 1.0；坚果墙 / 冰冻生菜 / 土豆地雷 0.5。
+## 现在的覆写：向日葵 1.0；坚果墙 / 冰冻生菜 / 土豆地雷 / 南瓜头 0.5。
 @export_range(0.0, 1.0, 0.01) var cooldown_initial_progress: float = 0.0
-## 能否直接用卡牌种植（5.3：`repeater` 只能通过融合获得 -> false）
-@export var card_plantable: bool = true
+## **每关使用次数限制**（第 34 轮新增）。
+##
+## ── 业主给的三个取值 ────────────────────────────────────────
+##   `-1`（**缺省**）= **不受限制**，这一关可以种任意次；
+##   `0`            = 这一关至多使用 **0** 次 —— 也就是说**默认状态下不能使用**，
+##                    除非关卡通过"额外使用次数"给了它次数（见 `LevelData`）；
+##   `> 0`          = 这一关至多使用这么多次。
+##
+## ⚠ 它不是"冷却"的替代品：冷却管"两次之间要等多久"，本字段管"一局一共几次"。
+##   奇兵植物按业主的表"不受冷却时间限制、受每关使用次数限制"，
+##   于是樱桃炸弹写的是 `cooldown_cs = 0` + `use_limit_per_level = 1`。
+##
+## ⚠ **关卡可以在它之上做修正**（乘倍率、加额外次数、按难度分化），
+##   算式与缺省值见 `LevelData.resolved_plant_use_limit()`；**不受限制的植物
+##   不参与任何修正**（业主："这不应影响不受使用次数限制的植物。"）。
+@export var use_limit_per_level: int = -1
+## **可自由种植**（第 34 轮新增）。
+##
+## 业主：*"请为植物增加一项新的布尔值型变量：可自由种植。如果这个变量没有被一株植物
+## 显式声明，那么默认值为：奇兵植物为 true，非奇兵植物为 false。可自由种植为 true 的
+## 植物可以在任何地形上被种植，无论那个地形是什么，也无论上面是否已经有其他植物。"*
+##
+## ── 为什么是三态而不是布尔量 ────────────────────────────────
+##   业主要的是"**没有显式声明**时按类型取缺省"。而 Godot 的 `@export var x: bool`
+##   **无法区分"没写"与"写了 false"**（两者读出来都是 false）。
+##   因此这里用一个三态整数，下拉框里就是业主需要的那三个选项：
+##
+##     `auto`（= -1，缺省）= 没声明 -> 按植物类型取缺省（奇兵 true、其余 false）
+##     `no`  （=  0）      = 显式声明"不能自由种植"
+##     `yes` （=  1）      = 显式声明"可以自由种植"
+##
+##   读取一律走 `is_free_planting()`，**不要**直接读这个整数。
+##   （判据的唯一落点是 `gameplay/battle/planting.gd` 的 `cell_accepts()`。）
+@export_custom(PROPERTY_HINT_ENUM, "auto,no,yes") var free_planting: int = PlantTypes.FREE_PLANTING_AUTO
 
 
 # ---------------------------------------------------------------------------
@@ -337,6 +418,15 @@ const BEHAVIOR_EXPLODE_ON_CONTACT := &"explode_on_contact"
 ## 出手 = 杀死自己（`kill_self_on_pre_cast` 为 true 时），于是亡语被触发。
 ## 业主："短暂前摇（暂定为 0.5 秒）后杀死自身"。
 const BEHAVIOR_PRE_CAST := &"pre_cast"
+## **种下即点燃引信**（第 34 轮新增，樱桃炸弹）。
+##
+## `gameplay/plant_behaviors/fuse_on_plant.gd`：种下的那一刻（严格说是它第一次被推进时）
+## 立刻调 `Plant.request_pre_cast()`，于是"种下 -> 无敌 -> 前摇 -> 自爆 -> 亡语炸开"
+## 整条路与土豆地雷**完全共用**，没有任何第二份自爆逻辑。
+##
+## ⚠ 与 `explode_on_contact` 的区别是**触发条件**：那个等"敌人进范围"，
+##   这个不需要任何敌人（业主：樱桃炸弹"在被种植后，立即……触发引信"）。
+const BEHAVIOR_FUSE_ON_PLANT := &"fuse_on_plant"
 
 ## 全部已知开关（校验 / 调试显示用）。
 ## **必须与 `gameplay/plant_behaviors/` 下的文件一一对应**——自测里有一条断言检查这件事。
@@ -344,7 +434,15 @@ const BEHAVIOR_TOKENS: Array[StringName] = [
 	BEHAVIOR_PROJECTILE_ATTACK,
 	BEHAVIOR_EXPLODE_ON_CONTACT,
 	BEHAVIOR_PRE_CAST,
+	BEHAVIOR_FUSE_ON_PLANT,
 ]
+
+## 叶绿素效果行为所在的目录（**取值名 = 文件名**，与上面同一套约定）。
+##
+## ⚠ 单独一个目录而不是塞进 `plant_behaviors/`：两者的**运行时机**不同 ——
+##   普通行为每个物理步都跑，而叶绿素效果**只在叶绿素时间里**跑
+##   （而且那段时间普通行为是被冻结的）。混在一个目录里会让人以为它们同源。
+const PLANT_FOOD_BEHAVIOR_DIR := "res://gameplay/plant_food_behaviors/"
 
 ## 前摇结束后是否**杀死自己**（业主：土豆地雷与冰冻生菜都是"前摇后杀死自身"，
 ## 然后由亡语炸开）。false = 前摇结束后做别的事（将来可能的"蓄力攻击"）。
@@ -427,6 +525,22 @@ const BEHAVIOR_TOKENS: Array[StringName] = [
 ## 实现落点在 `gameplay/entities/plant.gd` 的 `dig_up()` 与 `_trigger_deathrattle()`。
 @export var deathrattle_on_removed: bool = false
 
+## **引信期间是否"无法被铲除"**（第 34 轮新增，缺省 false）。
+##
+## 业主第 34 轮（樱桃炸弹）：*"在被种植后，立即进入无敌状态和无法被铲除状态……
+## 并触发引信"*。
+##
+## ⚠ "无法被铲除"是一个**状态**（`EntityStatus.UNSHOVELABLE`），
+##   本字段只是"引信开始时要不要挂上它"的开关 ——
+##   于是规则仍然只有一条（`Plant.can_be_shoveled()` 读状态），
+##   而"哪些植物在引信期间锁铲子"完全由数据说了算。
+##
+##   目前只有樱桃炸弹写 true：它种下即锁、0.5 秒后自爆，
+##   那 0.5 秒里被铲掉就等于白花 2 个叶绿素。
+##   ⚠ 土豆地雷与冰冻生菜**不写**它（业主只对樱桃炸弹提了这条要求），
+##     因此它们在引信期间照旧可以被铲掉。
+@export var unshovelable_while_fusing: bool = false
+
 ## ── 亡语（deathrattle）────────────────────────────────────
 ##
 ## 业主：**当一个生物因任何原因死亡时，其亡语效果会被触发。**
@@ -498,15 +612,61 @@ const BEHAVIOR_TOKENS: Array[StringName] = [
 
 
 # ---------------------------------------------------------------------------
+# 叶绿素时间（plant food）—— 第 34 轮从"预留"变成"实现"
+# ---------------------------------------------------------------------------
+##
+## ── 业主第 34 轮的规格（原文要点）────────────────────────────
+##   * *"把叶绿素喂给一个植物会消耗这个叶绿素，来立即让这个植物进入叶绿素时间，
+##     并产生一些效果。叶绿素时间持续多久（默认值为 0 厘秒）以及具体产生什么效果
+##     由这个植物本身决定（如果这个植物没有写，那就是叶绿素不会被喂给这个植物，
+##     叶绿素不消耗，且不产生任何效果）。"*
+##   * *"处于叶绿素时间内，一个植物处于无敌状态和无法被碾压状态……并且它下面的
+##     青色底色会暂时变为和叶绿素相同的黄绿色，直到叶绿素时间结束。"*
+##   * *"一个植物如果具有周期性的效应，例如豌豆射手的周期性攻击或者向日葵的周期性生产，
+##     那么叶绿素时间内，周期会被暂时冻结，且进度保留。"*
+##
+## ── 三件事分别落在哪 ────────────────────────────────────────
+##   1. **能不能被喂**（= 有没有叶绿素效果）：`has_plant_food_effect()`，
+##      判据是"时长为正"（缺省 0 -> 不能被喂，与业主那句"没有写就不会被喂"一致）；
+##   2. **时长**：`plant_food_duration_cs` —— 喂食时按它给植物挂上
+##      `EntityStatus.PLANT_FOOD`（同时挂无敌与无法被碾压，见 `Plant.start_plant_food()`）；
+##   3. **产生什么效果**：`plant_food_behavior` 这个**行为开关**（取值 = 文件名，
+##      住在 `gameplay/plant_food_behaviors/`），与普通行为开关同一套约定。
+##      它自己从数据里读它需要的参数（例如齐射的颗数）。
+##
+##   ⚠ 为什么效果用"行为开关"而不是一个 Resource：与第 16 轮为普通行为定下的
+##     理由完全相同 —— "加一个新效果 = 加一个 .gd + 在 .tres 里写上它的名字"，
+##     不需要改任何分派代码，也不需要为一棵"通用效果树"设计字段。
+
+## 叶绿素时间的**时长**（厘秒）。缺省 **0 = 这个植物不能被喂叶绿素**。
+##
+## 豌豆射手 = 150（业主："会让豌豆射手进入持续 1.5 秒的叶绿素时间"）。
+@export var plant_food_duration_cs: int = 0
+## 叶绿素时间里跑哪个**效果行为**（取值 = `gameplay/plant_food_behaviors/` 下的文件名）。
+##
+## 留空（缺省）时**这个植物没有叶绿素效果**，即使时长写了也不会被喂
+## （见 `has_plant_food_effect()`：两个条件都要满足）。
+@export var plant_food_behavior: StringName = &""
+## **一次叶绿素效果总共发射几颗子弹**（供齐射类效果读；缺省 0 = 用行为自己的缺省）。
+##
+## 豌豆射手 = 30（业主："期间豌豆射手会匀速地在本行射出共计 30 个豌豆"）。
+@export var plant_food_shot_count: int = 0
+## **齐射时每颗子弹在纵向的随机偏移上限**（虚拟像素，缺省 2.0）。
+##
+## 业主：*"这些豌豆应当被赋予一个随机的上下方向上的很小的像素偏移量，
+## 比如可能是 ±2 个像素，使得这些豌豆不会完全连成一条直线，而是有一定的错落，
+## 但不应当实际上或看上去足以飘到其他行去。"*
+## 一行高 32 像素、半行 16 像素，因此 2 像素远不足以换行 —— 与业主的措辞一致。
+@export var plant_food_spread_px: float = 2.0
+
+
+# ---------------------------------------------------------------------------
 # 预留字段（13 节要求留接口，本期不实现）
 # ---------------------------------------------------------------------------
 
 ## 分段外观（3.7 的通用机制）：生命值阈值 -> 外观。
 ## 具体结构等做该机制时定稿（路线图 D7），本期只留字段。
 @export var segments: Array[Dictionary] = []
-
-## 叶绿素 plant food 效果（13 节：数据与接口位置）。本期恒为 null。
-@export var plant_food_effect: Resource = null
 
 
 # ---------------------------------------------------------------------------
@@ -516,6 +676,84 @@ const BEHAVIOR_TOKENS: Array[StringName] = [
 ## 该植物是否声明了某个行为开关
 func has_behavior(token: StringName) -> bool:
 	return behaviors.has(token)
+
+
+# ---------------------------------------------------------------------------
+# 查询：类型 / 消耗 / 使用次数 / 可自由种植（第 34 轮）
+# ---------------------------------------------------------------------------
+
+## 归一化之后的植物类型（`core/plant_types.gd` 的记号）。
+## 读不到 / 写错时按**普通植物**处理，与那个文件的 `normalize()` 一致。
+func type_token() -> StringName:
+	return PlantTypes.normalize(plant_type)
+
+
+## **这一株是不是"可自由种植"**（第 34 轮）。
+##
+## 判据见 `free_planting` 字段：`auto`（缺省）按植物类型取缺省（奇兵 true、其余 false），
+## 显式写了 `no` / `yes` 就以写下的为准。
+##
+## ⚠ **唯一读取入口**是 `gameplay/battle/planting.gd` 的 `cell_accepts()`：
+##   "能在任何地形上被种植、也无论上面是否已经有其他植物"这条规则只写在那里。
+func is_free_planting() -> bool:
+	if free_planting == PlantTypes.FREE_PLANTING_YES:
+		return true
+	if free_planting == PlantTypes.FREE_PLANTING_NO:
+		return false
+	return PlantTypes.default_free_planting(plant_type)
+
+
+## **能不能被玩家携带进卡槽**（业主的表：融合植物不能带，其余两种各自进自己的卡槽）。
+func is_carriable() -> bool:
+	return PlantTypes.is_carriable(plant_type)
+
+
+## **这一株进哪一组卡槽**（= 类型记号；融合植物返回空记号 = 不被携带）。
+func slot_group() -> StringName:
+	return PlantTypes.slot_group(plant_type)
+
+
+## 要消耗阳光吗
+func has_sun_cost() -> bool:
+	return sun_cost > 0
+
+
+## 要消耗叶绿素吗
+func has_plant_food_cost() -> bool:
+	return plant_food_cost > 0
+
+
+## **这一份植物数据的消耗配置有效吗**（种植规则的第一个闸门）。
+##
+## ── ⚠ 第 34 轮改了判据 ──────────────────────────────────────
+##   第 13~33 轮看的是 `cost > 0`（0 表示"未设置"）。现在 **0 阳光是合法的**
+##   （樱桃炸弹只花叶绿素），因此改成"**两种资源至少要花一种**"。
+##
+##   于是"忘了写消耗"仍然会被挡住（两种都是 0 -> 无效），
+##   而"免费但只花叶绿素的奇兵植物"不再被误判。
+func is_valid_for_planting() -> bool:
+	return has_sun_cost() or has_plant_food_cost()
+
+
+## **这一株能不能被喂叶绿素**（业主："如果这个植物没有写，那就是叶绿素不会被喂给
+## 这个植物，叶绿素不消耗，且不产生任何效果"）。
+##
+## 两个条件都要满足：时长为正、且声明了效果行为。
+## 写了一半的数据（有时长、没有行为）按"不能被喂"处理 —— 那样至少不会扣掉玩家的
+## 叶绿素却什么都不发生。
+func has_plant_food_effect() -> bool:
+	return plant_food_duration_cs > 0 and plant_food_behavior != &""
+
+
+## 叶绿素效果行为的脚本路径（`has_plant_food_effect()` 为 false 时仍然会返回一个
+## 拼好的路径；调用方应当先问那个函数）。
+func plant_food_behavior_path() -> String:
+	return PLANT_FOOD_BEHAVIOR_DIR + String(plant_food_behavior) + ".gd"
+
+
+## **一次叶绿素效果总共发射几颗**（缺省 0 = 让行为自己决定）。
+func plant_food_shots(default_count: int = 0) -> int:
+	return plant_food_shot_count if plant_food_shot_count > 0 else default_count
 
 
 ## 攻击是否"配置完整"。
@@ -763,6 +1001,21 @@ func produces_sun() -> bool:
 ## 调试显示用的一句话描述
 func describe_behavior() -> String:
 	var parts := PackedStringArray()
+	# 植物类型（第 34 轮）：普通植物不打出来（绝大多数都是它，打出来只会淹没信息）
+	if type_token() != PlantTypes.ORDINARY:
+		var free_text := "free" if is_free_planting() else "fixed"
+		parts.append("type=%s/%s" % [PlantTypes.describe(plant_type), free_text])
+	# 消耗（第 34 轮起有两种资源；为 0 的那一种不打出来）
+	var cost_parts := PackedStringArray()
+	if has_sun_cost():
+		cost_parts.append("%d sun" % sun_cost)
+	if has_plant_food_cost():
+		cost_parts.append("%d pf" % plant_food_cost)
+	if not cost_parts.is_empty():
+		parts.append("cost %s" % ", ".join(cost_parts))
+	# 每关次数限制（缺省 -1 = 不受限制，不打出来）
+	if use_limit_per_level >= 0:
+		parts.append("uses<=%d" % use_limit_per_level)
 	# 只在**不是缺省层**时打出来：绝大多数植物都是 main，打出来只会淹没真正有用的信息
 	if plant_layer != PlantLayers.MAIN:
 		parts.append("layer=%s" % PlantLayers.describe(plant_layer))
@@ -795,6 +1048,11 @@ func describe_behavior() -> String:
 		parts.append("on_plant x%d" % on_plant_effects.size())
 	if has_on_death_effects():
 		parts.append("on_death(亡语) x%d" % on_death_effects.size())
+	# 叶绿素效果（第 34 轮）：只打出"有"的那种，且带上行为名与时长
+	if has_plant_food_effect():
+		parts.append("pf %s %dcs x%d" % [
+			str(plant_food_behavior), plant_food_duration_cs,
+			plant_food_shots(0)])
 	if parts.is_empty():
 		return "none"
 	return ",".join(parts)

@@ -25,6 +25,85 @@ extends RefCounted
 ##   const Damage = preload("res://core/damage.gd")
 ## 引用。
 
+# ---------------------------------------------------------------------------
+# 伤害的**来源**（第 34 轮新增）
+# ---------------------------------------------------------------------------
+##
+## ── 为什么伤害需要知道"从哪来" ──────────────────────────────
+##   业主第 34 轮把防具的防护方向从"左 / 右"改成了"**前 / 后**"：
+##   *"一个朝向左的僵尸会向左移动，其「防御前方」的防具会防御从这个僵尸的左边
+##   发射而来的平射子弹。"*
+##   于是"这件防具挡不挡得住"要由**攻击来源的方向**与**僵尸的朝向**共同决定，
+##   而"来源方向"必须由攻击者一路传进来。
+##
+##   同一轮还有一条只对**范围效应**成立的规则（见 `gameplay/entities/zombie.gd`）：
+##   不是防护全身的防具在挨爆炸时会和本体一起承受等量伤害。因此"这是一次范围效应"
+##   也是来源信息的一部分。
+##
+## ── 表示形式 ────────────────────────────────────────────────
+##   一张字典，由下面两个工厂函数造出来，随 `take_damage()` 一起传下去：
+##
+##     {"kind": &"ranged", "dir": Vector2(-1, 0)}   平射 / 投掷的子弹
+##     {"kind": &"melee",  "dir": Vector2(-1, 0)}   近战（僵尸啃植物、将来的啃咬僵尸）
+##     {"kind": &"area"}                            范围效应（爆炸、将来的光环）
+##
+##   `dir` 是"**攻击者相对于被打者的方向**"（单位向量，指向攻击者）。
+##   ⚠ 传 null（缺省）表示"来源不明"：那时防具**一律参与承伤**
+##     （第 17~33 轮的行为）—— 这样所有不传来源的老调用方与自测都逐字不变。
+##
+##   `kind` 认不出来 / 为空时也走"来源不明"那条路，而**不是**当成范围效应：
+##   把未知来源当成范围效应会让"非全身防具不再保护本体"这条规则意外扩散到别处。
+
+## 平射 / 投掷的子弹
+const SOURCE_RANGED := &"ranged"
+## 近战（啃咬之类）
+const SOURCE_MELEE := &"melee"
+## **范围效应**（爆炸的定义见 `core/effects.gd`：瞬发、圆形或矩形、要有中心）
+const SOURCE_AREA := &"area"
+
+## 全部已知的来源种类（校验 / 调试用）
+const SOURCE_KINDS: Array[StringName] = [SOURCE_RANGED, SOURCE_MELEE, SOURCE_AREA]
+
+
+## 造一份"有方向的"伤害来源（平射 / 近战用）。
+##
+## `dir` 会被归一化；为零向量时原样保留（表示"方向不明"），
+## 那时防具的方向判定会得出"哪一边都不算"，见 `core/data/armor_data.gd` 的 `covers()`。
+static func directional_source(kind: StringName, dir: Vector2) -> Dictionary:
+	var normalized := dir.normalized() if dir != Vector2.ZERO else Vector2.ZERO
+	return {"kind": kind, "dir": normalized}
+
+
+## 造一份"范围效应"的伤害来源。
+##
+## 它**没有方向**：范围效应的两条规则（爆炸中心的距离、防具是否全身）都不看攻击者
+## 站在哪一边 —— 见业主第 34 轮的原话："那些不是防护全身的防具在受到范围性效应
+## （比如爆炸）的影响时，防具会和僵尸本体一起承受等量的伤害。"
+static func area_source() -> Dictionary:
+	return {"kind": SOURCE_AREA}
+
+
+## 从一份来源里取"种类"（缺省 / 认不出时返回空记号 = 来源不明）
+static func kind_of(source) -> StringName:
+	if source is Dictionary:
+		var kind: StringName = (source as Dictionary).get("kind", &"")
+		return kind if SOURCE_KINDS.has(kind) else &""
+	return &""
+
+
+## 从一份来源里取"方向"（来源不明 / 没有方向时返回零向量）
+static func direction_of(source) -> Vector2:
+	if source is Dictionary:
+		var dir: Vector2 = (source as Dictionary).get("dir", Vector2.ZERO)
+		return dir
+	return Vector2.ZERO
+
+
+## 这份来源是不是一次范围效应
+static func is_area(source) -> bool:
+	return kind_of(source) == SOURCE_AREA
+
+
 ## 结算一次伤害。
 ##
 ## `defenses` 是任何"带防御属性"的对象（`core/data/entity_data.gd` 及其子类：

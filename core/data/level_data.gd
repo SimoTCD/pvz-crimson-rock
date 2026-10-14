@@ -19,6 +19,8 @@ const GameConstants = preload("res://core/game_constants.gd")
 const SunEnergy = preload("res://core/sun_energy.gd")
 ## 难度清单（第 29 轮）：关卡可以逐档覆写难度系数
 const Difficulty = preload("res://core/difficulty.gd")
+## 取整模式的唯一清单（第 34 轮）：使用次数修正里的"倍率运算怎么取整"
+const Rounding = preload("res://core/rounding.gd")
 ## 玩家设置（第 31 轮）："玩家在进关前选的全局难度"是他的设置，不是关卡数据
 const GameSettings = preload("res://core/game_settings.gd")
 
@@ -164,6 +166,93 @@ func spawn_budget_factor(difficulty) -> float:
 @export var next_wave_countdown_min: int = 400
 ## 旗帜波预警之后多久生成僵尸（厘秒）。与预警动画的时长一致（约 5 秒）。
 @export var next_wave_countdown_flag_hint: int = 500
+
+
+# ---------------------------------------------------------------------------
+# 每关使用次数限制的修正（第 34 轮新增）
+# ---------------------------------------------------------------------------
+##
+## ── 业主第 34 轮的规格（原文）────────────────────────────────
+##   *"请为关卡设计 3 个新的变量（每个变量都可以接受单一数值，也可以是数组，
+##   用来控制这个关卡在不同难度下的分化）：有使用次数限制的植物在这一关会获得的
+##   额外使用次数（默认值为 0，允许接受负数，负数意味着使用次数减少而不是增加）。
+##   有使用次数限制的植物在这一关的额外使用次数的倍率（默认值为 1.0，浮点数）。
+##   倍率运算的取整模式（默认为四舍五入取整。枚举：四舍五入取整，向下取整，
+##   向上取整）。先进行倍率运算，再进行额外次数的运算。例如如果一个关卡令植物的
+##   可使用次数 +1 和 ×2，那么樱桃炸弹在这一关可以使用 3 次。
+##   这不应影响不受使用次数限制的植物。"*
+##
+## ── 算式（唯一实现 = `resolved_plant_use_limit()`）────────────
+##
+##     最终次数 = max(0, 取整(基础次数 × 倍率) + 额外次数)
+##
+##   例：樱桃炸弹基础 1 次，关卡给 +1 与 ×2 -> 取整(1×2) + 1 = **3 次** ✓
+##   例：基础 0 次（业主："默认状态下不能使用"），关卡给 +1 -> 0 + 1 = **1 次**
+##   例：基础 1 次，关卡给 -1 -> 1 + (-1) = **0 次**（这一关不许用）
+##
+## ── "单一数值 / 数组"的写法（与 `spawn_budget` 完全同一套）──────
+##   `2`          -> 三档难度都是 2
+##   `[1, 2, 3]`  -> 简单 1 / 普通 2 / 困难 3（顺序固定按 `Difficulty.ALL`：由易到难）
+##   取值规则、缺档时的回退全部复用 `Difficulty.array_value()` / `array_int()`
+##   （那是第 29 轮就定下的**唯一**实现，本文件不再抄一份）。
+##
+## ⚠ **不受使用次数限制的植物（`use_limit_per_level < 0`）不参与任何修正**
+##   （业主："这不应影响不受使用次数限制的植物"）—— 这条判断在
+##   `resolved_plant_use_limit()` 的**第一行**，因此不存在"某条路径漏了它"。
+
+## 有使用次数限制的植物在这一关获得的**额外使用次数**（可以按难度写数组）。
+## 缺省 0。**允许负数**（业主："负数意味着使用次数减少而不是增加"）。
+@export var plant_use_extra_uses: Variant = 0
+
+## "基础次数 × 本倍率"才是这一关的次数（可以按难度写数组）。缺省 1.0（浮点数）。
+@export var plant_use_multiplier: Variant = 1.0
+
+## 上面那个倍率算完之后**怎么取整**（取值见 `core/rounding.gd`：round / floor / ceil）。
+## 缺省 `round`（四舍五入），也可以按难度写一个字符串数组。
+@export_custom(PROPERTY_HINT_ENUM, "round,floor,ceil") var plant_use_rounding: Variant = Rounding.ROUND
+
+
+## 这一关在某个难度下给的**额外使用次数**
+func plant_use_extra_uses_for(difficulty) -> int:
+	return Difficulty.array_int(plant_use_extra_uses, difficulty, 0)
+
+
+## 这一关在某个难度下的**使用次数倍率**
+func plant_use_multiplier_for(difficulty) -> float:
+	return Difficulty.array_value(plant_use_multiplier, difficulty, 1.0)
+
+
+## 这一关在某个难度下的**取整模式**（允许写成单个记号，也允许按难度写数组）
+func plant_use_rounding_for(difficulty) -> StringName:
+	var value = plant_use_rounding
+	if value is Array or value is PackedStringArray:
+		var list: Array = value
+		if list.is_empty():
+			return Rounding.ROUND
+		var index := Difficulty.index_of(difficulty)
+		if index < 0:
+			index = Difficulty.index_of(Difficulty.NORMAL)
+		index = mini(index, list.size() - 1)
+		return Rounding.normalize(list[index])
+	return Rounding.normalize(value)
+
+
+## **这一关里某个"基础使用次数"最终是多少次**（**唯一**的实现，见上面那段算式）。
+##
+## `base_limit` 就是 `PlantData.use_limit_per_level`：
+##   `< 0` = 不受限制 -> **原样返回**（不参与任何修正）；
+##   `>= 0` = 受限制 -> 走倍率 + 额外次数，并且夹到不低于 0（负数次数没有意义）。
+##
+## `difficulty` 留空 = 用**这一局锁定的难度**（`active_difficulty()`）——
+## 与"难度在关卡开始那一刻锁定"（第 32 轮）同一条规则。
+func resolved_plant_use_limit(base_limit: int, difficulty = null) -> int:
+	if base_limit < 0:
+		return -1
+	var active = active_difficulty() if difficulty == null else difficulty
+	var scaled := Rounding.apply(
+		float(base_limit) * plant_use_multiplier_for(active),
+		plant_use_rounding_for(active))
+	return maxi(0, scaled + plant_use_extra_uses_for(active))
 
 
 # ---------------------------------------------------------------------------

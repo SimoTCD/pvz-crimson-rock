@@ -330,8 +330,12 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 	for target in targets:
 		var dealt := 0
 		if damage > 0:
-			# 伤害走目标自己的 `take_damage()`（抗性 / 易伤 / 免疫在那边结算）
-			dealt = target.take_damage(damage, damage_type, penetration)
+			# 伤害走目标自己的 `take_damage()`（抗性 / 易伤 / 免疫在那边结算）。
+			# ⚠ 第 34 轮起带上**伤害来源**：爆炸是"范围效应"，
+			#   而"不是防护全身的防具在范围效应里不保护本体"这条规则
+			#   由 `Zombie.take_damage()` 按来源种类分派（见 `core/damage.gd`）。
+			dealt = target.take_damage(damage, damage_type, penetration,
+				Damage.area_source())
 		# 状态：目标是"生物"就必须有 `apply_status`（见术语规范里"生物"的定义）
 		if not statuses.is_empty() and target.has_method("apply_status"):
 			for entry in statuses:
@@ -356,9 +360,17 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 ## `direct_statuses` 是"直接给**被命中者**的状态"（冰豌豆的 6 秒寒冷走这条），
 ## 它与爆炸分开，因为"命中一个目标"和"范围内所有敌人"是两件事。
 ##
+## `source`（第 34 轮新增）是这次命中的**伤害来源**（见 `core/damage.gd`）：
+## 子弹传"平射 / 投掷 + 攻击者相对被打者的方向"，于是防具的前 / 后判定才有依据。
+## 留空（null）= 来源不明 -> 防具一律参与承伤（第 17~33 轮的行为）。
+##
+## ⚠ 由本函数引出的**爆炸**一律是范围效应，因此它们不看 `source`
+##   （`resolve_explosion()` 自己传 `area_source()`）。
+##
 ## 返回结果数组（每项是上面两种结算各自的结果字典），供调试与自测。
 static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: Array,
-		direct_statuses: Array, effects: Array, enemies: Array) -> Array:
+		direct_statuses: Array, effects: Array, enemies: Array,
+		source = null) -> Array:
 	var results: Array = []
 
 	# 1) 直接伤害（子弹自带的伤害）：**只作用于被命中的那一个目标**
@@ -367,7 +379,8 @@ static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: 
 		if amount <= 0 or hit_target == null:
 			continue
 		var dealt: int = hit_target.take_damage(
-			amount, entry.get("damage_type", &""), int(entry.get("resistance_penetration", 0)))
+			amount, entry.get("damage_type", &""),
+			int(entry.get("resistance_penetration", 0)), source)
 		results.append({"kind": "damage", "target": hit_target, "damage": dealt})
 
 	# 2) 直接状态：同样只作用于被命中的那一个目标

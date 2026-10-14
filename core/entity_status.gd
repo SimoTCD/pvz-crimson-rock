@@ -43,15 +43,51 @@ const DamageTypes = preload("res://core/damage_types.gd")
 const CHILLED := &"chilled"   ## 寒冷
 const FROZEN := &"frozen"     ## 冻结
 const INVULNERABLE := &"invulnerable"   ## 无敌（第 18 轮新增）
+## **无法被铲除**（第 34 轮新增）。
+##
+## 业主第 34 轮（樱桃炸弹）：*"在被种植后，立即进入无敌状态和无法被铲除状态
+## （处于无法被铲除状态的植物是无法被铲除的。这应当是一个状态，而不是植物拥有的
+## 一个变量）"*。
+##
+## 之所以强调"应当是状态"：状态是**通用**机制 —— 它天然带持续时间、天然出现在
+## 调试读数里、将来任何效应都能给任何生物挂上它（例如"被冰冻的植物铲不动"）。
+## 判据的唯一落点是 `gameplay/entities/plant.gd` 的 `can_be_shoveled()`。
+const UNSHOVELABLE := &"unshovelable"
+## **无法被碾压**（第 34 轮新增）。
+##
+## 业主第 34 轮：*"处于叶绿素时间内，一个植物处于无敌状态和无法被碾压状态
+## （为此需要创建一个新的状态：无法被碾压。暂时不会有任何效果可以碾压植物，
+## 所以这个状态可以暂时不产生任何实际作用；但以后会有碾压的）"*。
+##
+## ⚠ 因此它现在**没有任何效果**，这是**按业主的话有意为之**：它只是把
+##   "碾压"这条规则的位置先占住。将来做碾压（例如巨型僵尸踩过去）时，
+##   判据写成"`has(status, UNCRUSHABLE)` 就跳过"，而挂状态的那一侧一行都不用改。
+const UNCRUSHABLE := &"uncrushable"
+## **叶绿素时间**（第 34 轮新增）。
+##
+## 业主第 34 轮：把叶绿素喂给一个植物会让它"立即进入叶绿素时间"，
+## 而*"叶绿素时间持续多久（默认值为 0 厘秒）以及具体产生什么效果由这个植物本身决定"*。
+##
+## 把它做成**状态**（而不是植物自己的一个整数计时器）有三个好处：
+##   1. 时长由 `EntityStatus.apply()` 的唯一规则负责倒数、到期自动删除；
+##   2. 调试读数里直接看得见（`plant_food:150`）；
+##   3. 无色底色变化、周期冻结、无法被碾压三条规则全都只判"在不在这个状态里"。
+## 时长本身来自 `PlantData.plant_food_duration_cs`（缺省 0 = 不能被喂）。
+const PLANT_FOOD := &"plant_food"
 
 ## 全部已知状态（校验 / 遍历 / 调试用）
-const ALL: Array[StringName] = [CHILLED, FROZEN, INVULNERABLE]
+const ALL: Array[StringName] = [
+	CHILLED, FROZEN, INVULNERABLE, UNSHOVELABLE, UNCRUSHABLE, PLANT_FOOD,
+]
 
 ## 英文记号（打印、`.tres` 下拉框用；**不要**显示给玩家）
 const TOKENS := {
 	CHILLED: "chilled",
 	FROZEN: "frozen",
 	INVULNERABLE: "invulnerable",
+	UNSHOVELABLE: "unshovelable",
+	UNCRUSHABLE: "uncrushable",
+	PLANT_FOOD: "plant_food",
 }
 
 ## 玩家可见的名字走国际化键（11.1）
@@ -59,6 +95,9 @@ const NAME_KEYS := {
 	CHILLED: "name.condition.chilled",
 	FROZEN: "name.condition.frozen",
 	INVULNERABLE: "name.condition.invulnerable",
+	UNSHOVELABLE: "name.condition.unshovelable",
+	UNCRUSHABLE: "name.condition.uncrushable",
+	PLANT_FOOD: "name.condition.plant_food",
 }
 
 
@@ -88,6 +127,15 @@ const FROZEN_PRODUCTION_MULTIPLIER := 0.0
 ##   它只让伤害被丢弃（`can_be_damaged()`）。下面三个倍率函数在"只有无敌"
 ##   的情况下自然返回 1.0，不需要为它写任何分支 —— 这也正是"无敌不该
 ##   顺手把别的行为也改掉"的保证。
+##
+## ⚠ **第 34 轮新增的三个状态同样没有倍率常量**，而且理由各不相同：
+##   · `unshovelable`（无法被铲除）只被 `Plant.can_be_shoveled()` 读；
+##   · `uncrushable`（无法被碾压）**目前没有任何读取方**（业主明确"暂时可以
+##     不产生任何实际作用"），它是给将来的碾压规则预留的位置；
+##   · `plant_food`（叶绿素时间）的**效果**是"周期性效应暂时冻结 + 底色变黄绿"，
+##     那两件事都由 `gameplay/entities/plant.gd` 自己判，
+##     而**不是**通过这里的倍率函数 —— 因为"冻结周期但保留进度"与
+##     "把倍率乘 0"是两件不同的事：后者会把进度也一起丢掉。
 
 ## **解除条件**：受到这些伤害类型时，该状态立即结束。
 ##

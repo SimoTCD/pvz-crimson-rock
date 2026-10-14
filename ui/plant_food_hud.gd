@@ -37,7 +37,7 @@ const MARGIN := 4.0
 ##
 ## ⚠ 这就是业主那句"需要给右上角的倍速功能和暂停功能提前让出位置"的落点。
 ##   第 31 轮那三个按钮已经做出来了，在 `ui/speed_controls.gd` 里按这块预留区排。
-const TOP_RESERVED_PX := 20.0
+const TOP_RESERVED_PX := 28.0
 ## 一行的高度（给控件一个稳定的包围盒，便于贴边布局）
 const ROW_HEIGHT := 14.0
 ## 图标圆点的半径与"圆点 -> 文字"的间距

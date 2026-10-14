@@ -37,11 +37,11 @@ const ACTION_PAUSE := &"pause"
 ##
 ## ⚠ 这一排按钮就是 `ui/plant_food_hud.gd` 里 `TOP_RESERVED_PX` 预留出来的那块区域：
 ##   叶绿素计数从这块区域**之下**开始排，两者不会打架。
-const BUTTON_SIZE := Vector2(14.0, 10.0)
-const BUTTON_GAP := 2.0
-const MARGIN := 4.0
+const BUTTON_SIZE := Vector2(18.0, 18.0)
+const BUTTON_GAP := 4.0
+const MARGIN := 8.0
 ## 距屏幕上边缘（= 预留区的顶端）
-const TOP := 4.0
+const TOP := 8.0
 
 ## ── 颜色 ────────────────────────────────────────────────────
 ## 未按下的底色 / 按下的底色 / 按下了但"被更高优先级压住"的底色

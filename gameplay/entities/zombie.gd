@@ -758,11 +758,12 @@ func _check_left_edge(grid_host) -> void:
 ##     前缘过线时身体还搭在右半边（那时小推车完全来得及开动）。
 ##   ⚠ 每步都要检查，而且**不能**只靠 `crossed_left_edge`：僵尸可能是在小推车
 ##     已经被用掉之后才走进小推车区域的，那时它必须能继续走到中线。
+## 业主：已自行修改此处的数值。
 func _check_house_edge(grid_host) -> void:
 	if crossed_house_edge:
 		return
 	var halfway: float = grid_host.grid.origin.x \
-		- float(GameConstants.MOWER_LANE_WIDTH) * 0.5
+		- float(GameConstants.MOWER_LANE_WIDTH) * 0.25
 	if back_x() <= halfway:
 		crossed_house_edge = true
 		reached_house.emit(self)

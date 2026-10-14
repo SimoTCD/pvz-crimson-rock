@@ -56,9 +56,19 @@ foreach ($f in $files) {
       continue
     }
     $inner = $val.Substring(1, $val.Length - 2)
+    # Count only UNESCAPED ASCII double quotes: a quote preceded by an odd number of
+    # backslashes is escaped (\" ) and does NOT end the string, so it cannot trigger
+    # the silent-swallow bug this gate exists for.
+    # (Round 33: the old version counted every quote, so a perfectly valid
+    #  design_note containing \"normal\", \"hard\" was reported as a failure even
+    #  though the file loaded fine -- the gate contradicted its own message.)
     $count = 0
-    foreach ($ch in $inner.ToCharArray()) {
-      if ([int][char]$ch -eq 0x22) { $count++ }
+    $escaped = $false
+    for ($k = 0; $k -lt $inner.Length; $k++) {
+      $code = [int][char]$inner[$k]
+      if ($code -eq 0x5C) { $escaped = -not $escaped; continue }
+      if ($code -eq 0x22 -and -not $escaped) { $count++ }
+      $escaped = $false
     }
     if ($count -gt 0) {
       Write-Output ("[EMBEDDED-QUOTE x{0}] {1}:{2}  key={3}" -f $count, `
@@ -71,7 +81,7 @@ foreach ($f in $files) {
 if ($bad -gt 0) {
   Write-Output ""
   Write-Output ("FAILED: {0} problem(s) in {1} file(s)." -f $bad, $checked)
-  Write-Output "Inside .tres/.tscn strings use full-width quotes or escape as \`" ."
+  Write-Output "Inside .tres/.tscn strings use full-width quotes, or escape as \`" (escaped quotes are accepted)."
   exit 1
 }
 if (-not $Quiet) {

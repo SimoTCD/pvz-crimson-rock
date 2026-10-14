@@ -33,6 +33,9 @@ signal action_requested(action: StringName)
 
 const ACTION_ADVENTURE := &"adventure"
 const ACTION_SETTINGS := &"settings"
+## **切换语言**（第 39 轮）：按钮的文本是 `中/En`（翻译键 `ui.language.button`），
+## 做的事是"换到下一个语言"——**不是**中英对调，见 `core/locales.gd`。
+const ACTION_LANGUAGE := &"language"
 const ACTION_QUIT := &"quit"
 const ACTION_PROFILES := &"profiles"
 const ACTION_SHOP := &"shop"
@@ -68,6 +71,11 @@ const COLOR_GREEN := Color(0.22, 0.68, 0.38, 0.97)         ## 绿：商店/图�
 const COLOR_GREEN_HOVER := Color(0.28, 0.78, 0.44, 0.97)
 const COLOR_RED := Color(0.78, 0.22, 0.22, 0.97)           ## 红：设置/退出
 const COLOR_RED_HOVER := Color(0.88, 0.28, 0.28, 0.97)
+## **切换语言**那个按钮（第 39 轮）：刻意**不用**草图上那四种颜色 ——
+## 它不是"设置"或"退出"那一类动作，而是一个随时可点的工具按钮；
+## 灰蓝与四个区域的色系都不撞，玩家一眼能把它与旁边两个红按钮区分开。
+const COLOR_LANG := Color(0.28, 0.40, 0.62, 0.97)
+const COLOR_LANG_HOVER := Color(0.35, 0.49, 0.74, 0.97)
 const COLOR_YELLOW := Color(0.95, 0.80, 0.18, 0.97)        ## 黄：四个模式
 const COLOR_YELLOW_HOVER := Color(1.0, 0.87, 0.30, 0.97)
 const COLOR_LOCKED := Color(0.32, 0.30, 0.22, 0.90)        ## 未解锁：暗黄灰
@@ -91,6 +99,14 @@ var _version_line: String = ""
 ## 底部提示
 var _message: String = ""
 var _message_left_cs: int = 0
+## 上一次 `refresh()` 塞进来的"冒险按钮"三件套。
+##
+## ⚠ 为什么记下来：`_layout()` 与"GUI 缩放变化"都要重排按钮，而**重排不该改变文案**。
+##   以前 `_layout()` 直接调无参的 `rebuild()`，"继续冒险 · 第 1 关"会在窗口一改大小
+##   时退回"开始冒险"（第 39 轮顺手修掉）。
+var _adventure_label: String = ""
+var _adventure_sub: String = ""
+var _adventure_enabled: bool = true
 
 
 func setup(screen_ui_layer) -> void:
@@ -119,13 +135,22 @@ func refresh(player_line: String, version_line: String, adventure: Dictionary) -
 	var adventure_label: String = String(adventure.get("label", tr("ui.menu.start_adventure")))
 	var adventure_sub: String = String(adventure.get("sub", ""))
 	var adventure_enabled: bool = bool(adventure.get("enabled", true))
+	_adventure_label = adventure_label
+	_adventure_sub = adventure_sub
+	_adventure_enabled = adventure_enabled
 	rebuild(adventure_label, adventure_sub, adventure_enabled)
 
 
 ## 重建按钮表（尺寸随可见范围变化时也要重算）
+##
+## ── GUI 缩放（第 39 轮）──────────────────────────────────────
+##   本界面所有**几何量**（按钮尺寸、间距、边距、按钮内文字的边距）都要乘
+##   `ScreenUiLayer.scale_of(_screen_ui)`；字号本来就走 `_screen_ui.font_size()`。
+##   于是"用户界面缩放"变大时，按钮与里面的字一起变大，而不是"字撑破按钮"。
 func rebuild(adventure_label := "", adventure_sub := "", adventure_enabled := true) -> void:
 	var visible_rect := get_viewport().get_visible_rect()
 	var size: Vector2 = visible_rect.size
+	var k := ScreenUiLayer.scale_of(_screen_ui)
 	_buttons.clear()
 	# ⚠ 三处都显式标 `int`：三元表达式的一支是无类型引用（`_screen_ui`），
 	#   而本工程把"从 Variant 推断类型"当作解析错误。
@@ -134,14 +159,22 @@ func rebuild(adventure_label := "", adventure_sub := "", adventure_enabled := tr
 	var big: int = 12 if _screen_ui == null else _screen_ui.font_size(12)
 
 	# ── 左上：玩家卡 ──────────────────────────────────────
-	_buttons.append(_button(CARD_RECT, "", "", ACTION_PROFILES, true,
+	_buttons.append(_button(_scaled_rect(CARD_RECT, k), "", "", ACTION_PROFILES, true,
 		COLOR_CARD, COLOR_CARD_HOVER, small, small))
 
-	# ── 右上：设置 / 退出 ────────────────────────────────
-	var right := size.x - MARGIN
-	var quit_rect := Rect2(Vector2(right - SMALL_BUTTON.x, MARGIN), SMALL_BUTTON)
+	# ── 右上：**语言 / 设置 / 退出**（第 39 轮在设置左侧加了语言按钮）──
+	var right := size.x - MARGIN * k
+	var small_size := SMALL_BUTTON * k
+	var small_gap := SMALL_GAP * k
+	var quit_rect := Rect2(Vector2(right - small_size.x, MARGIN * k), small_size)
 	var settings_rect := Rect2(
-		Vector2(right - SMALL_BUTTON.x * 2.0 - SMALL_GAP, MARGIN), SMALL_BUTTON)
+		Vector2(right - small_size.x * 2.0 - small_gap, MARGIN * k), small_size)
+	var language_rect := Rect2(
+		Vector2(right - small_size.x * 3.0 - small_gap * 2.0, MARGIN * k), small_size)
+	# 语言按钮放在**最左**（业主："在设置按钮的左侧"）。文案来自翻译键，
+	# 而"点它做什么"是"换到下一个语言"（`GameSettings.toggle_language()`）。
+	_buttons.append(_button(language_rect, tr("ui.language.button"), "",
+		ACTION_LANGUAGE, true, COLOR_LANG, COLOR_LANG_HOVER, small, small))
 	_buttons.append(_button(settings_rect, tr("ui.menu.settings"), "",
 		ACTION_SETTINGS, true, COLOR_RED, COLOR_RED_HOVER, small, small))
 	_buttons.append(_button(quit_rect, tr("ui.menu.quit"), "",
@@ -154,15 +187,18 @@ func rebuild(adventure_label := "", adventure_sub := "", adventure_enabled := tr
 		["ui.menu.achievement", ACTION_ACHIEVEMENT],
 		["ui.menu.more", ACTION_SHOP],
 	]
-	var bottom := size.y - MARGIN - SQUARE_SIZE.y
+	var square := SQUARE_SIZE * k
+	var bottom := size.y - MARGIN * k - square.y
 	for index in squares.size():
-		var rect := Rect2(Vector2(MARGIN + index * (SQUARE_SIZE.x + SQUARE_GAP), bottom),
-			SQUARE_SIZE)
+		var rect := Rect2(Vector2(MARGIN * k + index * (square.x + SQUARE_GAP * k), bottom),
+			square)
 		_buttons.append(_button(rect, tr(String(squares[index][0])), "",
 			squares[index][1], true, COLOR_GREEN, COLOR_GREEN_HOVER, small, small))
 
 	# ── 右侧：四个模式（生存 / 小游戏 / 挑战 / 冒险）────────
-	var mode_x := size.x - MARGIN - MODE_WIDTH
+	var mode_width := MODE_WIDTH * k
+	var mode_height := MODE_HEIGHT * k
+	var mode_x := size.x - MARGIN * k - mode_width
 	var modes := [
 		["ui.menu.survival", ACTION_SURVIVAL],
 		["ui.menu.minigame", ACTION_MINIGAME],
@@ -170,19 +206,25 @@ func rebuild(adventure_label := "", adventure_sub := "", adventure_enabled := tr
 	]
 	for index in modes.size():
 		var rect := Rect2(
-			Vector2(mode_x, MODE_TOP + index * (MODE_HEIGHT + MODE_GAP)),
-			Vector2(MODE_WIDTH, MODE_HEIGHT))
+			Vector2(mode_x, MODE_TOP * k + index * (mode_height + MODE_GAP * k)),
+			Vector2(mode_width, mode_height))
 		# 未解锁：暗色 + 副标题写"未开放"（点了会有提示，不是静默无效）
 		_buttons.append(_button(rect, tr(String(modes[index][0])),
 			tr("ui.menu.locked"), modes[index][1], false,
 			COLOR_LOCKED, COLOR_LOCKED, regular, small))
+	var adventure_size := ADVENTURE_SIZE * k
 	var adventure_rect := Rect2(
-		Vector2(mode_x, size.y - ADVENTURE_BOTTOM - ADVENTURE_SIZE.y), ADVENTURE_SIZE)
+		Vector2(mode_x, size.y - ADVENTURE_BOTTOM * k - adventure_size.y), adventure_size)
 	_buttons.append(_button(adventure_rect,
 		adventure_label if adventure_label != "" else tr("ui.menu.start_adventure"),
 		adventure_sub, ACTION_ADVENTURE, adventure_enabled,
 		COLOR_YELLOW, COLOR_YELLOW_HOVER, big, regular))
 	queue_redraw()
+
+
+## 把一个"设计尺寸"的矩形按 GUI 缩放放大（位置也乘 —— 调用方给的都是左上角锚定的值）
+func _scaled_rect(rect: Rect2, k: float) -> Rect2:
+	return Rect2(rect.position * k, rect.size * k)
 
 
 func _button(rect: Rect2, label: String, sub: String, action: StringName, enabled: bool,
@@ -270,7 +312,14 @@ func _process(_delta: float) -> void:
 func _layout() -> void:
 	size = get_viewport().get_visible_rect().size
 	position = Vector2.ZERO
-	rebuild()
+	# ⚠ 用记住的那三件套重排：重排**不该改变文案**（见 `_adventure_label` 的说明）
+	rebuild(_adventure_label, _adventure_sub, _adventure_enabled)
+
+
+## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）。
+## 按钮尺寸与间距都要按新倍率重算。
+func on_gui_scale_changed() -> void:
+	_layout()
 
 
 func _draw() -> void:
@@ -284,13 +333,14 @@ func _draw() -> void:
 
 
 func _draw_button(item: Dictionary, hovered: bool, font: Font) -> void:
+	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var rect: Rect2 = item["rect"]
 	var enabled: bool = item["enabled"]
 	var fill: Color = item["hover"] if (hovered and enabled) else item["color"]
 	if not enabled and hovered:
 		fill = fill.lightened(0.12)     # 未解锁也能看出"鼠标在这里"
 	draw_rect(rect, COLOR_BORDER, true)
-	var inner := rect.grow(-1.0)
+	var inner := rect.grow(-1.0 * k)
 	if inner.size.x > 0.0 and inner.size.y > 0.0:
 		draw_rect(inner, fill, true)
 	var label: String = item["label"]
@@ -309,11 +359,11 @@ func _draw_button(item: Dictionary, hovered: bool, font: Font) -> void:
 	#   ① 副标题的基线原来写成 `rect.bottom − 3 + sub_font×0.5`，**跑到了按钮外面**
 	#      （"开始冒险"下面那行"第 1 关"压在按钮下边缘上）；
 	#   ② 主标题上移量太小，两行会叠在一起。
-	#   现在：副标题基线固定在按钮内下缘上方 4 像素，主标题按副标题字号上移。
+	#   现在：副标题基线固定在按钮内下缘上方 4 像素（× GUI 缩放），主标题按副标题字号上移。
 	var lift := 0.0
 	if sub != "":
 		lift = float(sub_font) * 0.9
-	var sub_baseline := rect.position.y + rect.size.y - 4.0
+	var sub_baseline := rect.position.y + rect.size.y - 4.0 * k
 	if label != "":
 		var half := TextMetrics.optical_half_width(font, label, font_size)
 		var pos := Vector2(
@@ -321,7 +371,7 @@ func _draw_button(item: Dictionary, hovered: bool, font: Font) -> void:
 			roundf(rect.position.y + (rect.size.y - font.get_height(font_size)) * 0.5
 				+ font.get_ascent(font_size) - lift))
 		draw_string_outline(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			font_size, 1, COLOR_BORDER)
+			font_size, maxi(1, int(round(k))), COLOR_BORDER)
 		draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
 	if sub != "":
 		var sub_half := TextMetrics.optical_half_width(font, sub, sub_font)
@@ -329,22 +379,23 @@ func _draw_button(item: Dictionary, hovered: bool, font: Font) -> void:
 			roundf(rect.position.x + rect.size.x * 0.5 - sub_half),
 			roundf(sub_baseline))
 		draw_string_outline(font, sub_pos, sub, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			sub_font, 1, COLOR_BORDER)
+			sub_font, maxi(1, int(round(k))), COLOR_BORDER)
 		draw_string(font, sub_pos, sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font, text_color)
 
 
 ## 左上角那张卡上的两行字（玩家名 + 进度 / 版本）
 func _draw_card_text(font: Font) -> void:
-	var rect := CARD_RECT
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	var rect := _scaled_rect(CARD_RECT, k)
 	var small: int = 6 if _screen_ui == null else _screen_ui.font_size(6)
-	var pos_x := roundf(rect.position.x + 4.0)
+	var pos_x := roundf(rect.position.x + 4.0 * k)
 	if _player_line != "":
-		var pos := Vector2(pos_x, roundf(rect.position.y + 4.0 + font.get_ascent(small)))
+		var pos := Vector2(pos_x, roundf(rect.position.y + 4.0 * k + font.get_ascent(small)))
 		draw_string_outline(font, pos, _player_line, HORIZONTAL_ALIGNMENT_LEFT, -1,
 			small, 1, COLOR_BORDER)
 		draw_string(font, pos, _player_line, HORIZONTAL_ALIGNMENT_LEFT, -1, small, COLOR_TEXT)
 	if _version_line != "":
-		var pos2 := Vector2(pos_x, roundf(rect.position.y + rect.size.y - 3.0))
+		var pos2 := Vector2(pos_x, roundf(rect.position.y + rect.size.y - 3.0 * k))
 		draw_string_outline(font, pos2, _version_line, HORIZONTAL_ALIGNMENT_LEFT, -1,
 			small, 1, COLOR_BORDER)
 		draw_string(font, pos2, _version_line, HORIZONTAL_ALIGNMENT_LEFT, -1, small,
@@ -354,13 +405,15 @@ func _draw_card_text(font: Font) -> void:
 func _draw_message(font: Font) -> void:
 	if _message == "":
 		return
+	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var size: int = 8 if _screen_ui == null else _screen_ui.font_size(8)
 	var visible_rect := get_viewport().get_visible_rect()
 	var half := TextMetrics.optical_half_width(font, _message, size)
 	var pos := Vector2(
 		roundf(visible_rect.position.x + visible_rect.size.x * 0.5 - half),
 		roundf(visible_rect.position.y + visible_rect.size.y * 0.5))
-	draw_string_outline(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 2, COLOR_BORDER)
+	draw_string_outline(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+		maxi(1, int(round(2.0 * k))), COLOR_BORDER)
 	draw_string(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, size, COLOR_MESSAGE)
 
 

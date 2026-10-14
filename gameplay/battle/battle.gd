@@ -554,7 +554,8 @@ func _make_seed_pack(node_name: String, slot_base: int, anchor: int, types: Arra
 	pack.number_keys = number_keys
 	# ⚠ 顺序：`slot_base` / `anchor` / `allowed_types` 必须在 `setup()` **之前**设好
 	#   （`setup()` 里就会按类型过滤出卡组），而 `setup()` 又必须在 `add_child()` 之前。
-	pack.setup(planting, level, sun_energy, hand)
+	# 第 39 轮多传一个"屏幕 UI 层"：卡牌的尺寸 / 间距 / 字号都要乘 GUI 缩放
+	pack.setup(planting, level, sun_energy, hand, screen_ui_layer)
 	# 卡牌上的"剩余冷却秒数"要读显示开关（第 17 轮）
 	pack.setup_battle_ui(battle_ui)
 	screen_ui_layer.add_child(pack)
@@ -786,7 +787,26 @@ func _on_settings_changed(field: StringName) -> void:
 			GameSettings.apply_gui_scale(screen_ui_layer)
 			if game_flow_ui != null:
 				game_flow_ui.rebuild_settings_for_scale()
+		SettingsPanel.FIELD_LANGUAGE:
+			# **切换语言**（第 39 轮）：唯一的切换入口（`GameSettings.set_language()`）
+			# 已经由面板自己调过了（见 `ui/settings_panel.gd::_on_language_selected()`），
+			# 这里只负责**重画这一局的界面**。
+			# ⚠ 延迟一帧：本函数在下拉框的 `item_selected` 回调里被调到，
+			#   当场重建（`queue_free()`）那一棵控件树是危险动作。
+			if game_flow_ui != null:
+				game_flow_ui.rebuild_settings_for_scale.call_deferred()
+			# 手绘的那些（卡牌名 / 铲子 / HUD 文字）每帧或每次刷新时 `tr()`，自动跟上；
+			# 两列卡槽的**位置与尺寸**不受语言影响，不必重排。
 		SettingsPanel.FIELD_WORLD_ZOOM:
+			GameSettings.apply_world_zoom(get_viewport())
+		SettingsPanel.FIELD_WINDOW_RESOLUTION:
+			GameSettings.apply_window_resolution()
+			# 换分辨率会改变窗口尺寸 -> "强制 1~6 倍"的基准画布要跟着重算
+			GameSettings.apply_world_zoom(get_viewport())
+		SettingsPanel.FIELD_WINDOW_MODE:
+			# 切换窗口模式会改变窗口尺寸 -> "强制 1~6 倍"的基准画布要跟着重算
+			# （`apply_window_mode()` 内部已含窗口分辨率的应用 / 复原）
+			GameSettings.apply_window_mode()
 			GameSettings.apply_world_zoom(get_viewport())
 		_:
 			pass

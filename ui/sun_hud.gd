@@ -96,12 +96,13 @@ func _process(_delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _layout() -> void:
+	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var count_h := _count_label.get_minimum_size().y
-	_bar_pos = Vector2(0.0, roundf(count_h + GAP))
-	var total_h := _bar_pos.y + BAR_SIZE.y
-	var total_w := maxf(BAR_SIZE.x, _count_label.get_minimum_size().x)
+	_bar_pos = Vector2(0.0, roundf(count_h + GAP * k))
+	var total_h := _bar_pos.y + BAR_SIZE.y * k
+	var total_w := maxf(BAR_SIZE.x * k, _count_label.get_minimum_size().x)
 	if _numbers_label.visible:
-		_numbers_label.position = Vector2(0.0, roundf(total_h + GAP))
+		_numbers_label.position = Vector2(0.0, roundf(total_h + GAP * k))
 		total_h = _numbers_label.position.y + _numbers_label.get_minimum_size().y
 		total_w = maxf(total_w, _numbers_label.get_minimum_size().x)
 	size = Vector2(roundf(total_w), roundf(total_h))
@@ -111,22 +112,29 @@ func _layout() -> void:
 	# 绘制位置取整，保证像素完美（见 scenes/main.gd 的说明）。
 	var visible_rect := get_viewport().get_visible_rect()
 	position = Vector2(
-		roundf(visible_rect.position.x + MARGIN),
-		roundf(visible_rect.position.y + MARGIN))
+		roundf(visible_rect.position.x + MARGIN * k),
+		roundf(visible_rect.position.y + MARGIN * k))
+
+
+## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）
+func on_gui_scale_changed() -> void:
+	_layout()
+	queue_redraw()
 
 
 func _draw() -> void:
 	if sun_energy == null:
 		return
-	var rect := Rect2(_bar_pos, BAR_SIZE)
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	var rect := Rect2(_bar_pos, BAR_SIZE * k)
 	# 空槽（灰色）
 	draw_rect(rect, COLOR_SLOT_EMPTY, true)
 	# 实槽（黄色）：从左边按比例填充
-	var filled := floorf(BAR_SIZE.x * sun_energy.progress_ratio())
+	var filled := floorf(BAR_SIZE.x * k * sun_energy.progress_ratio())
 	if filled > 0.0:
-		draw_rect(Rect2(_bar_pos, Vector2(filled, BAR_SIZE.y)), COLOR_SLOT_FILL, true)
+		draw_rect(Rect2(_bar_pos, Vector2(filled, BAR_SIZE.y * k)), COLOR_SLOT_FILL, true)
 	# 边框
-	draw_rect(rect, COLOR_FRAME, false, 1.0)
+	draw_rect(rect, COLOR_FRAME, false, maxf(1.0, k))
 
 
 # ---------------------------------------------------------------------------

@@ -77,12 +77,19 @@ func _layout() -> void:
 	if _screen_ui == null:
 		return
 	var visible_rect := get_viewport().get_visible_rect()
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	var button_size := BUTTON_SIZE * k
 	_rect = Rect2(
 		Vector2(
-			roundf(visible_rect.end.x - MARGIN - BUTTON_SIZE.x),
-			roundf(visible_rect.end.y - MARGIN - BUTTON_SIZE.y)),
-		BUTTON_SIZE)
+			roundf(visible_rect.end.x - MARGIN * k - button_size.x),
+			roundf(visible_rect.end.y - MARGIN * k - button_size.y)),
+		button_size)
 	queue_redraw()
+
+
+## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）
+func on_gui_scale_changed() -> void:
+	_layout()
 
 
 func set_selected(value: bool) -> void:
@@ -114,24 +121,26 @@ func _draw() -> void:
 	var rect := _rect
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return
+	var k := ScreenUiLayer.scale_of(_screen_ui)
 	# 描边画在内侧（与占位图形同一套做法，尺寸不会被撑大）
 	draw_rect(rect, COLOR_OUTLINE, true)
-	var inner := rect.grow(-1.0)
+	var inner := rect.grow(-1.0 * k)
 	if inner.size.x > 0.0 and inner.size.y > 0.0:
 		draw_rect(inner, COLOR_SELECTED if selected else COLOR_IDLE, true)
 	var font := Fonts.black()
 	if font == null:
 		return
+	var font_size: int = FONT_SIZE if _screen_ui == null else _screen_ui.font_size(FONT_SIZE)
 	var label := tr(KEY_LABEL)
-	var half := TextMetrics.optical_half_width(font, label, FONT_SIZE)
+	var half := TextMetrics.optical_half_width(font, label, font_size)
 	var pos := Vector2(
 		roundf(rect.position.x + rect.size.x * 0.5 - half),
-		roundf(rect.position.y + (rect.size.y - font.get_height(FONT_SIZE)) * 0.5
-			+ font.get_ascent(FONT_SIZE)))
+		roundf(rect.position.y + (rect.size.y - font.get_height(font_size)) * 0.5
+			+ font.get_ascent(font_size)))
 	draw_string_outline(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		FONT_SIZE, 1, COLOR_OUTLINE)
+		font_size, maxi(1, int(round(k))), COLOR_OUTLINE)
 	draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		FONT_SIZE, COLOR_GLYPH_SELECTED if selected else COLOR_GLYPH_IDLE)
+		font_size, COLOR_GLYPH_SELECTED if selected else COLOR_GLYPH_IDLE)
 
 
 ## 调试读数

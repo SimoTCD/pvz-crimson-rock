@@ -54,11 +54,15 @@ const CORNER := 2
 
 ## **造一个主题**。`font_size` 是"已经算好的画布字号"（见文件头）。
 ##
+## `scale` = 当前的**用户界面缩放**倍率（第 39 轮新增）：圆角半径与样式盒的内边距
+## 也要跟着放大 —— 否则按钮变大了、圆角还是 2 像素，观感会"糊在一起"。
+##
 ## ⚠ 每次界面缩放变化都要重新造一个并赋给控件树 —— 主题对象是不可变的样式集合，
 ##   改字号最省事的做法就是重建（代价是几微秒，只在玩家改设置时发生）。
-static func build(font_size: int = 8) -> Theme:
+static func build(font_size: int = 8, scale: float = 1.0) -> Theme:
 	var theme := Theme.new()
 	var size := maxi(4, font_size)
+	var k := maxf(0.01, scale)
 	theme.default_font_size = size
 	# ⚠ 必须**显式**给字体：本工程的语言字体链是 `core/fonts.gd` 在运行时
 	#   `Fonts.setup()` 建出来的，内置控件如果只依赖引擎默认字体，
@@ -67,12 +71,12 @@ static func build(font_size: int = 8) -> Theme:
 	if font != null:
 		theme.default_font = font
 	_build_label(theme, size)
-	_build_button(theme, size)
-	_build_check(theme, size)
-	_build_slider(theme, size)
-	_build_option(theme, size)
-	_build_line_edit(theme, size)
-	_build_panel(theme)
+	_build_button(theme, size, k)
+	_build_check(theme, size, k)
+	_build_slider(theme, size, k)
+	_build_option(theme, size, k)
+	_build_line_edit(theme, size, k)
+	_build_panel(theme, k)
 	return theme
 
 
@@ -82,55 +86,55 @@ static func _build_label(theme: Theme, size: int) -> void:
 	theme.set_color("font_color", "Label", COLOR_TEXT)
 
 
-static func _build_button(theme: Theme, size: int) -> void:
+static func _build_button(theme: Theme, size: int, k: float) -> void:
 	theme.set_font_size("font_size", "Button", size)
 	theme.set_color("font_color", "Button", COLOR_TEXT)
 	theme.set_color("font_hover_color", "Button", Color(1, 1, 1, 1))
 	theme.set_color("font_pressed_color", "Button", Color(0.10, 0.09, 0.03, 1))
 	theme.set_color("font_disabled_color", "Button", COLOR_TEXT_DISABLED)
-	theme.set_stylebox("normal", "Button", _box(COLOR_BUTTON))
-	theme.set_stylebox("hover", "Button", _box(COLOR_BUTTON_HOVER))
-	theme.set_stylebox("pressed", "Button", _box(COLOR_BUTTON_PRESSED))
-	theme.set_stylebox("disabled", "Button", _box(COLOR_BUTTON_DISABLED))
-	theme.set_stylebox("focus", "Button", _box(Color(0, 0, 0, 0)))
+	theme.set_stylebox("normal", "Button", _box(COLOR_BUTTON, k))
+	theme.set_stylebox("hover", "Button", _box(COLOR_BUTTON_HOVER, k))
+	theme.set_stylebox("pressed", "Button", _box(COLOR_BUTTON_PRESSED, k))
+	theme.set_stylebox("disabled", "Button", _box(COLOR_BUTTON_DISABLED, k))
+	theme.set_stylebox("focus", "Button", _box(Color(0, 0, 0, 0), k))
 	# "主行动"按钮用 `accent` 变体（`theme_type_variation`），例如"继续冒险"
 	theme.set_type_variation("AccentButton", "Button")
 	theme.set_color("font_color", "AccentButton", Color(0.06, 0.05, 0.02, 1))
 	theme.set_color("font_hover_color", "AccentButton", Color(0.06, 0.05, 0.02, 1))
 	theme.set_color("font_pressed_color", "AccentButton", Color(0.06, 0.05, 0.02, 1))
 	theme.set_color("font_disabled_color", "AccentButton", COLOR_TEXT_DISABLED)
-	theme.set_stylebox("normal", "AccentButton", _box(COLOR_ACCENT))
-	theme.set_stylebox("hover", "AccentButton", _box(COLOR_ACCENT_HOVER))
-	theme.set_stylebox("pressed", "AccentButton", _box(COLOR_ACCENT_HOVER))
-	theme.set_stylebox("disabled", "AccentButton", _box(COLOR_BUTTON_DISABLED))
-	theme.set_stylebox("focus", "AccentButton", _box(Color(0, 0, 0, 0)))
+	theme.set_stylebox("normal", "AccentButton", _box(COLOR_ACCENT, k))
+	theme.set_stylebox("hover", "AccentButton", _box(COLOR_ACCENT_HOVER, k))
+	theme.set_stylebox("pressed", "AccentButton", _box(COLOR_ACCENT_HOVER, k))
+	theme.set_stylebox("disabled", "AccentButton", _box(COLOR_BUTTON_DISABLED, k))
+	theme.set_stylebox("focus", "AccentButton", _box(Color(0, 0, 0, 0), k))
 
 
-static func _build_check(theme: Theme, size: int) -> void:
+static func _build_check(theme: Theme, size: int, k: float) -> void:
 	theme.set_font_size("font_size", "CheckBox", size)
 	theme.set_color("font_color", "CheckBox", COLOR_TEXT)
 	theme.set_color("font_hover_color", "CheckBox", Color(1, 1, 1, 1))
 	theme.set_color("font_disabled_color", "CheckBox", COLOR_TEXT_DISABLED)
 	# 勾选框本体：用 1 像素描边 + 填充色画，与手绘那套一致
-	theme.set_stylebox("normal", "CheckBox", _box(COLOR_SLIDER_BG))
-	theme.set_stylebox("hover", "CheckBox", _box(COLOR_BUTTON_HOVER))
-	theme.set_stylebox("pressed", "CheckBox", _box(COLOR_SLIDER_FILL))
-	theme.set_stylebox("checked", "CheckBox", _box(COLOR_SLIDER_FILL))
-	theme.set_stylebox("checked_hover", "CheckBox", _box(COLOR_ACCENT))
-	theme.set_stylebox("focus", "CheckBox", _box(Color(0, 0, 0, 0)))
+	theme.set_stylebox("normal", "CheckBox", _box(COLOR_SLIDER_BG, k))
+	theme.set_stylebox("hover", "CheckBox", _box(COLOR_BUTTON_HOVER, k))
+	theme.set_stylebox("pressed", "CheckBox", _box(COLOR_SLIDER_FILL, k))
+	theme.set_stylebox("checked", "CheckBox", _box(COLOR_SLIDER_FILL, k))
+	theme.set_stylebox("checked_hover", "CheckBox", _box(COLOR_ACCENT, k))
+	theme.set_stylebox("focus", "CheckBox", _box(Color(0, 0, 0, 0), k))
 
 
-static func _build_slider(theme: Theme, size: int) -> void:
+static func _build_slider(theme: Theme, size: int, k: float) -> void:
 	# 槽
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = COLOR_SLIDER_BG
-	bg.set_corner_radius_all(CORNER)
+	bg.set_corner_radius_all(maxi(1, int(round(float(CORNER) * k))))
 	bg.content_margin_top = 0.0
 	bg.content_margin_bottom = 0.0
 	# 已填充的那一段
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = COLOR_SLIDER_FILL
-	fill.set_corner_radius_all(CORNER)
+	fill.set_corner_radius_all(maxi(1, int(round(float(CORNER) * k))))
 	theme.set_stylebox("slider", "HSlider", bg)
 	theme.set_stylebox("grabber_area", "HSlider", fill)
 	theme.set_stylebox("grabber_area_highlight", "HSlider", fill)
@@ -141,48 +145,50 @@ static func _build_slider(theme: Theme, size: int) -> void:
 	theme.set_constant("grabber_offset", "HSlider", 0)
 
 
-static func _build_option(theme: Theme, size: int) -> void:
+static func _build_option(theme: Theme, size: int, k: float) -> void:
 	theme.set_font_size("font_size", "OptionButton", size)
 	theme.set_color("font_color", "OptionButton", COLOR_TEXT)
 	theme.set_color("font_hover_color", "OptionButton", Color(1, 1, 1, 1))
 	theme.set_color("font_pressed_color", "OptionButton", COLOR_TEXT)
 	theme.set_color("font_disabled_color", "OptionButton", COLOR_TEXT_DISABLED)
-	theme.set_stylebox("normal", "OptionButton", _box(COLOR_BUTTON))
-	theme.set_stylebox("hover", "OptionButton", _box(COLOR_BUTTON_HOVER))
-	theme.set_stylebox("pressed", "OptionButton", _box(COLOR_BUTTON_PRESSED))
-	theme.set_stylebox("disabled", "OptionButton", _box(COLOR_BUTTON_DISABLED))
-	theme.set_stylebox("focus", "OptionButton", _box(Color(0, 0, 0, 0)))
+	theme.set_stylebox("normal", "OptionButton", _box(COLOR_BUTTON, k))
+	theme.set_stylebox("hover", "OptionButton", _box(COLOR_BUTTON_HOVER, k))
+	theme.set_stylebox("pressed", "OptionButton", _box(COLOR_BUTTON_PRESSED, k))
+	theme.set_stylebox("disabled", "OptionButton", _box(COLOR_BUTTON_DISABLED, k))
+	theme.set_stylebox("focus", "OptionButton", _box(Color(0, 0, 0, 0), k))
 	# 下拉出来的列表
-	theme.set_stylebox("panel", "PopupMenu", _box(COLOR_PANEL))
+	theme.set_stylebox("panel", "PopupMenu", _box(COLOR_PANEL, k))
 	theme.set_font_size("font_size", "PopupMenu", size)
 	theme.set_color("font_color", "PopupMenu", COLOR_TEXT)
 	theme.set_color("font_hover_color", "PopupMenu", Color(0.06, 0.05, 0.02, 1))
-	theme.set_stylebox("hover", "PopupMenu", _box(COLOR_ACCENT))
+	theme.set_stylebox("hover", "PopupMenu", _box(COLOR_ACCENT, k))
 
 
-static func _build_line_edit(theme: Theme, size: int) -> void:
+static func _build_line_edit(theme: Theme, size: int, k: float) -> void:
 	theme.set_font_size("font_size", "LineEdit", size)
 	theme.set_color("font_color", "LineEdit", COLOR_TEXT)
 	theme.set_color("font_placeholder_color", "LineEdit", COLOR_TEXT_DIM)
 	theme.set_color("caret_color", "LineEdit", COLOR_TEXT)
-	theme.set_stylebox("normal", "LineEdit", _box(COLOR_SLIDER_BG))
-	theme.set_stylebox("focus", "LineEdit", _box(COLOR_BUTTON_HOVER))
+	theme.set_stylebox("normal", "LineEdit", _box(COLOR_SLIDER_BG, k))
+	theme.set_stylebox("focus", "LineEdit", _box(COLOR_BUTTON_HOVER, k))
 
 
-static func _build_panel(theme: Theme) -> void:
-	theme.set_stylebox("panel", "Panel", _box(COLOR_PANEL))
-	theme.set_stylebox("panel", "PanelContainer", _box(COLOR_PANEL))
+static func _build_panel(theme: Theme, k: float) -> void:
+	theme.set_stylebox("panel", "Panel", _box(COLOR_PANEL, k))
+	theme.set_stylebox("panel", "PanelContainer", _box(COLOR_PANEL, k))
 
 
-## 一个"深色描边 + 纯色填充 + 圆角"的样式盒（与手绘那套同一套做法）
-static func _box(fill: Color) -> StyleBoxFlat:
+## 一个"深色描边 + 纯色填充 + 圆角"的样式盒（与手绘那套同一套做法）。
+##
+## `k` = 用户界面缩放（第 39 轮）：圆角与内边距都跟着放大。
+static func _box(fill: Color, k: float = 1.0) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = fill
-	box.set_corner_radius_all(CORNER)
+	box.set_corner_radius_all(maxi(1, int(round(float(CORNER) * k))))
 	box.set_border_width_all(1)
 	box.border_color = COLOR_PANEL_BORDER
-	box.content_margin_left = 3.0
-	box.content_margin_right = 3.0
-	box.content_margin_top = 1.0
-	box.content_margin_bottom = 1.0
+	box.content_margin_left = 3.0 * k
+	box.content_margin_right = 3.0 * k
+	box.content_margin_top = 1.0 * k
+	box.content_margin_bottom = 1.0 * k
 	return box

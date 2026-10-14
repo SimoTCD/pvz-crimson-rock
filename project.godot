@@ -33,7 +33,9 @@ theme/custom_font="res://theme/default_font.tres"
 
 [internationalization]
 
-locale/translations=PackedStringArray("res://translations/strings.zh_CN.translation")
+; 语言的唯一登记处：加一门新语言时，除了 translations/strings.csv 加一列，
+; 还要把导入生成的 .translation 登记到这里（见 core/locales.gd 的文件头）。
+locale/translations=PackedStringArray("res://translations/strings.zh_CN.translation", "res://translations/strings.en_US.translation")
 
 [physics]
 

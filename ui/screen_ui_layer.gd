@@ -21,7 +21,24 @@ extends CanvasLayer
 ## ── 字号与 GUI 缩放 ─────────────────────────────────────────
 ##   字的**大小**只由 gui_scale 决定，**与世界倍数无关**。
 ##   这样世界在 3/4/5 倍之间切换时，文字物理大小保持恒定，不会变成"倍数的平方"。
-##   将来做"玩家分别设置世界与 GUI 缩放"时，只需调用 set_gui_scale()。
+##
+## ── 第 39 轮：GUI 缩放不再只作用于**文字**，而是作用于**整个屏幕 UI** ──
+##   第 33~38 轮 `gui_scale` 只影响字号（`font_size()` / `make_label()`），
+##   于是玩家把"用户界面缩放"调大时，文字变大而**面板、按钮、卡牌不变** ——
+##   症状是字撑破按钮、行与行挤在一起。业主第 39 轮明确要求它缩放"所有 GUI"。
+##
+##   现在它是**整个屏幕 UI 的统一倍率**：尺寸、间距、边距、字号一起变。
+##   两条约定（照做就不会漏、也不会两处写法不一致）：
+##     1. 组件里**不要**自己读 `GameSettings.gui_scale_percent`，一律用下面的
+##        `scale_of()`（`screen_ui_layer` 为 null 时返回 1.0，因此自测能直接
+##        实例化组件而不必先搭一个 UI 层）；
+##     2. 组件把几何量写成"**设计像素**"（= 100% 时的数值）再乘倍率，
+##        并且实现 `on_gui_scale_changed()` —— `set_gui_scale()` 会**递归广播**它，
+##        组件在那里重排自己（有这个方法就会被调到，没有也不会报错）。
+##
+##   ⚠ **面包屑**：画布只有 480×270，而本工程的界面本来就占掉一大半
+##     （设置面板 288×178、档案面板 432×236）。倍率一大就**必然**超出一屏 ——
+##     哪些档位还放得下见设计文档 16.39 的实测表。
 ##
 ## ── 用法 ────────────────────────────────────────────────────
 ##   var screen_ui = ScreenUiLayer.new()
@@ -41,7 +58,7 @@ const FONT_SIZE_DEBUG := 5
 const COLOR_TEXT := Color(1, 1, 1)
 const COLOR_TEXT_OUTLINE := Color(0, 0, 0)
 
-## GUI 增量缩放，与世界倍数解耦。
+## GUI 增量缩放（第 33 轮引入，第 39 轮扩成"缩放整个屏幕 UI"）。
 ##
 ## ── 必须理解的根本约束 ──────────────────────────────────────
 ##   HUD 的文字画在虚拟画布坐标系里，而虚拟画布会被世界倍数整体放大。
@@ -49,9 +66,10 @@ const COLOR_TEXT_OUTLINE := Color(0, 0, 0)
 ##   世界倍数那一项是**无法去掉**的——它就是像素放大的定义；除非把 GUI 挪到
 ##   不经过虚拟画布的另一套渲染管线（代价很大，且会打破"UI 与世界坐标系一致"）。
 ##
-##   因此本值的作用是：**在不改世界倍数的前提下微调 GUI 大小**。
-##   玩家将来若要"世界 3 倍 + GUI 看起来像 4 倍"，就设
-##   gui_scale = 4/3 ≈ 1.333，字号会随之放大到等效尺寸。
+##   因此本值的作用是：**在不改世界倍数的前提下调整 GUI 大小**。
+##   玩家若要"世界 3 倍 + GUI 看起来像 4 倍"，就设 gui_scale = 4/3 ≈ 1.333。
+##
+## ⚠ 第 39 轮起它同时作用于**几何**（尺寸/间距/边距）：见文件头"第 39 轮"那一节。
 var gui_scale: float = 1.0
 
 
@@ -60,10 +78,42 @@ func _init() -> void:
 	follow_viewport_enabled = false
 
 
-## 设置 GUI 缩放倍率。已存在的标签会立即刷新字号。
+## **GUI 缩放倍率的唯一读法**（组件用它换算自己的几何量）。
+##
+## `screen_ui_layer` 允许为 null（自测里直接实例化组件），那时返回 1.0 = 不缩放。
+static func scale_of(screen_ui_layer) -> float:
+	if screen_ui_layer == null:
+		return 1.0
+	return maxf(0.01, float(screen_ui_layer.gui_scale))
+
+
+## 把一个"设计像素"长度换算成画布像素（`screen_ui_layer` 为 null 时不缩放）
+static func s(screen_ui_layer, value: float) -> float:
+	return value * scale_of(screen_ui_layer)
+
+
+## `Vector2` 版本（尺寸与偏移都能用）
+static func sv(screen_ui_layer, value: Vector2) -> Vector2:
+	return value * scale_of(screen_ui_layer)
+
+
+## 设置 GUI 缩放倍率。已存在的标签会立即刷新字号，**所有子组件**会收到
+## `on_gui_scale_changed()` 回调（它们在那里重排自己的尺寸与位置）。
 func set_gui_scale(value: float) -> void:
 	gui_scale = maxf(0.01, value)
 	_refresh_all_labels()
+	_broadcast_scale_changed(self)
+
+
+## 把"GUI 缩放变了"通知给整棵子树（只调实现了 `on_gui_scale_changed()` 的节点）。
+##
+## ⚠ 用"有没有这个方法"而不是写一张组件清单：加一个新组件时，
+##   只要它实现了这个方法就自动跟上，忘不掉（见文件头的两条约定）。
+func _broadcast_scale_changed(node: Node) -> void:
+	for child in node.get_children():
+		if child.has_method("on_gui_scale_changed"):
+			child.on_gui_scale_changed()
+		_broadcast_scale_changed(child)
 
 
 ## 兼容旧调用名：世界倍数变化时 Battle 会调用它。
@@ -84,15 +134,15 @@ func font_size(base_size: int) -> int:
 
 ## 创建一个统一风格的文本标签。
 func make_label(base_size: int = FONT_SIZE_BODY) -> Label:
-	var size := font_size(base_size)
 	var label := Label.new()
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 记住基准字号，便于 gui_scale 变化时刷新
 	label.set_meta("base_font_size", base_size)
-	label.add_theme_font_size_override("font_size", size)
+	# 描边宽度按"字号 / 8"自动算 —— 这样它天然跟着 GUI 缩放走（见 `_apply_label_size()`）
+	label.set_meta("outline_follows_font", true)
 	label.add_theme_color_override("font_color", COLOR_TEXT)
 	label.add_theme_color_override("font_outline_color", COLOR_TEXT_OUTLINE)
-	label.add_theme_constant_override("outline_size", maxi(1, size / 8))
+	_apply_label_size(label, base_size)
 	return label
 
 
@@ -107,7 +157,28 @@ func refresh_label(label: Label, base_size: int = FONT_SIZE_BODY) -> void:
 	if not label.has_meta("base_font_size"):
 		label.set_meta("base_font_size", base_size)
 	var base: int = label.get_meta("base_font_size", base_size)
-	label.add_theme_font_size_override("font_size", font_size(base))
+	_apply_label_size(label, base)
+
+
+## 把一个标签的字号（与可选的描边宽度）按当前 GUI 缩放刷一遍。
+##
+## ⚠ 第 39 轮：以前只有 `font_size()` 那一半，因此"大字号演出"（READY / 旗帜波横幅，
+##   见 `ui/big_text_banner.gd`）的标签会被 `set_gui_scale()` **刷回正文大小** ——
+##   它们在 `make_text()` 里显式设了 16 / 24 号字，却没有写 `base_font_size`。
+##   现在两者都走这里：字号看 meta `base_font_size`，描边看下面两种约定之一。
+func _apply_label_size(label: Label, base_size: int) -> void:
+	if label == null:
+		return
+	var size := font_size(base_size)
+	label.add_theme_font_size_override("font_size", size)
+	if bool(label.get_meta("outline_follows_font", false)):
+		# 约定一（`make_label()`）：描边 = 字号 / 8
+		label.add_theme_constant_override("outline_size", maxi(1, size / 8))
+	elif label.has_meta("base_outline_size"):
+		# 约定二（`ui/big_text_banner.gd`）：描边有**自己的设计值**，同样按倍率放大
+		var base_outline: int = label.get_meta("base_outline_size", 1)
+		label.add_theme_constant_override("outline_size",
+			maxi(1, int(round(float(base_outline) * gui_scale))))
 
 
 func _refresh_all_labels() -> void:
@@ -120,6 +191,5 @@ func _refresh_labels_in(node: Node) -> void:
 	for child in node.get_children():
 		if child is Label:
 			var label := child as Label
-			var base: int = label.get_meta("base_font_size", FONT_SIZE_BODY)
-			label.add_theme_font_size_override("font_size", font_size(base))
+			_apply_label_size(label, label.get_meta("base_font_size", FONT_SIZE_BODY))
 		_refresh_labels_in(child)

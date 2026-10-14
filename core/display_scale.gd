@@ -51,18 +51,42 @@ const EDGE_SLACK_PX := 2
 static func base_canvas_for_zoom(target_zoom: int, window: Vector2i,
 		tolerance := GameConstants.ZOOM_FIT_TOLERANCE_PX) -> Vector2i:
 	var zoom := maxi(1, target_zoom)
-	var new_height := int((window.y + 2 * tolerance) / zoom) - EDGE_SLACK_PX
+	var new_height := _canvas_height_for(zoom, window, tolerance)
 	# 最大庭院：6 行草坪（将来最多 6 行）+ 顶部预留区
 	var yard_min_height := 6 * GameConstants.CELL_SIZE + GameConstants.YARD_TOP_AREA
 	if new_height < yard_min_height:
 		zoom = maxi(1, int((window.y + 2 * tolerance) / yard_min_height))
-		new_height = int((window.y + 2 * tolerance) / zoom) - EDGE_SLACK_PX
+		new_height = _canvas_height_for(zoom, window, tolerance)
 	if new_height < yard_min_height:
 		new_height = yard_min_height
-	var new_width := int(round(float(new_height) * ASPECT))
+	# 宽度按 16:9 推，并**向下**取偶数：
+	#   ⚠ 原来用 `round()`（奇数再 +1 向上），在 720p / 900p 的 3 倍下算出的宽度
+	#     会比 `floor(窗口宽/3)` 大 1~2 像素，于是 `min(宽倍率, 高倍率)` 掉到 2 倍
+	#     （第 37 轮修：新档位才暴露）。向下取整永远不超过 `floor(窗口宽/zoom)`，
+	#     倍率因此与高度那一侧一致。奇数宽在整数缩放下会左右不对称，故取偶。
+	var new_width := int(floor(float(new_height) * ASPECT))
+	var max_width := int(window.x / zoom)
 	if new_width % 2 == 1:
-		new_width += 1
-	return Vector2i(new_width, new_height)
+		new_width -= 1
+	if max_width % 2 == 1:
+		max_width -= 1
+	new_width = mini(new_width, max_width)
+	return Vector2i(maxi(new_width, 2), new_height)
+
+
+## 反推出"基准画布高度"，并**保证** `floor(窗口高 / 高度) == zoom`。
+##
+## ⚠ 第 37 轮修的 bug（新档位 1 / 2 倍才暴露）：原来只写
+##   `int((window.y + 2*tol)/zoom) - slack`，而那个式子只有在 `zoom >= 2*tol/slack`
+##   （本工程 = 4）时才成立。1~3 倍时它算出的画布**偏高**，整数缩放于是掉一档
+##   （1 倍还算成 0 倍被夹回 1、2 倍实际只有 1 倍）。现在再夹一道
+##   `floor(window.y/zoom)` 上限 —— 这是"仍能整除出 zoom 倍的最大高度"，因此
+##   既保住了"留一点容差"的意图，又让 1~6 倍每一档都**真的是那个倍数**。
+static func _canvas_height_for(zoom: int, window: Vector2i,
+		tolerance: int) -> int:
+	var height := int((window.y + 2 * tolerance) / zoom) - EDGE_SLACK_PX
+	var max_height := int(window.y / zoom)
+	return mini(height, max_height)
 
 
 ## **把基准画布应用到运行时**（下一帧生效）。
@@ -78,6 +102,22 @@ static func apply_base_canvas(viewport_ref, size: Vector2i) -> Vector2i:
 	ProjectSettings.set_setting("display/window/size/viewport_height", size.y)
 	viewport_ref.set_deferred("content_scale_size", size)
 	return size
+
+
+## **给定窗口，最多能放大到几倍**（第 37 轮新增，"画面倍数"的合法上限）。
+##
+## ── 为什么上限是 `floor(窗口高 / 最大庭院高)` ─────────────────
+##   基准画布的**高度下限**是"最大庭院"（6 行草坪 + 顶部预留区，见
+##   `base_canvas_for_zoom()` 的降档分支）；而画面上实际倍数 = `floor(窗口高 / 基准高)`。
+##   基准高不可能小于"最大庭院"，因此倍数也不可能超过
+##   `floor(窗口高 / 最大庭院高)`。所以设备能放到的**最大倍数**就是这个值。
+##
+## ⚠ 与 `base_canvas_for_zoom()` 的降档判据一致（那个函数在放不下时会降到同一档）。
+static func max_zoom_for_window(window: Vector2i) -> int:
+	if window.y <= 0:
+		return 1
+	var yard_min_height := 6 * GameConstants.CELL_SIZE + GameConstants.YARD_TOP_AREA
+	return maxi(1, int(window.y / yard_min_height))
 
 
 ## **强制按 `target_zoom` 倍显示**：反推基准画布并应用。返回实际使用的基准画布。

@@ -38,6 +38,8 @@ const Difficulty = preload("res://core/difficulty.gd")
 const DisplayScale = preload("res://core/display_scale.gd")
 ## "自动"画面倍数要回到预设的第一项基准分辨率
 const GameConstants = preload("res://core/game_constants.gd")
+## 语言清单与"把某个语言装上去"（第 39 轮）
+const Locales = preload("res://core/locales.gd")
 
 ## 玩家全局难度（设置界面做出之前的唯一入口是命令行 / 这里）
 ##
@@ -110,16 +112,72 @@ static var sfx_volume: int = 80
 static var sfx_enabled: bool = true
 
 ## ── 显示 ────────────────────────────────────────────────────
-## 界面缩放（百分比）。影响 HUD 字号与设置界面自身的字号。
-## ⚠ 与"画面放大倍数"是**两件事**：这个只动 UI 的大小，不动世界。
+## 用户界面缩放（百分比）。影响 HUD 字号与设置界面自身的字号。
+## ⚠ 与"游戏画面缩放"是**两件事**：这个只动 UI 的大小，不动世界。
 static var gui_scale_percent: int = 100
-## 画面放大倍数：`0` = **自动**（基准分辨率用预设的第一项，倍数交给窗口）；
-## 3 / 4 / 5 = 强制按这个整数倍显示（见 `core/display_scale.gd`）。
+## 游戏画面放大倍数：`0` = **自动**（基准分辨率用预设的第一项，倍数交给窗口）；
+## 1~6 = 强制按这个整数倍显示（见 `core/display_scale.gd`）。
+## ⚠ 超过当前窗口能放到的最大倍数时会被**自动夹到上限**（见 `clamp_world_zoom()`）。
 static var world_zoom: int = 0
-## 可选的界面缩放档位（百分比）
-const GUI_SCALE_OPTIONS: Array[int] = [75, 100, 125, 150, 200]
-## 可选的画面放大档位（0 = 自动）
-const WORLD_ZOOM_OPTIONS: Array[int] = [0, 3, 4, 5]
+## 可选的用户界面缩放档位（百分比；第 37 轮补 50 / 175）
+const GUI_SCALE_OPTIONS: Array[int] = [50, 75, 100, 125, 150, 175, 200]
+## 可选的游戏画面缩放档位（0 = 自动；第 37 轮补 1 / 2 / 6）
+const WORLD_ZOOM_OPTIONS: Array[int] = [0, 1, 2, 3, 4, 5, 6]
+
+## ── 全屏模式（第 36 轮新增为"窗口显示模式"，第 37 轮改名；**仅电脑**）──────
+##
+## 三个语义档位（**不是** `DisplayServer.WindowMode` 的枚举值 —— 存档里存的是这三个
+## 记号，这样引擎换了枚举也不影响旧存档）：
+##   * `WINDOW_MODE_WINDOWED`     **关**（窗口带边框、可拖动缩放；此时"窗口分辨率"可调）；
+##   * `WINDOW_MODE_BORDERLESS`   无边框（`DisplayServer.WINDOW_MODE_FULLSCREEN`，缺省）；
+##   * `WINDOW_MODE_EXCLUSIVE`    独占全屏（`WINDOW_MODE_EXCLUSIVE_FULLSCREEN`）。
+##
+## ⚠ **缺省是"无边框"**：与 `project.godot` 里 `window/size/mode=3`（即 FULLSCREEN）
+##   一致，因此"没调过设置"的玩家开局就是无边框全屏。
+##
+## ⚠ **手机不显示也不能设置**：`is_desktop()` 为 false 时设置面板不建这两行、
+##   `apply_window_mode()` 直接返回。
+const WINDOW_MODE_WINDOWED := 0
+const WINDOW_MODE_BORDERLESS := 1
+const WINDOW_MODE_EXCLUSIVE := 2
+const WINDOW_MODE_OPTIONS: Array[int] = [WINDOW_MODE_WINDOWED, WINDOW_MODE_BORDERLESS,
+	WINDOW_MODE_EXCLUSIVE]
+static var window_mode: int = WINDOW_MODE_BORDERLESS
+
+## ── 窗口分辨率（第 37 轮新增；**仅电脑**，且只在"全屏模式 = 关"时可调）──────
+##
+## 存的是"宽x高"字符串（如 `"1280x720"`）；**空串 = 自动**（不强制窗口尺寸）。
+## 用字符串而不是 `Vector2i`：存档是 JSON，字符串最省事，自定义尺寸也照存。
+##
+## ⚠ **切到无边框 / 独占全屏时**，这一项失效并**自动变回"自动"**
+##   （见 `apply_window_mode()`）—— 全屏下窗口填满屏幕，谈"窗口分辨率"没有意义。
+static var window_resolution: String = ""
+
+## 窗口分辨率的**常见预设**（第 37 轮；16:9 为主）。"自动"与"自定义"不在表里：
+##   * 自动 = 空串（不强制）；
+##   * 自定义 = 玩家拖动窗口边框后的实际尺寸（会被记成 "宽x高"）。
+const WINDOW_RESOLUTION_PRESETS: Array[Vector2i] = [
+	Vector2i(960, 540),
+	Vector2i(1280, 720),
+	Vector2i(1600, 900),
+	Vector2i(1920, 1080),
+	Vector2i(2560, 1440),
+	Vector2i(3840, 2160),
+]
+
+## ── 语言（第 39 轮）─────────────────────────────────────────
+##
+## 存的是 `core/locales.gd` 的语言代码（`"zh_CN"` / `"en_US"`）。
+##
+## ⚠ 第 39 轮业主的两条要求决定了这里的形状：
+##   1. **两个入口共用一个切换入口**：主菜单右上角的 `中/En` 按钮与设置面板里的语言下拉
+##      都调下面的 `set_language()`（按钮那一侧走 `toggle_language()`，它只是"算出下一个
+##      语言再调 `set_language()`"），因此"哪个语言是当前语言"只有一处真相；
+##   2. **不是中英对调的开关**：`toggle_language()` 走的是 `Locales.ALL` 里的**下一个**，
+##      加第三门语言时不用改这里（见 `core/locales.gd` 的"加一门新语言要改几处"）。
+##
+## 缺省 = `Locales.DEFAULT`（简体中文），与第 12 轮以来 `_setup_locale()` 的硬编码一致。
+static var language: String = Locales.DEFAULT
 
 ## ── 玩法显示开关（缺省全关）────────────────────────────────
 ## 与 `BattleUi.show_health` / `show_damage_numbers` / `show_card_cooldown` 一一对应
@@ -148,6 +206,11 @@ static func to_dict() -> Dictionary:
 		"sfx_enabled": sfx_enabled,
 		"gui_scale_percent": gui_scale_percent,
 		"world_zoom": world_zoom,
+		# 语言（第 39 轮）：存语言代码字符串，加语言时存档格式不变
+		"language": language,
+		# 全屏模式 / 窗口分辨率（第 36~37 轮；仅电脑，但存档里照样存一份，手机忽略）
+		"window_mode": window_mode,
+		"window_resolution": window_resolution,
 		"show_health": show_health,
 		"show_damage_numbers": show_damage_numbers,
 		"show_card_cooldown": show_card_cooldown,
@@ -174,6 +237,12 @@ static func from_dict(data: Dictionary) -> void:
 	gui_scale_percent = _nearest_option(
 		int(data.get("gui_scale_percent", gui_scale_percent)), GUI_SCALE_OPTIONS)
 	world_zoom = _nearest_option(int(data.get("world_zoom", world_zoom)), WORLD_ZOOM_OPTIONS)
+	# 语言（第 39 轮）：坏值 / 旧存档缺项 -> 保持当前值（= 缺省语言），不会把 tr() 弄坏
+	language = Locales.normalize(String(data.get("language", language)))
+	window_mode = _nearest_option(int(data.get("window_mode", window_mode)),
+		WINDOW_MODE_OPTIONS)
+	window_resolution = _sanitize_resolution(String(data.get("window_resolution",
+		window_resolution)))
 	show_health = bool(data.get("show_health", show_health))
 	show_damage_numbers = bool(data.get("show_damage_numbers", show_damage_numbers))
 	show_card_cooldown = bool(data.get("show_card_cooldown", show_card_cooldown))
@@ -202,6 +271,77 @@ static func _nearest_option(value: int, options: Array[int]) -> int:
 			best_distance = distance
 			best = option
 	return best
+
+
+## 把存档里的"窗口分辨率"字符串变合法：空串（自动）原样返回；能解析成合法尺寸、
+## 且**不超过当前屏幕**的归一化回 "宽x高"；其它一律退回**自动**（玩家手改坏了、
+## 或者换了更小的显示器，就当他没设过）。
+static func _sanitize_resolution(text: String) -> String:
+	if text.strip_edges() == "":
+		return ""
+	var size := parse_resolution(text)
+	if size == Vector2i.ZERO:
+		return ""
+	if not resolution_fits_screen(size):
+		return ""
+	return resolution_text(size)
+
+
+## **当前屏幕（显示器）的像素尺寸** —— "窗口分辨率"的合法上限。
+##
+## ⚠ 拿不到屏幕尺寸时（无头自检 / 异常）返回 `Vector2i.ZERO`，调用方据此
+##   把"限制"关掉（不能因为拿不到屏幕就禁止一切分辨率）。
+static func screen_size() -> Vector2i:
+	var screen := DisplayServer.window_get_current_screen()
+	if screen < 0:
+		screen = 0
+	return DisplayServer.screen_get_size(screen)
+
+
+## 一个窗口分辨率是否**不超过当前屏幕**（宽高都不超过）。
+##
+## 屏幕尺寸拿不到时一律算"放得下"（见 `screen_size()`）。
+static func resolution_fits_screen(size: Vector2i) -> bool:
+	if size.x <= 0 or size.y <= 0:
+		return false
+	var screen := screen_size()
+	if screen.x <= 0 or screen.y <= 0:
+		return true
+	return size.x <= screen.x and size.y <= screen.y
+
+
+## **当前屏幕放得下的预设分辨率**（第 38 轮）。
+##
+## 比屏幕还大的档位直接从下拉里**隐藏**：选了它会把窗口撑到屏幕之外，
+## 反而让画面被挤到只剩一小块（第 38 轮业主实测报的问题）。
+static func available_resolution_presets() -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for preset in WINDOW_RESOLUTION_PRESETS:
+		if resolution_fits_screen(preset):
+			result.append(preset)
+	return result
+
+
+## 解析 "宽x高"（大小写不敏感、允许空格）-> `Vector2i`；非法返回 `Vector2i.ZERO`。
+static func parse_resolution(text: String) -> Vector2i:
+	var parts := text.strip_edges().to_lower().split("x")
+	if parts.size() != 2:
+		return Vector2i.ZERO
+	var w := parts[0].strip_edges()
+	var h := parts[1].strip_edges()
+	if not w.is_valid_int() or not h.is_valid_int():
+		return Vector2i.ZERO
+	var width := int(w)
+	var height := int(h)
+	# 合理范围：太小没意义，太大防御手改存档（单边上限 16384）
+	if width < 32 or height < 32 or width > 16384 or height > 16384:
+		return Vector2i.ZERO
+	return Vector2i(width, height)
+
+
+## `Vector2i` -> "宽x高"
+static func resolution_text(size: Vector2i) -> String:
+	return "%dx%d" % [size.x, size.y]
 
 
 # ---------------------------------------------------------------------------
@@ -269,11 +409,15 @@ static func apply_gui_scale(screen_ui_layer_ref) -> void:
 		screen_ui_layer_ref.set_gui_scale(float(gui_scale_percent) / 100.0)
 
 
-## **画面放大倍数**：0 = 自动（回到预设的第一项基准分辨率），3/4/5 = 强制那一档。
+## **游戏画面放大倍数**：0 = 自动（回到预设的第一项基准分辨率），1~6 = 强制那一档。
 ## 返回实际应用的基准画布尺寸（自测与调试读数用）。
+##
+## ⚠ 强制档超过当前窗口能放到的上限时会**先夹到上限**（`clamp_world_zoom()`）——
+##   这样"设置里显示 4 倍"与"画面上真的是 4 倍"永远一致。
 static func apply_world_zoom(viewport_ref) -> Vector2i:
 	if viewport_ref == null:
 		return Vector2i.ZERO
+	clamp_world_zoom()
 	if world_zoom <= 0:
 		var presets := GameConstants.RESOLUTION_PRESETS
 		if presets.is_empty():
@@ -282,22 +426,138 @@ static func apply_world_zoom(viewport_ref) -> Vector2i:
 	return DisplayScale.apply_world_zoom(viewport_ref, world_zoom)
 
 
+## **当前窗口下"强制画面倍数"能取到的最大值**（自动档不算；见 `display_scale.gd`）。
+##
+## `window` 不传时取当前窗口尺寸（正常调用都不传）。
+static func max_world_zoom(window := Vector2i.ZERO) -> int:
+	var actual := window if window != Vector2i.ZERO else DisplayServer.window_get_size()
+	return DisplayScale.max_zoom_for_window(actual)
+
+
+## 把 `world_zoom` 夹进当前窗口允许的范围：> 上限就改成上限。
+## 返回**是否夹取过**（调用方据此决定要不要提示玩家）。自动档（<= 0）不动。
+static func clamp_world_zoom(window := Vector2i.ZERO) -> bool:
+	if world_zoom <= 0:
+		return false
+	var cap := max_world_zoom(window)
+	if world_zoom > cap:
+		world_zoom = cap
+		return true
+	return false
+
+
+## **是不是电脑平台**（决定"全屏模式 / 窗口分辨率"这两项要不要出现）。
+##
+## ⚠ 用 `pc` 特征（Windows / macOS / Linux / BSD），而不是"不是什么"——
+##   本工程的目标平台是 Windows PC 与 Android（见 `PROJECT_RULES.md`），
+##   `OS.has_feature("pc")` 在电脑上为 true、在手机上为 false。
+static func is_desktop() -> bool:
+	return OS.has_feature("pc")
+
+
+## **全屏模式**：把语义档位翻成 `DisplayServer` 的窗口模式并应用。
+##
+## ⚠ **只在电脑上生效**：手机没有"关 / 无边框 / 独占全屏"这三态，
+##   直接返回（面板也不会建这一项，见 `is_desktop()`）。
+## ⚠ **已经就是这个模式时不动**：`apply_all()` 在每次回主菜单都会跑一遍，
+##   若每帧重设窗口模式会让玩家手动最大化的窗口被反复还原。
+## ⚠ **切到非"关"时把"窗口分辨率"变回自动**（第 37 轮）—— 全屏下窗口填满屏幕，
+##   这一项失效；`apply_window_resolution()` 随后会把它当"自动"处理。
+static func apply_window_mode() -> void:
+	if not is_desktop():
+		return
+	if window_mode != WINDOW_MODE_WINDOWED:
+		window_resolution = ""
+	var target := _display_window_mode()
+	if DisplayServer.window_get_mode() != target:
+		DisplayServer.window_set_mode(target)
+	apply_window_resolution()
+
+
+## **窗口分辨率**：仅电脑、仅"全屏模式 = 关"生效；自动（空串）时不强制尺寸。
+##
+## ⚠ 只在窗口模式下设置：全屏（无论无边框还是独占）下 `DisplayServer.window_set_size()`
+##   没有意义，而且会把玩家的设置意外改掉。
+static func apply_window_resolution() -> void:
+	if not is_desktop():
+		return
+	if window_mode != WINDOW_MODE_WINDOWED:
+		return
+	var size := parse_resolution(window_resolution)
+	if size == Vector2i.ZERO:
+		return
+	# ⚠ 超过屏幕的尺寸一律不应用（下拉里已经藏起来了，这里是防手改存档 / 换显示器）
+	if not resolution_fits_screen(size):
+		return
+	if DisplayServer.window_get_size() == size:
+		return
+	DisplayServer.window_set_size(size)
+
+
+## 语义档位 -> `DisplayServer.WindowMode`（只有 `apply_window_mode()` 用）
+static func _display_window_mode() -> int:
+	match window_mode:
+		WINDOW_MODE_WINDOWED:
+			return DisplayServer.WINDOW_MODE_WINDOWED
+		WINDOW_MODE_EXCLUSIVE:
+			return DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+		_:
+			return DisplayServer.WINDOW_MODE_FULLSCREEN
+
+
+# ---------------------------------------------------------------------------
+# 语言（第 39 轮）
+# ---------------------------------------------------------------------------
+
+## **切换语言的唯一入口**：写玩家设置 + 真的把语言装上去（`TranslationServer` + 字体链）。
+##
+## 参数可以是 `"en"` / `"en_US"` / `"EN_us"` 这类写法（归一化在 `Locales` 里），
+## 认不出来的代码退回缺省语言。返回**真正生效**的语言代码。
+##
+## ⚠ 它**只**改语言本身，不刷新界面 —— 界面怎么重画是调用方的事
+##   （主菜单要重排按钮、设置面板要用新语言重建行，见 `scenes/main.gd` /
+##   `gameplay/battle/battle.gd` 里 `FIELD_LANGUAGE` 那两个分支）。
+##   这样分的原因是：本文件没有界面引用（面板与菜单都可能为 null，例如自测）。
+static func set_language(code) -> String:
+	language = Locales.apply(code)
+	return language
+
+## **"换到下一个语言"**（主菜单右上角那个 `中/En` 按钮走它）。
+##
+## ⚠ 它不是"中英对调"：下一个语言由 `Locales.ALL` 的顺序决定，
+##   加第三门语言时这个函数一个字都不用改。
+static func toggle_language() -> String:
+	return set_language(Locales.next_of(language))
+
+## 把**当前设置里的语言**应用到引擎（启动时、以及从档案读回设置之后调用）。
+static func apply_language() -> void:
+	language = Locales.apply(language)
+
+
 ## 一次性应用"与界面无关"的设置（启动时、以及设置变化时调用）
 static func apply_all(screen_ui_layer_ref = null, viewport_ref = null) -> void:
+	# ⚠ 语言排在最前面：字体家族链随语言变（`Locales.apply()` 里会重建字体），
+	#   而界面缩放只是改字号 —— 顺序反了会让"切换语言后字号用了旧字体"。
+	apply_language()
 	apply_audio()
 	apply_gui_scale(screen_ui_layer_ref)
+	# ⚠ 先定窗口模式（含窗口分辨率）再算画面放大：切换窗口模式 / 分辨率会改变窗口尺寸，
+	#   而"强制 1~6 倍"的基准画布是由窗口尺寸反推的（见 `display_scale.gd`）。
+	apply_window_mode()
 	apply_world_zoom(viewport_ref)
 
 
 ## 调试读数
 static func describe() -> String:
-	return ("settings: music=%d%s sfx=%d%s gui=%d%% world=%s health=%s damage=%s cooldown=%s "
-		+ "difficulty=%s continue_to_select=%s") % [
+	return ("settings: music=%d%s sfx=%d%s gui=%d%% world=%s window=%s res=%s "
+		+ "health=%s damage=%s cooldown=%s difficulty=%s continue_to_select=%s lang=%s") % [
 		music_volume, "" if music_enabled else "(mute)",
 		sfx_volume, "" if sfx_enabled else "(mute)",
 		gui_scale_percent, "auto" if world_zoom <= 0 else "%dx" % world_zoom,
+		["off", "borderless", "exclusive"][clampi(window_mode, 0, 2)],
+		"auto" if window_resolution == "" else window_resolution,
 		str(show_health), str(show_damage_numbers), str(show_card_cooldown),
-		String(global_difficulty), str(continue_goes_to_level_select)]
+		String(global_difficulty), str(continue_goes_to_level_select), language]
 
 
 ## 设置全局难度。只接受合法记号（不合法时返回 false、不改动）。

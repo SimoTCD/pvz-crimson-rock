@@ -17,11 +17,18 @@
 
 | 层 | 位置 | 说明 |
 |---|---|---|
-| **译文** | `translations/strings.csv` | 唯一的文案来源。两列：`keys,zh_CN`（个别行还有第 3 列英文）。改文案**只改这里** |
-| **编译产物** | `translations/strings.zh_CN.translation` | 引擎用的二进制产物，**不要手改**；改完 CSV 跑一次 `--import` 会重新生成 |
+| **译文** | `translations/strings.csv` | 唯一的文案来源。第一列是键，后面**每门语言一列**：`keys,zh_CN,en_US`（第 39 轮起英语是完整的一列）。改文案**只改这里** |
+| **编译产物** | `translations/strings.<语言>.translation` | 引擎用的二进制产物，**不要手改**；改完 CSV 跑一次 `--import` 会重新生成 |
 | **代码引用** | 各处 `tr("键名")` | 代码里**不得出现自然语言字面串**（11.1 的硬规则） |
 
-于是"改一句界面上的中文"= 在 `strings.csv` 里找到那一行的键、改第二个字段、跑 `--import`。
+于是"改一句界面上的中文"= 在 `strings.csv` 里找到那一行的键、改 `zh_CN` 那一列、跑 `--import`。
+
+> **第 39 轮起有语言开关**（主菜单右上角 `中/En` + 设置面板的视频选项页）：
+> 语言清单只有一处（`core/locales.gd::ALL`），"加一门新语言要改四处"的清单在
+> 设计文档 **11.1.1**；⚠ **漏掉 `project.godot` 的登记会让整屏显示键名**。
+> 界面上与语言有关的三个键：`ui.language.button`（= `中/En`）、
+> `ui.language.zh_CN`（= `简体中文`）、`ui.language.en_US`（= `English`）——
+> 后两个是**语言自称**，**两列填同一个值**。
 
 常用键（对照关系）：
 
@@ -236,12 +243,15 @@
 
 ### 6.5 叶绿素计数 HUD：`ui/plant_food_hud.gd`
 
+> ⚠ 这一行的数值第 31 / 34 轮改过两次（它同时是"可点选的叶绿素工具"），下表是**当前值**
+> （第 39 轮核对：与代码一致）。更完整的可调项见 **6.12**。
+
 | 我想改…… | 动这个常量 | 现在的值 |
 |---|---|---|
 | 贴右边多远 | `MARGIN` | 4 |
-| **给右上角按钮预留的高度** | `TOP_RESERVED_PX` | 18（将来倍速/暂停按钮放这一块） |
-| 圆点大小 | `DOT_RADIUS` | 4 |
-| 圆点颜色 | `COLOR_DOT` | 黄绿（与携带者的闪光同色系） |
+| **给右上角按钮预留的高度** | `TOP_RESERVED_PX` | 28（三个按钮就排在它上面） |
+| 整行高度 / 圆点大小 | `ROW_HEIGHT` / `DOT_RADIUS` | 14 / 3.5 |
+| 圆点颜色 | `COLOR_TEXT`（= `PlantFoodBank.COLOR`，**单一来源**） | 黄绿（与携带者的闪光同色系） |
 | 文案 | `translations/strings.csv` 的 `ui.hud.plant_food` | `叶绿素 %d` |
 
 ### 6.6 铲子按钮：`ui/shovel_button.gd`（第 32 轮新增）
@@ -250,8 +260,8 @@
 
 | 我想改…… | 动这个常量 | 现在的值 |
 |---|---|---|
-| 按钮大小 | `BUTTON_SIZE` | 22×14（虚拟像素，写得出"铲子"两个字） |
-| 距屏幕右下角多远 | `MARGIN` | 4 |
+| 按钮大小 | `BUTTON_SIZE` | 30×24（虚拟像素，写得出"铲子"两个字） |
+| 距屏幕右下角多远 | `MARGIN` | 8 |
 | **未选中的底色** | `COLOR_IDLE` | 深灰 `(0.20,0.22,0.26,0.85)`（与右上角三个按钮一致） |
 | **选中（"按钮发生变化"）的底色** | `COLOR_SELECTED` | 亮黄 `(1.0,0.97,0.55,0.95)`（与卡槽的选中边框同色系） |
 | 选中/未选中的字色 | `COLOR_GLYPH_SELECTED` / `COLOR_GLYPH_IDLE` | 近黑 / 白（黄底上白字看不清，因此选中时反转） |
@@ -275,7 +285,9 @@
 | 我想改…… | 动这个常量 | 现在的值 |
 |---|---|---|
 | 左上"玩家卡"的位置与大小 | `CARD_RECT` | `(8, 8, 168×26)` |
-| 右上两个小按钮的大小 / 间距 / 边距 | `SMALL_BUTTON` / `SMALL_GAP` / `MARGIN` | 30×20 / 4 / 8 |
+| 右上**三个**小按钮的大小 / 间距 / 边距 | `SMALL_BUTTON` / `SMALL_GAP` / `MARGIN` | 30×20 / 4 / 8（从右往左：退出 / 设置 / **`中/En` 语言**，第 39 轮加） |
+| **语言按钮的颜色** | `COLOR_LANG` / `COLOR_LANG_HOVER` | 灰蓝 `(0.28,0.40,0.62)`（**不属于**草图四色，见设计文档 14.4 第 41 项） |
+| 语言按钮的**文案** | `translations/strings.csv` 的 `ui.language.button` | `中/En`（两份 CSV 同值） |
 | 左下四个方块按钮 | `SQUARE_SIZE` / `SQUARE_GAP` | 28×28 / 4 |
 | 右侧三个模式按钮 | `MODE_WIDTH` / `MODE_HEIGHT` / `MODE_GAP` / `MODE_TOP` | 176×20 / 4 / 40 |
 | **冒险按钮（最大那个）** | `ADVENTURE_SIZE` / `ADVENTURE_BOTTOM` | 176×**44** / 10（距屏幕下边缘） |
@@ -293,15 +305,18 @@
 
 | 我想改…… | 动这个常量 | 现在的值 |
 |---|---|---|
-| 面板大小 / 行高 / 左边那列名字的宽度 | `PANEL_SIZE` / `ROW_HEIGHT` / `LABEL_WIDTH` | 336×**250** / 17 / 104 |
-| ⚠ **一屏能放几行** | 由上面三个值决定（画布只有 **270** 高） | 10 行（菜单模式刚好塞满） |
+| 面板大小 / 行高 / 行距 / 左边那列名字的宽度 | `PANEL_SIZE` / `ROW_HEIGHT` / `ROW_SEPARATION` / `LABEL_WIDTH` | **288×178**（第 39 轮改成黄金比例）/ 17 / 2 / 104 |
+| ⚠ **一页最多几行** | 由上面几个值决定（画布只有 **270** 高） | 5 行/页（最高的"视频选项"页：用户界面缩放、游戏画面缩放、窗口分辨率、全屏模式、**语言**；手机少窗口那两项） |
+| 分类页签 | `TAB_AUDIO` / `TAB_VIDEO` / `TAB_GAME` / `TAB_ACCESS` | 音频 / 视频（含**语言**）/ 游戏（仅主菜单）/ 辅助功能 |
+| 面板内小提示 / 小确认框的宽度、遮罩 | `_popup_width()` / `POPUP_SCRIM` | 面板宽 −24 且 ≤260 / 黑 45% |
 | 面板底色 / 描边 / 标题色 | `UiTheme.COLOR_PANEL` / `COLOR_PANEL_BORDER` / `COLOR_TITLE` | 深蓝灰 / 近黑 / 亮黄 |
 | 按钮三态（普通/悬停/按下） | `UiTheme.COLOR_BUTTON` / `_HOVER` / `_PRESSED` | 深灰 → 浅灰 → 更浅 |
-| **"开"的强调色**（继续游戏、开着的开关） | `UiTheme.COLOR_ACCENT` / `COLOR_ACCENT_HOVER` | 亮黄 `(1.0,0.97,0.55)` |
+| **"开"的强调色**（继续游戏、开着的开关、选中的页签） | `UiTheme.COLOR_ACCENT` / `COLOR_ACCENT_HOVER` | 亮黄 `(1.0,0.97,0.55)` |
 | 滑块槽与已填充色 | `UiTheme.COLOR_SLIDER_BG` / `COLOR_SLIDER_FILL` | 近黑 / 黄绿 |
 | 下拉框（`OptionButton`）与弹出列表 | `_build_option()` 里的几个 `set_stylebox` | 与按钮同一套 |
-| 圆角 | `UiTheme.CORNER` | 2 |
+| 圆角 | `UiTheme.CORNER` | 2（**×GUI 缩放**，见 6.13） |
 | **开关**为什么是文字按钮而不是勾选框 | 见 `ui/settings_panel.gd` 的 `_make_toggle()` 注释 | 勾选框最小高 24px 会把面板撑破 |
+| **语言**那一行 | `_build_rows()` 里 `_add_choice_row(video, "ui.settings.language", ...)` | 选项文字 = 语言自称；换页签/挪位置只改这一行的 parent |
 
 ### 6.10 玩家档案与进度面板：`ui/profile_panel.gd`（第 33 轮新增）
 
@@ -311,6 +326,10 @@
 | 列表行底色（普通/悬停/选中） | `COLOR_ROW` / `COLOR_ROW_HOVER` / `COLOR_ROW_SELECTED` | 三级深灰 |
 | "当前档案 / 已通关"的强调色 | `COLOR_OK` | 黄绿 `(0.62,1.0,0.20)` |
 | 警示文字（删除确认、"还没有进度"） | `COLOR_WARN` | 橘红 `(1.0,0.55,0.30)` |
+
+> ⚠ 这个面板**已经接近满屏**（432×236 / 画布 480×270），而第 39 轮起它也乘 GUI 缩放 ——
+> 于是**从 125% 起四边都会被切**（实测见设计文档 11.10.3）。要治本就得**改小它的 `PANEL_SIZE`**，
+> 那是业主的设计决定（14.4 第 39 项）。
 
 ### 6.11 卡牌与两列卡槽：`ui/seed_pack.gd` + `core/plant_types.gd`（第 34 轮）
 
@@ -329,6 +348,10 @@
 | 冷却秒数 / 选中边框 / 两种遮罩 | `COOLDOWN_*` / `SELECTED_COLOR` / `MASK_ALPHA` | 见文件头（与第 17 轮相同） |
 | 两列的卡槽序号基数 | `SLOT_BASE_LEFT` / `SLOT_BASE_RIGHT` | 0 / 100 |
 
+> ⚠ 上表的尺寸/间距**都是设计像素**：第 39 轮起它们会乘"用户界面缩放"（见 **6.13**），
+> 卡牌里的三个字号也一样。`ui/seed_pack.gd` 因此需要注入"屏幕 UI 层"
+> （`setup(..., screen_ui_ref)`，由 `battle.gd::_make_seed_pack()` 传）。
+
 > ⚠ **两列的序号必须错开**（冷却与每关使用次数都按 `"slot:N"` 记账）。
 > ⚠ 调试读数（F1 可关）画在右下角，会压在奇兵卡槽那一片上 —— 卡牌本身画在它**之上**
 > （后 `add_child`），因此不影响可读性与点击，但视觉上比较挤。
@@ -343,4 +366,25 @@
 | 位置（右侧 / 给右上角按钮让出的高度） | `MARGIN` / `TOP_RESERVED_PX` / `ROW_HEIGHT` | 4 / 28 / 14 |
 | **选中时的底色与字色** | `COLOR_SELECTED_BG` / `COLOR_SELECTED_TEXT` | 亮黄（与铲子按钮同一套）/ 近黑 |
 | 点得中的范围比文字大多少 | `PAD_X` / `PAD_Y` | 2 / 1 |
+
+### 6.13 GUI 缩放：**哪些数值是"设计像素"**（第 39 轮）
+
+第 39 轮起"用户界面缩放"缩放**所有屏幕 UI**（不再只是文字，见设计文档 **11.10**）。
+改任何界面数值之前先记住这条口径：
+
+| 数值 | 写法 | 谁会乘倍率 |
+|---|---|---|
+| 上面各节列出的**尺寸 / 间距 / 边距 / 行高** | 直接写**设计像素**（= 100% 时的数值） | 绘制/布局处 `× ScreenUiLayer.scale_of(_screen_ui)` |
+| **字号** | 直接写设计字号 | `_screen_ui.font_size(设计字号)`（引擎 `Label` 由 `make_label()` / `_apply_label_size()` 负责） |
+| **内置控件的皮肤**（圆角、样式盒内边距） | `ui/ui_theme.gd` 里的 `CORNER` / 3.0 / 1.0 | `UiTheme.build(字号, 倍率)` 里乘 |
+| **画在世界坐标里的文字**（血条、伤害数字） | 不乘 | 它们是像素美术那一侧（14.4 第 40 项） |
+
+**加一个新组件时要做的两件事**：
+1. 用 `ScreenUiLayer.scale_of(_screen_ui)` 换算几何量（**不要**自己读 `GameSettings.gui_scale_percent`）；
+2. 实现 `func on_gui_scale_changed() -> void:`（在里面重排 + `queue_redraw()`）——
+   `set_gui_scale()` 会**递归广播**它，**没有需要维护的组件清单**（见 HANDOFF 4.24）。
+
+> ⚠ 若组件里有**自己设过字号**的 `Label`（不走 `make_label()`），必须写 meta
+> `base_font_size`（否则会被 `_refresh_all_labels()` 刷回正文 8 号，见 HANDOFF 4.23）。
+
 

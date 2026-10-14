@@ -246,16 +246,25 @@ func _on_settings_changed(field: StringName) -> void:
 # ---------------------------------------------------------------------------
 
 func _button_rect(index: int) -> Rect2:
+	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var visible_rect := get_viewport().get_visible_rect()
 	var count := _buttons.size()
-	var total := BUTTON_SIZE.y * count + BUTTON_GAP * maxi(0, count - 1)
+	var button_size := BUTTON_SIZE * k
+	var button_gap := BUTTON_GAP * k
+	var total := button_size.y * count + button_gap * maxi(0, count - 1)
 	# 竖排居中，整体略低于画面正中（上面留给标题）
-	var top := visible_rect.position.y + (visible_rect.size.y - total) * 0.5 + 14.0
+	var top := visible_rect.position.y + (visible_rect.size.y - total) * 0.5 + 14.0 * k
 	return Rect2(
 		Vector2(
-			roundf(visible_rect.position.x + (visible_rect.size.x - BUTTON_SIZE.x) * 0.5),
-			roundf(top + index * (BUTTON_SIZE.y + BUTTON_GAP))),
-		BUTTON_SIZE)
+			roundf(visible_rect.position.x + (visible_rect.size.x - button_size.x) * 0.5),
+			roundf(top + index * (button_size.y + button_gap))),
+		button_size)
+
+
+## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）：
+## 失败 / 通关那一屏的按钮与标题都要按新倍率重排。
+func on_gui_scale_changed() -> void:
+	_layout()
 
 
 func _layout() -> void:
@@ -276,6 +285,15 @@ func rebuild_settings_for_scale() -> void:
 func _draw() -> void:
 	if !is_blocking():
 		return
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	# 字号一律走 `_screen_ui.font_size()`（它 = 设计字号 × 用户界面缩放）
+	var title_size_px: int = TITLE_FONT_SIZE if _screen_ui == null \
+		else _screen_ui.font_size(TITLE_FONT_SIZE)
+	var sub_size_px: int = SUB_FONT_SIZE if _screen_ui == null \
+		else _screen_ui.font_size(SUB_FONT_SIZE)
+	var button_size_px: int = BUTTON_FONT_SIZE if _screen_ui == null \
+		else _screen_ui.font_size(BUTTON_FONT_SIZE)
+	var outline := maxi(1, int(round(k)))
 	var visible_rect := get_viewport().get_visible_rect()
 	# 1) 全屏遮罩：既压暗画面，也把"这里不能操作"表达出来
 	draw_rect(Rect2(visible_rect.position, visible_rect.size), COLOR_SCRIM, true)
@@ -288,7 +306,7 @@ func _draw() -> void:
 	var title := tr(_title_key)
 	var title_font := Fonts.black()
 	var title_size := title_font.get_string_size(
-		title, HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_FONT_SIZE)
+		title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size_px)
 	var title_color := COLOR_BUTTON_TEXT
 	if _state == STATE_DEFEAT:
 		title_color = COLOR_DEFEAT_TITLE
@@ -296,42 +314,42 @@ func _draw() -> void:
 		title_color = COLOR_VICTORY_TITLE
 	var title_pos := Vector2(
 		roundf(visible_rect.position.x + (visible_rect.size.x - title_size.x) * 0.5),
-		roundf(visible_rect.position.y + visible_rect.size.y * 0.5 - 24.0))
+		roundf(visible_rect.position.y + visible_rect.size.y * 0.5 - 24.0 * k))
 	if show_title:
 		draw_string_outline(title_font, title_pos, title,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_FONT_SIZE, 3, COLOR_OUTLINE)
+			HORIZONTAL_ALIGNMENT_LEFT, -1, title_size_px, 3 * outline, COLOR_OUTLINE)
 		draw_string(title_font, title_pos, title,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_FONT_SIZE, title_color)
+			HORIZONTAL_ALIGNMENT_LEFT, -1, title_size_px, title_color)
 	# 2b) 副标题（进度摘要 / 提示）——放在标题下面
 	if _subtitle != "":
 		var sub_size := title_font.get_string_size(
-			_subtitle, HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_FONT_SIZE)
+			_subtitle, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_size_px)
 		var sub_pos := Vector2(
 			roundf(visible_rect.position.x + (visible_rect.size.x - sub_size.x) * 0.5),
-			roundf(title_pos.y + SUB_GAP + TITLE_FONT_SIZE * 0.5))
+			roundf(title_pos.y + (SUB_GAP + TITLE_FONT_SIZE * 0.5) * k))
 		draw_string_outline(title_font, sub_pos, _subtitle,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_FONT_SIZE, 2, COLOR_OUTLINE)
+			HORIZONTAL_ALIGNMENT_LEFT, -1, sub_size_px, 2 * outline, COLOR_OUTLINE)
 		draw_string(title_font, sub_pos, _subtitle,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_FONT_SIZE, COLOR_BUTTON_TEXT)
+			HORIZONTAL_ALIGNMENT_LEFT, -1, sub_size_px, COLOR_BUTTON_TEXT)
 	# 3) 按钮（只有失败 / 通关两屏有；暂停那一屏由设置面板自己画）
 	var button_font := Fonts.black()
 	for index in _buttons.size():
 		var rect := _button_rect(index)
 		draw_rect(rect, COLOR_OUTLINE, true)
-		var inner := rect.grow(-1.0)
+		var inner := rect.grow(-1.0 * k)
 		var fill := COLOR_BUTTON_HOVER if index == _hover else COLOR_BUTTON
 		if inner.size.x > 0.0 && inner.size.y > 0.0:
 			draw_rect(inner, fill, true)
 		var label := tr(_buttons[index][1])
 		var text_size := button_font.get_string_size(
-			label, HORIZONTAL_ALIGNMENT_LEFT, -1, BUTTON_FONT_SIZE)
+			label, HORIZONTAL_ALIGNMENT_LEFT, -1, button_size_px)
 		var pos := Vector2(
 			roundf(rect.position.x + (rect.size.x - text_size.x) * 0.5),
 			roundf(rect.position.y + (rect.size.y + text_size.y * 0.5) * 0.5))
 		draw_string_outline(button_font, pos, label,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, BUTTON_FONT_SIZE, 1, COLOR_OUTLINE)
+			HORIZONTAL_ALIGNMENT_LEFT, -1, button_size_px, outline, COLOR_OUTLINE)
 		draw_string(button_font, pos, label,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, BUTTON_FONT_SIZE, COLOR_BUTTON_TEXT)
+			HORIZONTAL_ALIGNMENT_LEFT, -1, button_size_px, COLOR_BUTTON_TEXT)
 
 
 func describe() -> String:

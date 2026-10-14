@@ -81,15 +81,23 @@ func _layout() -> void:
 	if _screen_ui == null:
 		return
 	var visible_rect := get_viewport().get_visible_rect()
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	var button_size := BUTTON_SIZE * k
+	var gap := BUTTON_GAP * k
 	_rects.clear()
 	# 从右往左排（暂停在最右），保证不管几个按钮都贴住右边缘
-	var total_width := BUTTON_SIZE.x * 3.0 + BUTTON_GAP * 2.0
-	var left := roundf(visible_rect.end.x - MARGIN - total_width)
+	var total_width := button_size.x * 3.0 + gap * 2.0
+	var left := roundf(visible_rect.end.x - MARGIN * k - total_width)
 	for index in 3:
 		_rects.append(Rect2(
-			Vector2(roundf(left + index * (BUTTON_SIZE.x + BUTTON_GAP)), TOP),
-			BUTTON_SIZE))
+			Vector2(roundf(left + index * (button_size.x + gap)), TOP * k),
+			button_size))
 	queue_redraw()
+
+
+## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）
+func on_gui_scale_changed() -> void:
+	_layout()
 
 
 ## 由 Battle 每次倍率变化时调用（它才知道优先级规则）
@@ -130,8 +138,10 @@ func refresh_layout() -> void:
 func _draw() -> void:
 	if _rects.is_empty():
 		return
+	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var font := Fonts.black()
-	var font_size := 7
+	# 字号也走 GUI 缩放（第 39 轮：按钮变大，里面的符号要一起变大）
+	var font_size: int = 7 if _screen_ui == null else _screen_ui.font_size(7)
 	var glyphs := ["«", "»", "||"]
 	for index in _rects.size():
 		var rect := _rects[index]
@@ -144,7 +154,7 @@ func _draw() -> void:
 			fill = Color(fill.r, fill.g, fill.b, fill.a * 0.45)
 		# 描边画在内侧（与占位图形同一套做法，尺寸不会被撑大）
 		draw_rect(rect, COLOR_OUTLINE, true)
-		var inner := rect.grow(-1.0)
+		var inner := rect.grow(-1.0 * k)
 		if inner.size.x > 0.0 && inner.size.y > 0.0:
 			draw_rect(inner, fill, true)
 		# 字形居中（按墨迹居中，与工程其它文字同一套，见 core/text_metrics.gd 的原则）
@@ -154,7 +164,7 @@ func _draw() -> void:
 			roundf(rect.position.x + (rect.size.x - text_size.x) * 0.5),
 			roundf(rect.position.y + (rect.size.y + text_size.y * 0.5) * 0.5))
 		draw_string_outline(font, pos, glyphs[index],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 1, COLOR_OUTLINE)
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(1, int(round(k))), COLOR_OUTLINE)
 		draw_string(font, pos, glyphs[index],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, COLOR_GLYPH)
 

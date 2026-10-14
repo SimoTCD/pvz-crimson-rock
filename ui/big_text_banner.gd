@@ -62,6 +62,10 @@ const COLOR_OUTLINE := Color(0, 0, 0, 1)
 const OUTLINE_WIDTH_NORMAL := 2
 const OUTLINE_WIDTH_LARGE := 3
 
+## 演出标签的**设计**高度（虚拟像素，100% 时）。它只用来算"纵向居中"，
+## 因此不必等于字号 —— 但必须跟着 GUI 缩放走（见 `center_position_for()`）。
+const LABEL_HEIGHT := 40.0
+
 
 ## 取某个尺寸档的字号（`tier` = 0 正文 / 1 加大）
 static func font_size_for(tier: int) -> int:
@@ -92,20 +96,37 @@ func setup(screen_ui_layer) -> void:
 ## ⚠ 本函数**不走** `ScreenUiLayer.make_label()`：那个入口把字号换算成
 ##   "基准字号 × gui_scale"、颜色固定白、描边按字号自动算 —— 与本处的
 ##   "纯红 + black + 粗描边"规格相冲。这里显式配一遍，业主调参时只看本文件。
+##
+## ⚠ 但它**必须**写两个 meta（`base_font_size` / `base_outline_size`）：
+##   第 39 轮起 `set_gui_scale()` 会递归刷新**所有** Label 的字号，没有 meta 的
+##   会被刷回正文 8 号 —— 症状是"改一下用户界面缩放，READY/PLANT! 就变小了"。
 func make_text(tier: int = 0) -> Label:
+	var design_size := font_size_for(tier)
+	var design_outline := outline_width_for(tier)
 	var label := Label.new()
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.add_theme_font_override("font", Fonts.of_weight(FONT_WEIGHT))
-	label.add_theme_font_size_override("font_size", font_size_for(tier))
+	label.set_meta("base_font_size", design_size)
+	label.set_meta("base_outline_size", design_outline)
+	label.add_theme_font_size_override("font_size", _scaled(design_size))
 	label.add_theme_color_override("font_color", COLOR_TEXT)
 	label.add_theme_color_override("font_outline_color", COLOR_OUTLINE)
-	label.add_theme_constant_override("outline_size", outline_width_for(tier))
+	label.add_theme_constant_override("outline_size", _scaled(design_outline))
 	label.visible = false
 	if _screen_ui != null:
 		_screen_ui.add_child(label)
 	return label
+
+
+## 设计像素 -> 画布像素（`_screen_ui` 为 null 时不缩放）
+func _scaled(value: int) -> int:
+	if _screen_ui == null:
+		return value
+	# ⚠ 走 `font_size()` 而不是自己乘：字号必须是整数，而且它已经是
+	#   "设计值 × gui_scale" 的唯一实现（见 ui/screen_ui_layer.gd）
+	return maxi(1, _screen_ui.font_size(value))
 
 
 ## 把标签摆到画面正中的 `offset_y` 处。
@@ -119,7 +140,9 @@ func center_position_for(label: Label, offset_y: float = 0.0,
 	if label == null:
 		return Vector2.ZERO
 	var visible_rect := get_viewport().get_visible_rect()
-	var size := Vector2(visible_rect.size.x * width_ratio, 40.0)
+	# 标签高度也要跟着 GUI 缩放走（它决定纵向居中），见 ScreenUiLayer.scale_of()
+	var size := Vector2(visible_rect.size.x * width_ratio,
+		LABEL_HEIGHT * ScreenUiLayer.scale_of(_screen_ui))
 	label.size = size
 	return Vector2(
 		roundf(visible_rect.position.x + (visible_rect.size.x - size.x) * 0.5),

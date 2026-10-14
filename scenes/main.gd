@@ -22,7 +22,6 @@ extends Node2D
 ## 实现约定：不使用 class_name，一律 preload。
 
 const BATTLE_SCENE = preload("res://gameplay/battle/battle.tscn")
-const Fonts = preload("res://core/fonts.gd")
 ## 数据自检入口（第 21 轮）：`-- --verify` 时只检查数据然后退出，不进游戏
 const VerifyData = preload("res://tools/verify_data.gd")
 ## 玩家设置（第 31 轮起；第 33 轮扩成完整的常规设置）
@@ -68,17 +67,19 @@ func _ready() -> void:
 		var problems := VerifyData.run()
 		get_tree().quit(1 if problems > 0 else 0)
 		return
-	_setup_locale()
-	_setup_fonts()
 	_setup_display()
 	_load_campaign()
 	# 玩家档案：第一次运行时自动建一个（否则设置没地方存、进度也没地方记）
 	ProfileManager.ensure_active()
+	# ⚠ **第 39 轮调整了这里的顺序**：语言属于玩家设置（存在档案里），
+	#   而"把语言装上去"同时要重建**字体家族链**（见 core/locales.gd）——
+	#   所以必须**先读档案，再设语言与字体**，否则玩家选的语言要等到下次启动才对。
 	_load_settings_from_profile()
 	# ⚠ 命令行参数放在"读档案"**之后**：测试期 `-- --difficulty hard` 要能盖过
 	#   档案里存的那一档（`GameSettings.apply_command_line()` 会记住原值，
 	#   因此**不会**把测试用的难度写回玩家的存档，见该函数的说明）。
 	GameSettings.apply_command_line()
+	_setup_locale()
 	_build_menu_ui()
 	GameSettings.apply_all(menu_layer, get_viewport())
 	_show_main_menu()
@@ -122,18 +123,19 @@ func _save_settings() -> void:
 	ProfileManager.save_active()
 
 
-## 语言设置。
+## 语言设置（**第 39 轮起由玩家设置决定**）。
 ##
-## 11.1 已确认：首批语言只有**简体中文**。工程的 fallback 语言是 en，而我们没有 en 资源，
-## 所以这里先把语言固定为 zh_CN —— 否则在英文系统上 `tr()` 会直接返回键名。
-## 将来有设置界面时，这里改为读取玩家设置（14.4 第 31 项只影响键的命名，不影响本函数）。
+## 11.1 已确认：首批语言只有**简体中文**；第 39 轮起英语（`en_US`）也做完了，
+## 玩家可以在主菜单右上角的 `中/En` 按钮或设置面板里切换（见 `core/locales.gd`）。
+##
+## ⚠ 本函数做两件事，缺一不可：`TranslationServer.set_locale()`（`tr()` 读它）
+##   与 `Fonts.setup()`（字体家族链按语言选）—— 两者都在 `Locales.apply()` 里，
+##   调用方不会漏掉第二件。
+##
+## ⚠ 它必须在**任何界面建出来之前**跑（`_ready()` 里的顺序见那里）：
+##   字体是全局默认主题的一部分（`Fonts._apply_default()`），跑晚了界面会用旧字体。
 func _setup_locale() -> void:
-	TranslationServer.set_locale("zh_CN")
-
-
-## 全局字体（第 15 轮）。
-func _setup_fonts() -> void:
-	Fonts.setup(TranslationServer.get_locale())
+	GameSettings.apply_language()
 
 
 ## 显示设置：把根窗口的缩放方式从 VIEWPORT 改成 CANVAS_ITEMS。
@@ -320,6 +322,8 @@ func _on_menu_action(action: StringName) -> void:
 		MainMenu.ACTION_SETTINGS:
 			if menu_settings != null:
 				menu_settings.open(SettingsPanel.MODE_MENU)
+		MainMenu.ACTION_LANGUAGE:
+			_toggle_language()
 		MainMenu.ACTION_PROFILES:
 			if profile_panel != null:
 				profile_panel.open(campaign)
@@ -485,7 +489,18 @@ func _on_menu_settings_changed(field: StringName) -> void:
 				menu_settings.rebuild_for_scale()
 			if profile_panel != null:
 				profile_panel.rebuild_for_scale()
+		SettingsPanel.FIELD_LANGUAGE:
+			_refresh_after_language_change()
 		SettingsPanel.FIELD_WORLD_ZOOM:
+			GameSettings.apply_world_zoom(get_viewport())
+		SettingsPanel.FIELD_WINDOW_RESOLUTION:
+			GameSettings.apply_window_resolution()
+			# 换分辨率会改变窗口尺寸 -> "强制 1~6 倍"的基准画布要跟着重算
+			GameSettings.apply_world_zoom(get_viewport())
+		SettingsPanel.FIELD_WINDOW_MODE:
+			# 切换窗口模式会改变窗口尺寸 -> "强制 1~6 倍"的基准画布要跟着重算
+			# （`apply_window_mode()` 内部已含窗口分辨率的应用 / 复原）
+			GameSettings.apply_window_mode()
 			GameSettings.apply_world_zoom(get_viewport())
 		_:
 			pass
@@ -497,6 +512,31 @@ func _on_menu_settings_action(action: StringName) -> void:
 	if action == SettingsPanel.ACTION_CLOSE and menu_settings != null:
 		menu_settings.close_panel()
 		_refresh_menu()
+
+
+## **切换语言的唯一入口在主菜单这一侧的接线**（第 39 轮）。
+##
+## 业主的要求：主菜单右上角的 `中/En` 按钮与设置面板里的语言下拉要指向**同一个**入口。
+## 那个入口是 `GameSettings.toggle_language()` / `set_language()`（见 `core/game_settings.gd`）；
+## 这里只负责"换完之后把界面重画一遍"。
+func _toggle_language() -> void:
+	GameSettings.toggle_language()
+	_refresh_after_language_change()
+	_save_settings()
+
+
+## **换语言之后重画界面**（两个入口共用）。
+##
+## 为什么必须重画：面板与菜单的字都是 `tr()` 在**建控件时**取的，
+## 不重建的话屏幕上还留着旧语言（手绘的那些每帧 `tr()`，会自动跟上）。
+## ⚠ 设置面板的重建**延迟一帧**：本函数会在"下拉框的 `item_selected` 回调"里被调到，
+##   当场 `queue_free()` 掉那一棵控件树（里面正有那个下拉框）是危险动作。
+func _refresh_after_language_change() -> void:
+	_refresh_menu()
+	if menu_settings != null:
+		menu_settings.rebuild_for_scale.call_deferred()
+	if profile_panel != null:
+		profile_panel.rebuild_for_scale.call_deferred()
 
 
 ## 档案面板换了当前档案 -> 重新读设置并应用到界面

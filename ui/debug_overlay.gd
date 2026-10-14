@@ -91,10 +91,16 @@ func _layout() -> void:
 	if _label == null:
 		return
 	var visible_rect := get_viewport().get_visible_rect()
+	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var label_size := _label.get_minimum_size()
 	_label.position = Vector2(
-		roundf(visible_rect.end.x - label_size.x - MARGIN),
-		roundf(visible_rect.end.y - label_size.y - MARGIN))
+		roundf(visible_rect.end.x - label_size.x - MARGIN * k),
+		roundf(visible_rect.end.y - label_size.y - MARGIN * k))
+
+
+## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）
+func on_gui_scale_changed() -> void:
+	_layout()
 
 
 ## 由 Battle 在缩放变化时调用。

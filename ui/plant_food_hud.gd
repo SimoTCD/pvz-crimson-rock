@@ -175,35 +175,48 @@ func refresh() -> void:
 func _layout() -> void:
 	if _label == null:
 		return
+	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var visible_rect := get_viewport().get_visible_rect()
 	# ⚠ 必须先让 Label 知道自己的可用宽度，`get_minimum_size()` 才可靠
 	_label.size = Vector2(0, 0)
 	var text_size := _label.get_minimum_size()
-	var content_width := DOT_RADIUS * 2.0 + DOT_TEXT_GAP + text_size.x
-	var row_width := content_width + PAD_X * 2.0
-	var left := roundf(visible_rect.end.x - MARGIN - row_width)
-	var top := roundf(visible_rect.position.y + TOP_RESERVED_PX)
+	var dot_radius := DOT_RADIUS * k
+	var pad_x := PAD_X * k
+	var pad_y := PAD_Y * k
+	var row_height := ROW_HEIGHT * k
+	var content_width := dot_radius * 2.0 + DOT_TEXT_GAP * k + text_size.x
+	var row_width := content_width + pad_x * 2.0
+	var left := roundf(visible_rect.end.x - MARGIN * k - row_width)
+	var top := roundf(visible_rect.position.y + TOP_RESERVED_PX * k)
 	position = Vector2(left, top)
-	size = Vector2(row_width, ROW_HEIGHT)
+	size = Vector2(row_width, row_height)
 	_row_rect = Rect2(position, size)
-	_label.position = Vector2(roundf(PAD_X + DOT_RADIUS * 2.0 + DOT_TEXT_GAP), PAD_Y)
-	_label.size = Vector2(text_size.x, ROW_HEIGHT - PAD_Y * 2.0)
+	_label.position = Vector2(roundf(pad_x + dot_radius * 2.0 + DOT_TEXT_GAP * k), pad_y)
+	_label.size = Vector2(text_size.x, row_height - pad_y * 2.0)
 	# 选中态可能在"重排"之前就设好了（Battle 先 set_selected 再等布局），
 	# 因此这里也把文字颜色对齐一次 —— 幂等，代价是一次 override。
 	_refresh_text_color()
 	queue_redraw()
 
 
+## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）
+func on_gui_scale_changed() -> void:
+	_layout()
+
+
 ## 圆点自己画（文字用 Label，圆点用 `_draw()`：一个圆没必要单开一个 Control）
 ##
 ## 第 34 轮：选中时先铺一层亮黄底（与铲子按钮"按钮会发生变化"是同一套表达）。
 func _draw() -> void:
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	var dot_radius := DOT_RADIUS * k
+	var row_height := ROW_HEIGHT * k
 	if selected:
 		draw_rect(Rect2(Vector2.ZERO, size), COLOR_SELECTED_BG, true)
-	var center := Vector2(PAD_X + DOT_RADIUS, ROW_HEIGHT * 0.5)
+	var center := Vector2(PAD_X * k + dot_radius, row_height * 0.5)
 	# 描边画在外圈（12.6：图形要描边），因此先画大一圈的深色、再画填充
-	draw_circle(center, DOT_RADIUS, COLOR_OUTLINE)
-	draw_circle(center, maxf(0.0, DOT_RADIUS - 1.0), COLOR_TEXT)
+	draw_circle(center, dot_radius, COLOR_OUTLINE)
+	draw_circle(center, maxf(0.0, dot_radius - 1.0 * k), COLOR_TEXT)
 
 
 ## 调试读数用：这一行的文本与屏幕位置

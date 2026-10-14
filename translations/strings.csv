@@ -107,18 +107,36 @@ ui.menu.no_campaign,找不到关卡表（工程数据有问题）,Level list mis
 ui.menu.data_error,工程数据有问题：%s,Data error: %s
 ui.menu.level_select_soon,选关界面还没做（下一轮）——这次仍然直接继续,Level select is not built yet - continuing directly
 ui.settings.title,常规设置,Settings
+ui.settings.tab.audio,音频选项,Audio
+ui.settings.tab.video,视频选项,Video
+ui.settings.tab.game,游戏选项,Game
+ui.settings.tab.access,辅助功能,Accessibility
 ui.settings.music,音乐音量,Music volume
 ui.settings.sfx,音效音量,SFX volume
 ui.settings.volume_toggle,开关这一路声音,Enable or mute this channel
 ui.settings.on,开,ON
 ui.settings.off,关,OFF
-ui.settings.gui_scale,界面缩放,UI scale
-ui.settings.world_zoom,画面放大,Display zoom
-ui.settings.show_health,血量显示,Show health
+ui.settings.gui_scale,用户界面缩放,User interface scale
+ui.settings.world_zoom,游戏画面缩放,Game display zoom
+ui.settings.window_resolution,窗口分辨率,Window resolution
+ui.settings.window_resolution.auto,自动,Auto
+ui.settings.window_resolution.custom,自定义 (%s),Custom (%s)
+ui.settings.zoom.too_large,此设备不支持 %d 倍放大。已为您改为 %d 倍。,This device does not support %dx. We changed it to %dx.
+ui.settings.zoom.too_small,画面放大到 %d 倍可能显得过小。确定要改吗？,The game may look too small if zoomed to %dx. Apply?
+ui.settings.ok,确定,OK
+ui.settings.confirm,确认变动,Apply change
+ui.settings.undo,撤销变动,Undo change
+ui.settings.window_mode,全屏模式,Fullscreen mode
+ui.settings.window_mode.windowed,关,Off
+ui.settings.window_mode.borderless,无边框,Borderless
+ui.settings.window_mode.exclusive,独占全屏,Exclusive fullscreen
+ui.settings.show_health,生命值显示,Show health
 ui.settings.show_damage,伤害显示,Show damage numbers
-ui.settings.show_cooldown,卡牌冷却数字,Show card cooldowns
+ui.settings.show_cooldown,植物卡冷却显示,Show seed cooldowns
 ui.settings.difficulty,难度,Difficulty
-ui.settings.continue_to_select,继续冒险进入选关,Continue opens level select
+ui.settings.continue_to_select,点击【继续冒险】按钮时,When [Continue] is clicked
+ui.settings.continue_to_select.direct,直接游玩下一关,Play the next level directly
+ui.settings.continue_to_select.select,进入选关界面,Open the level select
 ui.settings.close,关闭,Close
 ui.pause.save_quit,保存并退出当前关卡,Save and exit level
 ui.flow.back_to_menu,返回主菜单,Back to title
@@ -159,3 +177,7 @@ ui.planting.no_uses_left,这一关的次数已用完,No uses left this level
 ui.planting.not_enough_plant_food,叶绿素不足,More plant food required
 ui.planting.no_plant_food_target,这一格没有可以喂叶绿素的植物,No plant here can take plant food
 ui.debug.legend.7,F/鼠标中键: 叶绿素（选中后点植物 / 中键直接喂）　再按一次/右键: 取消,F/Middle mouse: Plant food (select then click a plant, or middle-click)　again/RMB: cancel
+ui.language.button,中/En,中/En
+ui.language.zh_CN,简体中文,简体中文
+ui.language.en_US,English,English
+ui.settings.language,语言,Language

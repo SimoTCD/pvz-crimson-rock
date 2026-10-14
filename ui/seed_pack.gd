@@ -52,6 +52,8 @@ extends Control
 const GameConstants = preload("res://core/game_constants.gd")
 const Fonts = preload("res://core/fonts.gd")
 const TimeFormat = preload("res://core/time_format.gd")
+## GUI 缩放的唯一入口（第 39 轮：卡牌尺寸、间距、字号都要跟着它走）
+const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 ## 居中绘制要走"按墨迹居中"（第 24 轮）：`get_string_size()` 是取整后的宽度，
 ## 用它居中会让文字在 4 倍放大下有 0~4 物理像素的来回抖动（见那个文件的文件头）。
 const TextMetrics = preload("res://core/text_metrics.gd")
@@ -167,6 +169,9 @@ var slots: int = GameConstants.CARD_SLOTS_DEFAULT
 var _planting = null
 var _level = null
 var _sun_energy = null
+## **屏幕 UI 层**（第 39 轮注入）：卡牌的尺寸 / 间距 / 字号都要乘它算出来的 GUI 缩放。
+## 为 null 时按 100% 处理（无头自测可以直接实例化本控件）。
+var _screen_ui = null
 ## 玩法显示层（第 17 轮）：卡牌上的"剩余冷却秒数"要读它的开关
 var _battle_ui = null
 ## 玩家的"手"（第 34 轮）：本类不再自己存"选中了哪一张"
@@ -180,13 +185,37 @@ var _message := ""
 ## 由 Battle 在 add_child() 之前调用。
 ##
 ## `hand_ref` 可以留空（无头自测）：那时本类自己建一个 Hand（见 `_ensure_hand()`）。
-func setup(planting, level, sun_energy, hand_ref = null) -> void:
+## `screen_ui_ref`（第 39 轮）= 屏幕 UI 层，用来算 GUI 缩放；留空 = 按 100% 画。
+func setup(planting, level, sun_energy, hand_ref = null, screen_ui_ref = null) -> void:
 	_planting = planting
 	_level = level
 	_sun_energy = sun_energy
 	_hand = hand_ref
+	_screen_ui = screen_ui_ref
 	_ensure_hand()
 	_rebuild_cards()
+
+
+## **用户界面缩放倍率**（本类所有几何量的唯一来源，见 `ScreenUiLayer.scale_of()`）
+func _k() -> float:
+	return ScreenUiLayer.scale_of(_screen_ui)
+
+
+## 设计像素 -> 画布像素
+func _px(value: float) -> float:
+	return value * _k()
+
+
+## 设计字号 -> 画布字号（走 `font_size()`：它是"设计字号 × GUI 缩放"的唯一实现）
+func _fs(base: int) -> int:
+	return base if _screen_ui == null else _screen_ui.font_size(base)
+
+
+## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）：
+## 卡牌变大之后整列要重新贴边、命中判定也要跟着变大（两者都走同一个 `_layout()`）。
+func on_gui_scale_changed() -> void:
+	_layout()
+	queue_redraw()
 
 
 ## 由 Battle 注入玩法显示层（第 17 轮）。
@@ -364,32 +393,37 @@ func select_by_number(slot: int) -> bool:
 # ---------------------------------------------------------------------------
 
 func _card_rect(index: int) -> Rect2:
+	var card := CARD_SIZE * _k()
+	var gap := CARD_GAP * _k()
 	if layout == LAYOUT_HORIZONTAL:
 		# 横排（本期不实现，只保证公式在）：卡牌"站着"，向右排
-		return Rect2(index * (CARD_SIZE.y + CARD_GAP), 0.0, CARD_SIZE.y, CARD_SIZE.x)
-	return Rect2(0.0, index * (CARD_SIZE.y + CARD_GAP), CARD_SIZE.x, CARD_SIZE.y)
+		return Rect2(index * (card.y + gap), 0.0, card.y, card.x)
+	return Rect2(0.0, index * (card.y + gap), card.x, card.y)
 
 
 func _column_size() -> Vector2:
 	var count := card_count()
 	if count <= 0:
 		return Vector2.ZERO
+	var card := CARD_SIZE * _k()
+	var gap := CARD_GAP * _k()
 	if layout == LAYOUT_HORIZONTAL:
-		return Vector2(count * (CARD_SIZE.y + CARD_GAP) - CARD_GAP, CARD_SIZE.x)
-	return Vector2(CARD_SIZE.x, count * (CARD_SIZE.y + CARD_GAP) - CARD_GAP)
+		return Vector2(count * (card.y + gap) - gap, card.x)
+	return Vector2(card.x, count * (card.y + gap) - gap)
 
 
 ## 贴到"可见虚拟范围"的左上角（左列）或右上角（右列）。
 ## 可见范围会随窗口比例与基准分辨率变化，所以每次都重算，不写死坐标。
 func _layout() -> void:
 	var visible_rect := get_viewport().get_visible_rect()
-	size = _column_size() + Vector2(0.0, MESSAGE_AREA_HEIGHT)
+	var card := CARD_SIZE * _k()
+	size = _column_size() + Vector2(0.0, _px(MESSAGE_AREA_HEIGHT))
 	if anchor == ANCHOR_RIGHT:
 		position = Vector2(
-			roundf(visible_rect.end.x - RIGHT_MARGIN - CARD_SIZE.x),
-			roundf(visible_rect.position.y + RIGHT_TOP))
+			roundf(visible_rect.end.x - _px(RIGHT_MARGIN) - card.x),
+			roundf(visible_rect.position.y + _px(RIGHT_TOP)))
 		return
-	position = visible_rect.position + Vector2(CARD_LEFT, CARD_TOP)
+	position = visible_rect.position + Vector2(_px(CARD_LEFT), _px(CARD_TOP))
 
 
 ## 卡片区下方留给"失败原因"文字的高度
@@ -530,17 +564,20 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 	var data := card_data(index)
 	if data == null:
 		return
+	var k := _k()
 	var base_color := PlantTypes.card_color(data.plant_type)
 
 	# 1) 底色 + 描边（描边画在内侧，避免撑大尺寸）
 	draw_rect(rect, CARD_BORDER_COLOR, true)
-	var inner := rect.grow(-BORDER)
+	var inner := rect.grow(-BORDER * k)
 	draw_rect(inner, base_color, true)
 
 	# 2) 植物名：放在左上那块区域（右下角要留给消耗圆、右上角要留给次数）
-	var name_rect := Rect2(rect.position + Vector2(3, 2),
-		Vector2(rect.size.x - 3 - (SUN_RADIUS * 2.0 + SUN_MARGIN), rect.size.y - 4))
-	_draw_centered_text_in(name_rect, tr(data.name_key), regular, NAME_FONT_SIZE, NAME_COLOR)
+	var sun_radius := SUN_RADIUS * k
+	var sun_margin := SUN_MARGIN * k
+	var name_rect := Rect2(rect.position + Vector2(3.0 * k, 2.0 * k),
+		Vector2(rect.size.x - 3.0 * k - (sun_radius * 2.0 + sun_margin), rect.size.y - 4.0 * k))
+	_draw_centered_text_in(name_rect, tr(data.name_key), regular, _fs(NAME_FONT_SIZE), NAME_COLOR)
 
 	# 3) 右下角的消耗圆 + 粗体数字
 	#
@@ -550,10 +587,11 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 	#    这是"技术上一个植物可以两种都要"（业主的话）在界面上的取舍：
 	#    卡片太小，画两个圆会挤掉植物名。
 	var wants_sun: bool = data.has_sun_cost()
-	var circle_center := rect.position + rect.size - Vector2(SUN_RADIUS + SUN_MARGIN, SUN_RADIUS + SUN_MARGIN)
+	var circle_center := rect.position + rect.size - Vector2(sun_radius + sun_margin,
+		sun_radius + sun_margin)
 	var circle_color := SUN_COLOR if wants_sun else PLANT_FOOD_COST_COLOR
-	draw_circle(circle_center, SUN_RADIUS, circle_color)
-	draw_arc(circle_center, SUN_RADIUS, 0.0, TAU, 24, CIRCLE_BORDER_COLOR, 1.0, true)
+	draw_circle(circle_center, sun_radius, circle_color)
+	draw_arc(circle_center, sun_radius, 0.0, TAU, 24, CIRCLE_BORDER_COLOR, maxf(1.0, k), true)
 	var amount: int = data.sun_cost if wants_sun else data.plant_food_cost
 	var text_color := COST_COLOR_OK
 	if wants_sun:
@@ -563,8 +601,9 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 		# 叶绿素圆的数字恒为**白**（业主："上面以一个白色的居中数字"）；
 		# "买不起"由整张卡的不可种植遮罩表达（见第 6 步），不靠数字变色。
 		text_color = COST_COLOR_PLANT_FOOD
-	_draw_centered_text_in(Rect2(circle_center - Vector2(SUN_RADIUS, SUN_RADIUS),
-		Vector2(SUN_RADIUS * 2.0, SUN_RADIUS * 2.0)), str(amount), bold, COST_FONT_SIZE, text_color)
+	_draw_centered_text_in(Rect2(circle_center - Vector2(sun_radius, sun_radius),
+		Vector2(sun_radius * 2.0, sun_radius * 2.0)), str(amount), bold,
+		_fs(COST_FONT_SIZE), text_color)
 
 	# 4) 每关剩余使用次数（第 34 轮）：只有"受次数限制"的卡才画
 	var limit: int = _planting.effective_use_limit(data, global_slot(index))
@@ -594,7 +633,7 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 
 	# 7) 选中态（画在最上层，保证看得见）—— "选中了哪一张"问的是**手**
 	if selected_index() == index:
-		draw_rect(rect.grow(-BORDER * 0.5), SELECTED_COLOR, false, BORDER)
+		draw_rect(rect.grow(-BORDER * k * 0.5), SELECTED_COLOR, false, BORDER * k)
 
 
 ## **右上角画"这一关还剩几次"**（第 34 轮）。
@@ -608,15 +647,16 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 func _draw_uses_left(rect: Rect2, remaining: int, font: Font) -> void:
 	if font == null:
 		return
+	var k := _k()
 	var content := "×%d" % maxi(0, remaining)
-	var size := USES_FONT_SIZE
+	var size := _fs(USES_FONT_SIZE)
 	# 右对齐：用**前进宽度**（`get_string_size`）而不是墨迹宽度 ——
 	# 右对齐要的是"文字占据的横向长度"，而墨迹宽度在比例字体下会更窄，
 	# 用它对齐会让数字离右边缘忽远忽近。
 	var width := font.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var pos := Vector2(
-		roundf(rect.end.x - 2.0 - width),
-		roundf(rect.position.y + 2.0 + font.get_ascent(size)))
+		roundf(rect.end.x - 2.0 * k - width),
+		roundf(rect.position.y + 2.0 * k + font.get_ascent(size)))
 	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		size, USES_OUTLINE, COOLDOWN_OUTLINE_COLOR)
 	draw_string(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1, size, USES_COLOR)
@@ -636,7 +676,7 @@ func _draw_cooldown_seconds(area: Rect2, remaining_cs: int, font: Font) -> void:
 	if font == null or remaining_cs <= 0:
 		return
 	var content := TimeFormat.format_seconds(remaining_cs)
-	var size := COOLDOWN_FONT_SIZE
+	var size := _fs(COOLDOWN_FONT_SIZE)
 	var band := Rect2(
 		area.position.x,
 		area.position.y + area.size.y * (1.0 - COOLDOWN_AREA_HEIGHT_RATIO),
@@ -715,9 +755,12 @@ func _draw_centered_text_in(rect: Rect2, text: String, font: Font, font_size: in
 func _draw_message(font: Font) -> void:
 	if _message == "" or font == null:
 		return
-	var pos := Vector2(0.0, roundf(_column_size().y + 7.0))
-	draw_string_outline(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, 2, Color(0, 0, 0, 0.8))
-	draw_string(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1, 0.85, 0.4))
+	var k := _k()
+	var pos := Vector2(0.0, roundf(_column_size().y + 7.0 * k))
+	draw_string_outline(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		_fs(6), maxi(1, int(round(2.0 * k))), Color(0, 0, 0, 0.8))
+	draw_string(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(6),
+		Color(1, 0.85, 0.4))
 
 
 ## 调试读数

@@ -127,10 +127,15 @@ func rebuild_for_scale() -> void:
 		_layout()
 
 
+## **用户界面缩放倍率**（第 39 轮：本面板的尺寸、行高、按钮位置都乘它）
+func _k() -> float:
+	return ScreenUiLayer.scale_of(_screen_ui)
+
+
 func _rebuild_theme() -> void:
 	var base := ScreenUiLayer.FONT_SIZE_BODY
 	var size: int = base if _screen_ui == null else _screen_ui.font_size(base)
-	_theme = UiTheme.build(size)
+	_theme = UiTheme.build(size, _k())
 	if _theme != null:
 		theme = _theme
 
@@ -147,7 +152,7 @@ func _build_controls() -> void:
 	_name_edit.name = "NameEdit"
 	_name_edit.placeholder_text = tr("ui.profile.name_hint")
 	_name_edit.max_length = PlayerProfile.MAX_NAME_LENGTH
-	_name_edit.custom_minimum_size = Vector2(96.0, 16.0)
+	_name_edit.custom_minimum_size = Vector2(96.0 * _k(), 16.0 * _k())
 	add_child(_name_edit)
 	_add_button("ui.profile.create", &"create_profile", false)
 	_add_button("ui.profile.rename", &"rename_profile", false)
@@ -160,7 +165,7 @@ func _build_controls() -> void:
 func _add_button(label_key: String, action: StringName, accent: bool) -> void:
 	var button := Button.new()
 	button.text = tr(label_key)
-	button.custom_minimum_size = Vector2(0.0, 16.0)
+	button.custom_minimum_size = Vector2(0.0, 16.0 * _k())
 	if accent:
 		button.theme_type_variation = &"AccentButton"
 	button.pressed.connect(func(): _on_action(action))
@@ -334,93 +339,108 @@ func _hit(pos: Vector2) -> Dictionary:
 
 func _panel_rect() -> Rect2:
 	var visible_rect := get_viewport().get_visible_rect()
+	var panel := PANEL_SIZE * _k()
 	return Rect2(
 		Vector2(
-			roundf(visible_rect.position.x + (visible_rect.size.x - PANEL_SIZE.x) * 0.5),
-			roundf(visible_rect.position.y + (visible_rect.size.y - PANEL_SIZE.y) * 0.5)),
-		PANEL_SIZE)
+			roundf(visible_rect.position.x + (visible_rect.size.x - panel.x) * 0.5),
+			roundf(visible_rect.position.y + (visible_rect.size.y - panel.y) * 0.5)),
+		panel)
 
 
 func _column_width() -> float:
-	return (_panel_rect().size.x - PADDING * 2.0 - COLUMN_GAP) * 0.5
+	var k := _k()
+	return (_panel_rect().size.x - PADDING * 2.0 * k - COLUMN_GAP * k) * 0.5
 
 
 func _profile_row_rect(index: int) -> Rect2:
+	var k := _k()
 	var rect := _panel_rect()
-	var x := rect.position.x + PADDING
-	var y := rect.position.y + PADDING + TITLE_HEIGHT + LIST_TOP + index * ROW_HEIGHT
-	return Rect2(Vector2(x, y), Vector2(_column_width(), ROW_HEIGHT - 2.0))
+	var x := rect.position.x + PADDING * k
+	var y := rect.position.y + (PADDING + TITLE_HEIGHT + LIST_TOP) * k + index * ROW_HEIGHT * k
+	return Rect2(Vector2(x, y), Vector2(_column_width(), (ROW_HEIGHT - 2.0) * k))
 
 
 func _run_row_rect(index: int) -> Rect2:
+	var k := _k()
 	var rect := _panel_rect()
-	var x := rect.position.x + PADDING + _column_width() + COLUMN_GAP
-	var y := rect.position.y + PADDING + TITLE_HEIGHT + LIST_TOP + index * ROW_HEIGHT
-	return Rect2(Vector2(x, y), Vector2(_column_width(), ROW_HEIGHT - 2.0))
+	var x := rect.position.x + (PADDING + COLUMN_GAP) * k + _column_width()
+	var y := rect.position.y + (PADDING + TITLE_HEIGHT + LIST_TOP) * k + index * ROW_HEIGHT * k
+	return Rect2(Vector2(x, y), Vector2(_column_width(), (ROW_HEIGHT - 2.0) * k))
+
+
+## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）
+func on_gui_scale_changed() -> void:
+	rebuild_for_scale()
 
 
 func _layout() -> void:
+	var k := _k()
 	var rect := _panel_rect()
 	size = get_viewport().get_visible_rect().size
 	position = Vector2.ZERO
-	var bottom := rect.position.y + rect.size.y - PADDING - 16.0
-	var x := rect.position.x + PADDING
+	var bottom := rect.position.y + rect.size.y - (PADDING + 16.0) * k
+	var x := rect.position.x + PADDING * k
 	if _name_edit != null:
 		_name_edit.position = Vector2(x, bottom)
-		_name_edit.size = Vector2(_column_width() - 70.0, 16.0)
+		_name_edit.size = Vector2(_column_width() - 70.0 * k, 16.0 * k)
 	var create := _find_button(&"create_profile")
 	if create != null:
-		create.position = Vector2(x + _column_width() - 68.0, bottom)
-		create.size = Vector2(32.0, 16.0)
+		create.position = Vector2(x + _column_width() - 68.0 * k, bottom)
+		create.size = Vector2(32.0 * k, 16.0 * k)
 	var rename_button := _find_button(&"rename_profile")
 	if rename_button != null:
-		rename_button.position = Vector2(x + _column_width() - 34.0, bottom)
-		rename_button.size = Vector2(34.0, 16.0)
+		rename_button.position = Vector2(x + _column_width() - 34.0 * k, bottom)
+		rename_button.size = Vector2(34.0 * k, 16.0 * k)
 	var delete_profile := _find_button(&"delete_profile")
 	if delete_profile != null:
-		delete_profile.position = Vector2(x, bottom - 18.0)
-		delete_profile.size = Vector2(60.0, 16.0)
-	var right_x := rect.position.x + PADDING + _column_width() + COLUMN_GAP
+		delete_profile.position = Vector2(x, bottom - 18.0 * k)
+		delete_profile.size = Vector2(60.0 * k, 16.0 * k)
+	var right_x := rect.position.x + (PADDING + COLUMN_GAP) * k + _column_width()
 	var continue_button := _find_button(ACTION_CONTINUE)
 	if continue_button != null:
-		continue_button.position = Vector2(right_x + _column_width() - 84.0, bottom)
-		continue_button.size = Vector2(84.0, 16.0)
+		continue_button.position = Vector2(right_x + _column_width() - 84.0 * k, bottom)
+		continue_button.size = Vector2(84.0 * k, 16.0 * k)
 	var delete_run := _find_button(&"delete_run")
 	if delete_run != null:
-		delete_run.position = Vector2(right_x + _column_width() - 84.0, bottom - 18.0)
-		delete_run.size = Vector2(84.0, 16.0)
+		delete_run.position = Vector2(right_x + _column_width() - 84.0 * k, bottom - 18.0 * k)
+		delete_run.size = Vector2(84.0 * k, 16.0 * k)
 	var close_button := _find_button(ACTION_CLOSE)
 	if close_button != null:
-		close_button.position = Vector2(rect.position.x + rect.size.x - PADDING - 40.0,
-			rect.position.y + PADDING - 2.0)
-		close_button.size = Vector2(40.0, 16.0)
+		close_button.position = Vector2(rect.position.x + rect.size.x - (PADDING + 40.0) * k,
+			rect.position.y + (PADDING - 2.0) * k)
+		close_button.size = Vector2(40.0 * k, 16.0 * k)
 	queue_redraw()
 
 
 func _draw() -> void:
 	if not _open:
 		return
+	var k := _k()
 	var visible_rect := get_viewport().get_visible_rect()
 	draw_rect(Rect2(visible_rect.position, visible_rect.size), COLOR_SCRIM, true)
 	var rect := _panel_rect()
 	draw_rect(rect, UiTheme.COLOR_PANEL, true)
-	draw_rect(rect, COLOR_BORDER, false, 1.0)
+	draw_rect(rect, COLOR_BORDER, false, maxf(1.0, k))
 	var font := Fonts.black()
 	if font == null:
 		return
 	var small: int = 6 if _screen_ui == null else _screen_ui.font_size(6)
 	var title_size: int = 9 if _screen_ui == null else _screen_ui.font_size(9)
 	var title := tr("ui.profile.title")
-	draw_string_outline(font, rect.position + Vector2(PADDING, PADDING + font.get_ascent(title_size)),
-		title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, 2, COLOR_BORDER)
-	draw_string(font, rect.position + Vector2(PADDING, PADDING + font.get_ascent(title_size)),
+	draw_string_outline(font, rect.position + Vector2(PADDING * k,
+		PADDING * k + font.get_ascent(title_size)),
+		title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, maxi(1, int(round(2.0 * k))),
+		COLOR_BORDER)
+	draw_string(font, rect.position + Vector2(PADDING * k,
+		PADDING * k + font.get_ascent(title_size)),
 		title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, COLOR_TITLE)
 	# 左右两列的小标题
 	_draw_small(font, small, tr("ui.profile.profiles"),
-		Vector2(rect.position.x + PADDING, rect.position.y + PADDING + TITLE_HEIGHT + 14.0))
+		Vector2(rect.position.x + PADDING * k,
+			rect.position.y + (PADDING + TITLE_HEIGHT) * k + 14.0 * k))
 	_draw_small(font, small, tr("ui.profile.runs"),
-		Vector2(rect.position.x + PADDING + _column_width() + COLUMN_GAP,
-			rect.position.y + PADDING + TITLE_HEIGHT + 14.0))
+		Vector2(rect.position.x + (PADDING + COLUMN_GAP) * k + _column_width(),
+			rect.position.y + (PADDING + TITLE_HEIGHT) * k + 14.0 * k))
 	# 左边的档案行
 	for index in _profile_rows.size():
 		var entry: Dictionary = _profile_rows[index]
@@ -430,7 +450,7 @@ func _draw() -> void:
 		var row_rect := _profile_row_rect(index)
 		draw_rect(row_rect, fill, true)
 		if selected:
-			draw_rect(row_rect, COLOR_OK, false, 1.0)
+			draw_rect(row_rect, COLOR_OK, false, maxf(1.0, k))
 		var count := 0
 		var profile = ProfileManager.active() if selected else null
 		if profile != null:
@@ -451,21 +471,23 @@ func _draw() -> void:
 		var run_rect := _run_row_rect(index)
 		draw_rect(run_rect, run_fill, true)
 		if is_selected:
-			draw_rect(run_rect, COLOR_OK, false, 1.0)
+			draw_rect(run_rect, COLOR_OK, false, maxf(1.0, k))
 		var cleared: bool = bool(run.get("cleared", false))
 		var title_text := _level_name(String(run.get("level_id", "")))
 		_draw_row_text(font, small, run_rect, title_text,
 			COLOR_OK if cleared else COLOR_TEXT)
 		_draw_small(font, small, _run_sub_text(run),
-			Vector2(run_rect.position.x + 4.0, run_rect.position.y + 8.0), COLOR_TEXT_DIM)
+			Vector2(run_rect.position.x + 4.0 * k, run_rect.position.y + 8.0 * k),
+			COLOR_TEXT_DIM)
 	if _run_rows.is_empty():
 		_draw_small(font, small, tr("ui.profile.no_runs"),
-			Vector2(rect.position.x + PADDING + _column_width() + COLUMN_GAP,
-				rect.position.y + PADDING + TITLE_HEIGHT + LIST_TOP + 4.0), COLOR_WARN)
+			Vector2(rect.position.x + (PADDING + COLUMN_GAP) * k + _column_width(),
+				rect.position.y + (PADDING + TITLE_HEIGHT + LIST_TOP) * k + 4.0 * k),
+			COLOR_WARN)
 	if _pending_delete.get("what", "") == "profile" or _pending_delete.get("what", "") == "run":
 		_draw_small(font, small, tr("ui.profile.delete_hint"),
-			Vector2(rect.position.x + PADDING,
-				rect.position.y + rect.size.y - PADDING - 34.0), COLOR_WARN)
+			Vector2(rect.position.x + PADDING * k,
+				rect.position.y + rect.size.y - (PADDING + 34.0) * k), COLOR_WARN)
 
 
 ## 只查某个档案的进度条数（非当前档案时用；读一次文件即可）
@@ -475,14 +497,18 @@ func _run_count_of(profile_id: String) -> int:
 
 
 func _draw_row_text(font: Font, size: int, rect: Rect2, text: String, color: Color) -> void:
-	var pos := Vector2(rect.position.x + 4.0, rect.position.y + 3.0 + font.get_ascent(size))
-	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 1, COLOR_BORDER)
+	var k := _k()
+	var pos := Vector2(rect.position.x + 4.0 * k,
+		rect.position.y + 3.0 * k + font.get_ascent(size))
+	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+		maxi(1, int(round(k))), COLOR_BORDER)
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
 func _draw_small(font: Font, size: int, text: String, pos: Vector2,
 		color := COLOR_TEXT_DIM) -> void:
-	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 1, COLOR_BORDER)
+	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+		maxi(1, int(round(_k()))), COLOR_BORDER)
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 

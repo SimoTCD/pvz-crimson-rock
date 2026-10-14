@@ -1,0 +1,333 @@
+extends RefCounted
+
+## **一个玩家档案**（第 33 轮新增，路线图 F1）。
+##
+## ── 业主第 33 轮给的模型（原话要点）────────────────────────────
+##   *"这里的存档是指**玩家档案**，储存的是玩家进度。一个玩家档案下可以储存**任意数量**的
+##   游戏进度。玩家档案数量**不设上限**。"*
+##
+##   于是本工程分两层，名字沿用业主的叫法：
+##
+##   | 层 | 是什么 | 存在哪 |
+##   |---|---|---|
+##   | **玩家档案**（`PlayerProfile`，本文件） | 一个玩家：他的名字 + **他的设置** + **他的全部游戏进度** | `user://saves/profile_<id>.json` |
+##   | **游戏进度**（run，本文件里的字典） | "某一关玩到一半 / 玩过了"这一条记录 | 上面那个文件里的 `runs` 数组的一项 |
+##
+##   ⚠ 业主明确："我倾向于**设置项目记录在玩家进度里**" —— 因此本工程的设置是
+##   **每个档案各一份**（`GameSettings` 只是它在内存里的活动副本，落盘由本文件负责）。
+##
+## ── 一条"游戏进度"里有什么 ──────────────────────────────────
+##   ```
+##   { "id": "r...", "level_id": "level_1", "level_path": "res://data/levels/level_1.tres",
+##     "difficulty": "normal",  # 本局锁定的难度（第 32 轮的规则：进关那一刻定死）
+##     "created_at": <unix>, "updated_at": <unix>,
+##     "cleared": false,        # 这一条进度是不是已经通关了
+##     "play_count": 1 }
+##   ```
+##   "继续冒险" = **最近更新的那条进度**（`latest_run()`）。
+##
+## ── 明确不做的事 ────────────────────────────────────────────
+##   不认识界面、不认识关卡表（`CampaignData`）、不拼给玩家看的句子
+##   （"第 1 关"那种文案由界面层拼，因为那要读关卡表）。
+##
+## ⚠ 本文件里**不能用 `preload("res://core/player_profile.gd")` 引用自己**（循环引用），
+##   因此"新建一个自己"一律写 `new()`（GDScript 4 允许在静态函数里这样调用本类构造）。
+##
+## 实现约定：不使用 class_name，其它文件一律通过
+##   const PlayerProfile = preload("res://core/player_profile.gd")
+## 引用。
+
+const SaveStore = preload("res://core/save_store.gd")
+
+## 档案文件里的结构版本（与 SaveStore 的 `format` 是两件事：这里是"档案内容"的版本）
+const CONTENT_VERSION := 1
+
+## 玩家名字的长度上限（避免有人贴一整篇文本进存档文件）
+const MAX_NAME_LENGTH := 12
+
+var id: String = ""
+var name: String = ""
+var created_at: int = 0
+var last_used_at: int = 0
+## 这个档案的**玩家设置**（字典，键见 `core/game_settings.gd` 的 `to_dict()`）
+var settings: Dictionary = {}
+## **全部游戏进度**（数组，顺序 = 创建顺序；最近动过的会被挪到末尾）
+var runs: Array = []
+## 通关过的关卡（`level_id` -> true）。与 `runs` 分开存，因为"哪一关通关了"是
+## 关卡选择 / 进度显示要问的最常见问题，不该每次去遍历全部进度。
+var cleared_levels: Dictionary = {}
+
+
+# ---------------------------------------------------------------------------
+# 建 / 读 / 写
+# ---------------------------------------------------------------------------
+
+## 新档案（自动起名与时间戳）。`profile_name` 为空时叫「玩家」。
+static func create(profile_name := ""):
+	var profile = new()
+	profile.id = _new_id()
+	profile.name = sanitize_name(profile_name)
+	if profile.name == "":
+		profile.name = "玩家"
+	profile.created_at = now_unix()
+	profile.last_used_at = profile.created_at
+	profile.settings = {}
+	profile.runs = []
+	profile.cleared_levels = {}
+	return profile
+
+
+## 从 `id` 读一个档案。读不到 / 坏了时返回 **null**（调用方决定怎么办）。
+static func load_by_id(profile_id: String):
+	var data := SaveStore.read_json(file_name_for(profile_id))
+	if data.is_empty():
+		return null
+	return from_dict(data)
+
+
+static func from_dict(data: Dictionary):
+	var profile = new()
+	profile.id = String(data.get("id", ""))
+	profile.name = sanitize_name(String(data.get("name", "")))
+	if profile.name == "":
+		profile.name = "玩家"
+	profile.created_at = int(data.get("created_at", now_unix()))
+	profile.last_used_at = int(data.get("last_used_at", profile.created_at))
+	var raw_settings = data.get("settings", {})
+	profile.settings = raw_settings if raw_settings is Dictionary else {}
+	var raw_runs = data.get("runs", [])
+	profile.runs = []
+	if raw_runs is Array:
+		for item in raw_runs:
+			if item is Dictionary:
+				profile.runs.append(_normalize_run(item))
+	var raw_cleared = data.get("cleared_levels", {})
+	profile.cleared_levels = {}
+	if raw_cleared is Dictionary:
+		for key in raw_cleared.keys():
+			if bool(raw_cleared[key]):
+				profile.cleared_levels[String(key)] = true
+	return profile
+
+
+func to_dict() -> Dictionary:
+	var clean_runs: Array = []
+	for run in runs:
+		if run is Dictionary:
+			clean_runs.append(_normalize_run(run))
+	return {
+		"content": CONTENT_VERSION,
+		"id": id,
+		"name": name,
+		"created_at": created_at,
+		"last_used_at": last_used_at,
+		"settings": settings,
+		"runs": clean_runs,
+		"cleared_levels": cleared_levels,
+	}
+
+
+## 落盘（把"这个档案现在是什么样"整份写下去）
+func save() -> bool:
+	last_used_at = now_unix()
+	return SaveStore.write_json(file_name(), to_dict())
+
+
+func file_name() -> String:
+	return file_name_for(id)
+
+
+static func file_name_for(profile_id: String) -> String:
+	return "profile_%s.json" % profile_id
+
+
+## 删掉这个档案的文件（索引由 `ProfileManager` 负责）
+func delete_file() -> bool:
+	return SaveStore.remove(file_name())
+
+
+# ---------------------------------------------------------------------------
+# 名字与时间
+# ---------------------------------------------------------------------------
+
+## 名字清洗：去掉首尾空白与换行、把连续空格压成一个、截断长度。
+## **空名字返回空串**（由调用方决定兜底叫什么）。
+static func sanitize_name(raw: String) -> String:
+	var text := raw.strip_edges().replace("\n", " ").replace("\r", " ").replace("\t", " ")
+	while text.contains("  "):
+		text = text.replace("  ", " ")
+	if text.length() > MAX_NAME_LENGTH:
+		text = text.substr(0, MAX_NAME_LENGTH)
+	return text
+
+
+static func now_unix() -> int:
+	return int(Time.get_unix_time_from_system())
+
+
+## 时间戳 -> 给玩家看的短文本（本地时间，精确到分钟）。
+## 为什么不用 `Time.get_datetime_string_from_unix_time()`：它带 "T" 与秒，行长没必要。
+static func time_text(unix_time: int) -> String:
+	if unix_time <= 0:
+		return "—"
+	var d := Time.get_datetime_dict_from_unix_time(unix_time)
+	return "%04d-%02d-%02d %02d:%02d" % [
+		int(d["year"]), int(d["month"]), int(d["day"]), int(d["hour"]), int(d["minute"])]
+
+
+# ---------------------------------------------------------------------------
+# 游戏进度（runs）
+# ---------------------------------------------------------------------------
+
+## **新建一条游戏进度**（"从头开始玩这一关"）并返回它。
+##
+## ⚠ 同一次会话里反复点"开始冒险"不该堆出十几条进度：因此若**已有一条同一关、
+##   同一难度、且还没通关**的进度，就复用它（只更新 `updated_at` 与 `play_count`）。
+##   已经通关的那条不会被复用 —— 玩家重玩同一关应该留下一条新进度（旧记录保留）。
+func new_run(level_id: StringName, level_path: String, difficulty: StringName) -> Dictionary:
+	var existing := find_open_run(level_id, difficulty)
+	if not existing.is_empty():
+		existing["updated_at"] = now_unix()
+		existing["play_count"] = int(existing.get("play_count", 1)) + 1
+		_sync_run(existing)
+		return existing
+	var run := {
+		"id": _new_run_id(),
+		"level_id": String(level_id),
+		"level_path": level_path,
+		"difficulty": String(difficulty),
+		"created_at": now_unix(),
+		"updated_at": now_unix(),
+		"cleared": false,
+		"play_count": 1,
+	}
+	runs.append(run)
+	return run
+
+
+## 某条进度被更新了之后把它挪到数组末尾 —— 数组顺序即"最近玩过的在后"，
+## 于是 `latest_run()` 就是最后一项，不必每次排序。
+func _sync_run(run: Dictionary) -> void:
+	var index := runs.find(run)
+	if index >= 0 and index != runs.size() - 1:
+		runs.remove_at(index)
+		runs.append(run)
+
+
+## **最近更新的那条进度**（"继续冒险"用它）。没有则返回 `{}`。
+func latest_run() -> Dictionary:
+	for i in range(runs.size() - 1, -1, -1):
+		var run = runs[i]
+		if run is Dictionary:
+			return run
+	return {}
+
+
+## 某一关最近的一条进度（没有则 `{}`）
+func latest_run_of_level(level_id: StringName) -> Dictionary:
+	for i in range(runs.size() - 1, -1, -1):
+		var run = runs[i]
+		if run is Dictionary and String(run.get("level_id", "")) == String(level_id):
+			return run
+	return {}
+
+
+## 找"同一关 + 同一难度 + 还没通关"的那条进度（给 `new_run()` 复用）
+func find_open_run(level_id: StringName, difficulty: StringName) -> Dictionary:
+	for run in runs:
+		if not (run is Dictionary):
+			continue
+		if bool(run.get("cleared", false)):
+			continue
+		if String(run.get("level_id", "")) != String(level_id):
+			continue
+		if String(run.get("difficulty", "")) != String(difficulty):
+			continue
+		return run
+	return {}
+
+
+## 按 id 找进度（没有则 `{}`）
+func run_by_id(run_id: String) -> Dictionary:
+	for run in runs:
+		if run is Dictionary and String(run.get("id", "")) == run_id:
+			return run
+	return {}
+
+
+## 删掉一条进度（返回是否真的删了）
+func remove_run(run_id: String) -> bool:
+	for i in runs.size():
+		var run = runs[i]
+		if run is Dictionary and String(run.get("id", "")) == run_id:
+			runs.remove_at(i)
+			return true
+	return false
+
+
+## **记一次通关**：把进度标成已通关，并记下"这一关通关过"。
+func record_clear(level_id: StringName, run_id := "") -> void:
+	var run := run_by_id(run_id) if run_id != "" else latest_run_of_level(level_id)
+	if not run.is_empty():
+		run["cleared"] = true
+		run["updated_at"] = now_unix()
+		_sync_run(run)
+	cleared_levels[String(level_id)] = true
+
+
+func is_cleared(level_id: StringName) -> bool:
+	return bool(cleared_levels.get(String(level_id), false))
+
+
+## 通关过的关卡数（进度显示用；⚠ **不是**"玩到第几关"）
+func cleared_count() -> int:
+	return cleared_levels.size()
+
+
+func run_count() -> int:
+	return runs.size()
+
+
+# ---------------------------------------------------------------------------
+# 内部
+# ---------------------------------------------------------------------------
+
+## 一条进度的字段归一（读旧文件时补齐缺的键，且**只保留认识的键**）
+static func _normalize_run(raw: Dictionary) -> Dictionary:
+	return {
+		"id": String(raw.get("id", _new_run_id())),
+		"level_id": String(raw.get("level_id", "")),
+		"level_path": String(raw.get("level_path", "")),
+		"difficulty": String(raw.get("difficulty", "normal")),
+		"created_at": int(raw.get("created_at", now_unix())),
+		"updated_at": int(raw.get("updated_at", raw.get("created_at", now_unix()))),
+		"cleared": bool(raw.get("cleared", false)),
+		"play_count": maxi(1, int(raw.get("play_count", 1))),
+	}
+
+
+## **id 生成器**（档案 id 与进度 id 共用同一套规则）。
+##
+## ⚠ 只用"时间戳"是不够的：自测里连续建两个档案/两条进度时，`now_unix()` 是**同一个值**，
+##   于是两条进度拿到同一个 id —— 副作用是"已通关之后重玩会新开一条进度"那条断言失败
+##   （新进度看起来还是旧那条）。因此再加一个**进程内的自增序号**：同一进程内绝不重复，
+##   跨进程则由时间戳区分（存档是本地文件，不存在跨机器合并的问题）。
+static var _seq: int = 0
+
+
+static func _next_seq() -> int:
+	_seq += 1
+	return _seq
+
+
+static func _new_id() -> String:
+	return "p%d_%d" % [now_unix(), _next_seq()]
+
+
+static func _new_run_id() -> String:
+	return "r%d_%d" % [now_unix(), _next_seq()]
+
+
+## 调试读数
+func describe() -> String:
+	return "profile %s(%s) runs=%d cleared=%d" % [name, id, runs.size(), cleared_levels.size()]

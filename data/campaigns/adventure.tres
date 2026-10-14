@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/data/campaign_data.gd" id="1_campaign"]
+[ext_resource type="Resource" path="res://data/levels/level_1.tres" id="2_level_1"]
+
+[resource]
+script = ExtResource("1_campaign")
+id = &"adventure"
+name_key = "name.campaign.adventure"
+design_note = "冒险模式的关卡顺序表。⚠ 以后加关卡：写一个 data/levels/level_N.tres，再往下面的 levels 里加一项（顺序 = 玩家看到的顺序）。tutorial_levels = 最前面几关是教程关（目前 0，业主说以后可能插教程关）。"
+levels = Array[Resource]([ExtResource("2_level_1")])
+tutorial_levels = 0

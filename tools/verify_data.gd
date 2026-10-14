@@ -47,6 +47,8 @@ const Difficulty = preload("res://core/difficulty.gd")
 const WaveData = preload("res://core/data/wave_data.gd")
 ## 出怪队列（第 29 轮）：干跑时要调**真实的**解锁累积函数
 const WaveSpawnQueue = preload("res://gameplay/battle/wave_spawn_queue.gd")
+## 关卡表（第 33 轮）：主菜单的冒险模式按它排关卡顺序
+const CampaignData = preload("res://core/data/campaign_data.gd")
 
 ## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
 const STRINGS_CSV := "res://translations/strings.csv"
@@ -93,7 +95,9 @@ func _run_all() -> void:
 		_check_armor(armor)
 	_check_bullet_ids(bullets)
 	_check_levels(plants)
+	_check_campaigns()
 	_check_translations(translations)
+	_check_code_translation_keys(translations)
 	_check_resource_ids()
 
 
@@ -543,6 +547,73 @@ func _check_armor(armor: Resource) -> void:
 ##   （数据类自己知道清单长什么样，自检不必再抄一遍 0~2 这种数字）。
 
 
+## **关卡表（`CampaignData`）的自检**（第 33 轮新增）。
+##
+## ── 为什么必须查 ────────────────────────────────────────────
+##   主菜单的"开始冒险 / 继续冒险"靠**关卡表的顺序**决定去哪一关。表一旦写错，
+##   症状是"点了冒险没反应"或"通关之后卡在同一关"，而且**没有任何报错**
+##   （`CampaignData.first()` 返回 null 时调用方只能什么都不做）。
+##
+##   逐条查：表加载得出来、至少有 1 关、每关都加载得出来且 id 合法、
+##   id 不重复（进度是按 id 记的，重复会让两条进度混在一起）、
+##   `tutorial_levels` 不超过关卡数、以及**每一关都有名字键**（主菜单要显示它）。
+func _check_campaigns() -> void:
+	_checks_run += 1
+	var dir := DirAccess.open("res://data/campaigns")
+	if dir == null:
+		_problem("目录不存在：res://data/campaigns（主菜单的关卡顺序表放在这里）")
+		return
+	var count := 0
+	for file_name in dir.get_files():
+		if not file_name.ends_with(".tres"):
+			continue
+		count += 1
+		var path := "res://data/campaigns/" + file_name
+		var campaign := load(path)
+		if campaign == null:
+			_problem("%s 加载结果为 null" % path)
+			continue
+		_check_campaign(campaign, path)
+	if count == 0:
+		_problem("res://data/campaigns 里没有任何 .tres（冒险模式会点不动）")
+
+
+func _check_campaign(campaign: Resource, path: String) -> void:
+	var where := "关卡表 %s" % path
+	if campaign.id == &"":
+		_problem("%s：没有 id" % where)
+	if campaign.name_key == "":
+		_problem("%s：没有 name_key" % where)
+	var levels: Array = campaign.levels
+	if levels.is_empty():
+		_problem("%s：levels 是空的（主菜单点'冒险'会没反应）" % where)
+		return
+	if campaign.tutorial_levels < 0 or campaign.tutorial_levels > levels.size():
+		_problem("%s：tutorial_levels = %d 不在 0~%d 之间"
+			% [where, campaign.tutorial_levels, levels.size()])
+	var seen := {}
+	for index in levels.size():
+		var level: Resource = levels[index]
+		if level == null:
+			_problem("%s：第 %d 关是 null" % [where, index + 1])
+			continue
+		var id_text := String(level.id)
+		if id_text == "":
+			_problem("%s：第 %d 关没有 id" % [where, index + 1])
+		elif seen.has(id_text):
+			_problem("%s：关卡 id「%s」重复（第 %d 关与第 %d 关；"
+				% [where, id_text, int(seen[id_text]), index + 1]
+				+ "进度是按 id 记的，重复会把两条进度混在一起）")
+		else:
+			seen[id_text] = index + 1
+		if level.name_key == "":
+			_problem("%s：第 %d 关（%s）没有 name_key（主菜单没法显示它）"
+				% [where, index + 1, id_text])
+		if level.waves.is_empty():
+			_problem("%s：第 %d 关（%s）没有波次表（打不起来）"
+				% [where, index + 1, id_text])
+
+
 ## 关卡引用的植物必须真的能用（第 19 轮那个 bug 的症状正是"关卡里有 cost<=0 的植物"）
 ## 第 29 轮起还检查**波次数据**（E1~E3 新增的那一整块）。
 func _check_levels(plants: Array) -> void:
@@ -964,6 +1035,66 @@ func _require_key(translations: Dictionary, key: String, what: String) -> void:
 		return
 	if not translations.has(key):
 		_problem("%s：翻译键「%s」不在 %s 里" % [what, key, STRINGS_CSV])
+
+
+## **代码里 `tr("...")` 用到的翻译键必须真的存在**（第 33 轮新增）。
+##
+## ── 它防的是什么 ────────────────────────────────────────────
+##   界面上写错一个键名**不会有任何报错**，`tr()` 直接把键名原样显示出来 ——
+##   第 33 轮实机截图里就抓到一个：玩家档案面板的关闭按钮上写着 `ui.profile.close`
+##   （那个键忘了加进 CSV）。这类问题的唯一症状就是"屏幕上出现一个英文点号串"，
+##   而它是**静态可查的**，因此放进自检。
+##
+## ── 覆盖范围与已知盲区 ──────────────────────────────────────
+##   扫全部 `.gd` 里的 `tr("字面量")`。用拼接/变量拼出来的键（例如
+##   `"ui.bullet.on_hit.%s"`）**扫不到** —— 那类键由各自的清单检查负责
+##   （见 `_check_translations()`）。
+func _check_code_translation_keys(translations: Dictionary) -> void:
+	_checks_run += 1
+	if translations.is_empty():
+		return      # 前面已经报过"翻译源读不到"
+	var regex := RegEx.create_from_string('tr\\(\\s*"([^"]+)"')
+	var directory := DirAccess.open("res://")
+	if directory == null:
+		_problem("打不开工程根目录，无法扫描代码里的翻译键")
+		return
+	var scanned := 0
+	for path in _collect_scripts("res://", directory):
+		scanned += 1
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			continue
+		var text := file.get_as_text()
+		file.close()
+		for line in text.split("\n"):
+			# ⚠ 跳过注释行：本文件自己的说明里就写着 `tr("...")` 这种示例，
+			#   第一版把示例当成真代码，报了 2 条假问题（自检自己抓到的）。
+			if line.strip_edges().begins_with("#"):
+				continue
+			for found in regex.search_all(line):
+				var key := found.get_string(1)
+				if key == "" or translations.has(key):
+					continue
+				_problem("%s：代码里用了翻译键「%s」，但它不在 %s 里"
+					% [path, key, STRINGS_CSV])
+	if scanned == 0:
+		_problem("一个 .gd 都没扫到（扫描逻辑坏了？）")
+
+
+## 递归收集工程里的所有 `.gd`（跳过 `.godot` 缓存目录与临时验证脚本）
+func _collect_scripts(dir_path: String, dir: DirAccess) -> PackedStringArray:
+	var result := PackedStringArray()
+	for file_name in dir.get_files():
+		if file_name.ends_with(".gd"):
+			result.append(dir_path.path_join(file_name))
+	for sub in dir.get_directories():
+		if sub == ".godot" or sub.begins_with("."):
+			continue
+		var sub_dir := DirAccess.open(dir_path.path_join(sub))
+		if sub_dir == null:
+			continue
+		result.append_array(_collect_scripts(dir_path.path_join(sub), sub_dir))
+	return result
 
 
 # ---------------------------------------------------------------------------

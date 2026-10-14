@@ -12,6 +12,8 @@ config_version=5
 
 config/name="Plants vs. Zombies: Crimson Rock"
 config/description="PvZCR - a small offline single-player 2D tower defense game."
+; 版本号：主菜单左上角显示它（ui.menu.version_line）。发行前改这里一处即可。
+config/version="0.1.0-dev"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"

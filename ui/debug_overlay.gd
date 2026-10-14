@@ -24,9 +24,11 @@ const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const TimeFormat = preload("res://core/time_format.gd")
 ## 一键冷却等调试功能要从场景里找管理器（见 `_finish_all_cooldowns()`）
 const BattleScene = preload("res://gameplay/battle_scene.gd")
+## 画面缩放的唯一实现（第 33 轮抽出；调试按键与设置界面共用）
+const DisplayScale = preload("res://core/display_scale.gd")
 
 ## 读数与屏幕边缘的间距（虚拟像素）
-const MARGIN := 4.0
+const MARGIN := 8.0
 
 var mode: int = GameConstants.DEBUG_MODE_FULL
 
@@ -200,6 +202,7 @@ func _build_text() -> String:
 	lines.append(_wave_text())
 	# 按键清单放在最后：它是"参考信息"，滚上去看的时候不影响前面的实时读数
 	lines.append(_key_legend())
+	lines.append("====================================================================")
 	return "\n".join(lines)
 
 
@@ -346,30 +349,15 @@ func _apply_mode() -> void:
 ## 第 14 轮：判定"放得下"时允许每边最多溢出 ZOOM_FIT_TOLERANCE_PX 物理像素
 ## （Project Owner 要求：只溢出一点点就仍然允许这个倍数）。
 func _set_zoom_target(target_zoom: int) -> void:
+	# ⚠ 第 33 轮起算式搬到了 `core/display_scale.gd`（**唯一实现**）：
+	#   "画面放大倍数"现在同时是**玩家设置**（暂停 / 主菜单的下拉框），
+	#   两边各写一份迟早会出现"按键按到 4 倍、设置里选 4 倍却是别的倍数"。
 	var window := DisplayServer.window_get_size()
-	var tolerance := GameConstants.ZOOM_FIT_TOLERANCE_PX
-
-	# 目标倍数下允许的最大基准高度：先把窗口按容差放大，再留 2 像素余量
-	# （余量是为了避免正好卡在边界上导致引擎掉一档）。
-	var new_height := int((window.y + 2 * tolerance) / target_zoom) - 2
-	# 但必须容得下最大庭院（6 行草坪 + 顶部预留），否则草坪会被挤出画面。
-	# 庭院同样享有容差：只要溢出不超过容差就仍然算放得下。
-	var yard_min_height := 6 * 32 + 32
-	if new_height < yard_min_height:
-		target_zoom = maxi(1, int((window.y + 2 * tolerance) / yard_min_height))
-		new_height = int((window.y + 2 * tolerance) / target_zoom) - 2
-	if new_height < yard_min_height:
-		new_height = yard_min_height
-
-	# 基准宽度按 16:9 设计比例推算，宽度取偶数。
-	# 不能用"当前基准宽"来推，否则连续切换倍率会不断把基准放大（实测会三级掉档）。
-	var new_width := int(round(float(new_height) * 16.0 / 9.0))
-	if new_width % 2 == 1:
-		new_width += 1
-
+	var canvas := DisplayScale.apply_world_zoom(get_viewport(), target_zoom, window)
 	_zoom_note = "target %dx -> base %dx%d (window %dx%d, tolerance %dpx)" % [
-		target_zoom, new_width, new_height, window.x, window.y, tolerance]
-	_set_canvas(Vector2i(new_width, new_height))
+		target_zoom, canvas.x, canvas.y, window.x, window.y,
+		GameConstants.ZOOM_FIT_TOLERANCE_PX]
+	print("[debug] %s" % _zoom_note)
 
 
 ## 第 14 轮：在 `GameConstants.RESOLUTION_PRESETS` 之间循环切换基准分辨率。

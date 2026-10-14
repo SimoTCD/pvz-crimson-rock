@@ -966,7 +966,11 @@ func _handle_ui_input(event: InputEvent) -> bool:
 	# ── 3) 右上角三个按钮 + 右下角的铲子按钮 + 右侧的叶绿素 ───────
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
-		if mouse_event.pressed:
+		# ⚠ 第 35 轮：**这些按钮只认左键**。两个原因：
+		#   1. 中键在第 35 轮有了自己的活儿（直接喂叶绿素），不能被"点到哪一行就选中它"截胡；
+		#   2. 业主第 19 轮那条规则是"鼠标右击游戏内的**任意位置**取消选中" ——
+		#      右击按钮时本来就该取消选中，而不是顺手把暂停键按了。
+		if mouse_event.pressed and mouse_event.button_index == MOUSE_BUTTON_LEFT:
 			if speed_controls != null and speed_controls.handle_click(mouse_event.position):
 				if viewport != null:
 					viewport.set_input_as_handled()
@@ -1003,6 +1007,33 @@ func _input(event: InputEvent) -> void:
 	if game_flow_ui != null and game_flow_ui.is_blocking():
 		# 界面开着时草坪不收任何操作（业主："期间玩家不能进行操作"）
 		return
+
+	# ── 中键：**直接**给鼠标下那一格喂叶绿素（第 35 轮业主新增）──────
+	#
+	# 业主：*"玩家可以通过按下鼠标滚轮（鼠标中键）的方式来直接给一格植物来应用叶绿素。"*
+	#
+	# "直接"的含义是**不经过手**：不必先选中叶绿素，也不必收起手里正拿着的东西。
+	# 因此它与左键那条路（`hand.is_plant_food()`）是**两条入口、同一套规则**：
+	# 两边都调 `_feed_plant_food()`，能不能喂由规则层（`Planting.feed_plant_food()`）说了算。
+	#
+	# ⚠ 三条有意的规矩：
+	#   1. **中键不改变手里的东西**（既不选中、也不取消）—— 它是一次瞬时动作，
+	#      而"点击不合法区域 / 右击取消选择"是**左键与右键**的规矩（第 19 / 34 轮）；
+	#   2. 点不到草坪时什么都不做（只在调试读数里记一笔），**不**当作"取消选择"；
+	#   3. 暂停 / 失败 / 通关界面开着时无效 —— 上面那道 `is_blocking()` 已经挡住了。
+	if event is InputEventMouseButton:
+		var mid_event := event as InputEventMouseButton
+		if mid_event.pressed and mid_event.button_index == MOUSE_BUTTON_MIDDLE:
+			var mid_world := _event_world_position(mid_event)
+			var mid_cell: Vector2i = grid_manager.grid.world_to_cell(mid_world)
+			if mid_cell.x < 0:
+				if debug_overlay != null:
+					debug_overlay.note_click("middle missed world(%.0f,%.0f)"
+						% [mid_world.x, mid_world.y])
+			else:
+				_feed_plant_food(mid_cell, "middle")
+			get_viewport().set_input_as_handled()
+			return
 
 	# ── 数字键选卡（第 19 轮业主新增）──────────────────────────────
 	# 业主："按下数字键（大键盘和小键盘都可以）就可以快速选取对应的植物
@@ -1383,6 +1414,14 @@ func _on_zombie_reached_house(zombie) -> void:
 #      （`toggle_pause()` 里没有一行与它有关）；另外 `_effective_speed()` 返回 0
 #      只是让游戏时间停住，输入照旧会被处理。
 #   5. 喂食本身 -> `planting.feed_plant_food(cell)`（规则层，与铲子同一分工）。
+#
+# ── 业主第 35 轮：叶绿素的**第二个入口**（鼠标中键）────────────────
+#   *"玩家可以通过按下鼠标滚轮（鼠标中键）的方式来直接给一格植物来应用叶绿素。"*
+#   -> `_input()` 里"中键"那一段 + `_feed_plant_food()`。
+#   ⚠ 它**不经过手**，也不改变手里的东西（见那段注释里的三条规矩）；
+#     两条入口共用同一个 `_feed_plant_food()`，因此规则不可能分叉。
+#   ⚠ 副作用：右上角三个按钮与叶绿素那一行从此**只认左键**
+#     （否则中键点在它们上面会先被它们吃掉，见 `_handle_ui_input()`）。
 
 
 ## 切换铲子（快捷键 `D` / 点右下角按钮 = 同一条路）
@@ -1441,15 +1480,30 @@ func _use_shovel(cell: Vector2i):
 ##   两者的差别在于"卡"是**要选很多次**的（连续种好几株），
 ##   而叶绿素与铲子是**一次性动作**。
 func _use_plant_food(cell: Vector2i) -> String:
+	var reason := _feed_plant_food(cell, "left")
+	# 无论成功还是失败都收起叶绿素：它是**一次性动作**（理由见上面那段说明）。
+	# ⚠ 中键那条路**不**收起任何东西（见 `_input()` 里中键那一段）。
+	_clear_hand()
+	return reason
+
+
+## **真正喂一次叶绿素**（规则层在 `Planting.feed_plant_food()`）。
+##
+## 返回失败原因的国际化键（"" = 成功，已经扣掉 1 个叶绿素）。
+##
+## ── 为什么把这一半抽出来（第 35 轮）─────────────────────────
+##   业主第 35 轮给叶绿素加了**第二个入口**：鼠标中键直接喂。于是"喂"这件事有了
+##   两个触发点 —— 左键（手里举着叶绿素）与中键（直接喂）。两者**规则必须完全相同**，
+##   因此规则只留一份实现，差别只在调用方要不要收起手里的东西。
+##   `source` 参数只进调试读数，用来区分"这次是中键还是左键"。
+func _feed_plant_food(cell: Vector2i, source: String = "left") -> String:
 	var reason := ""
 	if planting != null and planting.has_method("feed_plant_food"):
 		reason = String(planting.feed_plant_food(cell))
 	if debug_overlay != null:
-		debug_overlay.note_click("plant food cell(%d,%d) -> %s" % [
-			cell.x, cell.y, "fed" if reason == "" else reason])
+		debug_overlay.note_click("plant food(%s) cell(%d,%d) -> %s" % [
+			source, cell.x, cell.y, "fed" if reason == "" else reason])
 	if reason != "":
-		# 无效的喂食：把原因打出来（玩家能在控制台里看到"为什么喂不了"），
-		# 然后收起叶绿素 —— 与"铲了个空"完全同一套处理。
+		# 无效的喂食：把原因打出来（玩家能在控制台里看到"为什么喂不了"）。
 		print("[plantfood] %s @cell(%d,%d)" % [tr(reason), cell.x, cell.y])
-	_clear_hand()
 	return reason

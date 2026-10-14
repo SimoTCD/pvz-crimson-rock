@@ -25,7 +25,11 @@ extends Node
 ##     因此冷却字典的键是**卡槽序号**（`card_slot`）；同一株植物出现在两张卡上时，
 ##     种下一张不会让另一张进冷却。
 ##
-##   ⚠ `cooldown_cs = 0` 表示**不受冷却限制**（第 34 轮成了缺省值；奇兵植物就是它）。
+##   ⚠ `cooldown_cs = 0`（或常量名 `&"none"`）表示**不受冷却限制**
+##     （第 34 轮成了缺省值；奇兵植物就是它）。
+##     第 35 轮起这个字段还可以写成 `&"fast"` 这样的**常量名**，
+##     因此本文件一律通过 `PlantData.resolved_cooldown_cs()` 读它
+##     （"数字 / 常量名"的唯一消化点是 `core/cooldowns.gd`）。
 ##
 ##     那"不带卡槽"的调用（调试直接生成、无头自测、将来的脚本效果）怎么办：
 ##     传 `card_slot = -1`（缺省），这时退化成"按植物 id 记" ——
@@ -140,10 +144,15 @@ func setup(grid_manager, plant_layer, sun_energy, level = null, plant_food = nul
 func seed_initial_cooldowns(cards: Array, slot_base: int = 0) -> void:
 	for i in cards.size():
 		var data = cards[i]
-		if data == null or data.cooldown_cs <= 0:
+		# ⚠ 第 35 轮：冷却可以写成常量名（`&"fast"`），因此一律走
+		#   `resolved_cooldown_cs()` —— 它是"数字 / 常量名"的唯一消化点。
+		var total_cs := 0
+		if data != null:
+			total_cs = int(data.resolved_cooldown_cs())
+		if data == null or total_cs <= 0:
 			continue
 		var progress := clampf(float(data.cooldown_initial_progress), 0.0, 1.0)
-		var remaining := int(round(float(data.cooldown_cs) * (1.0 - progress)))
+		var remaining := int(round(float(total_cs) * (1.0 - progress)))
 		var key := _cooldown_key(data, slot_base + i)
 		if remaining > 0:
 			_cooldowns[key] = remaining
@@ -237,9 +246,12 @@ func cooldown_remaining_cs(data: Resource, card_slot: int = NO_CARD_SLOT) -> int
 
 ## 冷却进度（0 = 已就绪，1 = 刚开始冷却），供卡槽画遮罩用（B2）。
 func cooldown_ratio(data: Resource, card_slot: int = NO_CARD_SLOT) -> float:
-	if data == null or data.cooldown_cs <= 0:
+	if data == null:
 		return 0.0
-	return clampf(float(cooldown_remaining_cs(data, card_slot)) / float(data.cooldown_cs),
+	var total_cs := int(data.resolved_cooldown_cs())
+	if total_cs <= 0:
+		return 0.0
+	return clampf(float(cooldown_remaining_cs(data, card_slot)) / float(total_cs),
 		0.0, 1.0)
 
 
@@ -454,8 +466,9 @@ func _record_use(data: Resource, card_slot: int = NO_CARD_SLOT) -> void:
 
 
 func _start_cooldown(data: Resource, card_slot: int = NO_CARD_SLOT) -> void:
-	if data.cooldown_cs > 0:
-		_cooldowns[_cooldown_key(data, card_slot)] = data.cooldown_cs
+	var total_cs := int(data.resolved_cooldown_cs())
+	if total_cs > 0:
+		_cooldowns[_cooldown_key(data, card_slot)] = total_cs
 
 
 ## 植物死亡：把它自己从格位上摘掉（9 节 / B1 的约定：释放格位由管理器负责）。

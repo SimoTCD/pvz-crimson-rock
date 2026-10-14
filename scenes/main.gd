@@ -50,6 +50,12 @@ var profile_panel = null
 var menu_settings = null
 ## 冒险模式的关卡表（`CampaignData`）
 var campaign: Resource = null
+## **关卡表加载失败时，第一个坏掉的根因文件**（第 35 轮；"" = 关卡表是好的）
+##
+## 业主第 35 轮实测报的第一个问题：他在 `cherrybomb.tres` 里少写了一个逗号，
+## 于是关卡表连带加载不出来，而主菜单只给了一句笼统的「找不到关卡表（工程数据有问题）」——
+## 玩家（和业主）根本不知道是哪个文件。现在点"开始冒险"会直接报出文件名。
+var campaign_error := ""
 
 var _restart_pending: bool = false
 
@@ -84,12 +90,19 @@ func _ready() -> void:
 # ---------------------------------------------------------------------------
 
 func _load_campaign() -> void:
+	campaign_error = ""
 	if not ResourceLoader.exists(CAMPAIGN_PATH):
+		campaign_error = VerifyData.first_broken_resource()
 		push_error("[main] 找不到关卡表：%s" % CAMPAIGN_PATH)
 		return
 	campaign = load(CAMPAIGN_PATH)
 	if campaign == null:
+		# 第 35 轮：**问一句"到底哪个文件坏了"**，好让玩家看到的是文件名而不是
+		# "工程数据有问题"这种无从下手的提示（诊断只读工程里的 .tres/.tscn）。
+		campaign_error = VerifyData.first_broken_resource()
 		push_error("[main] 关卡表加载失败：%s" % CAMPAIGN_PATH)
+	if campaign_error != "":
+		push_error("[main] 第一个坏掉的根因文件：%s" % campaign_error)
 
 
 ## 把当前档案里的设置读进 `GameSettings`（每个档案各一份设置）
@@ -330,7 +343,13 @@ func _start_adventure() -> void:
 	var target := _adventure_target(profile)
 	if target.is_empty():
 		if main_menu != null:
-			main_menu.show_message(tr("ui.menu.no_campaign"))
+			# 第 35 轮：能说出"哪个文件坏了"就说出来（见 `campaign_error` 的说明）。
+			if campaign_error != "":
+				main_menu.show_message(tr("ui.menu.data_error") % campaign_error)
+				push_error("[main] 工程数据有问题：%s 加载失败（跑 --verify 看全部问题）"
+					% campaign_error)
+			else:
+				main_menu.show_message(tr("ui.menu.no_campaign"))
 		return
 	# ⚠ 业主要求"继续冒险"按钮可以被设置成"进入选关界面"。选关界面属于下一轮，
 	#   因此这里**如实告诉玩家**并按"直接继续"处理（而不是静默地什么都不做）。

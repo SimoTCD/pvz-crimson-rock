@@ -104,6 +104,7 @@ ui.menu.player_line,%s · 已通关 %d / %d 关,%s · Cleared %d / %d
 ui.menu.version_line,版本 %s · 点击管理档案,Version %s · Click to manage saves
 ui.menu.no_profile,（没有档案）,(No profile)
 ui.menu.no_campaign,找不到关卡表（工程数据有问题）,Level list missing (data error)
+ui.menu.data_error,工程数据有问题：%s,Data error: %s
 ui.menu.level_select_soon,选关界面还没做（下一轮）——这次仍然直接继续,Level select is not built yet - continuing directly
 ui.settings.title,常规设置,Settings
 ui.settings.music,音乐音量,Music volume
@@ -149,7 +150,12 @@ ui.plant_type.special,奇兵植物,Special
 ui.rounding.round,四舍五入取整,Round
 ui.rounding.floor,向下取整,Round down
 ui.rounding.ceil,向上取整,Round up
+ui.cooldown.none,不受冷却限制,No cooldown
+ui.cooldown.fast,快（5 秒）,Fast (5 s)
+ui.cooldown.medium,中（10 秒）,Medium (10 s)
+ui.cooldown.slow,慢（20 秒）,Slow (20 s)
+ui.cooldown.very_slow,很慢（40 秒）,Very slow (40 s)
 ui.planting.no_uses_left,这一关的次数已用完,No uses left this level
 ui.planting.not_enough_plant_food,叶绿素不足,More plant food required
 ui.planting.no_plant_food_target,这一格没有可以喂叶绿素的植物,No plant here can take plant food
-ui.debug.legend.7,F: 叶绿素（选中后点植物喂食）　再按一次/右键: 取消,F: Plant food (select then click a plant)　again/RMB: cancel
+ui.debug.legend.7,F/鼠标中键: 叶绿素（选中后点植物 / 中键直接喂）　再按一次/右键: 取消,F/Middle mouse: Plant food (select then click a plant, or middle-click)　again/RMB: cancel

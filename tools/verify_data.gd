@@ -51,6 +51,7 @@ const WaveSpawnQueue = preload("res://gameplay/battle/wave_spawn_queue.gd")
 const CampaignData = preload("res://core/data/campaign_data.gd")
 ## 取整模式的清单（第 34 轮）：使用次数修正里的"倍率运算怎么取整"
 const Rounding = preload("res://core/rounding.gd")
+const Cooldowns = preload("res://core/cooldowns.gd")
 ## 植物类型的清单（第 34 轮）：ordinary / fusional / special
 const PlantTypes = preload("res://core/plant_types.gd")
 
@@ -79,6 +80,13 @@ static func run() -> int:
 
 func _run_all() -> void:
 	var translations := _load_translation_keys()
+	# ⚠ 第 35 轮：**第一条**就是"全工程每个 .tres / .tscn 都加载得出来吗"。
+	#   放在最前面有两个理由：① 它报的是"根因"，先看到根因才看得懂后面那些连锁症状；
+	#   ② 下面每一个 `_collect_resources()` 都建立在"文件加载得出来"之上。
+	_check_all_resources_load()
+	# 第二条：**文本层面**的 `.tres` / `.tscn` 门禁（裸引号）——
+	# 它要在"加载得出来"之外单独查，因为裸引号**不会**让文件加载失败（只会吞字段）。
+	_check_tres_quotes()
 	var plants: Array = []
 	var zombies: Array = []
 	var armors: Array = []
@@ -191,12 +199,13 @@ func _collect_resources(dir_path: String, kind: String, out: Array) -> void:
 			continue
 		count += 1
 		var path := dir_path + "/" + file_name
+		# ⚠ 第 35 轮：这里**不再**报告"加载不出来"——
+		#   `_check_all_resources_load()` 已经用"根因 / 波及"的方式报过了，
+		#   两处都报会让同一个事故看起来像两批问题。这里只负责**跳过**。
 		if not ResourceLoader.exists(path):
-			_problem("%s 无法加载（ResourceLoader.exists 为 false）" % path)
 			continue
 		var res := load(path)
 		if res == null:
-			_problem("%s 加载结果为 null" % path)
 			continue
 		out.append(res)
 	if count == 0:
@@ -258,8 +267,12 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 		_problem("%s：health = %d" % [where, plant.health])
 	if plant.box_size().x <= 0.0 or plant.box_size().y <= 0.0:
 		_problem("%s：体型非法 %s" % [where, str(plant.box_size())])
-	if plant.cooldown_cs < 0:
-		_problem("%s：cooldown_cs = %d" % [where, plant.cooldown_cs])
+	# 冷却（第 35 轮）：字段可以写数字，也可以写 core/cooldowns.gd 里的常量名
+	# （`&"fast"`）。写错了会**静默回落到 none（= 不受冷却限制）**，
+	# 而那正好是"这张卡可以无限种"——最危险的一种静默失败，因此必须查。
+	if not Cooldowns.is_valid(plant.cooldown_cs):
+		_problem("%s：cooldown_cs = %s 既不是非负的厘秒数，也不在常量清单里"
+			% [where, str(plant.cooldown_cs)] + "（none / fast / medium / slow / very_slow）")
 	if plant.cooldown_initial_progress < 0.0 or plant.cooldown_initial_progress > 1.0:
 		_problem("%s：cooldown_initial_progress = %.2f（应在 0~1）"
 			% [where, plant.cooldown_initial_progress])
@@ -627,7 +640,7 @@ func _check_campaigns() -> void:
 		var path := "res://data/campaigns/" + file_name
 		var campaign := load(path)
 		if campaign == null:
-			_problem("%s 加载结果为 null" % path)
+			# 加载失败已经由 `_check_all_resources_load()` 用"根因 / 波及"报过了（第 35 轮）
 			continue
 		_check_campaign(campaign, path)
 	if count == 0:
@@ -688,7 +701,7 @@ func _check_levels(plants: Array) -> void:
 		var path := "res://data/levels/" + file_name
 		var level := load(path)
 		if level == null:
-			_problem("%s 加载结果为 null" % path)
+			# 加载失败已经由 `_check_all_resources_load()` 用"根因 / 波及"报过了（第 35 轮）
 			continue
 		if level.available_plants.is_empty():
 			_problem("%s：available_plants 是空的（卡槽里一张卡都没有）" % path)
@@ -1174,6 +1187,204 @@ func _collect_scripts(dir_path: String, dir: DirAccess) -> PackedStringArray:
 			continue
 		result.append_array(_collect_scripts(dir_path.path_join(sub), sub_dir))
 	return result
+
+
+# ---------------------------------------------------------------------------
+# 全工程资源可加载（第 35 轮新增）
+# ---------------------------------------------------------------------------
+
+## 会走一遍的目录（与 `_check_resource_ids()` 的清单**有意相同**：
+## 这两个检查都关心"工程里所有的 `.tres` / `.tscn`"）。
+const RESOURCE_SCAN_DIRS: Array[String] = [
+	"res://data", "res://core", "res://gameplay", "res://scenes", "res://ui", "res://theme",
+]
+
+## 递归收集目录下所有 `.tres` / `.tscn` 的路径（静态：`first_broken_resource()` 也要用）
+static func _resource_paths_in(dir_path: String, out: Array[String]) -> void:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		if file_name.ends_with(".tres") or file_name.ends_with(".tscn"):
+			out.append(dir_path.path_join(file_name))
+	for sub in dir.get_directories():
+		if sub.begins_with("."):
+			continue
+		_resource_paths_in(dir_path.path_join(sub), out)
+
+
+## 全工程所有 `.tres` / `.tscn` 的路径
+static func all_resource_paths() -> Array[String]:
+	var paths: Array[String] = []
+	for root_dir in RESOURCE_SCAN_DIRS:
+		_resource_paths_in(root_dir, paths)
+	paths.sort()
+	return paths
+
+
+## **纯文本**读出一个资源文件引用了哪些别的资源（只认 `path="res://..."`）。
+##
+## 用它来判"根因 / 波及"：一个加载失败的文件，如果它引用的东西里没有失败者，
+## 那它就只能是自己坏了。不需要理解 `.tres` 语法，因此它不会跟着语法一起坏。
+static func _referenced_paths(path: String) -> Array[String]:
+	var result: Array[String] = []
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return result
+	var regex := RegEx.create_from_string('path="(res://[^"]+)"')
+	while not file.eof_reached():
+		var line := file.get_line()
+		for found in regex.search_all(line):
+			result.append(found.get_string(1))
+	file.close()
+	return result
+
+
+## 加载不出来的文件 + 它们各自引用了谁。返回 `{路径: [引用路径, ...]}`。
+static func _failed_resources() -> Dictionary:
+	var deps := {}
+	for path in all_resource_paths():
+		var ok := ResourceLoader.exists(path) and load(path) != null
+		if not ok:
+			deps[path] = _referenced_paths(path)
+	return deps
+
+
+## 从"失败集合"里挑出**根因**（排过序）。
+##
+## 单独抽出来是为了让 `_check_all_resources_load()` **不必再加载一遍**
+## （加载一个坏文件会往控制台打一串 Parse Error，重复加载只会把真正有用的那行淹掉）。
+static func _roots_of(failed: Dictionary) -> Array[String]:
+	var roots: Array[String] = []
+	for path in failed.keys():
+		var is_cascade := false
+		for dep in failed[path]:
+			if failed.has(dep):
+				is_cascade = true
+				break
+		if not is_cascade:
+			roots.append(path)
+	roots.sort()
+	return roots
+
+
+## **根因**：加载失败、而且它引用的资源里没有失败者的那些文件（排过序）。
+##
+## 于是"业主手改一行 `.tres` 少了逗号"这种事故会精确地报出**他改的那个文件**，
+## 而不是"植物表、关卡表、关卡顺序表三个文件都坏了"。
+static func root_failures() -> Array[String]:
+	return _roots_of(_failed_resources())
+
+
+## 便宜的诊断入口：**第一个坏掉的根因文件**（"" = 全都加载得出来）。
+##
+## `scenes/main.gd` 在关卡表加载失败时用它 —— 于是玩家（和业主）在主菜单上就能看到
+## 「工程数据有问题：res://data/plants/cherrybomb.tres」，而不再是一句笼统的提示。
+static func first_broken_resource() -> String:
+	var roots := root_failures()
+	return roots[0] if not roots.is_empty() else ""
+
+
+## **每一个 `.tres` / `.tscn` 都加载得出来吗**（第 35 轮新增）。
+##
+## ── 为什么加这一条 ──────────────────────────────────────────
+##   业主第 35 轮实测报的第一个问题就是它：他在 `cherrybomb.tres` 里手工加了一行
+##   `"contact_by_overlap": false`，**漏了行尾的逗号**，于是那个文件解析失败；
+##   而 `level_1.tres` 引用了它、`adventure.tres` 又引用了 `level_1.tres`，
+##   三个文件一起加载不出来 —— 玩家看到的是主菜单点"开始冒险"时一句
+##   「找不到关卡表（工程数据有问题）」，**看不出是哪个文件坏了**。
+##
+##   旧版的 `--verify` 其实也报了这三条（`_collect_resources()` 里那句
+##   "加载结果为 null"），但它们**平铺在一起、看起来是三个问题**，
+##   而真相是"一个根因 + 两个被牵连"。因此本轮把它做成一个独立的检查，
+##   并且**分清根因与波及**（判法见 `root_failures()`）。
+##   同类检查从此覆盖**每一个** `.tres` / `.tscn`（旧版只覆盖植物/僵尸/防具/子弹/
+##   关卡/关卡表这几类，`data/fusion_recipes` 之类没人查）。
+func _check_all_resources_load() -> void:
+	_checks_run += 1
+	var paths := all_resource_paths()
+	if paths.is_empty():
+		_problem("全工程找不到任何 .tres / .tscn（目录列表过时了？）")
+		return
+	var failed := _failed_resources()
+	if failed.is_empty():
+		return
+	var roots := _roots_of(failed)
+	for path in roots:
+		_problem("%s 加载失败：**这个文件自己有问题（根因）**—— 多半是行尾少了一个逗号、"
+			% path + "字符串里有一个没转义的 ASCII 引号、或者字段名拼错了。"
+			+ "引擎在控制台打出的 Parse Error 会指出行号。")
+	var cascades: Array[String] = []
+	for path in failed.keys():
+		if not roots.has(path):
+			cascades.append(path)
+	cascades.sort()
+	for path in cascades:
+		_problem("%s 加载失败：它引用了一个坏掉的文件，**修好上面的根因后它会自己恢复**"
+			% path)
+
+
+## **`.tres` / `.tscn` 字符串里的裸 ASCII 双引号**（第 35 轮把 `tools/check_tres_quotes.ps1`
+## 的判据搬进来，这样跑一次 `--verify` 就能挡住这一类事故）。
+##
+## ── 它防的是什么（第 19 轮那个"静默吞字段"的 bug）────────────
+##   `design_note = "…他说"不要改"…"` —— 解析器在**第一个内层引号**处结束字符串，
+##   而**不报任何错**：后面的内容、甚至同一段里的其它属性都会被丢掉
+##   （第 19 轮实测：土豆地雷与冰冻生菜的 `cost` 被吞掉，游戏报"植物数据无效"，
+##   而所有检查都是绿的）。
+##
+##   ⚠ 它**与"缺失逗号"是同一类事故的两副面孔**（见 `_check_all_resources_load()`）：
+##     一个把字段吞掉、一个让整个文件消失，都是"手改 `.tres`"最容易犯的错。
+##     第 35 轮我自己又犯了一次（在樱桃炸弹的注释里写了 `"豁免行"`）——
+##     当时**外部脚本**抓到了，而 `--verify` 没抓到，因此这一轮把它并了进来。
+##
+## 判据（与那个 PowerShell 脚本逐字一致）：
+##   只看形如 `键 = "值"` 的行；值必须**同行**以引号收尾；值内部**未转义**的
+##   ASCII 双引号 = 问题（`\"` 是合法的转义，不算）。
+func _check_tres_quotes() -> void:
+	_checks_run += 1
+	var checked := 0
+	for path in all_resource_paths():
+		checked += 1
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			_problem("打不开：%s" % path)
+			continue
+		var line_number := 0
+		while not file.eof_reached():
+			var line := file.get_line()
+			line_number += 1
+			var eq := line.find(" = ")
+			if eq <= 0:
+				continue
+			var value := line.substr(eq + 3)
+			if not value.begins_with("\""):
+				continue
+			if value.length() < 2:
+				continue
+			if not value.ends_with("\""):
+				_problem("%s 第 %d 行：字符串没有在**同一行**收尾（%s）"
+					% [path, line_number, line.substr(0, eq)])
+				continue
+			var inner := value.substr(1, value.length() - 2)
+			var count := 0
+			var escaped := false
+			for i in inner.length():
+				var code := inner.unicode_at(i)
+				if code == 0x5C:
+					escaped = not escaped
+					continue
+				if code == 0x22 and not escaped:
+					count += 1
+				escaped = false
+			if count > 0:
+				_problem("%s 第 %d 行的 %s 里有 %d 个**没转义的 ASCII 双引号**："
+					% [path, line_number, line.substr(0, eq), count]
+					+ "解析器会在第一个内层引号处结束字符串，把后面的内容静默吞掉。"
+					+ "请改成全角「」，或写成 \\\"（`tools/check_tres_quotes.ps1` 查同一件事）")
+		file.close()
+	if checked == 0:
+		_problem("一个 .tres / .tscn 都没扫到（扫描逻辑坏了？）")
 
 
 # ---------------------------------------------------------------------------

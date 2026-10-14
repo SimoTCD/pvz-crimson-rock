@@ -1,0 +1,485 @@
+# 新增内容指南（植物 / 僵尸 / 关卡 / 波次）
+
+> **面向谁**：人类贡献者（含业主）+ AI。
+> 这份文件回答一个问题：**"我想加一株植物 / 一只僵尸 / 一个关卡，要动哪些文件、写哪些字段？"**
+>
+> ## 维护规则（AI 请先读这一段）
+>
+> 1. 这份文件是**代码的镜像**。任何一轮改动只要**新增 / 删除 / 改名了数据字段、改了缺省值、
+>    加了新的行为开关或新的数据目录**，就必须**在那一轮里**把它改到与代码一致 ——
+>    这写进了 `docs/PROJECT_RULES.md` 的「文档维护」一节。
+> 2. **第 6 节的字段总表不要手改**：它由 `tools/update_doc_fields.gd` 从
+>    `get_property_list()` 当场读出来生成，跑一次就刷新（命令见第 1 节）。
+>    手工编辑会在下次运行时被覆盖。
+> 3. 正文（第 2~5 节的步骤与例子）需要人 / AI 判断，因此**没有**自动生成：
+>    改字段时请顺手核对"某一步里提到的字段名还对不对"。
+> 4. 与代码冲突时**以代码为准**，并立刻回来改这份文件。
+> 5. 业主看到的现象、以及"这一轮改了什么"，记录在 `docs/GAME_DESIGN_DETAILED.md`
+>    （那份是**设计文档**，这份是**操作手册**；两者不要互相抄）。
+
+---
+
+## 1. 三十秒版本
+
+加一株植物 / 一只僵尸 / 一个关卡都是**三步**：
+
+1. **写数据**：在 `data/<类别>/<id>.tres` 建一个资源（用检查器新建，或照抄同类文件的文本）。
+2. **加名字**：在 `translations/strings.csv` 加一行 `name.<类别>.<id>,中文,English`，
+   然后**重跑一次导入**（否则游戏里显示的是原始键名）：
+
+   ```
+   Godot_v4.7-stable_win64_console.exe --headless --path . --import
+   ```
+
+3. **跑自检**（这是唯一"改完数据就能立刻验"的手段）：
+
+   ```
+   Godot_v4.7-stable_win64_console.exe --headless --path . -- --verify
+   ```
+
+   `--verify` 只读数据、不生成任何节点，**发现问题会逐条打印并以退出码 1 结束**。
+   它检查什么见第 7 节。
+
+想要自动刷新第 6 节的字段表：
+
+```
+Godot_v4.7-stable_win64_console.exe --headless --path . --script res://tools/update_doc_fields.gd
+```
+
+### 手写 `.tres` 的三条铁律
+
+`.tres` 是**文本**格式，可以手改，但下面三类错误会让**整个文件解析失败**，
+连**引用它的关卡、关卡表**一起坏掉 —— 第 35 轮业主实测过一次（`cherrybomb.tres`
+里漏了一个逗号，于是三个文件一起加载不出来，而当时主菜单只给了一句笼统的
+「找不到关卡表（工程数据有问题）」；现在它会直接报出**是哪个文件**）：
+
+1. **行尾的逗号**：`Array[Dictionary]([{...}]` 与 `{ "a": 1, "b": 2 }` 里，
+   最后一项**不要**逗号，**中间**每一项都要有。
+2. **字符串里的双引号必须转义**：`.tres` 的字符串用 `"` 包起来，因此
+   `design_note` 里想写引号必须写 `\"`（或干脆用「」）——
+   一个没转义的 `"` 会把后面的内容**静默吞掉**（字段看起来"没写"，其实是被吃掉了）。
+3. **`[ext_resource]` / `[sub_resource]` 的 `id=` 不能重复**，`ExtResource("..")`
+   必须引用一个真的存在的 id。
+
+> 编辑器里改名 / 改字段时**优先用检查器**：手改文本可以，但改完一定要跑 `--verify`。
+> 注意检查器不认的错误（例如 `id` 重复）只能在文本里看出来，而 `--verify` 两种都查。
+
+---
+
+## 2. 新增一个植物
+
+**放哪**：`data/plants/<id>.tres`（`id` 与文件名一致是约定；自检不强制，但**行为脚本**
+与**翻译键**都按文件名 / id 找，因此不要随心所欲）。
+
+**脚本**：`res://core/data/plant_data.gd`（字段与缺省值见第 6 节）。
+
+**最小例子**（这就是 `peashooter.tres` 的全部，去掉注释）：
+
+```ini
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+[ext_resource type="Resource" path="res://data/bullets/pea.tres" id="2_bullet"]
+
+[resource]
+script = ExtResource("1_plant_data")
+id = &"peashooter"
+name_key = "name.plant.peashooter"
+design_note = "……"
+sun_cost = 3
+cooldown_cs = &"fast"
+attack_form = &"straight"
+attack_interval_cs = 150
+projectile_attack = {
+"bullet": ExtResource("2_bullet"),
+"directions": ["right"],
+"shots_per_direction": [1],
+"speed_px_per_cs": 0.96
+}
+behaviors = Array[StringName]([&"projectile_attack"])
+```
+
+**必填 / 最容易漏的三件事**：
+
+| 要写什么 | 为什么 |
+| --- | --- |
+| `sun_cost` **或** `plant_food_cost` 至少有一个 > 0 | 两个都是 0 会被判成"数据无效、种不下去"（`--verify` 会报） |
+| `name_key` 且它在 `strings.csv` 里 | 卡槽 / 图鉴显示的名字；缺了自检会报 |
+| `behaviors`（会做事的植物） | 见下：**开关名 = 脚本文件名** |
+
+**`behaviors` 的约定（很重要）**：开关名就是 `gameplay/plant_behaviors/` 下的**文件名**。
+`gameplay/entities/plant.gd` 按名字去 load 同名脚本，因此**加一个新行为不需要改任何分派代码**：
+
+| 开关 | 干什么 |
+| --- | --- |
+| `projectile_attack` | 按 `attack_interval_cs` 发射 `projectile_attack.bullet`（平射 / 投掷都走它） |
+| `explode_on_contact` | 有敌人进入**爆炸范围**（`on_death_effects` 的几何）时触发 |
+| `pre_cast` | 收到"要出手了"后先等 `pre_cast_cs` 厘秒，再按 `kill_self_on_pre_cast` 杀死自己 |
+| `fuse_on_plant` | 种下即触发引信（樱桃炸弹） |
+
+**叶绿素效果**同理，但住在 `gameplay/plant_food_behaviors/`（只在叶绿素时间里跑）：
+现在只有 `plant_food_volley`（本行匀速齐射 N 颗）。要能被喂，
+`plant_food_duration_cs > 0` **且** `plant_food_behavior` 写了名字 —— 少一个就当"没有效果"，
+叶绿素不会被喂、也不会被扣。
+
+**冷却**（`cooldown_cs`）有两种写法，**推荐写常量名**：
+
+| 写法 | 含义 |
+| --- | --- |
+| `cooldown_cs = &"none"` | 0 厘秒 = **不受冷却限制**（奇兵植物的设计原则） |
+| `cooldown_cs = &"fast"` | 500 厘秒（5 秒） |
+| `cooldown_cs = &"medium"` / `&"slow"` / `&"very_slow"` | 1000 / 2000 / 4000 厘秒 |
+| `cooldown_cs = 750` | 自定义：就用 750 厘秒 |
+
+这五个常量的**唯一真值表**是 `core/cooldowns.gd`；要"整体调快游戏节奏"只改那里一处。
+（检查器里这个字段是下拉框；要填自定义数字就把 `.tres` 的文本直接改成数字，
+或者把字段的值类型切成整数。写错的记号会被 `--verify` 报出来，运行时按 `none` 处理。）
+
+**植物类型**（`plant_type`）决定卡牌底色与"进哪一列卡槽"，见 `core/plant_types.gd`：
+`ordinary`（左列，蓝绿底）/ `fusional`（**不能被携带**，紫底）/ `special`（右列，黄绿底）。
+"要花什么、受不受冷却与次数限制"**不由类型决定**，仍由上面那些字段各写各的。
+
+---
+
+## 3. 新增一个僵尸
+
+**放哪**：`data/zombies/<id>.tres`，脚本 `res://core/data/zombie_data.gd`。
+**最小的僵尸**就是只写 `id` / `name_key` / `spawn_cost`（`zombie.tres` 正是如此，
+它同时是"`.tres` 只写覆写值"这条约定的回归样本）。
+
+**要带防具**（路障、铁桶、手持盾牌……）：先建一个 `data/armors/<id>.tres`
+（脚本 `res://core/data/armor_data.gd`），再把它放进僵尸的 `armors` 数组：
+
+```ini
+[ext_resource type="Resource" path="res://data/armors/cone.tres" id="2_armor"]
+...
+armors = Array[Resource]([ExtResource("2_armor")])
+```
+
+**防具的 `guard_direction` 是相对僵尸朝向的**（第 35 轮改名，`front` / `back`
+是相对朝向的前后，不是屏幕左右）：`none` / `front` / `back` / `top` / `all`（缺省 `all` = 全身）。
+`slot`（`helmet` / `shield` / `special`）**不**决定防护方向，那是两个独立字段。
+⚠ "防护全身"的防具会**替本体抵挡**（含溢出转移）；**不是全身**的防具在
+**范围效应**（爆炸）里与本体一起承受等量伤害（第 34 轮确立，见设计文档 3.12）。
+
+**体型**：`size` 是记号（`tiny`/`small`/`medium`/`large`/`huge`），碰撞箱由
+`core/entity_size.gd` 的表格决定；要精确覆盖就写 `body_size_override`。
+
+---
+
+## 4. 新增一个关卡
+
+**三步**：
+
+1. `data/levels/level_<n>.tres`（脚本 `res://core/data/level_data.gd`）：
+   只写"本关真正关心的"字段，其余走缺省值。
+   - `available_plants`：本关**能出现的植物**（顺序 = 卡槽顺序）。它是**唯一**的名单，
+     Battle 按 `plant_type` 把它过滤成左列（普通）与右列（奇兵）；`fusional` 两边都不进。
+   - `waves`：一串 `WaveData` **子资源**（见下）。
+   - `zombie_roster`：**纯展示**用的"本关会出哪些僵尸"，它**不**决定实际出怪。
+   - 出怪时间 / 难度系数 / 初始阳光等都有缺省值，缺省值见第 6 节的 `LevelData`。
+2. **波次**：每一波是一个 `WaveData` 子资源（脚本 `res://core/data/wave_data.gd`），
+   写在同一个 `.tres` 的 `[sub_resource]` 里：
+
+   ```ini
+   [sub_resource type="Resource" id="WaveData_w1"]
+   script = ExtResource("2_wave_data")   # 关卡的 ext_resource 里要有 wave_data.gd
+   design_note = "第 1 波：小波"
+   spawn_budget = [1, 2, 2]              # 标量 = 三档通用；数组 = 由易到难
+   plant_food_per_wave = [0, 1, 1]
+   unlock_zombies = Array[Resource]([ExtResource("201_zombie")])
+   ```
+   几件常被问的事：
+   - `unlock_zombies` **累积**生效（这一波解锁的，后面几波一直有效），
+     也可以写成"带难度标签"的字典（见 `wave_data.gd` 文件头）。
+   - `extra_spawns` = 免费的额外固定出怪（旗帜波缺省出一只旗帜僵尸，
+     由 `LevelData.default_flag_extra_spawns` 给；要"明确不要"就写
+     `extra_spawns_overridden = true` + 空数组）。
+   - `overridden_spawns` = 这一波**只**出这些（跳过正常的预算出怪）。
+   - 预算会乘上关卡的 `spawn_budget_factors`（按难度）之后才是真正拿到的点数。
+3. **注册进关卡表**：把新关卡加进 `data/campaigns/adventure.tres` 的 `levels` 数组，
+   **顺序 = 玩家看到的顺序**：
+
+   ```ini
+   [ext_resource type="Resource" path="res://data/levels/level_1.tres" id="2_level_1"]
+   ...
+   levels = Array[Resource]([ExtResource("2_level_1")])
+   ```
+
+⚠ 忘了第 3 步 = 新关卡谁也进不去；`--verify` 会检查"关卡表里的关卡都能加载"。
+
+### `.tres` 里的 id 编号约定
+
+同一份 `.tres` 里会有多个 `[ext_resource]`，**id 只是文件内部的别名**，
+但本工程沿用一套好认的编号（`--verify` 不强制，人看着方便）：
+
+| 用在哪 | 建议的 id |
+| --- | --- |
+| 脚本 | `1_level_data` / `2_wave_data` / `1_plant_data` / `1_zombie_data` … |
+| 植物引用（关卡里） | `101_card`、`102_card` … |
+| 僵尸引用（关卡 / 波次里） | `201_zombie`、`203_coneheadzombie` … |
+| 其它被引用的资源 | `2_bullet` / `2_armor` 之类，跟着脚本后面排 |
+
+---
+
+## 5. 顺带：子弹与融合配方
+
+- **子弹** `data/bullets/<id>.tres`（脚本 `res://core/data/bullet_data.gd`）：
+  伤害写在 `damages` 数组里（一项一种伤害），命中行为由 `on_hit`
+  （`vanish` 消失 / `pierce` 穿透 / `explode` 爆炸）与 `on_hit_effects` 决定。
+  植物发什么子弹由植物自己的 `projectile_attack.bullet` 指定（不写 = 缺省豌豆）。
+- **融合配方** `data/fusion_recipes/<id>.tres`（脚本 `res://core/data/fusion_recipe.gd`）：
+  `plant_a` + `plant_b` → `result`。⚠ 融合系统本身还在路线图 C 阶段，
+  目前**写好的配方不会被任何玩法读取**。
+
+---
+
+## 6. 字段总表（**自动生成，别手改**）
+
+<!-- FIELDS:BEGIN -->
+<!-- 本段由 tools/update_doc_fields.gd 生成；手工改动会在下次运行时被覆盖 -->
+
+### 通用字段（所有实体都继承）
+
+`res://core/data/entity_data.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `id` | StringName | `&""` |  |
+| `name_key` | String | （空字符串） |  |
+| `design_note` | String | （空字符串） |  |
+| `resistances` | Dictionary | （空字典） |  |
+| `vulnerabilities` | Dictionary | （空字典） |  |
+| `immunities` | Array | （空数组） |  |
+
+### 植物 PlantData
+
+`res://core/data/plant_data.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `plant_type` | StringName | `&"ordinary"` | 枚举：`ordinary` / `fusional` / `special` |
+| `sun_cost` | int | `0` |  |
+| `plant_food_cost` | int | `0` |  |
+| `cooldown_cs` | 任意（数字或字符串） | `&"none"` | 枚举：`none` / `fast` / `medium` / `slow` / `very_slow` |
+| `cooldown_initial_progress` | float | `0.0` | 范围：`0.0,1.0,0.01` |
+| `use_limit_per_level` | int | `-1` |  |
+| `free_planting` | int | `-1` | 枚举：`auto` / `no` / `yes` |
+| `health` | int | `300` |  |
+| `body_size` | Vector2 | `(28.0, 28.0)` |  |
+| `plant_layer` | StringName | `&"main"` | 枚举：`shell` / `suspended` / `main` / `base` |
+| `body_offset` | Vector2 | `(0.0, 0.0)` |  |
+| `attack_form` | StringName | `&"none"` | 枚举：`none` / `straight` / `lob` / `area` / `melee` |
+| `attack_interval_cs` | int | `0` |  |
+| `first_attack_delay_cycles` | float | `0.5` |  |
+| `edge_compensation` | bool | `false` |  |
+| `pre_cast_cs` | int | `0` |  |
+| `attack_burst_count` | int | `1` |  |
+| `attack_burst_gap_cs` | int | `0` |  |
+| `projectile_attack` | Dictionary | （空字典） |  |
+| `bullet_data` | Object | `null` |  |
+| `bullet_speed_px_per_cs` | float | `0.0` |  |
+| `behaviors` | Array | （空数组） |  |
+| `kill_self_on_pre_cast` | bool | `true` |  |
+| `activation_delay_cs` | int | `0` |  |
+| `deathrattle_requires_ready` | bool | `false` |  |
+| `deathrattle_on_removed` | bool | `false` |  |
+| `unshovelable_while_fusing` | bool | `false` |  |
+| `on_death_effects` | Array | （空数组） |  |
+| `on_plant_effects` | Array | （空数组） |  |
+| `contact_cells` | int | `1` |  |
+| `area_same_row_only` | bool | `false` |  |
+| `sun_produce_amount` | int | `0` |  |
+| `sun_produce_interval_cs` | int | `0` |  |
+| `sun_produce_initial_progress` | float | `0.5` | 范围：`0.0,1.0,0.01` |
+| `plant_food_duration_cs` | int | `0` |  |
+| `plant_food_behavior` | StringName | `&""` |  |
+| `plant_food_shot_count` | int | `0` |  |
+| `plant_food_spread_px` | float | `2.0` |  |
+| `segments` | Array | （空数组） |  |
+| `id` | StringName | `&""` |  |
+| `name_key` | String | （空字符串） |  |
+| `design_note` | String | （空字符串） |  |
+| `resistances` | Dictionary | （空字典） |  |
+| `vulnerabilities` | Dictionary | （空字典） |  |
+| `immunities` | Array | （空数组） |  |
+
+### 僵尸 ZombieData
+
+`res://core/data/zombie_data.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `health` | int | `200` |  |
+| `size` | StringName | `&"medium"` | 枚举：`tiny` / `small` / `medium` / `large` / `huge` |
+| `body_size_override` | Vector2 | `(0.0, 0.0)` |  |
+| `move_speed_px_per_cs` | float | `0.066667` |  |
+| `eat_damage` | int | `50` |  |
+| `eat_interval_cs` | int | `50` |  |
+| `first_attack_delay_cycles` | float | `0.25` |  |
+| `bite_damage_type` | StringName | `&"puncturing"` |  |
+| `chilled_speed_multiplier` | float | `0.5` |  |
+| `spawn_cost` | int | `1` |  |
+| `spawn_weight` | float | `1.0` |  |
+| `armors` | Array | （空数组） |  |
+| `is_derivative` | bool | `false` |  |
+| `id` | StringName | `&""` |  |
+| `name_key` | String | （空字符串） |  |
+| `design_note` | String | （空字符串） |  |
+| `resistances` | Dictionary | （空字典） |  |
+| `vulnerabilities` | Dictionary | （空字典） |  |
+| `immunities` | Array | （空数组） |  |
+
+### 防具 ArmorData
+
+`res://core/data/armor_data.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `health` | int | `300` |  |
+| `body_size` | Vector2 | `(22.0, 14.0)` |  |
+| `slot` | StringName | `&"helmet"` | 枚举：`helmet` / `shield` / `special` |
+| `guard_direction` | StringName | `&"all"` | 枚举：`none` / `front` / `back` / `top` / `all` |
+| `regenerates` | bool | `false` |  |
+| `segments` | Array | （空数组） |  |
+| `id` | StringName | `&""` |  |
+| `name_key` | String | （空字符串） |  |
+| `design_note` | String | （空字符串） |  |
+| `resistances` | Dictionary | （空字典） |  |
+| `vulnerabilities` | Dictionary | （空字典） |  |
+| `immunities` | Array | （空数组） |  |
+
+### 子弹 BulletData
+
+`res://core/data/bullet_data.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `damages` | Array | （空数组） |  |
+| `on_hit` | StringName | `&"vanish"` | 枚举：`vanish` / `pierce` / `explode` |
+| `pierce_count` | int | `1` |  |
+| `on_hit_effects` | Array | （空数组） |  |
+| `body_size` | Vector2 | `(6.0, 6.0)` |  |
+| `display_color` | Color | `(1.0, 0.9, 0.3, 1.0)` |  |
+| `show_name` | bool | `false` |  |
+| `id` | StringName | `&""` |  |
+| `name_key` | String | （空字符串） |  |
+| `design_note` | String | （空字符串） |  |
+| `resistances` | Dictionary | （空字典） |  |
+| `vulnerabilities` | Dictionary | （空字典） |  |
+| `immunities` | Array | （空数组） |  |
+
+### 关卡 LevelData
+
+`res://core/data/level_data.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `id` | StringName | `&""` |  |
+| `name_key` | String | （空字符串） |  |
+| `design_note` | String | （空字符串） |  |
+| `lawn_rows` | int | `5` |  |
+| `lawn_cols` | int | `9` |  |
+| `initial_sun` | int | `3` |  |
+| `initial_sun_progress` | int | `0` |  |
+| `sun_rate` | int | `4` |  |
+| `random_seed` | int | `20240501` |  |
+| `available_plants` | Array | （空数组） |  |
+| `waves` | Array | （空数组） |  |
+| `zombie_roster` | Array | （空数组） |  |
+| `unlimited_spawning` | bool | `false` |  |
+| `spawn_budget_factors` | Dictionary | （空字典） |  |
+| `next_wave_countdown_first_wave` | int | `3600` |  |
+| `next_wave_countdown` | int | `2800` |  |
+| `next_wave_countdown_range_max` | int | `400` |  |
+| `next_wave_countdown_before_flag` | int | `4300` |  |
+| `next_wave_countdown_min` | int | `400` |  |
+| `next_wave_countdown_flag_hint` | int | `500` |  |
+| `plant_use_extra_uses` | int | `0` |  |
+| `plant_use_multiplier` | float | `1.0` |  |
+| `plant_use_rounding` | 任意（数字或字符串） | `&"round"` | 枚举：`round` / `floor` / `ceil` |
+| `difficulty` | StringName | `&"normal"` | 枚举：`easy` / `normal` / `hard` |
+| `lock_difficulty` | bool | `false` |  |
+| `difficulty_factors` | Dictionary | （空字典） |  |
+| `default_flag_extra_spawns` | Array | （空数组） |  |
+
+### 波次 WaveData
+
+`res://core/data/wave_data.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `name_key` | String | （空字符串） |  |
+| `design_note` | String | （空字符串） |  |
+| `is_flag_wave` | bool | `false` |  |
+| `spawn_budget` | int | `1` |  |
+| `unlock_zombies` | Array | （空数组） |  |
+| `lock_zombies` | Array | （空数组） |  |
+| `plant_food_per_wave` | int | `0` |  |
+| `overridden_spawns` | Array | （空数组） |  |
+| `extra_spawns` | Array | （空数组） |  |
+| `extra_spawns_overridden` | bool | `false` |  |
+
+### 关卡表 CampaignData
+
+`res://core/data/campaign_data.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `id` | StringName | `&""` |  |
+| `name_key` | String | （空字符串） |  |
+| `design_note` | String | （空字符串） |  |
+| `levels` | Array | （空数组） |  |
+| `tutorial_levels` | int | `0` |  |
+
+### 融合配方 FusionRecipe
+
+`res://core/data/fusion_recipe.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `plant_a` | Object | `null` |  |
+| `plant_b` | Object | `null` |  |
+| `result` | Object | `null` |  |
+| `design_note` | String | （空字符串） |  |
+
+<!-- FIELDS:END -->
+
+---
+
+## 7. `--verify` 能抓到什么（以及它抓不到什么）
+
+跑一次 `-- --verify` 会看到 `[verify] OK —— N 项检查全部通过`，或者一份问题清单。
+它覆盖（当前 **14** 项，加检查时这个数字会变）：
+
+- **全工程每一个 `.tres` / `.tscn` 都加载得出来吗**（第 35 轮新增）。
+  加载失败会**分清"根因"与"波及"**：先说"这个文件自己有问题"，
+  再列出"因为它引用了上面那个坏文件才跟着失败"的。
+  于是业主手改一行 `.tres` 漏了逗号时，看到的是**自己改的那个文件名**。
+  同一个诊断也被主菜单用上：点"开始冒险"失败时提示里直接带文件名。
+- **`.tres` / `.tscn` 字符串里的裸 ASCII 双引号**（第 35 轮新增，判据与
+  `tools/check_tres_quotes.ps1` 一致）。⚠ 它**不会**让文件加载失败，只会**静默吞掉**
+  后面的内容 —— 因此必须单独查（第 19 轮那个"植物数据无效"就是这么来的）。
+- 每类资源的字段自洽（植物 / 僵尸 / 防具 / 子弹）：数值范围、枚举取值、
+  行为开关有没有同名脚本、`name_key` 在不在 `strings.csv` 里、
+  `available_plants` 引用的植物是否真的存在……
+- 关卡与波次：预算 / 解锁 / 固定出怪的形状、以及**干跑一遍出怪**看这一关能不能真的打完。
+- 关卡表：至少有一个模式，`id` / `name_key` / `levels` 都对得上。
+- 翻译：`strings.csv` 里没有重复键；**代码里用到**的每个 `tr("...")` 键都存在。
+- 资源 `id` 不重复。
+
+它**不**检查玩法逻辑（打不打得到、伤害算得对不对、手感好不好）——
+那些要靠无头断言脚本（每轮临时写一个 `verify_roundN.gd`，跑完删掉）与业主实际游玩。
+
+---
+
+## 8. 常见事故速查
+
+| 现象 | 多半是 |
+| --- | --- |
+| 主菜单点"开始冒险"提示「工程数据有问题：xxx.tres」 | 那个文件解析失败（第 1 节的铁律 1 / 2）。跑 `--verify` 看根因行 |
+| 游戏里显示 `name.plant.foo` 这样的原始键名 | 改了 `strings.csv` 但没跑 `--import` |
+| 新植物在检查器里看着对，游戏里"种不下去" | `sun_cost` 与 `plant_food_cost` 都是 0；或 `name_key` 缺失 |
+| 新植物的行为一点没跑 | `behaviors` 里的名字与 `gameplay/plant_behaviors/` 下的文件名不一致（拼写 / 少了 `_behavior` 之类） |
+| 关卡进不去 | 忘了注册进 `data/campaigns/adventure.tres` 的 `levels` |
+| 卡槽里没有新植物 | `available_plants` 里没加，或它的 `plant_type` 是 `fusional`（融合植物不进卡槽） |

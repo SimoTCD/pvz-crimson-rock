@@ -204,3 +204,35 @@ What does **not** belong there:
 - `GAME_DESIGN_DETAILED.md` records **confirmed** rules only. Anything not yet decided goes in
   its "open questions" section — never present a guess as a rule.
 - Keep a change log at the end of that document; one line per session is enough.
+
+### Keep the living documents current
+
+(Added in round 35 at the project owner's request: *"我预期这个文档可以在每次 AI 更新了别的东西
+导致这个文档里的内容失效或过时的时候也被这个 AI 自动更新"*, and *"HANDOFF_PROMPT.md 也期望被你
+更新，以及可以被自动更新（修改工作原则文档来让能读到它的 AI 记得去更新它）"*.)
+
+Three documents are part of the deliverable, not notes about it. Each one has an owner, a
+trigger, and a rule:
+
+| Document | What it is | It must be updated... |
+| --- | --- | --- |
+| `docs/GAME_DESIGN_DETAILED.md` | the design record: confirmed rules, measured facts, rejected approaches, open questions | continuously, and at the end of every round (see above) |
+| `docs/ADDING_CONTENT.md` | the **operational manual**: how to add a plant / zombie / level, and every data field with its type and default | **in the same round** as any change to a data field, a default value, an enum token, a behaviour token, or a data directory |
+| `docs/HANDOFF_PROMPT.md` | the entry point the **next** session reads first: status, lessons, next tasks | **at the end of every round**, before the report is written |
+
+Rules:
+
+- **A round is not finished while one of these contradicts the code.** When a document and the
+  code disagree, the code wins — and the document is corrected **in that same round**, not in a
+  later one. Reporting a feature while leaving the manual stale is a defect, not a shortcut.
+- **Never hand-edit the generated block** in `docs/ADDING_CONTENT.md` (between
+  `<!-- FIELDS:BEGIN -->` and `<!-- FIELDS:END -->`). Regenerate it instead:
+  `Godot_v4.7-stable_win64_console.exe --headless --path <project> --script res://tools/update_doc_fields.gd`
+- Adding a **new data class** (a new `core/data/*.gd`) or a new directory of behaviour tokens
+  means: add it to `tools/update_doc_fields.gd`'s `CLASSES` list, mention it in the manual's
+  prose, and list it in `HANDOFF_PROMPT.md`'s status table — all in the same round.
+- The task list in `docs/HANDOFF_PROMPT.md` and the roadmap in `docs/GAME_DESIGN_DETAILED.md`
+  must agree. Moving an item means updating both.
+- New lessons (bugs, gotchas, rejected approaches) go **first** into
+  `HANDOFF_PROMPT.md` section 4 with the round number, because that is what the next session
+  reads before touching the code.

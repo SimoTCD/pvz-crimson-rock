@@ -261,3 +261,48 @@
 | 画在图形外多远 / 线宽 | `HOUSE_INTRUDER_PADDING` / `HOUSE_INTRUDER_WIDTH` | 3 / 2（虚拟像素） |
 | 谁会被标上 | `Zombie.mark_house_intruder()`（由 `Battle._on_zombie_reached_house()` 调） | 判负时的那一只 |
 
+### 6.8 主菜单：`ui/main_menu.gd`（第 33 轮新增）
+
+⚠ 业主说明"草图仅供参考，不应是最终效果的实际呈现" —— **配色与尺寸都在这一个文件顶部的
+常量里**，想调观感只改这里。布局（四块区域的位置与主次）见设计文档 **11.8.1**。
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 左上"玩家卡"的位置与大小 | `CARD_RECT` | `(8, 8, 168×26)` |
+| 右上两个小按钮的大小 / 间距 / 边距 | `SMALL_BUTTON` / `SMALL_GAP` / `MARGIN` | 30×20 / 4 / 8 |
+| 左下四个方块按钮 | `SQUARE_SIZE` / `SQUARE_GAP` | 28×28 / 4 |
+| 右侧三个模式按钮 | `MODE_WIDTH` / `MODE_HEIGHT` / `MODE_GAP` / `MODE_TOP` | 176×20 / 4 / 40 |
+| **冒险按钮（最大那个）** | `ADVENTURE_SIZE` / `ADVENTURE_BOTTOM` | 176×**44** / 10（距屏幕下边缘） |
+| 蓝区颜色（用户/版本） | `COLOR_CARD` / `COLOR_CARD_HOVER` | `(0.18,0.42,0.82)` / 亮一档 |
+| 绿区颜色（商店/图鉴…） | `COLOR_GREEN` / `COLOR_GREEN_HOVER` | `(0.22,0.68,0.38)` |
+| 红区颜色（设置/退出） | `COLOR_RED` / `COLOR_RED_HOVER` | `(0.78,0.22,0.22)` |
+| 黄区颜色（四个模式） | `COLOR_YELLOW` / `COLOR_YELLOW_HOVER` | `(0.95,0.80,0.18)`（用深色字） |
+| **未解锁**模式的颜色 | `COLOR_LOCKED` | 暗黄灰 `(0.32,0.30,0.22)` |
+| 提示文字（"尚未开放"）停留多久 | `MESSAGE_CS` | 180 厘秒 |
+
+### 6.9 常规设置面板：`ui/settings_panel.gd` + `ui/ui_theme.gd`（第 33 轮新增）
+
+面板**底板**是手绘的（`COLOR_SCRIM` / `PANEL_SIZE` / `ROW_HEIGHT` / `LABEL_WIDTH`），
+**控件**是引擎内置的，皮肤由 `ui/ui_theme.gd` 在代码里造（改皮肤只改那一个文件）。
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 面板大小 / 行高 / 左边那列名字的宽度 | `PANEL_SIZE` / `ROW_HEIGHT` / `LABEL_WIDTH` | 336×**250** / 17 / 104 |
+| ⚠ **一屏能放几行** | 由上面三个值决定（画布只有 **270** 高） | 10 行（菜单模式刚好塞满） |
+| 面板底色 / 描边 / 标题色 | `UiTheme.COLOR_PANEL` / `COLOR_PANEL_BORDER` / `COLOR_TITLE` | 深蓝灰 / 近黑 / 亮黄 |
+| 按钮三态（普通/悬停/按下） | `UiTheme.COLOR_BUTTON` / `_HOVER` / `_PRESSED` | 深灰 → 浅灰 → 更浅 |
+| **"开"的强调色**（继续游戏、开着的开关） | `UiTheme.COLOR_ACCENT` / `COLOR_ACCENT_HOVER` | 亮黄 `(1.0,0.97,0.55)` |
+| 滑块槽与已填充色 | `UiTheme.COLOR_SLIDER_BG` / `COLOR_SLIDER_FILL` | 近黑 / 黄绿 |
+| 下拉框（`OptionButton`）与弹出列表 | `_build_option()` 里的几个 `set_stylebox` | 与按钮同一套 |
+| 圆角 | `UiTheme.CORNER` | 2 |
+| **开关**为什么是文字按钮而不是勾选框 | 见 `ui/settings_panel.gd` 的 `_make_toggle()` 注释 | 勾选框最小高 24px 会把面板撑破 |
+
+### 6.10 玩家档案与进度面板：`ui/profile_panel.gd`（第 33 轮新增）
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 面板大小 / 行高 / 两列间距 | `PANEL_SIZE` / `ROW_HEIGHT` / `COLUMN_GAP` | 432×236 / 15 / 8 |
+| 列表行底色（普通/悬停/选中） | `COLOR_ROW` / `COLOR_ROW_HOVER` / `COLOR_ROW_SELECTED` | 三级深灰 |
+| "当前档案 / 已通关"的强调色 | `COLOR_OK` | 黄绿 `(0.62,1.0,0.20)` |
+| 警示文字（删除确认、"还没有进度"） | `COLOR_WARN` | 橘红 `(1.0,0.55,0.30)` |
+

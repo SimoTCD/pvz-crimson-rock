@@ -7,6 +7,11 @@ extends "res://core/data/entity_data.gd"
 ##   而那些缺省值在脚本初始化时就要算出来。
 const PlantTypes = preload("res://core/plant_types.gd")
 
+## 冷却时间的**常量表**（第 35 轮）。
+##
+## 与 `PlantTypes` 同理，它必须声明在最前面：下面的 `cooldown_cs` 缺省值直接引用它。
+const Cooldowns = preload("res://core/cooldowns.gd")
+
 ## 植物数据（玩法数据，2.3：自定义 Resource + .tres）。
 ##
 ## ── 字段表与缺省值（第 13 轮）────────────────────────────────
@@ -74,11 +79,37 @@ const PlantTypes = preload("res://core/plant_types.gd")
 ##   业主：*"冷却时间如果不显式填写，那么默认值为 0。……为 0 的冷却时间代表
 ##   不受冷却时间的限制。"*
 ##
-##   ⚠ **既有植物里凡是没有显式写冷却、而又期望"5 秒冷却"的，都已在本轮
-##     的 `.tres` 里补上 `cooldown_cs = 500`**（豌豆射手 / 双发射手 / 寒冰射手 /
-##     向日葵 / 卷心菜投手 / 星星果 / 三线射手）—— 也就是说这次改的是**缺省值**，
+##   ⚠ **既有植物里凡是没有显式写冷却、而又期望"5 秒冷却"的，都已在第 34 轮
+##     的 `.tres` 里补上冷却值**（豌豆射手 / 双发射手 / 寒冰射手 / 向日葵 /
+##     卷心菜投手 / 星星果 / 三线射手）—— 也就是说那次改的是**缺省值**，
 ##     不是任何一株既有植物的实际冷却（安全迁移，见 16.34）。
-@export var cooldown_cs: int = 0
+##
+## ── ⚠ 第 35 轮：可以写**数字**，也可以写**常量名** ──────────────
+##   业主：*"冷却时间既可以填写一个既定的数值（以厘秒为单位）来支持自定义的
+##   冷却时间，也可以填写一个字符串（若如此做，使用这个字符串对应的常量）来使用
+##   通过设计原则预定义的常量……这样未来如果要大改游戏节奏，那么只需要修改
+##   这个常量的定义，不需要把每个植物都重新改一遍。"*
+##
+##     `cooldown_cs = 750`      自定义节奏：就用 750 厘秒
+##     `cooldown_cs = &"fast"`  **推荐**：用 `core/cooldowns.gd` 里的 FAST
+##
+##   五个常量：`none` = 0（不受冷却限制）/ `fast` = 500 / `medium` = 1000 /
+##   `slow` = 2000 / `very_slow` = 4000。**唯一真值表**在 `core/cooldowns.gd`，
+##   本字段只是"哪一档"。
+##
+##   ⚠ 字段类型是 `Variant`（**有意如此**）：只有它才能同时装下数字与字符串。
+##     读取一律走 `resolved_cooldown_cs()`，**不要**直接读这个字段
+##     （直接读会拿到 `StringName`，比较大小会直接报错）。
+@export_custom(PROPERTY_HINT_ENUM, "none,fast,medium,slow,very_slow") var cooldown_cs: Variant = Cooldowns.DEFAULT_TOKEN
+
+
+## **实际生效的冷却**（厘秒；0 = 不受冷却限制）。
+##
+## 本工程里"读冷却"的地方**只有这一个入口**（`Planting` 的三处、调试读数、`--verify`）：
+## 于是"数字 / 常量名"的差别只在这个函数里被消化一次，
+## 玩法代码看到的一律是整数厘秒（第 35 轮）。
+func resolved_cooldown_cs() -> int:
+	return Cooldowns.resolve(cooldown_cs)
 ## **开局时这个冷却已经走过了多少**（0.0 ~ 1.0，第 18 轮新增）。
 ##
 ## 业主原话：*"游戏开始时，并不是所有植物都是冷却完成的状态。所有的植物都应该拥有
@@ -102,7 +133,7 @@ const PlantTypes = preload("res://core/plant_types.gd")
 ##
 ## ⚠ 它不是"冷却"的替代品：冷却管"两次之间要等多久"，本字段管"一局一共几次"。
 ##   奇兵植物按业主的表"不受冷却时间限制、受每关使用次数限制"，
-##   于是樱桃炸弹写的是 `cooldown_cs = 0` + `use_limit_per_level = 1`。
+##   于是樱桃炸弹写的是 `cooldown_cs = &"none"` + `use_limit_per_level = 1`。
 ##
 ## ⚠ **关卡可以在它之上做修正**（乘倍率、加额外次数、按难度分化），
 ##   算式与缺省值见 `LevelData.resolved_plant_use_limit()`；**不受限制的植物
@@ -1013,6 +1044,11 @@ func describe_behavior() -> String:
 		cost_parts.append("%d pf" % plant_food_cost)
 	if not cost_parts.is_empty():
 		parts.append("cost %s" % ", ".join(cost_parts))
+	# 冷却（第 35 轮）：只在"真的要等"时打出来，并打出它写的是哪一档常量
+	# （`fast(500cs)`）—— 于是调试读数能直接回答"这张卡为什么在转圈"。
+	# ⚠ 不受冷却限制（0）不打出来：绝大多数植物都不写冷却，打出来只会淹没信息。
+	if resolved_cooldown_cs() > 0:
+		parts.append("cd %s" % Cooldowns.describe(cooldown_cs))
 	# 每关次数限制（缺省 -1 = 不受限制，不打出来）
 	if use_limit_per_level >= 0:
 		parts.append("uses<=%d" % use_limit_per_level)

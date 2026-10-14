@@ -7,9 +7,9 @@
 script = ExtResource("1_plant_data")
 id = &"repeater"
 name_key = "name.plant.repeater"
-design_note = "双发射手（第 34 轮更新）：① `cost` 改名为 `sun_cost`；② **显式写上 `cooldown_cs = 500`**（冷却的字段缺省值在第 34 轮从 500 改成了 0 = 不受限制）；③ `card_plantable = false` 这个旧字段**已删除**，改由**植物类型**表达 —— 业主第 34 轮明确「目前的双发射手就应该是融合植物」：plant_type = &\"fusional\"。融合植物的表现是「底色紫、**不能被携带进卡槽**、只能用普通植物融合种出来」，因此它不再出现在左边的普通植物卡槽里（第 33 轮之前它靠 card_plantable 达到同样的效果）。玩家想把它改回普通植物只需要把 plant_type 改成 &\"ordinary\"。"
+design_note = "双发射手（第 34 轮更新）：① `cost` 改名为 `sun_cost`；② **显式写上 `cooldown_cs = &\"fast\"`**（冷却的字段缺省值在第 34 轮从 500 改成了 0 = 不受限制）；③ `card_plantable = false` 这个旧字段**已删除**，改由**植物类型**表达 —— 业主第 34 轮明确「目前的双发射手就应该是融合植物」：plant_type = &\"fusional\"。融合植物的表现是「底色紫、**不能被携带进卡槽**、只能用普通植物融合种出来」，因此它不再出现在左边的普通植物卡槽里（第 33 轮之前它靠 card_plantable 达到同样的效果）。玩家想把它改回普通植物只需要把 plant_type 改成 &\"ordinary\"。"
 sun_cost = 6
-cooldown_cs = 500
+cooldown_cs = &"fast"
 plant_type = &"fusional"
 attack_form = &"straight"
 attack_interval_cs = 150

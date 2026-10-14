@@ -53,6 +53,8 @@ extends Node2D
 const PlaceholderVisual = preload("res://gameplay/placeholder_visual.gd")
 const Effects = preload("res://core/effects.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
+## 伤害来源的清单（第 34 轮）：平射 / 投掷都是"有方向的远程攻击"
+const Damage = preload("res://core/damage.gd")
 const BattleScene = preload("res://gameplay/battle_scene.gd")
 
 ## 打中了某个目标（参数：自己、目标）
@@ -550,15 +552,42 @@ func _swept_overlaps(target, travel_min: float, travel_max: float) -> bool:
 
 
 ## 命中一个目标：把结算交给 `core/effects.gd`（伤害 -> 状态 -> 其它效应）。
+##
+## ⚠ 第 34 轮起把**伤害来源**一起交出去：防具的"前 / 后"要由
+##   "攻击从哪一边来"与"僵尸的朝向"共同决定（见 `core/damage.gd` 与
+##   `core/data/armor_data.gd` 的 `covers()`）。
 func _apply_hit(target, targets: Array) -> void:
 	var results := Effects.resolve_hit_effects(
-		target, target.position, damages, on_hit_statuses, on_hit_effects, targets)
+		target, target.position, damages, on_hit_statuses, on_hit_effects, targets,
+		attack_source())
 	hits += 1
 	hit.emit(self, target)
 	resolved.emit(self, results)
 	_pierce_left -= 1
 	if _should_vanish_on_hit():
 		_destroy()
+
+
+## **这一发子弹的伤害来源**（第 34 轮新增）：种类 = 远程，方向 = **它从哪来**。
+##
+## 方向取"初速度的反方向"，而不是"发射点相对目标的向量"：
+##   · 平射向右飞的豌豆给出方向 `(-1, 0)` —— 对一只**朝左**的僵尸来说，
+##     那正是"从它左边发射而来"，于是"防御前方"的防具会挡住它
+##     （业主原话："一个朝向左的僵尸……其「防御前方」的防具会防御从这个僵尸的
+##     左边发射而来的平射子弹"）；
+##   · 星星果向左飞的那一颗给出 `(+1, 0)` —— 它确实是**从僵尸背后**打过来的，
+##     于是"防御后方"的防具才该挡住它。
+##
+## 用"相对位置的向量"会在这两种情形下得出一样的答案，但对"打穿多个目标的穿透弹"
+## 会失真（第二个目标已经在发射点另一侧了），因此用品速度方向。
+##
+## ⚠ 初速度为零（理论上不存在：`speed_px_per_cs` 有正的缺省值）时退化成
+##   "没有方向"，那时防具按"来源不明"处理（`Zombie._armor_absorbs()`）。
+func attack_source() -> Dictionary:
+	var dir := -velocity_px_per_cs
+	if dir == Vector2.ZERO:
+		dir = _origin - position
+	return Damage.directional_source(Damage.SOURCE_RANGED, dir)
 
 
 ## 命中后是否消失。第 17 轮只有 `VANISH` 一种在用的行为

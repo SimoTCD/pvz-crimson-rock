@@ -13,6 +13,13 @@ extends Control
 ##   一个图标 + 一句 `叶绿素 3`。业主最初看到"只有一个绿圆点、没有数字"，
 ##   原因是上一版的 Label 宽度算错、文字被挤出了屏幕右边缘（见 `_layout()` 的注释）。
 ##
+## ── 第 34 轮：它同时是**可选中的"叶绿素工具"** ────────────────
+##   业主第 34 轮把叶绿素做成"和植物卡、铲子一样被玩家的**手**所选中的东西"。
+##   因此这一行 HUD 不再只是显示：
+##     · 点它 = 选中叶绿素（再点一次 = 取消，规则在 `gameplay/battle/hand.gd`）；
+##     · 选中时整行点亮（与铲子按钮同一套"按钮会发生变化"的表达）；
+##     · 点击的命中判定由 Battle 转交（与右上角三个按钮、铲子按钮同一套做法）。
+##
 ## ── 位置 ────────────────────────────────────────────────────
 ##   贴**屏幕右侧**，纵向放在**右上角预留区之下** —— 上面那块空白是给
 ##   慢动作 / 加速 / 暂停三个按钮留的（第 31 轮实现，见 `ui/speed_controls.gd`）。
@@ -22,13 +29,16 @@ extends Control
 ## 引用。
 
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+## 叶绿素的唯一颜色出处（与奇兵植物卡的底色同源，第 34 轮）
+const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 
 ## 数量文本的国际化键（11.1：代码里不得出现自然语言字面串）
 const KEY_LABEL := "ui.hud.plant_food"
 
 ## 文字颜色：**黄绿色**（与"携带叶绿素的僵尸身上那种闪光"同一个色系，
 ## 玩家一眼能把"屏幕上的数字"与"身上在闪的僵尸"对上）。
-const COLOR_TEXT := Color(0.62, 1.0, 0.20)
+## ⚠ 第 34 轮起取自 `core/plant_food_bank.gd` 的 `COLOR`（单一来源）。
+const COLOR_TEXT := PlantFoodBank.COLOR
 
 ## ── 布局（虚拟像素）──────────────────────────────────────────
 ## 距屏幕右边缘的边距
@@ -47,15 +57,36 @@ const DOT_TEXT_GAP := 3.0
 ## 圆点描边（12.6：占位图形一律加深色描边）
 const COLOR_OUTLINE := Color(0.04, 0.07, 0.04, 0.95)
 
+## ── 第 34 轮：选中态的配色与边距 ────────────────────────────
+## 选中时的底色（与铲子按钮的亮黄同一套表达："当前正选中这个东西"）
+const COLOR_SELECTED_BG := Color(1.0, 0.97, 0.55, 0.90)
+## 选中时文字改成近黑（黄底上的黄绿字读不清）
+const COLOR_SELECTED_TEXT := Color(0.06, 0.05, 0.02, 1.0)
+## 整行的内边距（让"点得中"的范围比文字略大一点，也给选中底色留出边）
+const PAD_X := 2.0
+const PAD_Y := 1.0
+
 var _screen_ui = null
 var _label: Label = null
 ## 当前显示的数量
 var _count: int = 0
+## 叶绿素的记账处（第 34 轮注入；为 null 时退化成"只能由 Battle 推数量"）
+var _bank = null
+## **当前是不是正选中叶绿素**（由 Battle 写入，与 `Hand` 保持一致）
+var selected: bool = false
+## 整行的矩形（虚拟画布坐标）—— 点击命中判定与自测都用它
+var _row_rect: Rect2 = Rect2()
 
 
-## 必须在 add_child() 之前调用
-func setup(screen_ui_layer) -> void:
+## 必须在 add_child() 之前调用。
+##
+## `bank` 可以留空（无头自测 / 只想要一个计数器时）：那时数量由 `set_count()` 推。
+func setup(screen_ui_layer, bank = null) -> void:
 	_screen_ui = screen_ui_layer
+	_bank = bank
+	if _bank != null and _bank.has_signal("changed") \
+			and not _bank.changed.is_connected(_on_bank_changed):
+		_bank.changed.connect(_on_bank_changed)
 
 
 func _ready() -> void:
@@ -80,8 +111,43 @@ func set_count(value: int) -> void:
 	refresh()
 
 
+## 记账处报来了新数量（第 34 轮：HUD 不自己记账）
+func _on_bank_changed(total: int) -> void:
+	set_count(total)
+
+
 func count() -> int:
 	return _count
+
+
+## **设置"当前正选中叶绿素吗"**（由 Battle 在 `Hand` 变化时写入）
+func set_selected(value: bool) -> void:
+	if selected == value:
+		return
+	selected = value
+	_refresh_text_color()
+	queue_redraw()
+
+
+## **点到了吗**（与 `ui/shovel_button.gd` / `ui/speed_controls.gd` 同一套做法：
+## 战斗层把点击位置转交过来，界面只回答"是不是我的"）。第 34 轮新增。
+func handle_click(global_pos: Vector2) -> bool:
+	if _row_rect.size.x <= 0.0 or not _row_rect.has_point(global_pos):
+		return false
+	return true
+
+
+## 整行的矩形（自测用）
+func row_rect() -> Rect2:
+	return _row_rect
+
+
+## 选中态只改文字颜色（底色在 `_draw()` 里画）
+func _refresh_text_color() -> void:
+	if _label == null:
+		return
+	_label.add_theme_color_override(
+		"font_color", COLOR_SELECTED_TEXT if selected else COLOR_TEXT)
 
 
 ## 立刻按当前数量与窗口尺寸重排文字（数量变化、窗口比例变化时都要调）
@@ -103,6 +169,9 @@ func refresh() -> void:
 ##   现在改成与阳光 HUD 同一套朴素做法：**先拿到真实文字宽度，再靠右对齐**，
 ##   并且用 `set_anchors_preset` 之外的最简单形式 —— 直接给 `size` 并
 ##   让 Label 左对齐排在圆点右边。可见宽度每帧按视口算，不写死坐标。
+##
+## ⚠ 第 34 轮：整行多了 `PAD_X` / `PAD_Y` 的内边距（选中底色要留边），
+##   并且把整行的矩形记进 `_row_rect`（点击命中判定用它）。
 func _layout() -> void:
 	if _label == null:
 		return
@@ -110,19 +179,28 @@ func _layout() -> void:
 	# ⚠ 必须先让 Label 知道自己的可用宽度，`get_minimum_size()` 才可靠
 	_label.size = Vector2(0, 0)
 	var text_size := _label.get_minimum_size()
-	var row_width := DOT_RADIUS * 2.0 + DOT_TEXT_GAP + text_size.x
+	var content_width := DOT_RADIUS * 2.0 + DOT_TEXT_GAP + text_size.x
+	var row_width := content_width + PAD_X * 2.0
 	var left := roundf(visible_rect.end.x - MARGIN - row_width)
 	var top := roundf(visible_rect.position.y + TOP_RESERVED_PX)
 	position = Vector2(left, top)
 	size = Vector2(row_width, ROW_HEIGHT)
-	_label.position = Vector2(roundf(DOT_RADIUS * 2.0 + DOT_TEXT_GAP), 0.0)
-	_label.size = Vector2(text_size.x, ROW_HEIGHT)
+	_row_rect = Rect2(position, size)
+	_label.position = Vector2(roundf(PAD_X + DOT_RADIUS * 2.0 + DOT_TEXT_GAP), PAD_Y)
+	_label.size = Vector2(text_size.x, ROW_HEIGHT - PAD_Y * 2.0)
+	# 选中态可能在"重排"之前就设好了（Battle 先 set_selected 再等布局），
+	# 因此这里也把文字颜色对齐一次 —— 幂等，代价是一次 override。
+	_refresh_text_color()
 	queue_redraw()
 
 
 ## 圆点自己画（文字用 Label，圆点用 `_draw()`：一个圆没必要单开一个 Control）
+##
+## 第 34 轮：选中时先铺一层亮黄底（与铲子按钮"按钮会发生变化"是同一套表达）。
 func _draw() -> void:
-	var center := Vector2(DOT_RADIUS, ROW_HEIGHT * 0.5)
+	if selected:
+		draw_rect(Rect2(Vector2.ZERO, size), COLOR_SELECTED_BG, true)
+	var center := Vector2(PAD_X + DOT_RADIUS, ROW_HEIGHT * 0.5)
 	# 描边画在外圈（12.6：图形要描边），因此先画大一圈的深色、再画填充
 	draw_circle(center, DOT_RADIUS, COLOR_OUTLINE)
 	draw_circle(center, maxf(0.0, DOT_RADIUS - 1.0), COLOR_TEXT)
@@ -130,5 +208,6 @@ func _draw() -> void:
 
 ## 调试读数用：这一行的文本与屏幕位置
 func describe() -> String:
-	return "plant_food=%d text=%s pos=(%.0f,%.0f)" % [
-		_count, _label.text if _label != null else "?", position.x, position.y]
+	return "plant_food=%d text=%s pos=(%.0f,%.0f) selected=%s" % [
+		_count, _label.text if _label != null else "?", position.x, position.y,
+		"on" if selected else "off"]

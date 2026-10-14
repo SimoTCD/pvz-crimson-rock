@@ -59,6 +59,8 @@ const HitReport = preload("res://core/hit_report.gd")
 const HitFlash = preload("res://ui/hit_flash.gd")
 ## 植物分层的唯一清单（第 28 轮）：外轮廓描边色 = 血条描边色 = 由层决定
 const PlantLayers = preload("res://core/plant_layers.gd")
+## 植物类型的唯一清单（第 34 轮）：奇兵植物的底色 = 叶绿素的黄绿色
+const PlantTypes = preload("res://core/plant_types.gd")
 
 ## 死亡时发出（参数是自己）。种植管理器收到后释放格位。
 ## 注意：本节点随后会 queue_free()，因此接收方必须在这一帧内读走需要的东西。
@@ -80,6 +82,12 @@ signal pre_cast_requested(plant)
 
 ## 前摇结束但未自爆（预留给将来的"蓄力"类行为）
 signal pre_cast_finished(plant)
+
+## **进入了叶绿素时间**（第 34 轮新增；参数：植物）。
+##
+## 供调试读数与自测使用。效果本身由 `gameplay/plant_food_behaviors/` 里的模块负责，
+## 本信号只报告"开始了"（与 `pre_cast_requested` 同一个分工）。
+signal plant_food_started(plant)
 
 ## 行为模块所在的目录（**开关名 = 文件名**）
 const BEHAVIOR_DIR := "res://gameplay/plant_behaviors/"
@@ -141,6 +149,10 @@ var removed_by_shovel: bool = false
 
 ## 已装配的行为模块
 var _behaviors: Array = []
+## **还没入树时攒下来的行为模块**（第 34 轮；入树那一刻立刻挂上，见 `_setup_behaviors()`）
+var _pending_behaviors: Array = []
+## 已装配的**叶绿素效果**模块（第 34 轮；与 `_behaviors` 分开存，见 `tick()`）
+var _plant_food_behaviors: Array = []
 ## 阳光产出的进度（厘秒）。从"周期的某个进度"开始，见 `_setup_sun_timer()`。
 var _sun_progress_cs: int = 0
 ## 阳光系统（产阳光用；由种植管理器注入，可为 null）
@@ -175,6 +187,32 @@ func is_alive() -> bool:
 	return health > 0
 
 
+## **入树那一刻把攒着的行为模块挂上**（第 34 轮）。
+##
+## 为什么不用 `call_deferred`（原来的写法）见 `_setup_behaviors()` 的说明：
+## 延迟添加会让**第一个物理步**里 `get_parent()` 为 null，行为那一步整个不生效，
+## 而 `fuse_on_plant`（樱桃炸弹种下即点燃引信）正是靠第一步做事的。
+##
+## `NOTIFICATION_ENTER_TREE` 发生在 `add_child(植物)` 之内、**早于**任何 tick，
+## 因此"种下 -> 引信点着"是同一帧的事。
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE:
+		_attach_pending_behaviors()
+
+
+func _attach_pending_behaviors() -> void:
+	if _pending_behaviors.is_empty():
+		return
+	var pending := _pending_behaviors
+	_pending_behaviors = []
+	for behavior in pending:
+		if behavior == null or not is_instance_valid(behavior):
+			continue
+		if behavior.get_parent() != null:
+			continue          # 已经被挂上了（理论上不会走到这里）
+		add_child(behavior)
+
+
 ## 剩余生命值比例（0 ~ 1）。分段外观（D7）与血条都会用到。
 func health_ratio() -> float:
 	if max_health <= 0:
@@ -191,6 +229,40 @@ func display_name() -> String:
 ## 冻结 -> 不能（业主："也不能进行任何常规行为"）。
 func can_act() -> bool:
 	return EntityStatus.can_act(status)
+
+
+# ---------------------------------------------------------------------------
+# 第 34 轮新增的三个"这一株现在是什么状态"的判据
+# ---------------------------------------------------------------------------
+##
+## 它们都不自己存布尔量，而是问**状态表**（业主对"无法被铲除"的原话：
+## *"这应当是一个状态，而不是植物拥有的一个变量"*）。
+## 于是"谁能进这个状态、进多久"全部由 `core/entity_status.gd` 的规则统一管。
+
+## **它正在引信里吗**（= 前摇已经点着、而且还没死）。
+##
+## 业主第 34 轮：*"叶绿素不会被喂给正在引信中的植物（比如已经触发引信的土豆地雷、
+## 冰冻生菜、樱桃炸弹）"*。因此喂食的判据就是这一条。
+##
+## ⚠ 判的是 `pre_cast_started`（**已经点着**），不是"有前摇能力"：
+##   一颗还没被触发的土豆地雷不在此列（它照常可以被喂 —— 虽然它没有叶绿素效果，
+##   因此实际结果仍然是不能喂，但那是另一条判据（`has_plant_food_effect()`）决定的）。
+func is_fuse_active() -> bool:
+	return pre_cast_started and is_alive()
+
+
+## **它正在叶绿素时间里吗**
+func is_plant_food_active() -> bool:
+	return has_status(EntityStatus.PLANT_FOOD)
+
+
+## **能不能被铲子铲掉**（第 34 轮新增；判据只有这一处）。
+##
+## 处于 `EntityStatus.UNSHOVELABLE` 状态的植物铲不动 ——
+## 而那个状态目前由 `PlantData.unshovelable_while_fusing` 在引信点着时挂上
+## （见 `request_pre_cast()`），樱桃炸弹就是它。
+func can_be_shoveled() -> bool:
+	return not has_status(EntityStatus.UNSHOVELABLE)
 
 
 # ---------------------------------------------------------------------------
@@ -303,8 +375,15 @@ func kill() -> void:
 ##   "被铲掉"与"被啃死"除了亡语那一个判据之外必须完全一致。
 ##
 ## 返回是否真的铲掉了（已经死了的返回 false）。
+##
+## ⚠ **第 34 轮加了一道闸门**：处于"无法被铲除"状态时**铲不掉**（业主对樱桃炸弹的
+## 要求："处于无法被铲除状态的植物是无法被铲除的"）。闸门放在这里而不是铲子那一侧，
+## 是因为"这一株能不能被铲"是**这一株自己的属性**，而铲子只是发起方
+## （4.8 的教训：闸门放在唯一入口）。
 func dig_up() -> bool:
 	if not is_alive():
+		return false
+	if not can_be_shoveled():
 		return false
 	removed_by_shovel = true
 	health = 0
@@ -319,14 +398,32 @@ func dig_up() -> bool:
 func tick(cs: int = 1) -> void:
 	if cs <= 0 or not is_alive() or data == null:
 		return
-	_tick_arm(cs)
-	# 产阳光**不受冻结影响会被禁**：冻结时进度计时速度 ×0（业主规则），
-	# 由 `_tick_sun_produce()` 内部按状态倍率折算，而不是整块跳过 ——
-	# 这样"寒冷减半"与"冻结归零"用的是同一条规则（见 core/entity_status.gd）。
-	_tick_sun_produce(cs)
-	for behavior in _behaviors:
-		if behavior != null and is_instance_valid(behavior):
-			behavior.tick(cs)
+	# ── 叶绿素时间：**周期性效应暂时冻结，且进度保留**（第 34 轮）──────────
+	#
+	# 业主：*"一个植物如果具有周期性的效应，例如豌豆射手的周期性攻击或者向日葵的
+	# 周期性生产，那么叶绿素时间内，周期会被暂时冻结，且进度保留。"*
+	#
+	# 实现方式是"**整块跳过**"而不是"把倍率乘 0"：倍率乘 0 会把进度也一起丢掉
+	# （向日葵刚走了一半的周期会归零），而"跳过"意味着 `_sun_progress_cs` /
+	# 攻击冷却 / 武装倒计时**原封不动**，叶绿素时间一结束就从原来的地方接着走。
+	#
+	# ⚠ 唯一的例外是**已经点着的引信**：那是一次不可逆的承诺（前摇走完就自爆），
+	#   把它冻住会让这株植物永远停在半途。因此它照常推进。
+	#   实际上它不可能与叶绿素时间同时出现（喂食会拒绝引信中的植物），
+	#   这条分支只是把"结构上不可能"写成"即使发生也不会卡住"。
+	if is_plant_food_active():
+		if pre_cast_started:
+			tick_pre_cast(cs)
+		_tick_plant_food_behaviors(cs)
+	else:
+		_tick_arm(cs)
+		# 产阳光**不受冻结影响会被禁**：冻结时进度计时速度 ×0（业主规则），
+		# 由 `_tick_sun_produce()` 内部按状态倍率折算，而不是整块跳过 ——
+		# 这样"寒冷减半"与"冻结归零"用的是同一条规则（见 core/entity_status.gd）。
+		_tick_sun_produce(cs)
+		for behavior in _behaviors:
+			if behavior != null and is_instance_valid(behavior):
+				behavior.tick(cs)
 	# ⚠ **前摇的配色必须在行为推进之后同步**（第 28 轮）：
 	#   前摇计时是 `pre_cast` 行为推进的，早一步取到的就是上一帧的进度。
 	_sync_pre_cast_visual()
@@ -470,6 +567,123 @@ func sun_produce_remaining_cs() -> int:
 
 
 # ---------------------------------------------------------------------------
+# 叶绿素时间（plant food）—— 第 34 轮新增
+# ---------------------------------------------------------------------------
+##
+## ── 谁调 `start_plant_food()` ────────────────────────────────
+##   `gameplay/battle/planting.gd` 的 `feed_plant_food(cell)`（**唯一**入口）。
+##   它负责"选格子 / 扣叶绿素 / 拒绝引信中的植物"，本文件只负责
+##   "让这一株进入叶绿素时间、把它该有的状态挂上、把效果跑起来"。
+##
+## ── 为什么时长由数据给、效果由行为给 ────────────────────────
+##   业主："叶绿素时间持续多久（默认值为 0 厘秒）以及具体产生什么效果由这个植物本身
+##   决定（如果这个植物没有写，那就是叶绿素不会被喂给这个植物，叶绿素不消耗，
+##   且不产生任何效果）。" —— 于是判据是 `PlantData.has_plant_food_effect()`，
+##   而"效果"与普通行为同一套约定：取值 = `gameplay/plant_food_behaviors/` 下的文件名。
+
+## **这一株能被喂叶绿素吗**（纯数据判据，见 `PlantData.has_plant_food_effect()`）。
+func has_plant_food_effect() -> bool:
+	return data != null and data.has_plant_food_effect()
+
+
+## **进入叶绿素时间**。返回是否真的进去了（没进去 = 调用方**不应该扣叶绿素**）。
+##
+## ── 三条拒绝理由（每一条都对应业主的一句规格）──────────────
+##   1. 这个植物没有叶绿素效果 -> 不能被喂（业主："如果这个植物没有写，那就是
+##      叶绿素不会被喂给这个植物，叶绿素不消耗，且不产生任何效果"）；
+##   2. **它正在引信里** -> 不能被喂（业主："叶绿素不会被喂给正在引信中的植物"）；
+##   3. 它已经在叶绿素时间里 -> 不叠加（业主没写这种情况；不叠加与"状态不叠加"
+##      这条通则一致，而且能避免"两次齐射交织在一起"这种说不清的表现）。
+##
+## ── 挂哪三个状态 ────────────────────────────────────────────
+##   业主：*"处于叶绿素时间内，一个植物处于无敌状态和无法被碾压状态"* ——
+##   因此除了 `plant_food` 这个"计时器状态"本身，还挂上 `invulnerable` 与
+##   `uncrushable`，**时长完全相同**。三者都由 `EntityStatus` 逐厘秒倒数，
+##   于是"叶绿素时间结束"与"无敌结束"天然是同一时刻，不会有两套计时对不上。
+func start_plant_food() -> bool:
+	if not is_alive() or not has_plant_food_effect():
+		return false
+	if is_fuse_active() or is_plant_food_active():
+		return false
+	var duration := maxi(1, data.plant_food_duration_cs)
+	# ⚠ 顺序有意：**先装配效果、装配失败就什么都不挂**（于是调用方不会扣叶绿素、
+	#   玩家看不到"进了叶绿素时间但什么也没发生"）。
+	#   否则"数据写的效果脚本找不到"会变成"叶绿素被扣了、白白浪费"。
+	if not _setup_plant_food_behaviors():
+		return false
+	apply_status(EntityStatus.PLANT_FOOD, duration)
+	apply_status(EntityStatus.INVULNERABLE, duration)
+	apply_status(EntityStatus.UNCRUSHABLE, duration)
+	for behavior in _plant_food_behaviors:
+		if behavior != null and is_instance_valid(behavior) and behavior.has_method("begin"):
+			behavior.begin()
+	plant_food_started.emit(self)
+	return true
+
+
+## 叶绿素时间还剩多少厘秒（调试 / 自测用；不在其中时返回 0）
+func plant_food_remaining_cs() -> int:
+	return EntityStatus.remaining(status, EntityStatus.PLANT_FOOD)
+
+
+## 长度 = `data.plant_food_duration_cs`（供调试读数算"走了多少"）
+func plant_food_total_cs() -> int:
+	return data.plant_food_duration_cs if data != null else 0
+
+
+## 装配叶绿素效果模块（**第一次被喂的时候才装**，见 `PlantData.plant_food_behavior`）。
+##
+## ── 为什么延迟到这一刻 ──────────────────────────────────────
+##   绝大多数植物没有叶绿素效果，开局就给它们各建一个空节点是白花的开销；
+##   而且"被喂"这件事发生在植物**已经进树之后**，因此这里可以**直接**
+##   `add_child()`（不必用 `call_deferred` 去绕第 16 轮那个"setup 早于入树"的坑）。
+##
+## 返回"现在至少有一个可用的效果模块"（**调用方不许在 false 时扣叶绿素**，
+## 见 `start_plant_food()` 的说明）。
+func _setup_plant_food_behaviors() -> bool:
+	if not _plant_food_behaviors.is_empty():
+		return true
+	if data == null or data.plant_food_behavior == &"":
+		return false
+	# ⚠ 必须显式标类型：`data` 是 Resource（无类型成员），返回值是 Variant，
+	#   而本工程把"从 Variant 推断类型"当作错误（HANDOFF 4.5）。
+	var path: String = data.plant_food_behavior_path()
+	if not ResourceLoader.exists(path):
+		push_warning("植物 %s 声明了叶绿素效果行为 %s，但找不到 %s" % [
+			str(data.id), str(data.plant_food_behavior), path])
+		return false
+	var script: GDScript = load(path)
+	var behavior = script.new()
+	behavior.name = String(data.plant_food_behavior)
+	add_child(behavior)
+	_plant_food_behaviors.append(behavior)
+	return true
+
+
+## 推进叶绿素效果模块（由 `tick()` 在"处于叶绿素时间里"那一支调用）
+func _tick_plant_food_behaviors(cs: int) -> void:
+	for behavior in _plant_food_behaviors:
+		if behavior != null and is_instance_valid(behavior):
+			behavior.tick(cs)
+
+
+## 调试显示用：叶绿素效果的一句话
+func describe_plant_food() -> String:
+	if not has_plant_food_effect():
+		return "none"
+	var parts := PackedStringArray()
+	parts.append("%s %.1fs" % [
+		str(data.plant_food_behavior),
+		float(data.plant_food_duration_cs) / 100.0])
+	if is_plant_food_active():
+		parts.append("active %dcs" % plant_food_remaining_cs())
+	for behavior in _plant_food_behaviors:
+		if behavior != null and is_instance_valid(behavior) and behavior.has_method("describe"):
+			parts.append(String(behavior.describe()))
+	return " ".join(parts)
+
+
+# ---------------------------------------------------------------------------
 # 前摇与亡语
 # ---------------------------------------------------------------------------
 
@@ -512,6 +726,11 @@ func request_pre_cast() -> bool:
 	pre_cast_started = true
 	pre_cast_remaining_cs = maxi(0, data.pre_cast_cs)
 	_apply_pre_cast_invulnerability()
+	# 第 34 轮：引信期间"无法被铲除"（由数据决定，目前只有樱桃炸弹写 true）。
+	# 时长取"前摇 + 一点余量"，与无敌同一个理由（见 `_apply_pre_cast_invulnerability()`）：
+	# 精确等于 `pre_cast_cs` 时最后一步会先过期、再结算自爆，那一步就丢了保护。
+	if data.unshovelable_while_fusing:
+		apply_status(EntityStatus.UNSHOVELABLE, maxi(1, data.pre_cast_cs + 1))
 	pre_cast_requested.emit(self)
 	# 前摇为 0 时立刻结束（不必等一帧）
 	if pre_cast_remaining_cs <= 0:
@@ -528,8 +747,15 @@ func _apply_pre_cast_invulnerability() -> void:
 	apply_status(EntityStatus.INVULNERABLE, maxi(1, data.pre_cast_cs + 1))
 
 
-## 移除前摇无敌（只在自己挂过的时候移除）
+## 移除前摇无敌（只在自己挂过的时候移除）。
+##
+## ⚠ 第 34 轮加了一道判断：**叶绿素时间自己也挂着 `invulnerable`**，
+##   而两者的时长不一定相同（前摇 50 厘秒、叶绿素时间由植物数据给）。
+##   若前摇结束时无条件移除，就会把叶绿素时间的无敌一起摘掉 ——
+##   于是"本该无敌的那几秒"变成可以挨打。因此叶绿素时间进行中时不移除。
 func _remove_pre_cast_invulnerability() -> void:
+	if is_plant_food_active():
+		return
 	if has_status(EntityStatus.INVULNERABLE):
 		EntityStatus.remove(status, EntityStatus.INVULNERABLE)
 		_refresh_status_visual()
@@ -713,10 +939,16 @@ func describe() -> String:
 		EntityStatus.describe(status)]
 
 
+## 调试显示：数据那一侧的行为摘要 + 叶绿素效果（第 34 轮把两者拼在一起）。
+## ⚠ 名字保持 `describe_behavior()`：`gameplay/debug_zombie_spawner.gd` 与调试读数
+##   都在用它，改签名会牵动一片无关的代码。
 func describe_behavior() -> String:
 	if data == null:
 		return "?"
-	return data.describe_behavior()
+	var text: String = data.describe_behavior()
+	if has_plant_food_effect():
+		text += ";pf[%s]" % describe_plant_food()
+	return text
 
 
 func _build_visual() -> void:
@@ -839,7 +1071,17 @@ func _sync_armed_visual() -> void:
 ##   否则会被"状态变了就重写颜色"这条路悄悄抹掉。
 func _wanted_visual_color() -> Color:
 	var base: Color = PlaceholderVisual.style_for(PlaceholderVisual.CATEGORY_PLANT)["color"]
+	# **叶绿素时间：底色变成叶绿素的黄绿色**（第 34 轮）。
+	#
+	# 业主：*"处于叶绿素时间内，一个植物……下面的青色底色会暂时变为和叶绿素相同的
+	# 黄绿色，直到叶绿素时间结束。"*
+	#
+	# ⚠ 换的是**底色那一层**（因此"是否准备好"的调暗、状态染色、前摇渐变
+	#   照旧叠在它上面）—— 否则被冻住的豌豆射手在叶绿素时间里会看不出被冻住。
 	var ready_color := base if armed else base.darkened(0.55)
+	if is_plant_food_active():
+		ready_color = PlantTypes.PLANT_FOOD_COLOR if armed \
+			else PlantTypes.PLANT_FOOD_COLOR.darkened(0.55)
 	# 状态染色叠在"是否准备好"之上（寒冷 / 冻结优先显示，否则玩家看不出状态）
 	var color := HealthLabels.color_for_status(status, ready_color)
 	# 前摇期间：从上面那个颜色**匀速**渐变到黄色（业主第 28 轮的要求）
@@ -1136,11 +1378,27 @@ func _setup_behaviors() -> void:
 		var script: GDScript = load(path)
 		var behavior = script.new()
 		behavior.name = String(token)
-		# ⚠ "延迟添加"而不是直接 `add_child()`：`setup()` 是在调用方
-		#   `add_child(植物)` **之前**被调的，此时植物还没进场景树。
-		#   而每个行为模块在 `tick()` 里都会 `_ensure_plant()` 兜一次底，
-		#   所以调用方不必先等一帧（第 16 轮实测过这个坑）。
-		add_child.call_deferred(behavior)
+		# ⚠ **能当场 `add_child` 就当场加，否则攒着、入树那一刻立刻挂上**（第 34 轮改）。
+		#
+		# ── 原来的写法与它的问题 ────────────────────────────────
+		#   第 16 轮一律用 `add_child.call_deferred(behavior)`，理由是
+		#   "`setup()` 在调用方 `add_child(植物)` **之前**被调，此时植物还没进场景树"。
+		#   那个理由对**首次装配**成立（`Planting.plant()` 正是这个顺序）。
+		#
+		#   但行为模块在 `tick()` 里是靠 `get_parent()` 找到植物的
+		#   （见 `projectile_attack.gd` 的 `_ensure_plant()`）—— 而延迟添加意味着
+		#   **第一个物理步里 `get_parent()` 还是 null**，于是那一步行为整个不生效。
+		#   对豌豆射手只是"晚 1 厘秒开火"，但第 34 轮的 `fuse_on_plant`
+		#   （樱桃炸弹种下即点燃引信）正是**靠第一次 tick 做事**的：
+		#   自测当场抓到"种下之后引信没点着"。
+		#
+		#   现在：植物已经在树里就直接加；还没入树（`setup()` 早于 `add_child()`）
+		#   就先攒进 `_pending_behaviors`，等 `NOTIFICATION_ENTER_TREE` 一到就挂上
+		#   —— 那发生在同一帧、**早于**任何 tick，因此两种顺序都"第一步就生效"。
+		if is_inside_tree():
+			add_child(behavior)
+		else:
+			_pending_behaviors.append(behavior)
 		_behaviors.append(behavior)
 
 

@@ -48,6 +48,14 @@ var _click_note: String = "none"
 var _battle_ui = null
 ## 波次推进（第 29 轮）：读数里显示"第几波 / 还要等多久 / 本波还剩多少血"
 var _wave_director = null
+## 玩家的"手"（第 34 轮）：读数里显示当前拿着什么
+var _hand = null
+## 叶绿素的记账处（第 34 轮）：读数里显示数量
+var _plant_food_bank = null
+## 两列卡槽（第 34 轮）：读数里显示"每张卡还能用几次"
+var _seed_packs: Array = []
+## 种植规则（第 34 轮）：使用次数的读数由它汇总（见 `_uses_text()`）
+var _planting = null
 
 
 func setup(grid, screen_ui_layer) -> void:
@@ -183,8 +191,10 @@ func _build_text() -> String:
 	var integral := _is_int(scale.x) and _is_int(scale.y)
 
 	var lines: Array[String] = []
-	lines.append("PvZCR debug r7  %s" % _display_toggle_text())
+	lines.append("PvZCR debug r8  %s" % _display_toggle_text())
 	lines.append("地格坐标(x,y)：左上=(0,0)  右=+x  下=+y")
+	lines.append(_hand_text())
+	lines.append(_uses_text())
 	lines.append("base %dx%d   zoom %.2f (integer=%s)   presets=%s" % [
 		base.x, base.y, scale.x, "YES" if integral else "NO", _preset_note()])
 	lines.append("visible %.0fx%.0f  occupied %.0fx%.0f @%d,%d  tolerance %dpx" % [
@@ -219,6 +229,47 @@ func _wave_text() -> String:
 	return "wave: %s" % String(_wave_director.describe())
 
 
+## **玩家的"手" + 叶绿素数量**（第 34 轮新增）。
+##
+## 与波次读数同一套做法：只要求注入的"手"有一个 `describe()`，
+## 因此本层不认识 `gameplay/battle/hand.gd`（也就不必跟着它的改动走）。
+## 叶绿素数量问的是**记账处**（`core/plant_food_bank.gd`），不是波次管理器 ——
+## 第 34 轮起那才是它的唯一出处。
+func _hand_text() -> String:
+	var parts := PackedStringArray()
+	if _hand != null and _hand.has_method("describe"):
+		parts.append(String(_hand.describe()))
+	else:
+		parts.append("hand: (n/a)")
+	if _plant_food_bank != null:
+		parts.append("pf=%d" % int(_plant_food_bank.count))
+	return "  ".join(parts)
+
+
+## **每关使用次数**（第 34 轮新增）：只列出"受次数限制"的那些卡，
+## 由 `Planting.describe_uses()` 汇总（两列卡槽的卡组都过一遍）。
+func _uses_text() -> String:
+	if _planting == null or not _planting.has_method("describe_uses"):
+		return "uses: (n/a)"
+	var parts := PackedStringArray()
+	for pack in _seed_packs:
+		if pack == null:
+			continue
+		parts.append(String(_planting.describe_uses(pack.card_datas(), pack.slot_base)))
+	return "uses: %s" % "  ".join(parts)
+
+
+## 由 Battle 注入"玩家的手"、叶绿素记账处、两列卡槽与种植规则（第 34 轮）
+##
+## 四个都用**接口**（`describe()` / `count` / `card_datas()` / `describe_uses()`），
+## 因此本层不认识那四个类 —— 与波次读数同一个理由。
+func setup_tools(hand_ref, plant_food_bank_ref, seed_packs_ref, planting_ref) -> void:
+	_hand = hand_ref
+	_plant_food_bank = plant_food_bank_ref
+	_seed_packs = seed_packs_ref
+	_planting = planting_ref
+
+
 ## **全部调试按键的清单**（第 17 轮，业主要求显示在屏幕上）。
 ##
 ## 集中在一处：加按键时只改这里（+ 在 `strings.csv` 里补一行译文），
@@ -234,6 +285,7 @@ const LEGEND_KEYS: Array[String] = [
 	"ui.debug.legend.4",
 	"ui.debug.legend.5",
 	"ui.debug.legend.6",
+	"ui.debug.legend.7",
 	"ui.wave.legend",
 ]
 

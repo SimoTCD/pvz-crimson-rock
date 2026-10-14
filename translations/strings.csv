@@ -139,3 +139,17 @@ ui.profile.cleared,已通关,Cleared
 ui.profile.in_progress,进行中,In progress
 ui.profile.no_runs,还没有游戏进度,No progress yet
 ui.profile.close,关闭,Close
+name.condition.plant_food,叶绿素时间,Plant Food
+name.condition.unshovelable,无法被铲除,Unshovelable
+name.condition.uncrushable,无法被碾压,Uncrushable
+name.plant.cherrybomb,樱桃炸弹,Cherry Bomb
+ui.plant_type.ordinary,普通植物,Ordinary
+ui.plant_type.fusional,融合植物,Fusion
+ui.plant_type.special,奇兵植物,Special
+ui.rounding.round,四舍五入取整,Round
+ui.rounding.floor,向下取整,Round down
+ui.rounding.ceil,向上取整,Round up
+ui.planting.no_uses_left,这一关的次数已用完,No uses left this level
+ui.planting.not_enough_plant_food,叶绿素不足,More plant food required
+ui.planting.no_plant_food_target,这一格没有可以喂叶绿素的植物,No plant here can take plant food
+ui.debug.legend.7,F: 叶绿素（选中后点植物喂食）　再按一次/右键: 取消,F: Plant food (select then click a plant)　again/RMB: cancel

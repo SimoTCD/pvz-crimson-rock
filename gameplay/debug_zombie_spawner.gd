@@ -367,10 +367,11 @@ func _attack_demo() -> void:
 	var peashooter := _load_plant("peashooter")
 	var planting = _find_planting()
 	if peashooter != null and planting != null:
-		# 关卡初始阳光缺省是 5，豌豆射手要 4；不够就先补一点（直接 gain，不走真实产出）
+		# 关卡初始阳光缺省是 5，豌豆射手要 3；不够就先补一点（直接 gain，不走真实产出）
+		# ⚠ 第 34 轮：`PlantData.cost` 已改名为 `sun_cost`（现在有两种资源）
 		var sun = _find_sun_energy(planting)
-		if sun != null and sun.sun < peashooter.cost:
-			sun.gain(peashooter.cost - sun.sun)
+		if sun != null and sun.sun < peashooter.sun_cost:
+			sun.gain(peashooter.sun_cost - sun.sun)
 		planting.plant(peashooter, Vector2i(0, 0))
 		if _arg_present("--demo-report"):
 			print("[debug] demo plant report: %s" % planting_report(planting))

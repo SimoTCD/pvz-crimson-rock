@@ -55,6 +55,14 @@ const ShovelButton = preload("res://ui/shovel_button.gd")
 const SettingsPanel = preload("res://ui/settings_panel.gd")
 ## 玩家档案（第 33 轮）：通关时把进度标成"已通关"
 const ProfileManager = preload("res://core/profile_manager.gd")
+## **玩家的"手"**（第 34 轮）：卡 / 铲子 / 叶绿素互斥的**唯一**状态。
+## 第 19~33 轮这三者的选中状态散在卡槽与战斗层两处，靠互相回调维持互斥；
+## 第 34 轮加第三种工具时收成了一个对象（见 `gameplay/battle/hand.gd` 的文件头）。
+const Hand = preload("res://gameplay/battle/hand.gd")
+## **叶绿素**的记账处（第 34 轮）：种奇兵植物与喂植物都花它
+const PlantFoodBank = preload("res://core/plant_food_bank.gd")
+## 植物类型的唯一清单（第 34 轮）：两列卡槽各收哪几类由它决定
+const PlantTypes = preload("res://core/plant_types.gd")
 
 ## **玩家请求重玩本关**（第 32 轮新增）。
 ##
@@ -115,14 +123,29 @@ var debug_overlay = null
 var debug_paint = null
 ## 阳光资源系统（纯逻辑，见 core/sun_energy.gd）
 var sun_energy = null
+## **叶绿素的记账处**（第 34 轮，见 core/plant_food_bank.gd）。
+##
+## 由本场景建出来，然后**注入**给三个使用方：种植规则（要花它）、
+## 波次管理器（僵尸掉落的加它）、HUD（显示它）。三者都不持有第二份数字。
+var plant_food_bank = null
+## 玩家的"手"（第 34 轮）：卡 / 铲子 / 叶绿素同时只有一个被选中
+var hand = null
 ## 阳光 HUD（挂在屏幕 UI 层上）
 var sun_hud = null
 ## 种植规则与冷却（玩法逻辑，见 gameplay/battle/planting.gd）
 var planting = null
 ## 临时：占位样例生成器（正式版本删除）
 var debug_placeholder_spawner = null
-## 植物卡槽（种子包）：竖排卡牌 UI，负责选卡与"点地种植"的入口
+## **普通植物卡槽**（种子包）：竖排卡牌 UI，负责选卡与"点地种植"的入口。
+##
+## ⚠ 第 34 轮起它只是**左列**（普通植物）。字段名保留 `seed_pack` 是为了不牵动
+##   一票既有引用（调试生成器、`--demo-plant`、文档），语义与第 15~33 轮一致。
 var seed_pack = null
+## **奇兵植物卡槽**（第 34 轮）：画面**右侧**、悬浮在迷雾区之上，底色黄绿、消耗叶绿素
+var special_pack = null
+## 两列卡槽（顺序 = 左、右）。遍历它就能覆盖"玩家能带的所有卡"，
+## 而不必在两处各写一遍（见 `_planting_pack_for()`、`_seed_all_card_accounts()`）。
+var seed_packs: Array = []
 ## 僵尸的生成与推进（第 16 轮，见 gameplay/battle/zombie_manager.gd）
 var zombie_manager = null
 ## 子弹的生成与推进（第 16 轮，见 gameplay/battle/projectile_manager.gd）
@@ -152,12 +175,11 @@ var game_flow_ui = null
 ## 铲子按钮（第 32 轮，右下角）
 var shovel_button = null
 
-## **铲子当前是否被选中**（第 32 轮）。
+## **第 34 轮起"手里拿着什么"只有这一个出处**（见 `gameplay/battle/hand.gd`）。
 ##
-## 它与"卡槽里选中的是哪张卡"**互斥**（业主："玩家选择一个植物卡后，铲子会被取消选择。
-## 玩家选中铲子后，植物卡会被取消选择"）。唯一入口是 `_set_shovel_selected()`：
-## 直接改这个 bool 会让两个工具同时被选中。
-var shovel_selected: bool = false
+## ⚠ 第 32 轮的 `shovel_selected` 布尔量与 `_set_shovel_selected()` 都已**删除**：
+##   它们曾经是"手"的一部分状态，现在读 `hand.is_shovel()`（见 `is_shovel_selected()`）。
+##   留着那份影子状态就又会回到"两处不一致"的老问题上。
 
 ## **成功入侵房屋的那一只僵尸**（第 32 轮）。
 ##
@@ -178,6 +200,7 @@ var _scaled_cs_accum: float = 0.0
 func _ready() -> void:
 	_setup_level()
 	_setup_sun()
+	_setup_plant_food()
 	_build_nodes()
 	_apply_layout()
 	get_viewport().size_changed.connect(_apply_layout)
@@ -228,6 +251,17 @@ func _setup_sun() -> void:
 		return
 	sun_energy.configure(
 		level.initial_sun, level.initial_sun_progress, level.sun_rate, level.random_seed)
+
+
+## **建立叶绿素与玩家的"手"**（第 34 轮）。
+##
+## 开局叶绿素固定为 0（沿用第 29~33 轮的事实）：它全部来自"携带它的僵尸被打死"。
+## 关卡数据目前没有"开局叶绿素"这个字段（业主没要求），因此这里不读关卡。
+func _setup_plant_food() -> void:
+	plant_food_bank = PlantFoodBank.new()
+	plant_food_bank.configure()
+	hand = Hand.new()
+	hand.changed.connect(_on_hand_changed)
 
 
 func _build_nodes() -> void:
@@ -319,7 +353,9 @@ func _build_nodes() -> void:
 	# 它需要 grid_manager / plant_layer / sun_energy，因此放在这三者之后。
 	planting = Planting.new()
 	planting.name = "Planting"
-	planting.setup(grid_manager, plant_layer, sun_energy)
+	# ⚠ 第 34 轮 `setup()` 多了两个参数：关卡（使用次数修正要读它）与叶绿素记账处
+	#   （奇兵植物的消耗要花它）。两者都允许为 null，因此无头自测不必准备它们。
+	planting.setup(grid_manager, plant_layer, sun_energy, level, plant_food_bank)
 	add_child(planting)
 
 	# SECTION: 僵尸与子弹（第 16 轮，路线图 D1 / D4）
@@ -385,8 +421,10 @@ func _build_nodes() -> void:
 	wave_director.setup(level, grid_manager.grid, _spawn_wave_zombie)
 	wave_director.flag_warning.connect(_on_flag_warning)
 	wave_director.finished.connect(_on_wave_finished)
-	# 叶绿素计数（第 29 轮）：波次管理器是唯一的记账方，HUD 只显示它报的数
+	# 叶绿素计数（第 29 轮）：波次管理器是唯一的**来源**方，HUD 只显示它报的数
 	wave_director.plant_food_gained.connect(_on_plant_food_gained)
+	# ⚠ 第 34 轮：计数搬到了记账处（叶绿素有了消耗方），波次管理器只负责"加"
+	wave_director.set_plant_food_bank(plant_food_bank)
 	add_child(wave_director)
 
 	# **临时调试**（G4 阶段随 `gameplay/debug_zombie_spawner.gd` 一起删除）：
@@ -416,24 +454,24 @@ func _build_nodes() -> void:
 	add_child(ready_set_plant)
 
 	# 叶绿素计数 HUD（第 29 轮）：挂在屏幕 UI 层上，贴右侧、避开右上角的预留区
+	#
+	# ⚠ 第 34 轮起它同时是**可被选中的"叶绿素工具"**：注入记账处（数量由它报），
+	#   而"有没有被选中"由 `_on_hand_changed()` 同步（点击由 `_handle_ui_input()` 转交）。
 	plant_food_hud = PlantFoodHud.new()
 	plant_food_hud.name = "PlantFoodHud"
-	plant_food_hud.setup(screen_ui_layer)
+	plant_food_hud.setup(screen_ui_layer, plant_food_bank)
 	screen_ui_layer.add_child(plant_food_hud)
 
-	# SECTION: 植物卡槽（路线图 B2）
+	# SECTION: 植物卡槽（路线图 B2；第 34 轮拆成两列）
 	# 竖排卡牌列，挂在屏幕 UI 层上（坐标 = 虚拟画布坐标，天然悬浮于世界之上）。
-	# 第一张卡距屏幕顶端 32 像素，上方留给阳光数与进度条。
-	seed_pack = SeedPack.new()
-	seed_pack.name = "SeedPack"
-	seed_pack.setup(planting, level, sun_energy)
-	# 卡牌上的"剩余冷却秒数"要读显示开关（第 17 轮）
-	seed_pack.setup_battle_ui(battle_ui)
-	# **第 32 轮：选卡与铲子互斥**（见 `_on_seed_selection_changed()`）。
-	# ⚠ 用信号而不是"每次点击都问一遍卡槽"：`clear_selection()` 有好几个调用点
-	#   （再点一次、右键、种下成功、选铲子），信号能保证**任何**一条路都不会漏。
-	seed_pack.selection_changed.connect(_on_seed_selection_changed)
-	screen_ui_layer.add_child(seed_pack)
+	#   · **左列** = 普通植物（第一张卡距屏幕顶端 32 像素，上方留给阳光数）；
+	#   · **右列** = 奇兵植物（从 `RIGHT_TOP` 起排，避开右上角按钮与叶绿素 HUD）。
+	# 两列**共用**同一个"手"（第 34 轮），因此"同时只有一个东西被选中"天然成立。
+	seed_pack = _make_seed_pack("SeedPack", SeedPack.SLOT_BASE_LEFT,
+		SeedPack.ANCHOR_LEFT, [PlantTypes.ORDINARY], true)
+	special_pack = _make_seed_pack("SpecialPack", SeedPack.SLOT_BASE_RIGHT,
+		SeedPack.ANCHOR_RIGHT, [PlantTypes.SPECIAL], false)
+	seed_packs = [seed_pack, special_pack]
 
 	# SECTION: 倍率按钮与暂停/失败界面（第 31 轮）
 	# ⚠ 挂屏幕 UI 层：坐标 = 虚拟画布坐标，天然悬浮于世界之上。
@@ -444,12 +482,17 @@ func _build_nodes() -> void:
 	speed_controls.action_requested.connect(_on_speed_action)
 	screen_ui_layer.add_child(speed_controls)
 
-	# 铲子按钮（第 32 轮）：**右下角**。与选卡互斥，逻辑见 `_set_shovel_selected()`。
+	# 铲子按钮（第 32 轮）：**右下角**。与选卡互斥，唯一状态在"手"里（第 34 轮）。
 	shovel_button = ShovelButton.new()
 	shovel_button.name = "ShovelButton"
 	shovel_button.setup(screen_ui_layer)
 	shovel_button.action_requested.connect(_on_shovel_action)
 	screen_ui_layer.add_child(shovel_button)
+	# ⚠ 第 34 轮：UI 建好之后必须**立刻把选中态同步一遍**。
+	#   第 32 轮那版是"谁改了状态谁负责同步"，因此只要有一条路忘了，
+	#   屏幕上就会留下"按钮亮着、其实没选中"。现在唯一的写入点是 `hand`，
+	#   而 `_on_hand_changed()` 是它的**唯一**订阅者 —— 忘不掉。
+	_on_hand_changed()
 
 	# 暂停 / 失败界面：**最后建**，保证它盖在其它所有 UI 之上（z_index = 100）
 	game_flow_ui = GameFlowUi.new()
@@ -460,11 +503,11 @@ func _build_nodes() -> void:
 	game_flow_ui.settings_changed.connect(_on_settings_changed)
 	screen_ui_layer.add_child(game_flow_ui)
 
-	# SECTION: 开局冷却进度（第 18 轮）
-	# ⚠ 必须在 seed_pack 建好**之后**：卡组是谁由卡槽决定（取关卡的前 N 张），
-	#   而"哪些植物开局已经冷了一半"是每张卡自己的数据。
+	# SECTION: 开局冷却进度（第 18 轮）与使用次数账户（第 34 轮）
+	# ⚠ 必须在两列卡槽都建好**之后**：卡组是谁由卡槽决定（取关卡的前 N 张），
+	#   而"哪些植物开局已经冷了一半 / 这一关能种几次"是每张卡自己的数据。
 	# 业主："游戏开始时，并不是所有植物都是冷却完成的状态。"
-	planting.seed_initial_cooldowns(seed_pack.card_datas())
+	_seed_all_card_accounts()
 
 	# 把"新生成的实体"接到伤害数字上（信号已在上面说明理由）
 	planting.planted.connect(_on_plant_planted)
@@ -489,6 +532,74 @@ func _build_nodes() -> void:
 	debug_overlay.setup_battle_ui(battle_ui)
 	# 调试叠层还要显示波次读数（第 29 轮）
 	debug_overlay.setup_wave_director(wave_director)
+	# 以及"手里拿着什么 / 叶绿素数量 / 每张卡还能用几次"（第 34 轮）
+	debug_overlay.setup_tools(hand, plant_food_bank, seed_packs, planting)
+
+
+# ---------------------------------------------------------------------------
+# 卡槽与"手"（第 34 轮抽出）
+# ---------------------------------------------------------------------------
+
+## 建一列卡槽。`types` 决定这一列收哪些植物类型，`number_keys` 决定数字键管不管它。
+##
+## ⚠ 把"建一列"收成一个函数是必要的：两列的差别**只有四个参数**，
+##   而绘制、冷却、次数、命中判定全都共用同一份代码（见 `ui/seed_pack.gd`）。
+func _make_seed_pack(node_name: String, slot_base: int, anchor: int, types: Array,
+		number_keys: bool):
+	var pack = SeedPack.new()
+	pack.name = node_name
+	pack.slot_base = slot_base
+	pack.anchor = anchor
+	pack.allowed_types = types
+	pack.number_keys = number_keys
+	# ⚠ 顺序：`slot_base` / `anchor` / `allowed_types` 必须在 `setup()` **之前**设好
+	#   （`setup()` 里就会按类型过滤出卡组），而 `setup()` 又必须在 `add_child()` 之前。
+	pack.setup(planting, level, sun_energy, hand)
+	# 卡牌上的"剩余冷却秒数"要读显示开关（第 17 轮）
+	pack.setup_battle_ui(battle_ui)
+	screen_ui_layer.add_child(pack)
+	return pack
+
+
+## **给两列卡槽的每一张卡开出"开局冷却进度"与"使用次数账户"**（第 34 轮）。
+##
+## 顺序有意义：`seed_use_limits()` 里的上限要用到"这一局锁定的难度"
+## （`LevelData.resolved_plant_use_limit()` 读 `active_difficulty()`），
+## 而难度在 `_setup_level()` 里就已经锁好了。两者都不依赖对方，因此先后无所谓。
+func _seed_all_card_accounts() -> void:
+	for pack in seed_packs:
+		if pack == null:
+			continue
+		var cards: Array = pack.card_datas()
+		planting.seed_initial_cooldowns(cards, pack.slot_base)
+		planting.seed_use_limits(cards, pack.slot_base)
+
+
+## **手里拿着的东西变了**（第 34 轮）：这是全部视图的**唯一**同步点。
+##
+## `hand.changed` 只有这一个订阅者，因此"卡槽亮着而铲子也亮着"这种状态
+## 在结构上不可能出现 —— 每个视图都只是"重问一次手，然后重画自己"。
+func _on_hand_changed() -> void:
+	if shovel_button != null:
+		shovel_button.set_selected(hand != null and hand.is_shovel())
+	if plant_food_hud != null:
+		plant_food_hud.set_selected(hand != null and hand.is_plant_food())
+	if debug_overlay != null and hand != null:
+		debug_overlay.note_click(hand.describe())
+
+
+## **铲子当前是否被选中**（第 34 轮起它只是"问手"的一种读法）
+func is_shovel_selected() -> bool:
+	return hand != null and hand.is_shovel()
+
+
+## **正拿着的是哪一列的那一张卡**（没有拿卡时返回 null）。
+## 种植物时用它把点击转交给"拥有这张卡"的那一列。
+func _planting_pack_for(slot: int):
+	for pack in seed_packs:
+		if pack != null and pack.owns_slot(slot):
+			return pack
+	return null
 
 
 ## 一个"玩法显示"开关变了 -> **立刻**让场上所有生物重画一遍。
@@ -818,7 +929,7 @@ func _handle_ui_input(event: InputEvent) -> bool:
 			# 其它键在模态界面里一律不往下传
 			return true
 
-	# ── 2) 倍率快捷键与铲子快捷键 ──────────────────────────────
+	# ── 2) 倍率快捷键、铲子与叶绿素的快捷键 ────────────────────
 	if event is InputEventKey:
 		var key_event := event as InputEventKey
 		if key_event.pressed && !key_event.echo:
@@ -839,13 +950,20 @@ func _handle_ui_input(event: InputEvent) -> bool:
 					if viewport != null:
 						viewport.set_input_as_handled()
 					return true
+				KEY_F:
+					# 第 34 轮：`F` = 叶绿素（`D` 已经给了铲子；与点叶绿素那行 HUD 同一条路）。
+					# `F` 在 Godot 里没有别的含义（F1/F5/F9/F10/F11 都被调试叠层用掉了）。
+					toggle_plant_food()
+					if viewport != null:
+						viewport.set_input_as_handled()
+					return true
 				KEY_ESCAPE, KEY_SPACE:
 					toggle_pause()
 					if viewport != null:
 						viewport.set_input_as_handled()
 					return true
 
-	# ── 3) 右上角三个按钮 + 右下角的铲子按钮 ─────────────────────
+	# ── 3) 右上角三个按钮 + 右下角的铲子按钮 + 右侧的叶绿素 ───────
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
 		if mouse_event.pressed:
@@ -854,6 +972,12 @@ func _handle_ui_input(event: InputEvent) -> bool:
 					viewport.set_input_as_handled()
 				return true
 			if shovel_button != null and shovel_button.handle_click(mouse_event.position):
+				if viewport != null:
+					viewport.set_input_as_handled()
+				return true
+			# 第 34 轮：叶绿素那一行 HUD 也是"一个可点选中的工具"
+			if plant_food_hud != null and plant_food_hud.handle_click(mouse_event.position):
+				toggle_plant_food()
 				if viewport != null:
 					viewport.set_input_as_handled()
 				return true
@@ -909,11 +1033,12 @@ func _input(event: InputEvent) -> void:
 	# ── 右键取消选中（第 19 轮业主新增）──────────────────────────
 	# 业主："鼠标右击游戏内的任意位置，那么当前的植物卡会被取消选中。"
 	# "任意位置"= 不做草坪命中判定，收到就取消。
+	#
+	# ⚠ 第 34 轮起这句话对**手**里的任何东西都成立（业主第 34 轮的设计原则：
+	#   "玩家总是可以通过点击一个不合法区域或点鼠标右键来取消选择"），
+	#   因此这里只调一次 `hand.clear()`，卡 / 铲子 / 叶绿素一起收起来。
 	if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
-		if seed_pack != null:
-			seed_pack.clear_selection()
-		# 第 32 轮：右键也取消铲子（业主："按鼠标右键……可以取消铲子"）
-		_set_shovel_selected(false)
+		_clear_hand()
 		if debug_overlay != null:
 			debug_overlay.note_click("right-click -> deselect")
 		get_viewport().set_input_as_handled()
@@ -932,25 +1057,27 @@ func _input(event: InputEvent) -> void:
 		else:
 			debug_overlay.note_click("cell(%d,%d)" % [cell.x, cell.y])
 	if cell.x < 0:
-		if shovel_selected:
-			# 业主："点击一个不合法位置可以取消铲子"（点草坪外面也算）
-			_set_shovel_selected(false)
+		# 业主："点击一个不合法区域……可以取消选择"（点草坪外面也算）。
+		# 第 34 轮起它对**手里的一切**成立，因此这里不再逐个工具判断。
+		_clear_hand()
 		return
-	# ── 铲子：点草坪 = 铲除那一格"最先被啃的那一株"（第 32 轮）────────
+	# ── 按"手里拿着什么"分派这次点击（第 34 轮把三条路并排放在这里）──
 	#
-	# 业主的三条规则都落在这里：
-	#   * "选中铲子时，玩家点击一个植物可以把这个植物直接铲除（如果一格里有多个植物，
-	#     那么铲掉的是最先被吃掉的植物）" -> `planting.remove_plant(cell)`；
-	#   * "点击一个不合法位置可以取消铲子" -> 那一格没有植物（铲了个空）也取消选中；
-	#   * 铲子**不花阳光、没有冷却** -> 它根本不经过 `planting.plant()` 那条规则链。
-	# 成功铲掉之后同样取消选中（与"种下成功后自动取消选中"是同一条产品逻辑）。
-	if shovel_selected:
+	# 第 32 轮这里是一个 `if shovel_selected / else 卡槽` 的二分；第 34 轮多了叶绿素，
+	# 于是改成按 `hand.kind` 分派 —— 加第四种工具时只多一个分支，不会互相遮挡。
+	if hand != null and hand.is_shovel():
 		_use_shovel(cell)
 		get_viewport().set_input_as_handled()
 		return
-	# 选中的卡槽 -> 种植（卡槽不可用时它自己会记录失败原因）
-	if seed_pack != null:
-		seed_pack.try_plant(cell)
+	if hand != null and hand.is_plant_food():
+		_use_plant_food(cell)
+		get_viewport().set_input_as_handled()
+		return
+	# 选中的卡槽 -> 种植（不可用时卡槽自己会记录失败原因）。
+	# ⚠ 第 34 轮有两列卡槽，因此先按"手里的全局卡槽序号"找出**拥有这张卡的那一列**。
+	var pack = _planting_pack_for(hand.card_slot) if hand != null and hand.is_card() else null
+	if pack != null:
+		pack.try_plant(cell)
 	get_viewport().set_input_as_handled()
 
 
@@ -1233,48 +1360,52 @@ func _on_zombie_reached_house(zombie) -> void:
 # ── 业主第 32 轮给的完整规格（逐条对应到下面几行）──────────────
 #   1. "铲子按钮放在右下角" -> `ui/shovel_button.gd`（屏幕右下角）；
 #   2. "铲子的选择和植物卡的选择使用一样的逻辑（快捷键 D）" -> `toggle_shovel()`
-#      与 `_on_shovel_action()` 共用同一个入口，键盘与点击走同一条路；
+#      与 `_on_shovel_action()` 共用同一个入口（**都走 `hand`**），键盘与点击同一条路；
 #   3. "玩家选择一个植物卡后，铲子会被取消选择。玩家选中铲子后，植物卡会被取消选择"
-#      -> `_set_shovel_selected()` 与 `_on_seed_selection_changed()` 互为反向；
+#      -> 第 34 轮起**不需要任何代码**：手只有一个字段（见 `gameplay/battle/hand.gd`）；
 #   4. "按鼠标右键或点击一个不合法位置可以取消铲子" -> `_input()` 的右键分支与
-#      "铲了个空 / 点在草坪外"分支；
-#   5. "再次点击铲子按钮也可以取消铲子" -> `toggle_shovel()`；
-#   6. "当前如果正选中的是铲子，铲子的按钮会发生变化" -> `ShovelButton.selected`
-#      （底色由深灰变亮黄）；
+#      "点在草坪外"分支（两处都只调 `_clear_hand()`）；
+#   5. "再次点击铲子按钮也可以取消铲子" -> `Hand.select_shovel()` 里的 toggle；
+#   6. "当前如果正选中的是铲子，铲子的按钮会发生变化" -> `_on_hand_changed()`
+#      唯一地同步 `ShovelButton.selected`（底色由深灰变亮黄）；
 #   7. "点击一个植物可以把这个植物直接铲除（如果一格里有多个植物，那么铲掉的是
 #      最先被吃掉的植物）" -> `planting.remove_plant(cell)`；
 #   8. "植物在被铲掉时，其死亡时的效果不生效（除非显式设置为 true）" ->
 #      `Plant.dig_up()` + `PlantData.deathrattle_on_removed`；
 #   9. "使用铲子不花费阳光，铲子也没有冷却时间限制" -> 它完全不经过种植规则链。
+#
+# ── 业主第 34 轮给叶绿素的规格（逐条对应到哪里）────────────────
+#   1. "选择叶绿素的逻辑，和选择植物卡、铲子是相同的" -> 同一个 `hand`；
+#   2. "同时只会有一个东西能被玩家的「手」所选择" -> 手只有一个字段；
+#   3. "玩家总是可以通过点击一个不合法区域或点鼠标右键来取消选择" ->
+#      `_clear_hand()`（草坪外点击 / 喂食失败 / 右键）；
+#   4. "暂停游戏不会取消玩家的选择" -> 暂停那条路**完全不碰手**
+#      （`toggle_pause()` 里没有一行与它有关）；另外 `_effective_speed()` 返回 0
+#      只是让游戏时间停住，输入照旧会被处理。
+#   5. 喂食本身 -> `planting.feed_plant_food(cell)`（规则层，与铲子同一分工）。
 
 
 ## 切换铲子（快捷键 `D` / 点右下角按钮 = 同一条路）
 func toggle_shovel() -> void:
-	_set_shovel_selected(!shovel_selected)
-
-
-## **铲子选中的唯一入口**（直接改 `shovel_selected` 会让两个工具同时被选中）。
-##
-## `true`  -> 选中铲子，并**取消卡槽的选中**（业主第 3 条）；
-## `false` -> 收起铲子。
-func _set_shovel_selected(value: bool) -> void:
-	shovel_selected = value
-	if value and seed_pack != null:
-		seed_pack.clear_selection()
-	if shovel_button != null:
-		shovel_button.set_selected(shovel_selected)
-	if debug_overlay != null:
-		debug_overlay.note_click("shovel %s" % ("on" if value else "off"))
-
-
-## **卡槽的选中变了**（第 32 轮）-> 选到任何一张卡就收起铲子。
-##
-## ⚠ 参数为 -1（取消选中）时**什么都不做**：那可能是"因为选中了铲子而取消"，
-##   此时若反过来收起铲子，就成了"点铲子 -> 取消选卡 -> 收起铲子"的死循环。
-func _on_seed_selection_changed(index: int) -> void:
-	if index < 0:
+	if hand == null:
 		return
-	_set_shovel_selected(false)
+	hand.select_shovel()
+
+
+## 切换叶绿素（快捷键 `F` / 点右侧那一行 = 同一条路）
+func toggle_plant_food() -> void:
+	if hand == null:
+		return
+	hand.select_plant_food()
+
+
+## **放下手里的一切**（右键 / 点在草坪外 / 一次无效的操作）。
+##
+## ⚠ 唯一的"取消选择"入口：第 19 轮（卡）与第 32 轮（铲子）各有自己的取消函数，
+##   第 34 轮加了叶绿素之后统一到这里，于是**不可能**出现"取消了卡、忘了收铲子"。
+func _clear_hand() -> void:
+	if hand != null:
+		hand.clear()
 
 
 ## 铲子按钮被点击（参数是 `ACTION_*`）
@@ -1295,5 +1426,30 @@ func _use_shovel(cell: Vector2i):
 	if debug_overlay != null:
 		debug_overlay.note_click("shovel cell(%d,%d) -> %s" % [
 			cell.x, cell.y, "removed" if removed != null else "nothing"])
-	_set_shovel_selected(false)
+	_clear_hand()
 	return removed
+
+
+## **把 1 个叶绿素喂给这一格**（规则层在 `Planting.feed_plant_food()`）。
+##
+## 返回失败原因的国际化键（"" = 成功）。**失败时叶绿素不会被扣**（规则层保证）。
+##
+## ── 与"种植物"的一处有意的不对称 ────────────────────────────
+##   种植物失败时卡牌**保持选中**（第 23 轮业主："点错地方不用重新选一次"）；
+##   而喂叶绿素失败时**收起叶绿素**：业主第 34 轮把叶绿素归入"和铲子、卡一样的
+##   逻辑"，而铲子的既有规则是"点不合法位置取消铲子"（第 32 轮）。
+##   两者的差别在于"卡"是**要选很多次**的（连续种好几株），
+##   而叶绿素与铲子是**一次性动作**。
+func _use_plant_food(cell: Vector2i) -> String:
+	var reason := ""
+	if planting != null and planting.has_method("feed_plant_food"):
+		reason = String(planting.feed_plant_food(cell))
+	if debug_overlay != null:
+		debug_overlay.note_click("plant food cell(%d,%d) -> %s" % [
+			cell.x, cell.y, "fed" if reason == "" else reason])
+	if reason != "":
+		# 无效的喂食：把原因打出来（玩家能在控制台里看到"为什么喂不了"），
+		# 然后收起叶绿素 —— 与"铲了个空"完全同一套处理。
+		print("[plantfood] %s @cell(%d,%d)" % [tr(reason), cell.x, cell.y])
+	_clear_hand()
+	return reason

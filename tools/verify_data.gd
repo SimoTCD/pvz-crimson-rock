@@ -49,6 +49,10 @@ const WaveData = preload("res://core/data/wave_data.gd")
 const WaveSpawnQueue = preload("res://gameplay/battle/wave_spawn_queue.gd")
 ## 关卡表（第 33 轮）：主菜单的冒险模式按它排关卡顺序
 const CampaignData = preload("res://core/data/campaign_data.gd")
+## 取整模式的清单（第 34 轮）：使用次数修正里的"倍率运算怎么取整"
+const Rounding = preload("res://core/rounding.gd")
+## 植物类型的清单（第 34 轮）：ordinary / fusional / special
+const PlantTypes = preload("res://core/plant_types.gd")
 
 ## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
 const STRINGS_CSV := "res://translations/strings.csv"
@@ -240,9 +244,12 @@ func _load_translation_keys() -> Dictionary:
 
 func _check_plant(plant: Resource, translations: Dictionary) -> void:
 	var where := "植物 %s" % _id_of(plant)
-	if plant.cost <= 0:
-		_problem("%s：cost = %d（<= 0 会被种植规则判为"
-			% [where, plant.cost] + "「植物数据无效」，无法种植）")
+	# ⚠ 第 34 轮：判据从 `cost > 0` 改成了 `is_valid_for_planting()`。
+	#   原因是樱桃炸弹**不花阳光、只花叶绿素**（sun_cost = 0 是合法的），
+	#   而"两种资源一个都不花"仍然是数据错误。
+	if not plant.is_valid_for_planting():
+		_problem("%s：阳光消耗 = %d、叶绿素消耗 = %d（两种都是 0 会被种植规则判为"
+			% [where, plant.sun_cost, plant.plant_food_cost] + "「植物数据无效」，无法种植）")
 	if plant.name_key == "":
 		_problem("%s：没有 name_key" % where)
 	elif not translations.has(plant.name_key):
@@ -256,6 +263,18 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 	if plant.cooldown_initial_progress < 0.0 or plant.cooldown_initial_progress > 1.0:
 		_problem("%s：cooldown_initial_progress = %.2f（应在 0~1）"
 			% [where, plant.cooldown_initial_progress])
+	# 植物类型（第 34 轮）：写错会静默按"普通植物"处理，而那会改变"能不能被携带"
+	if not PlantTypes.is_valid(plant.plant_type):
+		_problem("%s：plant_type = %s 不在清单里（ordinary / fusional / special）"
+			% [where, str(plant.plant_type)])
+	# 可自由种植的三态（第 34 轮）：只认 auto / no / yes
+	_check_free_planting(plant, where)
+	# 每关使用次数（第 34 轮）：-1 合法（不受限制），但"负数不是 -1"是可疑数据
+	if plant.use_limit_per_level < -1:
+		_problem("%s：use_limit_per_level = %d（只有 -1 表示「不受限制」，"
+			% [where, plant.use_limit_per_level] + "其余负数没有意义）")
+	# 叶绿素效果（第 34 轮）：时长为正就必须有行为，行为有名字就必须有同名脚本
+	_check_plant_food(plant, where)
 	# 植物分层（第 27 轮）：序号必须在清单里（0 外壳 / 1 悬浮 / 2 主要 / 3 底座）。
 	# 这一条防的是"`.tres` 里手写了一个不存在的层名"——那会让它既不算任何一层、
 	# 又悄悄落进"读不到就按 MAIN 处理"的兜底路径。
@@ -307,6 +326,43 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 	if plant.deathrattle_requires_ready and not plant.has_arming():
 		_problem("%s：deathrattle_requires_ready = true 但没有 activation_delay_cs"
 			% where + "（它永远准备不好，亡语永远不会触发）")
+
+
+## 可自由种植的三态（第 34 轮）
+func _check_free_planting(plant: Resource, where: String) -> void:
+	var value: int = int(plant.free_planting)
+	if value != PlantTypes.FREE_PLANTING_AUTO and value != PlantTypes.FREE_PLANTING_NO \
+			and value != PlantTypes.FREE_PLANTING_YES:
+		_problem("%s：free_planting = %d 不在三态里（auto = -1 / no = 0 / yes = 1）"
+			% [where, value])
+
+
+## **叶绿素效果的自检**（第 34 轮新增）。
+##
+## 三条，每条都对应业主第 34 轮的一句话：
+##   1. 时长与行为**要么都有、要么都没有** —— 只写一半的数据在运行期表现为
+##      "叶绿素喂不下去"，而玩家只会觉得"这个功能坏了"；
+##   2. 行为名必须有同名脚本（与普通行为开关同一条检查）；
+##   3. 齐射类效果的颗数与偏移必须非负（负数会让"一共几颗"变成负数）。
+func _check_plant_food(plant: Resource, where: String) -> void:
+	var has_duration: bool = plant.plant_food_duration_cs > 0
+	var has_behavior: bool = plant.plant_food_behavior != &""
+	if has_duration != has_behavior:
+		_problem("%s：叶绿素效果只写了一半（plant_food_duration_cs = %d，"
+			% [where, plant.plant_food_duration_cs]
+			+ "plant_food_behavior = %s）—— 两者必须同时有或同时没有"
+			% str(plant.plant_food_behavior))
+	if has_behavior:
+		var script_path: String = plant.plant_food_behavior_path()
+		if not ResourceLoader.exists(script_path):
+			_problem("%s：叶绿素效果行为「%s」没有同名脚本 %s"
+				% [where, plant.plant_food_behavior, script_path])
+	if plant.plant_food_shot_count < 0:
+		_problem("%s：plant_food_shot_count = %d（不能为负）"
+			% [where, plant.plant_food_shot_count])
+	if plant.plant_food_spread_px < 0.0:
+		_problem("%s：plant_food_spread_px = %.1f（不能为负）"
+			% [where, plant.plant_food_spread_px])
 
 
 ## 平射形态的配置自洽性
@@ -643,10 +699,33 @@ func _check_levels(plants: Array) -> void:
 			var id_text := String(_id_of(plant))
 			if not by_id.has(id_text):
 				_problem("%s：引用的植物「%s」不在 data/plants 里" % [path, id_text])
-			if plant.cost <= 0:
-				_problem("%s：植物「%s」的 cost <= 0，游戏里会报「植物数据无效」"
-					% [path, id_text])
+			if not plant.is_valid_for_planting():
+				_problem("%s：植物「%s」的阳光与叶绿素消耗都是 0，"
+					% [path, id_text] + "游戏里会报「植物数据无效」、永远种不下去")
 		_check_level_waves(level, path, zombie_ids)
+		_check_level_plant_use_rules(level, path)
+
+
+## **每关使用次数修正的自检**（第 34 轮新增）。
+##
+## 查三件事（它们都属于"写错了也不会报错、只会让数值静默地不对"那一类）：
+##   1. 取整模式必须在清单里（写错会静默落到"四舍五入"）；
+##   2. 按难度写的数组要么写满三档，要么只写一项 —— 业主第 29 轮的要求是
+##      "写数据时请显式写满三个"，缺档会被沿用最后一档（那是兜底，不是意图）；
+##   3. 每一项必须是数（数组里混进字符串会让 `Difficulty.array_value()` 静默回退）。
+func _check_level_plant_use_rules(level: Resource, path: String) -> void:
+	if not Rounding.is_valid(level.plant_use_rounding) \
+			and not (level.plant_use_rounding is Array):
+		_problem("%s：plant_use_rounding = %s 不在清单里（round / floor / ceil）"
+			% [path, str(level.plant_use_rounding)])
+	_check_difficulty_array(level.plant_use_extra_uses, path, "plant_use_extra_uses")
+	_check_difficulty_array(level.plant_use_multiplier, path, "plant_use_multiplier")
+	var rounding = level.plant_use_rounding
+	if rounding is Array:
+		for entry in rounding:
+			if not Rounding.is_valid(entry):
+				_problem("%s：plant_use_rounding 数组里有一项 %s 不在清单里"
+					% [path, str(entry)])
 
 
 ## `data/zombies` 里所有僵尸的 id（波次数据只能引用它们）

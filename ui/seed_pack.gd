@@ -2,25 +2,50 @@ extends Control
 
 ## 植物卡槽（seed pack / 种子包）——路线图 B2。
 ##
+## ── 一个控件，两列卡槽（第 34 轮泛化）────────────────────────
+##   第 15~33 轮它只画"画面左侧那一竖列"。第 34 轮业主给了植物类型，
+##   而类型决定"这一株进哪一个卡槽"：
+##
+##     · **普通植物卡槽**（左侧，原来的那一列）—— 底色蓝绿；
+##     · **奇兵植物卡槽**（**画面右侧、悬浮在迷雾区之上**）—— 底色黄绿、
+##       消耗画成**紫色的叶绿素圆**（业主："在右下角有一个紫色（而不是黄色）的圆圈，
+##       上面以一个白色的居中数字来表示种植该植物所需要花费的叶绿素"）；
+##     · **融合植物不能被携带** —— 两列都不出现（只能靠融合种出来）。
+##
+##   因此本类改成"**一个按类型过滤、可以左右两种锚定方式**的卡槽列"，
+##   由 Battle 建两个实例（见 `gameplay/battle/battle.gd`）。
+##   绘制、命中判定、冷却遮罩、次数显示全部只有一份实现。
+##
 ## ── 布局（第 15 轮，Project Owner 指定）──────────────────────
 ##   - **竖排**（默认，也是本期唯一实现）：画面**左侧一竖列**，贴屏幕左边缘；
 ##   - **第一张卡距屏幕顶端 `CARD_TOP = 32`**：上面那 32 像素留给阳光数与进度条；
 ##   - 单卡 **48 × 28**（"躺着的矩形"），卡间距 `CARD_GAP`；
 ##   - **横排只留参数**（`LAYOUT_VERTICAL` / `LAYOUT_HORIZONTAL`），本期不实现；
-##   - 卡槽数量**不写死**：取"关卡可用植物数"与"玩家卡槽数"的较小值。
+##   - 卡槽数量**不写死**：取"这一列有几张卡"与"玩家卡槽数"的较小值。
+##   - **右侧那一列**从 `RIGHT_TOP` 起排：要在右上角三个按钮与叶绿素 HUD **之下**
+##     （业主："需要给右上角的倍速功能和暂停功能提前让出位置"）。
 ##
 ## ── 一张卡上画什么 ──────────────────────────────────────────
-##   1. 底色 `#50c6aa` + 深色描边（与占位图形同一套审美）；
+##   1. **底色 = 这一株的植物类型的颜色**（`core/plant_types.gd` 的 `CARD_COLORS`）
+##      + 深色描边；
 ##   2. 植物名（i18n 键的译文），居中放在**左上方**那块区域；
-##   3. **右下角一个黄色小圆**（正式版"阳光"素材的占位符），
-##      圆内居中一个**粗体数字** = 阳光消耗：
-##      买得起 → 黑色；买不起 → **红色**；
-##   4. **冷却遮罩**：黑色 25% 透明，从 12 点方向**顺时针**扫过"剩余冷却"的比例；
-##   5. **不可种植遮罩**：整张卡再盖一层黑色 25% 透明（与冷却遮罩**叠加**，因此更暗）。
+##   3. **右下角一个小圆**，圆内居中一个**粗体数字** = 消耗：
+##      普通植物 = 黄色圆（阳光）+ 黑字（买得起黑、买不起红）；
+##      奇兵植物 = **紫色圆（叶绿素）+ 白字**；
+##   4. **每关剩余使用次数**（第 34 轮，只有"受次数限制"的卡才画）：
+##      卡片**右上角**一个很小的 `×N` —— 否则玩家只知道"这张卡灰了"，
+##      却不知道是"这一关用完了"；
+##   5. **冷却遮罩**：黑色 25% 透明，从 12 点方向**顺时针**扫过"剩余冷却"的比例；
+##   6. **不可种植遮罩**：整张卡再盖一层黑色 25% 透明（与冷却遮罩**叠加**，因此更暗）。
 ##
 ## ── 交互 ────────────────────────────────────────────────────
-##   - 点卡牌 → 选中（选中态用亮色粗边框表示）；**不可用的卡点不动**（并显示原因）；
-##   - 点草坪 → 由 Battle 转发给 `try_plant(cell)`。
+##   - 点卡牌 -> 交给**手**（`gameplay/battle/hand.gd`）选中；**不可用的卡点不动**
+##     （并显示原因）；再点一次同一张 = 取消选中（那条规则住在 Hand 里）；
+##   - 点草坪 -> 由 Battle 转发给 `try_plant(cell)`。
+##
+##   ⚠ 第 34 轮起"当前选中的是哪一张"不再存在本类里，而是问 Hand ——
+##     于是"卡 / 铲子 / 叶绿素同时只有一个被选中"在结构上不可能被违反
+##     （见 `gameplay/battle/hand.gd` 的文件头）。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
@@ -30,17 +55,31 @@ const TimeFormat = preload("res://core/time_format.gd")
 ## 居中绘制要走"按墨迹居中"（第 24 轮）：`get_string_size()` 是取整后的宽度，
 ## 用它居中会让文字在 4 倍放大下有 0~4 物理像素的来回抖动（见那个文件的文件头）。
 const TextMetrics = preload("res://core/text_metrics.gd")
-
-## **选中的卡变了**（第 32 轮新增；参数是新的选中下标，-1 = 没有选中任何卡）。
-##
-## 用途只有一个：**铲子与选卡互斥**（业主第 32 轮："玩家选择一个植物卡后，
-## 铲子会被取消选择"）。战斗层接上它之后，无论玩家是点卡、按数字键、
-## 还是刚刚种下/右键取消，铲子那边的状态都自动是对的。
-signal selection_changed(index: int)
+## 植物类型的唯一清单（第 34 轮）：底色、可携带性、卡槽分组都在它里面
+const PlantTypes = preload("res://core/plant_types.gd")
+## 叶绿素的颜色（黄绿色）与"奇兵植物卡消耗圆"的颜色（紫色），第 34 轮
+const PlantFoodBank = preload("res://core/plant_food_bank.gd")
+## 玩家的"手"（第 34 轮）：卡 / 铲子 / 叶绿素互斥的**唯一**状态。
+## ⚠ 本类只在"没有被注入 Hand"时自己建一个（见 `_ensure_hand()`），
+##   那样无头自测可以直接实例化本控件而不必先搭出整个战斗场景。
+const Hand = preload("res://gameplay/battle/hand.gd")
 
 ## 布局方向（本期只实现竖排；横排只留参数，见 11.4）
 const LAYOUT_VERTICAL := 0
 const LAYOUT_HORIZONTAL := 1
+
+## 卡槽列的锚定方式（第 34 轮）
+const ANCHOR_LEFT := 0
+const ANCHOR_RIGHT := 1
+
+## **全局卡槽序号的基数**（第 34 轮）。
+##
+## ── 为什么需要它 ────────────────────────────────────────────
+##   冷却与使用次数都按"卡槽"记账（第 24 / 34 轮），而两列卡槽各自的数组下标
+##   都从 0 开始 —— 不区分就会让"左列第 0 张"和"右列第 0 张"共用同一个账户。
+##   基数把两列的序号错开，于是键（`"slot:N"`）天然唯一。
+const SLOT_BASE_LEFT := 0
+const SLOT_BASE_RIGHT := 100
 
 ## 单卡尺寸（虚拟像素）：48 宽 × 28 高 = 业主希望的尺寸
 const CARD_SIZE := Vector2(48, 28)
@@ -50,20 +89,32 @@ const CARD_GAP := 2.0
 const CARD_TOP := 32.0
 ## 距屏幕左边缘
 const CARD_LEFT := 4.0
+## 右列距屏幕**右**边缘的边距
+const RIGHT_MARGIN := 4.0
+## 右列第一张卡距屏幕顶端的距离。
+##
+## = 右上角三个按钮（约 8~26）+ 叶绿素 HUD 那一行（28~42）+ 一点间隔。
+## 业主说奇兵植物卡"位于画面的右侧（悬浮在战场上灰紫色的迷雾区域之上）"，
+## 因此它**不能**压住那两样东西，只能从它们下面开始排。
+const RIGHT_TOP := 46.0
 ## 描边宽度（画在卡内，不撑大尺寸）
 const BORDER := 2.0
 
-## 卡牌底色（Project Owner 指定 #50c6aa）
-const CARD_COLOR := Color("#50c6aa")
-const CARD_BORDER_COLOR := Color(0.03, 0.13, 0.11, 0.95)
-## 植物名的颜色（在 #50c6aa 上用近黑色，读起来最清楚）
+## 植物名的颜色（在亮底色上用近黑色，读起来最清楚）
 const NAME_COLOR := Color(0.02, 0.12, 0.10)
-## 阳光占位圆的颜色（黄色）
+## 卡牌描边（画在卡内，不撑大尺寸；与占位图形同一套审美）
+const CARD_BORDER_COLOR := Color(0.03, 0.13, 0.11, 0.95)
+## **阳光**圆的颜色（黄色）—— 普通植物用
 const SUN_COLOR := Color("#f5d21a")
-const SUN_BORDER_COLOR := Color(0.10, 0.08, 0.02, 0.95)
-## 阳光消耗数字：买得起 = 黑，买不起 = 红
+## **叶绿素**圆的颜色（紫色）—— 奇兵植物用。
+## 业主："在右下角有一个紫色（而不是黄色）的圆圈"。
+## 紫取得够深，白字压在上面才读得清。
+const PLANT_FOOD_COST_COLOR := Color("#8b2fd6")
+const CIRCLE_BORDER_COLOR := Color(0.10, 0.08, 0.02, 0.95)
+## 圆内数字的颜色：阳光圆 = 买得起黑 / 买不起红；叶绿素圆 = **白**（业主指定）
 const COST_COLOR_OK := Color(0, 0, 0)
 const COST_COLOR_POOR := Color("#c62828")
+const COST_COLOR_PLANT_FOOD := Color(1, 1, 1)
 ## 两种遮罩的不透明度（业主建议先按 25% 试）
 const MASK_ALPHA := 0.25
 ## 选中态的边框
@@ -89,7 +140,27 @@ const COOLDOWN_AREA_HEIGHT_RATIO := 0.52
 const SUN_RADIUS := 5.0
 const SUN_MARGIN := 3.0
 
+## **每关剩余使用次数**那行小字的字号与颜色（第 34 轮）
+const USES_FONT_SIZE := 6
+const USES_COLOR := Color(0.16, 0.05, 0.20)
+const USES_OUTLINE := 1
+
 var layout := LAYOUT_VERTICAL
+## 这一列锚在屏幕的哪一边（`ANCHOR_LEFT` / `ANCHOR_RIGHT`）
+var anchor: int = ANCHOR_LEFT
+## 这一列卡槽的**全局序号基数**（见 `SLOT_BASE_LEFT` / `SLOT_BASE_RIGHT`）
+var slot_base: int = SLOT_BASE_LEFT
+## 这一列**收哪些植物类型**（缺省 = 只要普通植物，与第 33 轮之前的行为一致）。
+##
+## ⚠ 类型是**没有静态类型**的 `Array` 而不是 `Array[StringName]`：
+##   调用方（`gameplay/battle/battle.gd`）写的是 `[PlantTypes.ORDINARY]` 这种
+##   **字面量数组**，而 GDScript 的字面量数组是 `Array`，赋给 `Array[StringName]`
+##   会报 "Invalid assignment ... with value of type 'Array'"（第 34 轮实测）。
+##   代价是这里少了一层类型检查，换来的是调用方写起来自然。
+var allowed_types: Array = [PlantTypes.ORDINARY]
+## 数字键 `1`~`9` 能不能选这一列（第 19 轮业主："按 1 就选第一个植物"——
+## 那说的是**左边那一列**；右列只能点，因此它的本字段为 false）
+var number_keys: bool = true
 ## 玩家能带几张（来自 GameConstants.CARD_SLOTS_DEFAULT，升级后可变大）
 var slots: int = GameConstants.CARD_SLOTS_DEFAULT
 
@@ -98,21 +169,59 @@ var _level = null
 var _sun_energy = null
 ## 玩法显示层（第 17 轮）：卡牌上的"剩余冷却秒数"要读它的开关
 var _battle_ui = null
+## 玩家的"手"（第 34 轮）：本类不再自己存"选中了哪一张"
+var _hand = null
+## 这一列实际画出来的卡（= 本关可用植物里**类型对上**的那些）
+var _cards: Array = []
 
-var _selected_index := -1
 var _message := ""
 
 
 ## 由 Battle 在 add_child() 之前调用。
-func setup(planting, level, sun_energy) -> void:
+##
+## `hand_ref` 可以留空（无头自测）：那时本类自己建一个 Hand（见 `_ensure_hand()`）。
+func setup(planting, level, sun_energy, hand_ref = null) -> void:
 	_planting = planting
 	_level = level
 	_sun_energy = sun_energy
+	_hand = hand_ref
+	_ensure_hand()
+	_rebuild_cards()
 
 
 ## 由 Battle 注入玩法显示层（第 17 轮）。
 func setup_battle_ui(battle_ui) -> void:
 	_battle_ui = battle_ui
+
+
+## 没有注入 Hand 时自建一个（**只为了无头自测能独立实例化本控件**）。
+func _ensure_hand() -> void:
+	if _hand == null:
+		_hand = Hand.new()
+
+
+## 本类持有的"手"（Battle 用它把三个视图（两列卡 + 铲子按钮 + 叶绿素）串起来）。
+func hand():
+	_ensure_hand()
+	return _hand
+
+
+## 按"这一列收哪些类型"过滤本关的可用植物（第 34 轮）。
+##
+## 融合植物**永远不会**出现在任何一列里（`PlantTypes.is_carriable()` 为 false），
+## 因此"双发射手是融合植物"这件事的表现就是"它不再出现在左边的卡槽里"。
+func _rebuild_cards() -> void:
+	_cards = []
+	if _level == null:
+		return
+	for plant in _level.available_plants:
+		if plant == null:
+			continue
+		var group: StringName = PlantTypes.slot_group(plant.plant_type)
+		if group == &"":
+			continue          # 不能被携带（融合植物）
+		if allowed_types.has(group):
+			_cards.append(plant)
 
 
 ## 卡牌正中央要不要显示剩余冷却秒数（业主第 17 轮要求的显示开关）
@@ -125,6 +234,7 @@ func _show_cooldown_seconds() -> bool:
 func _ready() -> void:
 	# 只在自己的矩形范围内接收鼠标（点草坪的点击由 Battle 的 _input 先处理掉）
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_rebuild_cards()
 	_layout()
 
 
@@ -137,34 +247,33 @@ func _process(_delta: float) -> void:
 # 数据
 # ---------------------------------------------------------------------------
 
-## 本关卡可用的植物（长度不限）
+## 这一列有几张卡
 func available_count() -> int:
-	if _level == null:
-		return 0
-	return _level.available_plants.size()
+	return _cards.size()
 
 
-## 画出来的卡牌数量 = min(可用植物数, 卡槽数)。
+## 画出来的卡牌数量 = min(这一列有几张卡, 卡槽数)。
 ##
-## 注意：**不是**"可用植物数"本身——玩家只能带 N 张（初始 5）。
+## 注意：**不是**"这一列有几张卡"本身——玩家只能带 N 张（初始 5）。
 ## "玩家怎么挑这 N 张"属于卡牌选择界面（未定事项 14.4 第 29 项），
 ## 在做出来之前先取前 N 张。
+##
+## ⚠ 两列**各自**取前 N 张（第 34 轮）：普通卡槽与奇兵卡槽是两组独立的携带名额。
+##   将来做卡牌选择界面时，这里就是"这一组实际带了哪几张"的落点。
 func card_count() -> int:
 	return mini(available_count(), maxi(0, slots))
 
 
 func card_data(index: int) -> Resource:
-	if _level == null or index < 0 or index >= card_count():
+	if index < 0 or index >= card_count():
 		return null
-	return _level.available_plants[index]
+	return _cards[index]
 
 
-## 本局实际带在卡槽里的植物数据（顺序 = 显示顺序）。
+## 本局实际带在**这一列**里的植物数据（顺序 = 显示顺序）。
 ##
-## 给"开局冷却进度"用（第 18 轮，见 `gameplay/battle/planting.gd` 的
-## `seed_initial_cooldowns()`）：那边需要"这一局到底带了哪几张卡"，
-## 而那件事只有卡槽知道（取关卡的前 N 张）。把取法收在这里，
-## 免得调用方自己拼一遍 `for i in card_count()`。
+## 给"开局冷却进度 / 使用次数账户"用（见 `gameplay/battle/planting.gd` 的
+## `seed_initial_cooldowns()` 与 `seed_use_limits()`）。
 func card_datas() -> Array:
 	var result: Array = []
 	for i in card_count():
@@ -174,35 +283,80 @@ func card_datas() -> Array:
 	return result
 
 
-func selected_data() -> Resource:
-	return card_data(_selected_index)
+## 本类画出来的**全部**卡（含没进卡槽的那些，供调试显示用）
+func all_cards() -> Array:
+	return _cards
 
 
+## 本地下标 -> **全局卡槽序号**（冷却与使用次数的键用的是后者）
+func global_slot(index: int) -> int:
+	return slot_base + index
+
+
+## 这个全局序号是不是本列的一张卡
+func owns_slot(slot: int) -> bool:
+	return slot >= slot_base and slot < slot_base + card_count()
+
+
+## 全局卡槽序号 -> 本地下标（不认识时返回 -1）
+func local_index_of(slot: int) -> int:
+	return slot - slot_base if owns_slot(slot) else -1
+
+
+## 当前**本列**选中的是哪一张（没选中本列的卡时返回 -1）。
+## ⚠ 第 34 轮起它只是"问手"的一种读法，本类不再自己存这个状态。
 func selected_index() -> int:
-	return _selected_index
+	_ensure_hand()
+	return local_index_of(_hand.card_slot) if _hand.is_card() else -1
 
 
-func select(index: int) -> void:
-	if index < 0 or index >= card_count():
-		return
-	if _selected_index == index:
-		return
-	_selected_index = index
-	_message = ""
-	selection_changed.emit(_selected_index)
-
-
-func clear_selection() -> void:
-	if _selected_index < 0:
-		return
-	_selected_index = -1
-	# ⚠ 第 32 轮：**只在真的变了的时候**发信号（见 `_on_seed_selection_changed()` ——
-	#   它靠"参数为 -1 就什么都不做"来避免"选铲子 -> 取消选卡 -> 收起铲子"的循环）。
-	selection_changed.emit(-1)
+func selected_data() -> Resource:
+	return card_data(selected_index())
 
 
 func message() -> String:
 	return _message
+
+
+# ---------------------------------------------------------------------------
+# 选择（第 34 轮起全部转交给"手"）
+# ---------------------------------------------------------------------------
+
+## 选中第 `index` 张卡（本地下标）。返回是否真的选中了。
+func select(index: int) -> bool:
+	if index < 0 or index >= card_count():
+		return false
+	_ensure_hand()
+	_message = ""
+	return _hand.select_card(global_slot(index))
+
+
+## 取消选中（**只在手里拿的是本列的卡时才动手**，否则会把别人的工具收掉）
+func clear_selection() -> void:
+	_ensure_hand()
+	if _hand.is_card() and owns_slot(_hand.card_slot):
+		_hand.clear()
+
+
+## **按下数字键选卡**（第 19 轮业主新增）：`slot` 从 **1** 开始（按 1 = 第一张卡）。
+##
+## 业主原话：*"按下数字键（大键盘和小键盘都可以）就可以快速选取对应的植物
+## （按 1 就选第一个植物，按 2 就选第二个植物，以此类推）。按下数字键的行为被预期为
+## 和点击是一致的，也就是说无论通过点击还是按键，都可以正常选择或取消选择植物。"*
+##
+## 因此实现上**直接调 `_on_card_clicked()`** —— 与点击完全同一条路径。
+##
+## ⚠ 数字键只服务**普通植物卡槽**那一列（`number_keys`）：业主那句"按 1 就选第一个
+##   植物"说的是左边这一列；右列的奇兵植物用鼠标点。
+##
+## 返回 true 表示"这个按键被消费了"（按键落在卡槽范围内）。
+func select_by_number(slot: int) -> bool:
+	if not number_keys:
+		return false
+	if slot <= 0 or slot > card_count():
+		return false
+	_on_card_clicked(slot - 1)
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -225,11 +379,16 @@ func _column_size() -> Vector2:
 	return Vector2(CARD_SIZE.x, count * (CARD_SIZE.y + CARD_GAP) - CARD_GAP)
 
 
-## 贴到"可见虚拟范围"的左上角，第一张卡在 y = CARD_TOP 处。
+## 贴到"可见虚拟范围"的左上角（左列）或右上角（右列）。
 ## 可见范围会随窗口比例与基准分辨率变化，所以每次都重算，不写死坐标。
 func _layout() -> void:
 	var visible_rect := get_viewport().get_visible_rect()
 	size = _column_size() + Vector2(0.0, MESSAGE_AREA_HEIGHT)
+	if anchor == ANCHOR_RIGHT:
+		position = Vector2(
+			roundf(visible_rect.end.x - RIGHT_MARGIN - CARD_SIZE.x),
+			roundf(visible_rect.position.y + RIGHT_TOP))
+		return
 	position = visible_rect.position + Vector2(CARD_LEFT, CARD_TOP)
 
 
@@ -266,43 +425,23 @@ func _gui_input(event: InputEvent) -> void:
 ## ── "再次选中即取消选中"（第 19 轮业主新增）──────────────────
 ##   业主：*"我期望玩家可以「取消选中当前的植物卡」。如果玩家再次选中一个已经选中的
 ##   植物卡，或者鼠标右击游戏内的任意位置，那么当前的植物卡会被取消选中。"*
-##   因此这里做成 **toggle**。业主还要求"无论通过点击还是按键，都可以正常选择或
-##   取消选择植物"，所以数字键走的是同一个函数（见 `select_by_number()`）。
+##   第 34 轮起这条规则住在 `Hand.select_card()` 里（卡 / 铲子 / 叶绿素共用一份）。
 func _on_card_clicked(index: int) -> void:
 	var data := card_data(index)
 	if data == null:
 		return
 	# 已经选中的卡再点一次 = 取消选中（在可用性校验**之前**判断：
 	# 玩家想放下这张卡时，即使它此刻因为冷却/阳光不可用，也应该能取消选中）
-	if index == _selected_index:
+	if selected_index() == index:
 		clear_selection()
 		_message = ""
 		return
-	var reason: String = _planting.card_block_reason(data, index)
+	var reason: String = _planting.card_block_reason(data, global_slot(index))
 	if reason != "":
 		# 不可用的卡点不动，只把原因显示出来
 		_message = tr(reason)
 		return
 	select(index)
-
-
-## **按下数字键选卡**（第 19 轮业主新增）：`slot` 从 **1** 开始（按 1 = 第一张卡）。
-##
-## 业主原话：*"按下数字键（大键盘和小键盘都可以）就可以快速选取对应的植物
-## （按 1 就选第一个植物，按 2 就选第二个植物，以此类推）。按下数字键的行为被预期为
-## 和点击是一致的，也就是说无论通过点击还是按键，都可以正常选择或取消选择植物。"*
-##
-## 因此实现上**直接调 `_on_card_clicked()`** —— 与点击完全同一条路径：
-##   ① 不可用的卡会显示原因且不选中（与点击一致）；
-##   ② 再次按同一个数字 = 再点一次 = **取消选中**（见 `_on_card_clicked()` 里的 toggle）。
-##
-## 返回 true 表示"这个按键被消费了"（按键落在卡槽范围内）。
-## 返回 false 时调用方**不应该**把它当成别的东西（本作数字键只用于选卡）。
-func select_by_number(slot: int) -> bool:
-	if slot <= 0 or slot > card_count():
-		return false
-	_on_card_clicked(slot - 1)
-	return true
 
 
 ## 由 Battle 在"点中草坪格子"时调用。
@@ -314,17 +453,18 @@ func select_by_number(slot: int) -> bool:
 ##   ⚠ 只在**成功**时取消：失败（阳光不够 / 冷却中 / 格子被占）时卡牌保持选中，
 ##     否则玩家每次点错地方都要重新选一次卡，那是倒退。
 ##   ⚠ 放在这里而不是 `planting.plant()` 里：`planting` 是**与 UI 无关**的规则层
-##     （见该文件的文件头），"当前选中的是哪张卡"是卡槽自己的状态。
+##     （见该文件的文件头），"当前选中的是哪张卡"是手的状态。
 ##
-## ── 冷却按**卡槽**记（第 24 轮）──────────────────────────────
-##   种植请求要把**选中卡的序号**一起交给规则层，冷却才有"哪一张卡"的概念。
-##   于是"同一株植物带两张卡"时两张卡各自进各自的冷却（业主第 24 轮的要求）。
+## ── 冷却 / 次数按**卡槽**记（第 24 / 34 轮）──────────────────
+##   种植请求要把**全局卡槽序号**一起交给规则层（`slot_base + 本地下标`），
+##   于是"同一株植物带两张卡"时两张卡各自进各自的冷却、各自算各自的次数。
 func try_plant(cell: Vector2i) -> bool:
-	var data := selected_data()
+	var index := selected_index()
+	var data := card_data(index)
 	if data == null:
 		_message = tr("ui.seedpack.no_selection")
 		return false
-	var slot := _selected_index
+	var slot := global_slot(index)
 	var reason: String = _planting.plantability(data, cell, slot)
 	if reason != "":
 		_message = tr(reason)
@@ -342,8 +482,12 @@ func try_plant(cell: Vector2i) -> bool:
 # ---------------------------------------------------------------------------
 
 ## 由 Battle 在**网格配置完成之后**调用。
+##
+## ⚠ 只让**左边那一列**跑（`number_keys` 为 true 的那一列）：这个演示的用途是
+##   "把卡槽里的植物各摆一株出来看看"，而右列的奇兵植物要花叶绿素、
+##   开局根本买不起（只会打印一串失败原因）。
 func demo_plant_if_requested() -> void:
-	if not _demo_requested():
+	if not _demo_requested() or not number_keys:
 		return
 	# `--stage-demo`（第 17 轮）会自己摆一套特定的场景；两个演示同时跑会互相
 	# 覆盖（实测：卡槽演示会把场景演示摆好的植物重新种一遍，截图结果无法解读）。
@@ -356,7 +500,7 @@ func demo_plant_if_requested() -> void:
 		_sun_energy.debug_trigger_sun()
 	var planted := 0
 	for i in card_count():
-		if _planting.plant(card_data(i), Vector2i(i, 0), i) != null:
+		if _planting.plant(card_data(i), Vector2i(i, 0), global_slot(i)) != null:
 			planted += 1
 	print("[debug] demo planted %d/%d plants, sun=%d, %s" % [
 		planted, card_count(), _sun_energy.sun, _planting.describe()])
@@ -386,48 +530,96 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 	var data := card_data(index)
 	if data == null:
 		return
+	var base_color := PlantTypes.card_color(data.plant_type)
 
 	# 1) 底色 + 描边（描边画在内侧，避免撑大尺寸）
 	draw_rect(rect, CARD_BORDER_COLOR, true)
 	var inner := rect.grow(-BORDER)
-	draw_rect(inner, CARD_COLOR, true)
+	draw_rect(inner, base_color, true)
 
-	# 2) 植物名：放在左上那块区域（右下角要留给阳光圆）
+	# 2) 植物名：放在左上那块区域（右下角要留给消耗圆、右上角要留给次数）
 	var name_rect := Rect2(rect.position + Vector2(3, 2),
 		Vector2(rect.size.x - 3 - (SUN_RADIUS * 2.0 + SUN_MARGIN), rect.size.y - 4))
 	_draw_centered_text_in(name_rect, tr(data.name_key), regular, NAME_FONT_SIZE, NAME_COLOR)
 
-	# 3) 右下角的阳光占位圆 + 粗体消耗数字
-	var circle_center := rect.position + rect.size - Vector2(SUN_RADIUS + SUN_MARGIN, SUN_RADIUS + SUN_MARGIN)
-	draw_circle(circle_center, SUN_RADIUS, SUN_COLOR)
-	draw_arc(circle_center, SUN_RADIUS, 0.0, TAU, 24, SUN_BORDER_COLOR, 1.0, true)
-	var affordable: bool = _sun_energy != null and _sun_energy.can_afford(data.cost)
-	var cost_color := COST_COLOR_OK if affordable else COST_COLOR_POOR
-	_draw_centered_text_in(Rect2(circle_center - Vector2(SUN_RADIUS, SUN_RADIUS),
-		Vector2(SUN_RADIUS * 2.0, SUN_RADIUS * 2.0)), str(data.cost), bold, COST_FONT_SIZE, cost_color)
-
-	# 4) 冷却遮罩：12 点方向起，顺时针扫过"剩余冷却"的比例
+	# 3) 右下角的消耗圆 + 粗体数字
 	#
-	# ⚠ 一律**带着卡槽序号**去问冷却（第 24 轮）：冷却按**卡槽**记录，
+	#    · **普通植物**（要阳光）= 黄圆，数字买得起黑、买不起红；
+	#    · **奇兵植物**（要叶绿素）= **紫圆 + 白字**（业主指定）。
+	#    一个植物两种资源都要时，圆画的是阳光（叶绿素另有一处显示，见第 4 步）——
+	#    这是"技术上一个植物可以两种都要"（业主的话）在界面上的取舍：
+	#    卡片太小，画两个圆会挤掉植物名。
+	var wants_sun: bool = data.has_sun_cost()
+	var circle_center := rect.position + rect.size - Vector2(SUN_RADIUS + SUN_MARGIN, SUN_RADIUS + SUN_MARGIN)
+	var circle_color := SUN_COLOR if wants_sun else PLANT_FOOD_COST_COLOR
+	draw_circle(circle_center, SUN_RADIUS, circle_color)
+	draw_arc(circle_center, SUN_RADIUS, 0.0, TAU, 24, CIRCLE_BORDER_COLOR, 1.0, true)
+	var amount: int = data.sun_cost if wants_sun else data.plant_food_cost
+	var text_color := COST_COLOR_OK
+	if wants_sun:
+		var affordable: bool = _sun_energy != null and _sun_energy.can_afford(amount)
+		text_color = COST_COLOR_OK if affordable else COST_COLOR_POOR
+	else:
+		# 叶绿素圆的数字恒为**白**（业主："上面以一个白色的居中数字"）；
+		# "买不起"由整张卡的不可种植遮罩表达（见第 6 步），不靠数字变色。
+		text_color = COST_COLOR_PLANT_FOOD
+	_draw_centered_text_in(Rect2(circle_center - Vector2(SUN_RADIUS, SUN_RADIUS),
+		Vector2(SUN_RADIUS * 2.0, SUN_RADIUS * 2.0)), str(amount), bold, COST_FONT_SIZE, text_color)
+
+	# 4) 每关剩余使用次数（第 34 轮）：只有"受次数限制"的卡才画
+	var limit: int = _planting.effective_use_limit(data, global_slot(index))
+	if limit >= 0:
+		var remaining: int = _planting.uses_remaining(data, global_slot(index))
+		_draw_uses_left(rect, remaining, regular)
+
+	# 5) 冷却遮罩：12 点方向起，顺时针扫过"剩余冷却"的比例
+	#
+	# ⚠ 一律**带着全局卡槽序号**去问冷却（第 24 轮）：冷却按**卡槽**记录，
 	#   因此"同一株植物的两张卡"各自独立冷却（业主第 24 轮的要求）。
-	#   同一个植物在两格上出现时，`data` 是同一份资源、只有 `index` 不同 ——
-	#   这正是必须把序号传下去的原因。
-	var cooldown_ratio: float = _planting.cooldown_ratio(data, index)
+	var cooldown_ratio: float = _planting.cooldown_ratio(data, global_slot(index))
 	if cooldown_ratio > 0.0:
 		_draw_sector_mask(inner, cooldown_ratio, Color(0, 0, 0, MASK_ALPHA))
-		# 4b) 剩余冷却的**秒数**（业主第 17 轮）：白色字 + 黑色外描边，画在卡牌正中心。
-		#     可以按键隐藏（见 ui/debug_overlay.gd 的 F8）。
+		# 5b) 剩余冷却的**秒数**（业主第 17 轮）：白色字 + 黑色外描边，画在卡牌正中心。
+		#     可以按键隐藏（见 ui/debug_overlay.gd 的 F10）。
 		if _show_cooldown_seconds():
 			_draw_cooldown_seconds(
-				inner, _planting.cooldown_remaining_cs(data, index), regular)
+				inner, _planting.cooldown_remaining_cs(data, global_slot(index)), regular)
 
-	# 5) 不可种植遮罩：整张卡（与冷却遮罩叠加 → 更暗）
-	if not _planting.card_ready(data, index):
+	# 6) 不可种植遮罩：整张卡（与冷却遮罩叠加 → 更暗）
+	#
+	# ⚠ 第 34 轮起它同时表达"**这一关的次数用完了**"（`card_block_reason` 的新分支），
+	#   而右上角那个 `×N` 告诉玩家"是因为次数"。
+	if not _planting.card_ready(data, global_slot(index)):
 		draw_rect(inner, Color(0, 0, 0, MASK_ALPHA), true)
 
-	# 6) 选中态（画在最上层，保证看得见）
-	if index == _selected_index:
+	# 7) 选中态（画在最上层，保证看得见）—— "选中了哪一张"问的是**手**
+	if selected_index() == index:
 		draw_rect(rect.grow(-BORDER * 0.5), SELECTED_COLOR, false, BORDER)
+
+
+## **右上角画"这一关还剩几次"**（第 34 轮）。
+##
+## 业主没有指定它长什么样，这里取"卡片右上角一个小小的 `×N`"：
+##   · 位置在右上角，与左上角的植物名、右下角的消耗圆都不会挤在一起；
+##   · 带黑色外描边，压在亮底色上也读得清（与冷却秒数同一套画法）。
+##
+## 只有"受次数限制"的卡会画它（`limit >= 0`）：不受限制的植物打一个 `×∞`
+## 或 `×-1` 只会让玩家困惑。
+func _draw_uses_left(rect: Rect2, remaining: int, font: Font) -> void:
+	if font == null:
+		return
+	var content := "×%d" % maxi(0, remaining)
+	var size := USES_FONT_SIZE
+	# 右对齐：用**前进宽度**（`get_string_size`）而不是墨迹宽度 ——
+	# 右对齐要的是"文字占据的横向长度"，而墨迹宽度在比例字体下会更窄，
+	# 用它对齐会让数字离右边缘忽远忽近。
+	var width := font.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var pos := Vector2(
+		roundf(rect.end.x - 2.0 - width),
+		roundf(rect.position.y + 2.0 + font.get_ascent(size)))
+	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		size, USES_OUTLINE, COOLDOWN_OUTLINE_COLOR)
+	draw_string(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1, size, USES_COLOR)
 
 
 ## 在卡牌中心画"还需要冷却多久"（单位秒）。
@@ -516,15 +708,21 @@ func _draw_centered_text_in(rect: Rect2, text: String, font: Font, font_size: in
 		roundf(rect.position.x + rect.size.x * 0.5 - half),
 		roundf(rect.position.y + (rect.size.y - font.get_height(font_size)) * 0.5
 			+ font.get_ascent(font_size)))
-	# draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2,
-	# 	Color(0, 0, 0, 0.55))
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
-## 卡片区下方显示"为什么不能种"（阳光不足 / 冷却中 / 该格已被占用 …）
+## 卡片区下方显示"为什么不能种"（阳光不足 / 冷却中 / 次数用完 / 该格已被占用 …）
 func _draw_message(font: Font) -> void:
 	if _message == "" or font == null:
 		return
 	var pos := Vector2(0.0, roundf(_column_size().y + 7.0))
 	draw_string_outline(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, 2, Color(0, 0, 0, 0.8))
 	draw_string(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1, 0.85, 0.4))
+
+
+## 调试读数
+func describe() -> String:
+	return "pack anchor=%s base=%d types=%s cards=%d shown=%d hand=%s msg=%s" % [
+		"right" if anchor == ANCHOR_RIGHT else "left", slot_base,
+		str(allowed_types), _cards.size(), card_count(),
+		hand().describe(), _message]

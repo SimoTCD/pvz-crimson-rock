@@ -3,17 +3,18 @@ extends Node
 ## 种植规则与冷却（路线图 B3 的**规则部分**，与卡槽 UI 无关）。
 ##
 ## ── 一条种植请求要过哪几关 ──────────────────────────────────
-##   1. 植物数据有效？（`cost > 0`；0 表示"未设置"，见字段表 2.5）
+##   1. 植物数据有效？（**两种消耗至少有一种**；第 34 轮起不再看 `sun_cost > 0`，
+##      因为樱桃炸弹不花阳光、只花叶绿素 —— 见 `PlantData.is_valid_for_planting()`）
 ##   2. 目标格在草坪内？
 ##   3. 目标格**放得下这一株**吗？（第 28 轮起是**分层**判据：同层已有植物就放不下，
 ##      每格最多 4 株 —— 见 `cell_accepts()`；**融合**将来也在这里分支，见 5.1）
-##   4. 该植物不在冷却中？
-##   5. 阳光够？
-##   全部通过才扣阳光、进冷却、占格、生成植物实体。
+##   4. 该植物不在冷却中？**这一关的使用次数还没用完**？（第 34 轮新增第 4b 条）
+##   5. 阳光 / 叶绿素够？
+##   全部通过才扣资源、进冷却、记一次使用、占格、生成植物实体。
 ##
 ## ── 失败原因的返回形式 ──────────────────────────────────────
 ##   `plantability()` 返回的是**国际化键**（11.1），不是给玩家看的文字；
-##   由调用方（临时调试选卡器 / 将来的卡槽 UI）用 `tr()` 翻出来显示。
+##   由调用方（卡槽 UI / 将来的选卡界面）用 `tr()` 翻出来显示。
 ##
 ## ── 冷却 ────────────────────────────────────────────────────
 ##   剩余厘秒（1 物理步 = 1 厘秒）。冷却初始为 0（关卡开始时卡都是好的）。
@@ -24,12 +25,27 @@ extends Node
 ##     因此冷却字典的键是**卡槽序号**（`card_slot`）；同一株植物出现在两张卡上时，
 ##     种下一张不会让另一张进冷却。
 ##
+##   ⚠ `cooldown_cs = 0` 表示**不受冷却限制**（第 34 轮成了缺省值；奇兵植物就是它）。
+##
 ##     那"不带卡槽"的调用（调试直接生成、无头自测、将来的脚本效果）怎么办：
 ##     传 `card_slot = -1`（缺省），这时退化成"按植物 id 记" ——
 ##     与第 23 轮之前的行为完全一致，于是那些路径一行都不用改。
 ##
 ##     键是**字符串**（`"slot:0"` / `"plant:cabbagepult"`）而不是混用 int 与 StringName：
 ##     混用键在字典里能跑，但 `describe()` 的读数与将来的存档都会变得难以阅读。
+##
+## ── 每关使用次数（第 34 轮新增）──────────────────────────────
+##   与冷却**同一个键**（`"slot:N"` / `"plant:id"`），理由与冷却完全一样：
+##   "同一株植物带两张卡"时两张卡各自算次数。业主对冷却的要求是
+##   *"每张卡的冷却时间独立计算"*，次数没有另说，于是沿用同一条口径
+##   （两处用同一个键还有额外的好处：`describe()` 与将来的存档都只需要一套键）。
+##
+##   生效的上限 = `LevelData.resolved_plant_use_limit(PlantData.use_limit_per_level)`
+##   （倍率 -> 取整 -> 加额外次数，**不受限制的植物原样返回 -1**）。
+##
+## ── 叶绿素的第二个用途：喂植物（第 34 轮新增）────────────────
+##   见 `feed_plant_food()`。它同样住在这里，因为"一格里有哪些植物"只有本类与
+##   `GridManager` 知道；而"玩家手里是不是举着叶绿素"是 UI 状态，留在 Battle 里。
 ##
 ## 明确**不做**的：不管 UI、不管阳光怎么来、不管融合判定（C 阶段接入）。
 ##
@@ -38,9 +54,17 @@ extends Node
 const Plant = preload("res://gameplay/entities/plant.gd")
 ## 植物分层的清单（第 28 轮）：判据是"这一层空着吗、每格最多 4 株"
 const PlantLayers = preload("res://core/plant_layers.gd")
+## 植物类型的清单（第 34 轮）：判据是"可自由种植吗"
+const PlantTypes = preload("res://core/plant_types.gd")
+## 叶绿素的记账处（第 34 轮）：种植奇兵植物与喂植物都花它
+const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 
 ## 种植成功（参数：植物节点、它用的数据）
 signal planted(plant, data)
+
+## 喂叶绿素成功（参数：这一格上的**受惠植物**列表、这一格的坐标）。
+## 供调试读数、将来的音效与自测使用。
+signal plant_food_fed(plants: Array, cell: Vector2i)
 
 ## 失败原因（国际化键，见 docs/GAME_DESIGN_DETAILED.md 11.1）
 const KEY_INVALID_PLANT := "ui.planting.invalid_plant"
@@ -48,13 +72,28 @@ const KEY_INVALID_CELL := "ui.planting.invalid_cell"
 const KEY_CELL_OCCUPIED := "ui.planting.cell_occupied"
 const KEY_COOLING := "ui.planting.cooling"
 const KEY_NOT_ENOUGH_SUN := "ui.planting.not_enough_sun"
+## **这一关的使用次数已经用完**（第 34 轮新增）
+const KEY_NO_USES_LEFT := "ui.planting.no_uses_left"
+## **叶绿素不足**（第 34 轮新增）
+const KEY_NOT_ENOUGH_PLANT_FOOD := "ui.planting.not_enough_plant_food"
+## **这一格没有可以喂叶绿素的植物**（第 34 轮新增）
+##   三种情形共用它：这一格没有植物 / 这一格的植物都没有叶绿素效果 /
+##   它们全都在引信里。对玩家来说这三件事的结论一样（"喂不了"），
+##   而"为什么喂不了"属于提示文本的细度问题，等真的有需要再细分。
+const KEY_NO_PLANT_FOOD_TARGET := "ui.planting.no_plant_food_target"
 
-## `card_slot` 的缺省值：**没有卡槽**（按植物 id 记冷却，见文件头）
+## `card_slot` 的缺省值：**没有卡槽**（按植物 id 记冷却 / 次数，见文件头）
 const NO_CARD_SLOT := -1
 
 var _grid_manager = null
 var _plant_layer = null
 var _sun_energy = null
+## 这一关的数据（第 34 轮注入）：使用次数修正要从它读。
+## 为 null 时所有修正按"关卡字段表的缺省值"处理（倍率 1、额外 0），
+## 因此无头自测不注入关卡也能跑。
+var _level = null
+## 叶绿素的记账处（第 34 轮注入；为 null 时"要花叶绿素的植物"一律种不下去）
+var _plant_food = null
 
 ## 场上所有活着的植物（死亡时移除）。
 ## 用它来响应"草坪位置变了"——第 15 轮实测的错位 bug：网格平移后植物还停在旧坐标。
@@ -62,12 +101,16 @@ var _plants: Array[Node] = []
 
 ## 冷却键 -> 剩余冷却（厘秒）。键见文件头（`"slot:N"` 或 `"plant:id"`）。
 var _cooldowns: Dictionary = {}
+## 使用次数键 -> 这一关已经用掉几次（第 34 轮）。键与冷却**完全相同**（见文件头）。
+var _uses_used: Dictionary = {}
 
 
-func setup(grid_manager, plant_layer, sun_energy) -> void:
+func setup(grid_manager, plant_layer, sun_energy, level = null, plant_food = null) -> void:
 	_grid_manager = grid_manager
 	_plant_layer = plant_layer
 	_sun_energy = sun_energy
+	_level = level
+	_plant_food = plant_food
 	# 草坪位置/尺寸变化时（换关卡、运行期切换基准分辨率）让植物重新贴回格位
 	if not _grid_manager.layout_changed.is_connected(_on_layout_changed):
 		_grid_manager.layout_changed.connect(_on_layout_changed)
@@ -89,21 +132,45 @@ func setup(grid_manager, plant_layer, sun_energy) -> void:
 ##
 ## 进度为 0（缺省）时不写入字典，与"从未种过"完全等价（缺省即"要等一个整周期"）。
 ##
-## ⚠ 卡槽序号 = **数组下标**（第 24 轮）：调用方给的就是"这一局带了哪几张卡"的**顺序**，
-##   而那个顺序正是卡槽的显示顺序 / 冷却的键。因此这里直接用下标当卡槽序号。
-func seed_initial_cooldowns(cards: Array) -> void:
+## ⚠ 卡槽序号 = **数组下标 + 卡槽基数**（第 24 / 34 轮）：调用方给的就是"这一局带了
+##   哪几张卡"的**顺序**，而那个顺序正是卡槽的显示顺序 / 冷却的键。
+##   第 34 轮起有两列卡槽（左边的普通植物、右边的奇兵植物），
+##   因此每列带一个**基数**（`slot_base`），两列的序号不会撞在一起
+##   （见 `ui/seed_pack.gd` 的 `SLOT_BASE_LEFT` / `SLOT_BASE_RIGHT`）。
+func seed_initial_cooldowns(cards: Array, slot_base: int = 0) -> void:
 	for i in cards.size():
 		var data = cards[i]
 		if data == null or data.cooldown_cs <= 0:
 			continue
 		var progress := clampf(float(data.cooldown_initial_progress), 0.0, 1.0)
 		var remaining := int(round(float(data.cooldown_cs) * (1.0 - progress)))
-		var key := _cooldown_key(data, i)
+		var key := _cooldown_key(data, slot_base + i)
 		if remaining > 0:
 			_cooldowns[key] = remaining
 		else:
 			# 1.0 = 开局就能种：确保字典里没有残留
 			_cooldowns.erase(key)
+
+
+## **开出这一局的"使用次数账户"**（第 34 轮新增）。
+##
+## 与 `seed_initial_cooldowns()` 同一套：每张卡一个账户（键 = 卡槽），
+## 一开始"已用 0 次"。因此它其实只是把计数器建出来，让 `describe()` / 调试读数
+## 从第一帧起就能列出"这一关每种植物能种几次、还能种几次"。
+##
+## ⚠ 也**必须**给"不受限制"的植物建账户吗？不必 —— `uses_remaining()` 对
+##   `limit < 0` 直接返回 -1（不受限制），不需要字典里有一项。
+##   因此这里只为"受限制"的卡建账户（业主的表：奇兵植物受次数限制）。
+func seed_use_limits(cards: Array, slot_base: int = 0) -> void:
+	for i in cards.size():
+		var data = cards[i]
+		if data == null:
+			continue
+		if effective_use_limit(data, slot_base + i) < 0:
+			continue
+		var key := _cooldown_key(data, slot_base + i)
+		if not _uses_used.has(key):
+			_uses_used[key] = 0
 
 
 ## 冷却的**键**（第 24 轮）：给了卡槽序号就按卡槽记（同类植物的两张卡各自独立），
@@ -180,6 +247,60 @@ func is_off_cooldown(data: Resource, card_slot: int = NO_CARD_SLOT) -> bool:
 	return cooldown_remaining_cs(data, card_slot) <= 0
 
 
+# ---------------------------------------------------------------------------
+# 每关使用次数（第 34 轮新增）
+# ---------------------------------------------------------------------------
+##
+## 键与冷却**完全相同**（见文件头），因此"同一株植物的两张卡各自算次数"。
+##
+## "这一关的上限是多少"只有一个实现（`LevelData.resolved_plant_use_limit()`），
+## 本文件只负责"数用了几次、还剩几次"。
+
+## **这一关这一张卡能种几次**（`-1` = 不受限制）。
+##
+## 数据里写的是 `PlantData.use_limit_per_level`（基础值），
+## 关卡可以在它之上做"乘倍率 + 加额外次数"的修正（按难度分化）——
+## 而**不受限制（负数）的植物不参与任何修正**（业主："这不应影响不受使用次数限制的植物"）。
+func effective_use_limit(data: Resource, card_slot: int = NO_CARD_SLOT) -> int:
+	if data == null:
+		return -1
+	var base: int = int(data.use_limit_per_level)
+	if _level == null:
+		# 没注入关卡（无头单测 / 调试直接生成）：按字段表缺省值（倍率 1、额外 0）处理，
+		# 因此结果就是基础值 —— 不引入任何隐藏的魔法。
+		return base
+	return int(_level.resolved_plant_use_limit(base))
+
+
+## 这一关这一张卡**已经用掉几次**
+func uses_used(data: Resource, card_slot: int = NO_CARD_SLOT) -> int:
+	if data == null:
+		return 0
+	return int(_uses_used.get(_cooldown_key(data, card_slot), 0))
+
+
+## **还能种几次**：`-1` = 不受限制；`0` = 这一关不能再种了。
+func uses_remaining(data: Resource, card_slot: int = NO_CARD_SLOT) -> int:
+	var limit := effective_use_limit(data, card_slot)
+	if limit < 0:
+		return -1
+	return maxi(0, limit - uses_used(data, card_slot))
+
+
+## 还有次数吗（不受限制时恒为 true）
+func has_uses_left(data: Resource, card_slot: int = NO_CARD_SLOT) -> bool:
+	var remaining := uses_remaining(data, card_slot)
+	return remaining != 0
+
+
+## **把某一株的使用次数补满 / 清空**（调试用；正式玩法里没有调用方）。
+## 与 `finish_all_cooldowns()` 同一类：它是**瞬时效果**，不改规则本身。
+func reset_all_uses() -> int:
+	var cleared := _uses_used.size()
+	_uses_used.clear()
+	return cleared
+
+
 ## **一键把所有植物的冷却清空**（第 19 轮业主新增的调试功能）。
 ##
 ## 业主原话：*"需要增加一个调试功能，按下某个键可以一键让所有植物瞬间冷却好
@@ -201,7 +322,7 @@ func finish_all_cooldowns() -> int:
 
 ## 能不能种？返回 "" 表示可以，否则返回失败原因的国际化键。
 func plantability(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT) -> String:
-	if data == null or data.cost <= 0:
+	if data == null or not data.is_valid_for_planting():
 		return KEY_INVALID_PLANT
 	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
 		return KEY_INVALID_CELL
@@ -212,9 +333,12 @@ func plantability(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT)
 
 ## 这一格**能不能放下**这株植物（第 27 轮抽出的唯一入口；第 28 轮真正用上了）。
 ##
-## ── 判据（第 28 轮起是"分层"的）─────────────────────────────
-##   业主第 27 轮：*"同一个格子理论上最多可以种植 4 个植物"*；
-##   第 28 轮做了南瓜头（外壳植物）之后这条规则真的生效了：
+## ── 判据（第 28 轮起是"分层"的；第 34 轮最前面多了"可自由种植"）──
+##   **第 34 轮第一闸**：`PlantData.is_free_planting()` 为 true 的植物
+##   **在任何地形上都能种，也无论上面是否已经有别的植物**（业主的原话）——
+##   因此它**直接通过**，连"每格最多 4 株"都不看。樱桃炸弹就是它。
+##
+##   其余植物按第 28 轮的规则：
 ##     · 每格最多 `PlantLayers.MAX_PER_CELL`（4）株；
 ##     · **每一层最多一株** —— 同层已经有植物了就放不下（`plant_layer` 的清单
 ##       与啃食优先级见 `core/plant_layers.gd`）。
@@ -223,6 +347,8 @@ func plantability(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT)
 ## ⚠ 判据只有这一个落点：种植流程（`plant()`）、卡槽 UI、失败提示都走它，
 ##   所以改规则不必碰那三处。
 func cell_accepts(data: Resource, cell: Vector2i) -> bool:
+	if data != null and data.is_free_planting():
+		return true
 	var layer: StringName = PlantLayers.MAIN
 	if data != null:
 		layer = PlantLayers.normalize(data.plant_layer)
@@ -237,14 +363,37 @@ func cell_accepts(data: Resource, cell: Vector2i) -> bool:
 
 ## **只看卡牌本身**（不看格子）的可用性：返回 "" = 可用，否则是失败原因键。
 ## 卡槽 UI 用它决定"是否盖一层不可种植遮罩"。
+##
+## 检查顺序（第 34 轮）：数据有效 -> 冷却 -> **每关次数** -> 资源够不够。
+## 把次数放在资源之前，是因为"这一关不许再用了"是**规则性**的（玩家再等多久都没用），
+## 而"阳光不够"是**暂时**的 —— 先报前者对玩家更有用。
 func card_block_reason(data: Resource, card_slot: int = NO_CARD_SLOT) -> String:
-	if data == null or data.cost <= 0:
+	if data == null or not data.is_valid_for_planting():
 		return KEY_INVALID_PLANT
 	if not is_off_cooldown(data, card_slot):
 		return KEY_COOLING
-	if not _sun_energy.can_afford(data.cost):
-		return KEY_NOT_ENOUGH_SUN
+	if not has_uses_left(data, card_slot):
+		return KEY_NO_USES_LEFT
+	if not _can_afford(data):
+		return _afford_failure_key(data)
 	return ""
+
+
+## **两种资源够不够**（第 34 轮：阳光与叶绿素可以同时要）。
+func _can_afford(data: Resource) -> bool:
+	if data.has_sun_cost() and (_sun_energy == null or not _sun_energy.can_afford(data.sun_cost)):
+		return false
+	if data.has_plant_food_cost() \
+			and (_plant_food == null or not _plant_food.can_afford(data.plant_food_cost)):
+		return false
+	return true
+
+
+## 买不起时该报哪一个键（只报**真的缺的那一种**）
+func _afford_failure_key(data: Resource) -> String:
+	if data.has_sun_cost() and (_sun_energy == null or not _sun_energy.can_afford(data.sun_cost)):
+		return KEY_NOT_ENOUGH_SUN
+	return KEY_NOT_ENOUGH_PLANT_FOOD
 
 
 func card_ready(data: Resource, card_slot: int = NO_CARD_SLOT) -> bool:
@@ -252,6 +401,12 @@ func card_ready(data: Resource, card_slot: int = NO_CARD_SLOT) -> bool:
 
 
 ## 尝试种植。成功返回植物节点，失败返回 null（**不改动任何状态**）。
+##
+## ── 扣费顺序（第 34 轮）────────────────────────────────────
+##   两种资源**都先扣阳光再扣叶绿素**，而且两次扣费都在**所有校验通过之后**
+##   （`plantability()` 已经把"够不够"查过了）。第二次扣费万一失败（理论
+##   不可能：同一步里没有别人花叶绿素）就**把阳光退回去** —— 宁可多写三行，
+##   也不要留下"阳光扣了、植物没种下"这种玩家看得见的账目错乱。
 func plant(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT) -> Node:
 	if plantability(data, cell, card_slot) != "":
 		return null
@@ -268,11 +423,34 @@ func plant(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT) -> Nod
 	plant_instance.attach_sun_energy(_sun_energy)
 	_plants.append(plant_instance)
 
-	_grid_manager.occupy(cell.x, cell.y, plant_instance)
-	_sun_energy.spend(data.cost)
+	# 两种资源（第 34 轮：奇兵植物只花叶绿素，樱桃炸弹就是这样）
+	_spend_costs(data)
 	_start_cooldown(data, card_slot)
+	_record_use(data, card_slot)
+	_grid_manager.occupy(cell.x, cell.y, plant_instance)
 	planted.emit(plant_instance, data)
 	return plant_instance
+
+
+## **扣掉这一株的全部消耗**（阳光 + 叶绿素；为 0 的那一种自动跳过）。
+func _spend_costs(data: Resource) -> void:
+	if data.has_sun_cost() and _sun_energy != null:
+		_sun_energy.spend(data.sun_cost)
+	if not data.has_plant_food_cost():
+		return
+	if _plant_food == null:
+		return
+	if not _plant_food.spend(data.plant_food_cost) and _sun_energy != null:
+		# 退回去（见 `plant()` 的说明；实际到不了这里，留着是为了账目永远对得上）
+		_sun_energy.gain(data.sun_cost)
+
+
+## 记一次使用（第 34 轮）。不受次数限制的植物**不记账**（字典里不留垃圾项）。
+func _record_use(data: Resource, card_slot: int = NO_CARD_SLOT) -> void:
+	if effective_use_limit(data, card_slot) < 0:
+		return
+	var key := _cooldown_key(data, card_slot)
+	_uses_used[key] = int(_uses_used.get(key, 0)) + 1
 
 
 func _start_cooldown(data: Resource, card_slot: int = NO_CARD_SLOT) -> void:
@@ -312,7 +490,12 @@ func _on_plant_died(plant_node) -> void:
 ##   外壳 > 悬浮 > 主要 > 底座）—— 因此"铲掉的那一株"与"僵尸最先啃的那一株"
 ##   在结构上不可能出现分歧（同层多株时两者都用同一个排序函数）。
 ##
-## ⚠ 铲除**不花阳光、不进冷却**：本函数根本不碰 `_sun_energy` 与 `_cooldowns`。
+## ⚠ 铲除**不花阳光、不进冷却、不消耗使用次数**：本函数根本不碰
+##   `_sun_energy` / `_plant_food` / `_cooldowns` / `_uses_used`。
+##
+## ⚠ **第 34 轮加了一条筛选**：处于"无法被铲除"状态的植物**不在候选里**
+##   （见 `Plant.can_be_shoveled()`）。于是"一格里只有一颗正在引信的樱桃炸弹"时
+##   铲不动它（`dig_up()` 那边还有第二道闸门，两道都拦得住）。
 ##
 ## 返回被铲掉的植物节点；那一格没有可铲的东西时返回 null（什么都不改）。
 func remove_plant(cell: Vector2i) -> Node:
@@ -327,6 +510,9 @@ func remove_plant(cell: Vector2i) -> Node:
 		# 只认"能被铲掉的东西"（将来的花盆 / 墓碑之类若也要能铲，给它们实现 dig_up() 即可）
 		if not occupant.has_method("dig_up"):
 			continue
+		# "无法被铲除"的植物跳过（第 34 轮，见 `Plant.can_be_shoveled()`）
+		if occupant.has_method("can_be_shoveled") and not occupant.can_be_shoveled():
+			continue
 		candidates.append(occupant)
 	if candidates.is_empty():
 		return null
@@ -338,6 +524,83 @@ func remove_plant(cell: Vector2i) -> Node:
 	#   会发 `died`，而它已经接在本管理器的 `_on_plant_died()` 上（格位由那一侧释放）。
 	#   手工再摘一次会让"同一株被移除两次"。
 	return target
+
+
+# ---------------------------------------------------------------------------
+# 叶绿素的第二个用途：喂给场上的一个植物（第 34 轮，路线图 B6）
+# ---------------------------------------------------------------------------
+##
+## ── 业主第 34 轮的规格（逐条对应到下面几行）──────────────────
+##   1. *"把叶绿素喂给一个植物会消耗这个叶绿素，来立即让这个植物进入叶绿素时间"*
+##      -> 扣 1 个，然后对每株受惠植物调 `Plant.start_plant_food()`；
+##   2. *"叶绿素选择的其实不是一个植物，而是一个格子"* +
+##      *"如果一个格子上有多个植物，那么这个叶绿素会同时作用于这个格子上的所有植物
+##      （仍然只消耗一个叶绿素，而不是为每个植物消耗一个）"*
+##      -> 下面遍历**整格**，但只扣一次；
+##   3. *"叶绿素不会被喂给正在引信中的植物"* -> 候选里剔除 `is_fuse_active()`；
+##   4. *"一个格子上如果有且只有一个植物，并且它正在引信，那么把叶绿素喂给这个格子的
+##      操作是无效的，叶绿素不会被消耗"* -> 候选为空时直接返回失败键、**不扣费**；
+##   5. *"如果这个植物没有写，那就是叶绿素不会被喂给这个植物，叶绿素不消耗，
+##      且不产生任何效果"* -> 候选只收 `has_plant_food_effect()` 的植物
+##      （于是"整格都没有效果"= 候选为空 = 不扣费）。
+
+## **把 1 个叶绿素喂给 `cell` 这一格**。
+##
+## 返回 "" 表示成功（并已经扣掉 1 个叶绿素），否则返回失败原因的国际化键
+## （与 `plantability()` 同一套约定）。**失败时叶绿素一个都不会被扣。**
+func feed_plant_food(cell: Vector2i) -> String:
+	if _plant_food == null or not _plant_food.can_afford(1):
+		return KEY_NOT_ENOUGH_PLANT_FOOD
+	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
+		return KEY_INVALID_CELL
+	var targets := _plant_food_targets(cell)
+	if targets.is_empty():
+		return KEY_NO_PLANT_FOOD_TARGET
+	# ⚠ 扣费放在"确认至少有一株能被喂"之后：否则空手一挥就白扣一个。
+	#   而"能不能真的进入叶绿素时间"由 `start_plant_food()` 再判一次
+	#   （它可能因为效果脚本找不到而拒绝）—— 那时下面会**把叶绿素退回去**。
+	if not _plant_food.spend(1):
+		return KEY_NOT_ENOUGH_PLANT_FOOD
+	var fed: Array = []
+	for plant in targets:
+		if plant.start_plant_food():
+			fed.append(plant)
+	if fed.is_empty():
+		# 一株都没成功（例如效果脚本缺失）：把叶绿素还回去，什么都不发生
+		_plant_food.gain(1)
+		return KEY_NO_PLANT_FOOD_TARGET
+	plant_food_fed.emit(fed, cell)
+	return ""
+
+
+## 这一格上**可以受惠于叶绿素**的植物（= 活着的、有叶绿素效果的、**不在引信里的**）。
+func _plant_food_targets(cell: Vector2i) -> Array:
+	var result: Array = []
+	for occupant in _grid_manager.occupants(cell.x, cell.y):
+		if occupant == null or not is_instance_valid(occupant):
+			continue
+		if not occupant.has_method("start_plant_food"):
+			continue          # 不是植物（将来的其它占位物）就不算
+		if occupant.has_method("is_alive") and not occupant.is_alive():
+			continue
+		if occupant.has_method("is_fuse_active") and occupant.is_fuse_active():
+			continue          # 正在引信中的植物不喂（业主第 3 条）
+		if not occupant.has_plant_food_effect():
+			continue          # 没写叶绿素效果的植物不喂（业主第 5 条）
+		result.append(occupant)
+	return result
+
+
+## 这一格能不能被喂叶绿素（**不改动任何状态**，供 UI 决定"要不要接受这次点击"）。
+## 返回 "" = 可以，否则是失败原因键。
+func plant_food_feedability(cell: Vector2i) -> String:
+	if _plant_food == null or not _plant_food.can_afford(1):
+		return KEY_NOT_ENOUGH_PLANT_FOOD
+	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
+		return KEY_INVALID_CELL
+	if _plant_food_targets(cell).is_empty():
+		return KEY_NO_PLANT_FOOD_TARGET
+	return ""
 
 
 ## 场上活着的植物数量（调试 / 自测用）
@@ -379,3 +642,23 @@ func describe() -> String:
 	for key in _cooldowns.keys():
 		parts.append("%s:%d" % [str(key), int(_cooldowns[key])])
 	return "cooldowns{%s}" % ",".join(parts)
+
+
+## 调试显示用：这一关**每张卡还能用几次**（第 34 轮）。
+##
+## `cards` 是"这一局的卡组"（顺序 = 卡槽顺序），`slot_base` 是这一列的卡槽基数。
+## 只列出**受次数限制**的那些（不受限制的植物打出来只会淹没信息）。
+func describe_uses(cards: Array, slot_base: int = 0) -> String:
+	var parts := PackedStringArray()
+	for i in cards.size():
+		var data = cards[i]
+		if data == null:
+			continue
+		var limit := effective_use_limit(data, slot_base + i)
+		if limit < 0:
+			continue
+		parts.append("%s %d/%d" % [
+			str(data.id), uses_remaining(data, slot_base + i), limit])
+	if parts.is_empty():
+		return "uses{none limited}"
+	return "uses{%s}" % ", ".join(parts)

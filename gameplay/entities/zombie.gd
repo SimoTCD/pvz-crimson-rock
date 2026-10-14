@@ -144,6 +144,26 @@ var data: Resource = null
 ## 所在行（地格坐标的 y，见 1.1.1）。僵尸整行只走这一行。
 var row: int = -1
 
+## ── 朝向（第 34 轮新增）─────────────────────────────────────
+## 业主第 34 轮的原话（这是本节三条规则的唯一依据）：
+##   *"僵尸的防具的防御方向中的（固定为）左和（固定为）右应当改为前和后。
+##   前和后相对于僵尸的朝向的影响。僵尸的朝向默认为左。僵尸的行走方向就是僵尸的朝向，
+##   僵尸的移动速度也默认作用于和僵尸的朝向相同的方向。一个朝向左的僵尸会向左移动，
+##   其「防御前方」的防具会防御从这个僵尸的左边发射而来的平射子弹。"*
+##
+## 因此朝向**同时**决定两件事：
+##   1. **往哪走**（`_tick_behavior()` 里 `_x += 朝向 × 步长`）；
+##   2. **"前 / 后"是哪一边**（`front_x()` / `back_x()`，以及防具的 `covers()`）。
+##
+## ⚠ 目前**所有僵尸都朝左**（僵尸从右边出场、往左走），因此这一整节在
+##   现有数据上是恒等变换 —— 但"前 / 后"的语义从此有了明确的落点，
+##   将来做"朝右走的僵尸"（例如被魅惑的僵尸）时只改这一个字段。
+const FACING_LEFT := -1
+const FACING_RIGHT := 1
+
+## 朝向（缺省 = 左，业主："僵尸的朝向默认为左"）
+var facing: int = FACING_LEFT
+
 var health: int = 0
 var max_health: int = 0
 
@@ -308,14 +328,34 @@ func box_size() -> Vector2:
 	return data.box_size()
 
 
-## 前缘（左边缘）的 x
+## **前缘**（朝着它行走方向的那一条边）的 x。
+##
+## ⚠ 第 34 轮起"前 / 后"由**朝向**决定（见 `facing`）：朝左时前缘 = 左边缘，
+##   与第 16~33 轮逐字一致（那时写的是 `_x - 半宽`）。
 func front_x() -> float:
-	return _x - box_size().x * 0.5
+	return _x + float(facing) * box_size().x * 0.5
 
 
-## **后缘（右边缘）的 x**（第 32 轮新增：判"整个身体有没有走过某条线"要用它）
+## **后缘**（背着它行走方向的那一条边）的 x。
+##
+## 第 32 轮引入它时是为了判"**整个身体**有没有走过某条线"（房屋判据），
+## 第 34 轮起同样跟着朝向走：朝左时后缘 = 右边缘。
 func back_x() -> float:
-	return _x + box_size().x * 0.5
+	return _x - float(facing) * box_size().x * 0.5
+
+
+## 朝向的**单位向量**（防具的"前 / 后"判定要用它，见 `core/data/armor_data.gd`）
+func facing_vector() -> Vector2:
+	return Vector2(float(facing), 0.0)
+
+
+## 它是不是在**朝房屋那个方向**走（= 朝左）。
+##
+## 小推车区域与房屋判据（`_check_left_edge()` / `_check_house_edge()`）都只对
+## "朝房屋走过来"的僵尸有意义：一只朝右走的僵尸是往迷雾去，它"越过左边的线"
+## 这件事与失败无关。因此两处都用本函数当闸门。
+func walks_toward_house() -> bool:
+	return facing == FACING_LEFT
 
 
 ## 给 UI / 调试读数用的显示名（走国际化键，11.1）
@@ -364,8 +404,21 @@ func alive_armors() -> Array:
 ##      与"无敌"不同：无敌是伤害被直接丢弃、**不报告任何东西**。
 ##   3. 无论伤害是多少、打在哪，**只要没被无敌丢掉**，就会通知状态系统
 ##      （`on_damage_taken`）。业主的规则是"受到火焰伤害时解除寒冷/冻结"，
-##      而"被打在防具身上"同样是"这个生物受到了火焰伤害"。
-func take_damage(raw_damage: int, damage_type: StringName, resistance_penetration: int = 0) -> int:
+##     而"被打在防具身上"同样是"这个生物受到了火焰伤害"。
+##
+## ── `source`：这一击从哪来（第 34 轮新增，见 `core/damage.gd`）────
+##   它同时决定两件事（业主第 34 轮给的两条规则）：
+##     ① **哪些防具参与承伤**：
+##        · **范围效应**（爆炸）-> **只有防护全身的防具**替本体抵挡，
+##          其余防具与本体**一起承受等量伤害**（见下面的第 2b 步）；
+##        · **有方向的攻击**（平射 / 投掷 / 近战）-> 看防具的 `guard_direction`
+##          与"攻击者相对我的方向 × 我的朝向"（`ArmorData.covers()`）；
+##        · **来源不明**（传 null / 认不出的种类 / 有种类但没有方向）->
+##          全部防具都参与承伤 —— 也就是第 17~33 轮的行为，
+##          因此所有不传来源的老调用方与自测都逐字不变。
+##     ② `is_full_body()` 那一条只在范围效应里用（见 ①的第一条）。
+func take_damage(raw_damage: int, damage_type: StringName, resistance_penetration: int = 0,
+		source = null) -> int:
 	if not is_alive():
 		return 0
 	# 0) 无敌：伤害被直接丢弃（第 18 轮）。注意它发生在**任何**计算之前，
@@ -388,14 +441,25 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	# 1) 状态系统先知道"受到了什么类型的伤害"（解除规则由状态自己定义）
 	EntityStatus.on_damage_taken(status, damage_type)
 
-	# 2) 依次经过每一件活着的防具，超出其剩余生命值的部分继续往下走
+	# 2) 依次经过每一件**参与承伤**的防具，超出其剩余生命值的部分继续往下走
 	#
 	# 注：这里的各段扣减只用于**记账**（血量 / 防具耐久）。
 	# "显示多少"由下面 `_report_hit(HitReport.damage(actual, ...))` 决定，与溢出无关。
 	var removed := actual
+	# 不参与承伤的防具先记下来 —— **只有范围效应**才让它们"陪本体一起掉血"
+	# （第 34 轮业主的规则）。有方向的攻击里，不覆盖该方向的防具就是**完全不参与**：
+	# 既不替本体挡，也不会自己掉血（它在那一边，被打的是本体）。
+	# ⚠ 第 34 轮自测当场抓到过一次写错：把"不参与承伤"当成"陪葬"，于是从背后打
+	#   一只带前方护甲的僵尸时，护甲和本体**各掉 100**。
+	var area := Damage.is_area(source)
+	var bystanders: Array = []
 	for armor_instance in _alive_armors_in_order():
+		if not _armor_absorbs(armor_instance, source):
+			if area:
+				bystanders.append(armor_instance)
+			continue
 		if removed <= 0:
-			break
+			continue
 		var layered := Damage.resolve(
 			removed, damage_type, resistance_penetration, armor_instance.data)
 		if layered <= 0:
@@ -410,12 +474,49 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	var body_damage := maxi(0, removed)
 	if body_damage > 0:
 		health = maxi(0, health - body_damage)   # 3.1：降至 0 或以下即死亡
+
+	# 2b) **范围效应里的"陪葬"防具**（第 34 轮业主的规则）。
+	#
+	# 业主原话：*"那些不是防护全身的防具在受到范围性效应（比如爆炸）的影响时，
+	# 防具会和僵尸本体一起承受等量的伤害。"*
+	# 因此它们掉的血**与本体一样多**（`body_damage`），而不是"替本体挡一部分"。
+	# 放在这里而不是上面那个循环里，是因为"等量"的参照物正是本体这一击实际掉了多少血
+	# —— 本体可能因为抗性少掉一些，那时防具也跟着少掉一些（"等量"就该是同一个数）。
+	#
+	# ⚠ `bystanders` **只在范围效应里才会被填**（见上面的 `area`），
+	#   因此"有方向的攻击"走到这里时它一定是空的。
+	for armor_instance in bystanders:
+		if not armor_instance.is_alive():
+			continue
+		armor_instance.health = maxi(0, armor_instance.health - body_damage)
+		if not armor_instance.is_alive():
+			armor_destroyed.emit(self, armor_instance)
+
 	# 显示用的是"这一击造成的伤害"（业主第 20 轮），不是真实扣掉的耐久
 	_report_hit(HitReport.damage(actual, damage_type))
 	_refresh_health_labels()
 	if health <= 0:
 		_die()
 	return actual
+
+
+## **这一件防具参与承伤吗**（第 34 轮新增，规则见 `take_damage()` 的说明）。
+##
+## 三条分支的顺序是有意的：先问"来源种类"（范围效应有自己的规则），
+## 再问"有没有方向"，最后才做几何判定。
+func _armor_absorbs(armor_instance, source) -> bool:
+	var kind := Damage.kind_of(source)
+	if kind == &"":
+		# 来源不明（含所有不传 source 的老调用方）：全部防具照旧参与承伤
+		return true
+	if kind == Damage.SOURCE_AREA:
+		# 范围效应：**只有防护全身的防具**替本体抵挡
+		return ArmorData.is_full_body(armor_instance.guard_direction)
+	var dir := Damage.direction_of(source)
+	if dir == Vector2.ZERO:
+		# 有种类但没方向（理论上不该出现）：按"来源不明"处理，比"什么都不挡"安全
+		return true
+	return ArmorData.covers(armor_instance.guard_direction, dir, facing_vector())
 
 
 ## **赋予状态**（业主说的"可以反复调用的行为"）。
@@ -549,7 +650,10 @@ func _tick_behavior(cs: int, grid_host, move_scale: float) -> void:
 	var step := 0.0
 	if data != null:
 		step = float(data.move_speed_px_per_cs) * move_scale * float(cs)
-	_x -= step
+	# ⚠ 第 34 轮：移动方向 = **朝向**（业主："僵尸的行走方向就是僵尸的朝向，
+	#   僵尸的移动速度也默认作用于和僵尸的朝向相同的方向"）。
+	#   朝左（缺省）时 `facing = -1`，于是这一行与第 16~33 轮的 `_x -= step` 完全等价。
+	_x += float(facing) * step
 	_apply_position()
 	_check_left_edge(grid_host)
 	# ⚠ 房屋检查**必须与草坪检查分开**，而且不能受 `crossed_left_edge` 影响：
@@ -735,6 +839,9 @@ func _apply_position() -> void:
 func _check_left_edge(grid_host) -> void:
 	if crossed_left_edge:
 		return
+	# 第 34 轮：只对"朝房屋走过来"的僵尸有意义（见 `walks_toward_house()`）
+	if not walks_toward_house():
+		return
 	var lawn_left: float = grid_host.grid.origin.x
 	if front_x() <= lawn_left:
 		crossed_left_edge = true
@@ -761,6 +868,9 @@ func _check_left_edge(grid_host) -> void:
 ## 业主：已自行修改此处的数值。
 func _check_house_edge(grid_host) -> void:
 	if crossed_house_edge:
+		return
+	# 第 34 轮：只对"朝房屋走过来"的僵尸有意义（见 `walks_toward_house()`）
+	if not walks_toward_house():
 		return
 	var halfway: float = grid_host.grid.origin.x \
 		- float(GameConstants.MOWER_LANE_WIDTH) * 0.25

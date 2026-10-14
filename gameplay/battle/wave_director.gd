@@ -80,12 +80,32 @@ var wave_index: int = -1
 ## 当前这一波的已解锁集合（跨波累积，见 `wave_spawn_queue.accumulate_unlocks()`）
 var unlocked: Array = []
 
-## **玩家当前的叶绿素数量**（第 29 轮）。
+## **玩家当前的叶绿素数量**（第 29 轮的字段；第 34 轮起**改由记账处持有**）。
 ##
-## 只由"携带者死亡"增加；本期**没有任何消耗途径**（叶绿素功能是预留，业主明确）。
+## ⚠ 第 29~33 轮这个字段就是叶绿素的唯一出处。第 34 轮叶绿素有了**两个消耗方**
+##   （种奇兵植物、喂植物），而它们都不该认识波次管理器，于是计数搬到了
+##   `core/plant_food_bank.gd`，由 Battle 建好之后**注入**给这边（见 `plant_food_bank`）。
+##
+##   本字段因此退化成**没有注入记账处时的兜底**（无头自测、早期脚本）：
+##   那时行为与第 29~33 轮逐字一致。**注入之后它恒为 0，没有任何读取方**
+##   —— "两份数字"正是要避免的事，见 `plant_food_count()`。
 var plant_food: int = 0
+## 叶绿素的记账处（第 34 轮注入，见 `core/plant_food_bank.gd`）
+var plant_food_bank = null
 ## **上一波没发完、要顺延到这一波的叶绿素数量**（业主："多余的 plant food 会额外加到下一波"）
 var _plant_food_carryover: int = 0
+
+
+## 注入叶绿素的记账处（由 Battle 在 `setup()` 之后调用）。
+func set_plant_food_bank(bank) -> void:
+	plant_food_bank = bank
+
+
+## **玩家现在有几个叶绿素**（唯一读取入口：有记账处就问它，否则用本类的兜底计数）。
+func plant_food_count() -> int:
+	if plant_food_bank != null:
+		return int(plant_food_bank.count)
+	return plant_food
 
 ## 开始一个等待窗口（首波倒计时 / 旗帜波预警）。
 ##
@@ -445,9 +465,23 @@ func _spawn_entry(entry: Dictionary) -> void:
 ## 携带叶绿素的僵尸死了 -> 玩家的叶绿素 +1（业主："在死亡后会直接使玩家的
 ## plant food 数量增加 1"）。
 ##
-## ⚠ 本期**没有任何消耗途径**（叶绿素功能是预留），因此这里只做计数与通知。
+## ⚠ **第 34 轮起叶绿素有了消耗途径**（种奇兵植物、喂植物），因此"加"这件事
+##   交给记账处（`core/plant_food_bank.gd`）—— 本类只负责"谁掉了、掉几个"，
+##   不再持有数字。信号仍然发"当前总数"（与第 29 轮的签名一致，
+##   因此 HUD 与既有的接线一行都不用改）。
 func _on_plant_food_dropped(_zombie, amount: int) -> void:
-	plant_food += maxi(0, amount)
+	_gain_plant_food(maxi(0, amount))
+
+
+## 加叶绿素并广播总数（见 `_on_plant_food_dropped()` 的说明）
+func _gain_plant_food(amount: int) -> void:
+	if amount <= 0:
+		return
+	if plant_food_bank != null:
+		plant_food_bank.gain(amount)
+		plant_food_gained.emit(plant_food_count())
+		return
+	plant_food += amount
 	plant_food_gained.emit(plant_food)
 
 

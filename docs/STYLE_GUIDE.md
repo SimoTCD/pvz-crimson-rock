@@ -306,3 +306,35 @@
 | "当前档案 / 已通关"的强调色 | `COLOR_OK` | 黄绿 `(0.62,1.0,0.20)` |
 | 警示文字（删除确认、"还没有进度"） | `COLOR_WARN` | 橘红 `(1.0,0.55,0.30)` |
 
+### 6.11 卡牌与两列卡槽：`ui/seed_pack.gd` + `core/plant_types.gd`（第 34 轮）
+
+**第 34 轮起卡槽分成两列**（左普通 / 右奇兵），但**绘制代码只有一份** ——
+下面的常量同时管两列。
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| **三种植物类型的卡牌底色** | `PlantTypes.CARD_COLORS`（`core/plant_types.gd`） | 普通 `#50c6aa`（第 15 轮原色）/ 融合 `#d060e0` / 奇兵 = 叶绿素色 |
+| **叶绿素的颜色**（奇兵卡底色 + HUD 文字 + 消耗圆） | `PlantFoodBank.COLOR`（`core/plant_food_bank.gd`）**唯一来源** | `(0.62, 1.0, 0.20)` |
+| 单卡尺寸 / 间距 / 左列起始 y | `CARD_SIZE` / `CARD_GAP` / `CARD_TOP` | 48×28 / 2 / 32 |
+| **右列**（奇兵）距右边缘与起始 y | `RIGHT_MARGIN` / `RIGHT_TOP` | 4 / 46（要在右上角三按钮 + 叶绿素那一行**之下**） |
+| 阳光圆（黄） / 叶绿素圆（紫） | `SUN_COLOR` / `PLANT_FOOD_COST_COLOR` / `SUN_RADIUS` / `SUN_MARGIN` | `#f5d21a` / `#8b2fd6` / 5 / 3 |
+| 消耗数字颜色 | `COST_COLOR_OK` / `COST_COLOR_POOR` / `COST_COLOR_PLANT_FOOD` | 黑 / 红 / **白**（业主指定叶绿素恒白） |
+| **剩余次数 `×N`**（右上角小字） | `USES_FONT_SIZE` / `USES_COLOR` / `USES_OUTLINE` | 6 / 深紫 / 1 |
+| 冷却秒数 / 选中边框 / 两种遮罩 | `COOLDOWN_*` / `SELECTED_COLOR` / `MASK_ALPHA` | 见文件头（与第 17 轮相同） |
+| 两列的卡槽序号基数 | `SLOT_BASE_LEFT` / `SLOT_BASE_RIGHT` | 0 / 100 |
+
+> ⚠ **两列的序号必须错开**（冷却与每关使用次数都按 `"slot:N"` 记账）。
+> ⚠ 调试读数（F1 可关）画在右下角，会压在奇兵卡槽那一片上 —— 卡牌本身画在它**之上**
+> （后 `add_child`），因此不影响可读性与点击，但视觉上比较挤。
+
+### 6.12 叶绿素那一行（可点的"工具"）：`ui/plant_food_hud.gd`（第 34 轮）
+
+它**既是 HUD 又是一个可被选中的工具**（业主：叶绿素和植物卡、铲子是同一套逻辑）。
+
+| 我想改…… | 动这个常量 | 现在的值 |
+|---|---|---|
+| 文字/圆点的颜色 | `COLOR_TEXT`（= `PlantFoodBank.COLOR`，**单一来源**） | 黄绿 `(0.62,1.0,0.20)` |
+| 位置（右侧 / 给右上角按钮让出的高度） | `MARGIN` / `TOP_RESERVED_PX` / `ROW_HEIGHT` | 4 / 28 / 14 |
+| **选中时的底色与字色** | `COLOR_SELECTED_BG` / `COLOR_SELECTED_TEXT` | 亮黄（与铲子按钮同一套）/ 近黑 |
+| 点得中的范围比文字大多少 | `PAD_X` / `PAD_Y` | 2 / 1 |
+

@@ -1,0 +1,369 @@
+extends Control
+
+## **主菜单**（第 33 轮新增，路线图 F3）。
+##
+## ── 布局按业主第 33 轮手绘的草图（原话要点）──────────────────
+##   * 左上角**蓝色**：用户信息 + 版本信息，"用户可以在此管理存档"；
+##   * 左下角**绿色**：商店、图鉴等；
+##   * 右上角**红色**：设置、退出游戏；
+##   * 右下角**黄色**：各游戏模式，**从上到下依次是 生存 / 小游戏 / 挑战 / 冒险**，
+##     其中**冒险的按钮最大**；
+##   * 最初只解锁**冒险**；
+##   * 冒险按钮的文案：没玩过 -> "**开始冒险**"（跳到第一关）；
+##     玩过 -> "**继续冒险**"并**告诉玩家当前进度**（直接继续）。
+##
+##   ⚠ 业主明确："草图仅供参考，不应是最终效果的实际呈现" —— 因此这里只保证
+##   **四块区域的位置与主次关系**与草图一致，具体色值/圆角/字号都属于可调项
+##   （全部集中在下面的常量里，见 `docs/STYLE_GUIDE.md` 第 6.8 节）。
+##
+## ── 它不做什么 ──────────────────────────────────────────────
+##   不认识存档、不认识关卡表：所有文案与"能不能点"都由调用方（`scenes/main.gd`）
+##   算好后通过 `refresh()` 塞进来。这样"菜单长什么样"与"进度怎么算"彻底分开。
+##
+## 实现约定：不使用 class_name，一律通过
+##   const MainMenu = preload("res://ui/main_menu.gd")
+## 引用。
+
+const Fonts = preload("res://core/fonts.gd")
+const TextMetrics = preload("res://core/text_metrics.gd")
+const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+
+## 玩家点了某个按钮（参数见下面的 `ACTION_*`）
+signal action_requested(action: StringName)
+
+const ACTION_ADVENTURE := &"adventure"
+const ACTION_SETTINGS := &"settings"
+const ACTION_QUIT := &"quit"
+const ACTION_PROFILES := &"profiles"
+const ACTION_SHOP := &"shop"
+const ACTION_CODEX := &"codex"
+const ACTION_ACHIEVEMENT := &"achievement"
+const ACTION_SURVIVAL := &"survival"
+const ACTION_MINIGAME := &"minigame"
+const ACTION_CHALLENGE := &"challenge"
+
+## ── 布局（虚拟像素；480×270 的画布）──────────────────────────
+const MARGIN := 8.0
+## 左上角的"玩家卡"（用户信息 + 版本）
+const CARD_RECT := Rect2(8.0, 8.0, 168.0, 26.0)
+## 右上角两个红色按钮的尺寸与间距
+const SMALL_BUTTON := Vector2(30.0, 20.0)
+const SMALL_GAP := 4.0
+## 左下角四个绿色按钮（一排方块）
+const SQUARE_SIZE := Vector2(28.0, 28.0)
+const SQUARE_GAP := 4.0
+## 右侧黄色模式按钮：三个普通 + 一个大的（冒险）
+const MODE_WIDTH := 176.0
+const MODE_HEIGHT := 20.0
+const MODE_GAP := 4.0
+const MODE_TOP := 40.0
+## 冒险按钮（最大的那个）的尺寸与距屏幕下边缘的位置
+const ADVENTURE_SIZE := Vector2(176.0, 44.0)
+const ADVENTURE_BOTTOM := 10.0
+
+## ── 配色 ────────────────────────────────────────────────────
+const COLOR_CARD := Color(0.18, 0.42, 0.82, 0.97)          ## 蓝：用户/版本
+const COLOR_CARD_HOVER := Color(0.24, 0.50, 0.90, 0.97)
+const COLOR_GREEN := Color(0.22, 0.68, 0.38, 0.97)         ## 绿：商店/图鉴…
+const COLOR_GREEN_HOVER := Color(0.28, 0.78, 0.44, 0.97)
+const COLOR_RED := Color(0.78, 0.22, 0.22, 0.97)           ## 红：设置/退出
+const COLOR_RED_HOVER := Color(0.88, 0.28, 0.28, 0.97)
+const COLOR_YELLOW := Color(0.95, 0.80, 0.18, 0.97)        ## 黄：四个模式
+const COLOR_YELLOW_HOVER := Color(1.0, 0.87, 0.30, 0.97)
+const COLOR_LOCKED := Color(0.32, 0.30, 0.22, 0.90)        ## 未解锁：暗黄灰
+const COLOR_BORDER := Color(0.04, 0.07, 0.04, 0.98)
+const COLOR_TEXT := Color(1, 1, 1, 1)
+const COLOR_TEXT_DARK := Color(0.08, 0.07, 0.02, 1)
+const COLOR_TEXT_DIM := Color(0.80, 0.80, 0.78, 1)
+const COLOR_MESSAGE := Color(1.0, 0.85, 0.40, 1.0)
+
+## 提示文字（"该模式尚未开放"之类）显示多久（厘秒）
+const MESSAGE_CS := 180
+
+var _screen_ui = null
+## 每个按钮：{"rect": Rect2, "label": String, "sub": String, "action": StringName,
+##           "enabled": bool, "color": Color, "hover": Color, "font": int, "sub_font": int}
+var _buttons: Array = []
+var _hover: int = -1
+## 玩家卡上的两行字
+var _player_line: String = ""
+var _version_line: String = ""
+## 底部提示
+var _message: String = ""
+var _message_left_cs: int = 0
+
+
+func setup(screen_ui_layer) -> void:
+	_screen_ui = screen_ui_layer
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_layout()
+	get_viewport().size_changed.connect(_layout)
+	set_process(false)
+	rebuild()
+
+
+# ---------------------------------------------------------------------------
+# 内容（由 `scenes/main.gd` 填）
+# ---------------------------------------------------------------------------
+
+## 重新排按钮与文案。
+##
+## `adventure` 是调用方算好的字典：
+##   `{"label": "开始冒险" / "继续冒险", "sub": "第 1 关 · 已通关 0/1", "enabled": true}`
+func refresh(player_line: String, version_line: String, adventure: Dictionary) -> void:
+	_player_line = player_line
+	_version_line = version_line
+	var adventure_label: String = String(adventure.get("label", tr("ui.menu.start_adventure")))
+	var adventure_sub: String = String(adventure.get("sub", ""))
+	var adventure_enabled: bool = bool(adventure.get("enabled", true))
+	rebuild(adventure_label, adventure_sub, adventure_enabled)
+
+
+## 重建按钮表（尺寸随可见范围变化时也要重算）
+func rebuild(adventure_label := "", adventure_sub := "", adventure_enabled := true) -> void:
+	var visible_rect := get_viewport().get_visible_rect()
+	var size: Vector2 = visible_rect.size
+	_buttons.clear()
+	# ⚠ 三处都显式标 `int`：三元表达式的一支是无类型引用（`_screen_ui`），
+	#   而本工程把"从 Variant 推断类型"当作解析错误。
+	var regular: int = 8 if _screen_ui == null else _screen_ui.font_size(8)
+	var small: int = 6 if _screen_ui == null else _screen_ui.font_size(6)
+	var big: int = 12 if _screen_ui == null else _screen_ui.font_size(12)
+
+	# ── 左上：玩家卡 ──────────────────────────────────────
+	_buttons.append(_button(CARD_RECT, "", "", ACTION_PROFILES, true,
+		COLOR_CARD, COLOR_CARD_HOVER, small, small))
+
+	# ── 右上：设置 / 退出 ────────────────────────────────
+	var right := size.x - MARGIN
+	var quit_rect := Rect2(Vector2(right - SMALL_BUTTON.x, MARGIN), SMALL_BUTTON)
+	var settings_rect := Rect2(
+		Vector2(right - SMALL_BUTTON.x * 2.0 - SMALL_GAP, MARGIN), SMALL_BUTTON)
+	_buttons.append(_button(settings_rect, tr("ui.menu.settings"), "",
+		ACTION_SETTINGS, true, COLOR_RED, COLOR_RED_HOVER, small, small))
+	_buttons.append(_button(quit_rect, tr("ui.menu.quit"), "",
+		ACTION_QUIT, true, COLOR_RED, COLOR_RED_HOVER, small, small))
+
+	# ── 左下：商店 / 图鉴 / 成就 / 更多（占位）─────────────
+	var squares := [
+		["ui.menu.shop", ACTION_SHOP],
+		["ui.menu.codex", ACTION_CODEX],
+		["ui.menu.achievement", ACTION_ACHIEVEMENT],
+		["ui.menu.more", ACTION_SHOP],
+	]
+	var bottom := size.y - MARGIN - SQUARE_SIZE.y
+	for index in squares.size():
+		var rect := Rect2(Vector2(MARGIN + index * (SQUARE_SIZE.x + SQUARE_GAP), bottom),
+			SQUARE_SIZE)
+		_buttons.append(_button(rect, tr(String(squares[index][0])), "",
+			squares[index][1], true, COLOR_GREEN, COLOR_GREEN_HOVER, small, small))
+
+	# ── 右侧：四个模式（生存 / 小游戏 / 挑战 / 冒险）────────
+	var mode_x := size.x - MARGIN - MODE_WIDTH
+	var modes := [
+		["ui.menu.survival", ACTION_SURVIVAL],
+		["ui.menu.minigame", ACTION_MINIGAME],
+		["ui.menu.challenge", ACTION_CHALLENGE],
+	]
+	for index in modes.size():
+		var rect := Rect2(
+			Vector2(mode_x, MODE_TOP + index * (MODE_HEIGHT + MODE_GAP)),
+			Vector2(MODE_WIDTH, MODE_HEIGHT))
+		# 未解锁：暗色 + 副标题写"未开放"（点了会有提示，不是静默无效）
+		_buttons.append(_button(rect, tr(String(modes[index][0])),
+			tr("ui.menu.locked"), modes[index][1], false,
+			COLOR_LOCKED, COLOR_LOCKED, regular, small))
+	var adventure_rect := Rect2(
+		Vector2(mode_x, size.y - ADVENTURE_BOTTOM - ADVENTURE_SIZE.y), ADVENTURE_SIZE)
+	_buttons.append(_button(adventure_rect,
+		adventure_label if adventure_label != "" else tr("ui.menu.start_adventure"),
+		adventure_sub, ACTION_ADVENTURE, adventure_enabled,
+		COLOR_YELLOW, COLOR_YELLOW_HOVER, big, regular))
+	queue_redraw()
+
+
+func _button(rect: Rect2, label: String, sub: String, action: StringName, enabled: bool,
+		color: Color, hover: Color, font: int, sub_font: int) -> Dictionary:
+	return {
+		"rect": rect, "label": label, "sub": sub, "action": action, "enabled": enabled,
+		"color": color, "hover": hover, "font": font, "sub_font": sub_font,
+	}
+
+
+## 底部提示（"该模式尚未开放" / "已保存" 之类）。显示 `MESSAGE_CS` 厘秒。
+func show_message(text: String) -> void:
+	_message = text
+	_message_left_cs = MESSAGE_CS
+	set_process(true)
+	queue_redraw()
+
+
+func message() -> String:
+	return _message
+
+
+## 让调用方（自测）能问"现在有哪些按钮、分别干什么"
+func button_actions() -> Array:
+	var actions: Array = []
+	for item in _buttons:
+		actions.append(item["action"])
+	return actions
+
+
+func button_rect(action: StringName) -> Rect2:
+	for item in _buttons:
+		if item["action"] == action:
+			return item["rect"]
+	return Rect2()
+
+
+# ---------------------------------------------------------------------------
+# 输入
+# ---------------------------------------------------------------------------
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var found := _index_at((event as InputEventMouseMotion).position)
+		if found != _hover:
+			_hover = found
+			queue_redraw()
+		return
+	if not (event is InputEventMouseButton):
+		return
+	var mouse := event as InputEventMouseButton
+	if not mouse.pressed or mouse.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var index := _index_at(mouse.position)
+	if index < 0:
+		return
+	var item: Dictionary = _buttons[index]
+	# 未解锁的按钮**也要发信号** —— 由调用方给出"该模式尚未开放"的提示。
+	# 静默无效的按钮是最糟的交互（玩家不知道是没做还是没点到）。
+	action_requested.emit(item["action"])
+	accept_event()
+
+
+func _index_at(pos: Vector2) -> int:
+	for index in _buttons.size():
+		if (_buttons[index]["rect"] as Rect2).has_point(pos):
+			return index
+	return -1
+
+
+func _process(_delta: float) -> void:
+	if _message_left_cs <= 0:
+		set_process(false)
+		return
+	_message_left_cs -= 1
+	if _message_left_cs <= 0:
+		_message = ""
+		queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 绘制
+# ---------------------------------------------------------------------------
+
+func _layout() -> void:
+	size = get_viewport().get_visible_rect().size
+	position = Vector2.ZERO
+	rebuild()
+
+
+func _draw() -> void:
+	var font := Fonts.black()
+	if font == null:
+		return
+	for index in _buttons.size():
+		_draw_button(_buttons[index], index == _hover, font)
+	_draw_card_text(font)
+	_draw_message(font)
+
+
+func _draw_button(item: Dictionary, hovered: bool, font: Font) -> void:
+	var rect: Rect2 = item["rect"]
+	var enabled: bool = item["enabled"]
+	var fill: Color = item["hover"] if (hovered and enabled) else item["color"]
+	if not enabled and hovered:
+		fill = fill.lightened(0.12)     # 未解锁也能看出"鼠标在这里"
+	draw_rect(rect, COLOR_BORDER, true)
+	var inner := rect.grow(-1.0)
+	if inner.size.x > 0.0 and inner.size.y > 0.0:
+		draw_rect(inner, fill, true)
+	var label: String = item["label"]
+	var sub: String = item["sub"]
+	var font_size: int = item["font"]
+	var sub_font: int = item["sub_font"]
+	var text_color := COLOR_TEXT
+	# 黄底（模式按钮）用深色字，否则看不清
+	if fill.r > 0.6 and fill.g > 0.6 and fill.b < 0.5:
+		text_color = COLOR_TEXT_DARK
+	if not enabled:
+		text_color = COLOR_TEXT_DIM
+	# 主标题（有副标题时整体上移，给副标题让位）
+	#
+	# ⚠ 第 33 轮实机截图修的两处几何：
+	#   ① 副标题的基线原来写成 `rect.bottom − 3 + sub_font×0.5`，**跑到了按钮外面**
+	#      （"开始冒险"下面那行"第 1 关"压在按钮下边缘上）；
+	#   ② 主标题上移量太小，两行会叠在一起。
+	#   现在：副标题基线固定在按钮内下缘上方 4 像素，主标题按副标题字号上移。
+	var lift := 0.0
+	if sub != "":
+		lift = float(sub_font) * 0.9
+	var sub_baseline := rect.position.y + rect.size.y - 4.0
+	if label != "":
+		var half := TextMetrics.optical_half_width(font, label, font_size)
+		var pos := Vector2(
+			roundf(rect.position.x + rect.size.x * 0.5 - half),
+			roundf(rect.position.y + (rect.size.y - font.get_height(font_size)) * 0.5
+				+ font.get_ascent(font_size) - lift))
+		draw_string_outline(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			font_size, 1, COLOR_BORDER)
+		draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
+	if sub != "":
+		var sub_half := TextMetrics.optical_half_width(font, sub, sub_font)
+		var sub_pos := Vector2(
+			roundf(rect.position.x + rect.size.x * 0.5 - sub_half),
+			roundf(sub_baseline))
+		draw_string_outline(font, sub_pos, sub, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			sub_font, 1, COLOR_BORDER)
+		draw_string(font, sub_pos, sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font, text_color)
+
+
+## 左上角那张卡上的两行字（玩家名 + 进度 / 版本）
+func _draw_card_text(font: Font) -> void:
+	var rect := CARD_RECT
+	var small: int = 6 if _screen_ui == null else _screen_ui.font_size(6)
+	var pos_x := roundf(rect.position.x + 4.0)
+	if _player_line != "":
+		var pos := Vector2(pos_x, roundf(rect.position.y + 4.0 + font.get_ascent(small)))
+		draw_string_outline(font, pos, _player_line, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			small, 1, COLOR_BORDER)
+		draw_string(font, pos, _player_line, HORIZONTAL_ALIGNMENT_LEFT, -1, small, COLOR_TEXT)
+	if _version_line != "":
+		var pos2 := Vector2(pos_x, roundf(rect.position.y + rect.size.y - 3.0))
+		draw_string_outline(font, pos2, _version_line, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			small, 1, COLOR_BORDER)
+		draw_string(font, pos2, _version_line, HORIZONTAL_ALIGNMENT_LEFT, -1, small,
+			COLOR_TEXT_DIM)
+
+
+func _draw_message(font: Font) -> void:
+	if _message == "":
+		return
+	var size: int = 8 if _screen_ui == null else _screen_ui.font_size(8)
+	var visible_rect := get_viewport().get_visible_rect()
+	var half := TextMetrics.optical_half_width(font, _message, size)
+	var pos := Vector2(
+		roundf(visible_rect.position.x + visible_rect.size.x * 0.5 - half),
+		roundf(visible_rect.position.y + visible_rect.size.y * 0.5))
+	draw_string_outline(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 2, COLOR_BORDER)
+	draw_string(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, size, COLOR_MESSAGE)
+
+
+## 调试读数
+func describe() -> String:
+	return "main menu buttons=%d player=%s" % [_buttons.size(), _player_line]

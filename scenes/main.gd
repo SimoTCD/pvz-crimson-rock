@@ -1,22 +1,56 @@
 extends Node2D
 
-## 游戏入口。
+## **游戏入口 / 应用外壳**（第 33 轮从"直接进战斗"扩成"主菜单 <-> 战斗"）。
 ##
-## 当前阶段只是直接加载战斗场景；后续会在这里接入标题界面 / 关卡选择。
-## 之所以单独留一层入口，是为了让后续加菜单时不必改动战斗场景本身。
+## ── 它现在是"场景流程"的唯一负责人──────────────────────────
+##   ```
+##   启动 -> 读档案与设置 -> 主菜单 --(冒险)--> 战斗 --(通关/失败/保存并退出)--> 主菜单
+##                                                    |
+##                                                    +--(重玩)--> 新的战斗
+##   ```
 ##
-## 实现约定：不使用 class_name，一律通过 preload 引用其他脚本。
+##   为什么把这些放在这里而不是战斗里：战斗场景不知道"玩家还有没有别的关卡"、
+##   也不知道"档案存在哪"。**流程与存档属于外壳**，战斗只关心"打这一关"。
+##
+## ── 与外层的两个约定（都是第 32/33 轮的教训）─────────────────
+##   1. **换场景一律用"延迟调用 + 先 remove_child 再 queue_free"**：
+##      `reload_current_scene()` 会当场把当前场景摘下来，让 `get_viewport()` 变 null
+##      （第 32 轮业主实测的闪退，见 `docs/HANDOFF_PROMPT.md` 第 4.9 条）；
+##      而新旧节点同名（`Battle`）时后加进来的会被引擎改名成 `@Battle@2`。
+##   2. **战斗场景要注入的信息在 `add_child()` 之前写好**（`_ready()` 里就会读它们）。
+##
+## 实现约定：不使用 class_name，一律 preload。
 
 const BATTLE_SCENE = preload("res://gameplay/battle/battle.tscn")
 const Fonts = preload("res://core/fonts.gd")
-## 数据自检入口（第 21 轮）：`-- --verify` 时只检查数据然后退出，不进战斗
+## 数据自检入口（第 21 轮）：`-- --verify` 时只检查数据然后退出，不进游戏
 const VerifyData = preload("res://tools/verify_data.gd")
-## 玩家设置（第 31 轮）：全局难度等。命令行 `-- --difficulty <记号>` 可以覆盖它。
+## 玩家设置（第 31 轮起；第 33 轮扩成完整的常规设置）
 const GameSettings = preload("res://core/game_settings.gd")
+## 玩家档案（第 33 轮）：档案与进度的唯一管理者
+const ProfileManager = preload("res://core/profile_manager.gd")
+## 关卡表（第 33 轮）：冒险模式的关卡顺序
+const CampaignData = preload("res://core/data/campaign_data.gd")
+## 难度记号（第 33 轮：主菜单要显示当前难度）
+const Difficulty = preload("res://core/difficulty.gd")
+const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+const MainMenu = preload("res://ui/main_menu.gd")
+const ProfilePanel = preload("res://ui/profile_panel.gd")
+const SettingsPanel = preload("res://ui/settings_panel.gd")
 
+## 冒险模式的关卡表（第 33 轮只有它一个模式有内容）
+const CAMPAIGN_PATH := "res://data/campaigns/adventure.tres"
+
+## 当前战斗场景（没有战斗时为 null）
 var battle: Node2D = null
+## 菜单用的屏幕 UI 层（刻意放在战斗那层（95）**之下**，免得菜单盖住战斗界面）
+var menu_layer = null
+var main_menu = null
+var profile_panel = null
+var menu_settings = null
+## 冒险模式的关卡表（`CampaignData`）
+var campaign: Resource = null
 
-## 是否已经排了一次"重玩本关"（防止一帧里连点两次按钮就换两遍场景）
 var _restart_pending: bool = false
 
 
@@ -28,93 +62,86 @@ func _ready() -> void:
 		var problems := VerifyData.run()
 		get_tree().quit(1 if problems > 0 else 0)
 		return
-	# 玩家设置要在载入关卡**之前**读：难度必须"进关之前定下来"（第 31 轮）
-	GameSettings.apply_command_line()
 	_setup_locale()
 	_setup_fonts()
 	_setup_display()
-	battle = _spawn_battle()
+	_load_campaign()
+	# 玩家档案：第一次运行时自动建一个（否则设置没地方存、进度也没地方记）
+	ProfileManager.ensure_active()
+	_load_settings_from_profile()
+	# ⚠ 命令行参数放在"读档案"**之后**：测试期 `-- --difficulty hard` 要能盖过
+	#   档案里存的那一档（`GameSettings.apply_command_line()` 会记住原值，
+	#   因此**不会**把测试用的难度写回玩家的存档，见该函数的说明）。
+	GameSettings.apply_command_line()
+	_build_menu_ui()
+	GameSettings.apply_all(menu_layer, get_viewport())
+	_show_main_menu()
 	_setup_auto_quit()
 
 
-## 建一个战斗场景并挂到自己名下（`_ready()` 与"重玩本关"共用）。
-func _spawn_battle() -> Node2D:
-	var instance: Node2D = BATTLE_SCENE.instantiate()
-	instance.name = "Battle"
-	# ⚠ 第 32 轮：重玩靠这个信号（见 `_on_battle_restart_requested`），
-	#   而不是让战斗层自己去 `reload_current_scene()`。
-	if instance.has_signal("restart_requested"):
-		instance.restart_requested.connect(_on_battle_restart_requested)
-	add_child(instance)
-	return instance
+# ---------------------------------------------------------------------------
+# 启动时的准备工作（第 33 轮之前就在，顺序保持不变）
+# ---------------------------------------------------------------------------
 
-
-## **重玩本关**（第 32 轮新增；业主实测报的闪退就在这里修掉）。
-##
-## ── 为什么不是 `get_tree().reload_current_scene()` ──────────────
-##   引擎实测（Godot 4.7）：`reload_current_scene()` 会在**被调用的那一瞬间**
-##   把当前场景从根节点上摘下来。于是紧接着的任何 `get_viewport()` 都返回 null ——
-##   业主的日志正是 `Cannot call method 'set_input_as_handled' on a null value`
-##   （`gameplay/battle/battle.gd` 的模态分支，位于"点按钮 -> 重玩"这条路上），
-##   而游戏随后退出。
-##
-##   换成"自己把旧的战斗场景丢掉、再建一个新的"之后：全程**不碰** SceneTree 的
-##   当前场景（`main.tscn` 一直在树上），因此不可能出现"输入处理到一半场景没了"。
-##
-## ── 为什么用延迟调用 ────────────────────────────────────────
-##   本函数是在**输入处理**里被调到的（`Battle._input` -> 信号 -> 这里），
-##   而 `queue_free()` 只是"这一帧结束时释放"、`add_child()` 会立刻跑新节点的
-##   `_ready()`：两者都不与输入处理冲突，但把它推迟到空闲期最稳妥
-##   （旧场景在被释放前还会被"退休"处理一次，见下）。
-func _on_battle_restart_requested() -> void:
-	if _restart_pending:
+func _load_campaign() -> void:
+	if not ResourceLoader.exists(CAMPAIGN_PATH):
+		push_error("[main] 找不到关卡表：%s" % CAMPAIGN_PATH)
 		return
-	_restart_pending = true
-	_swap_battle.call_deferred()
+	campaign = load(CAMPAIGN_PATH)
+	if campaign == null:
+		push_error("[main] 关卡表加载失败：%s" % CAMPAIGN_PATH)
 
 
-func _swap_battle() -> void:
-	_restart_pending = false
-	if battle != null and is_instance_valid(battle):
-		_retire_battle(battle)
-		# ⚠ **必须先把旧的从树上摘下来，再建新的**：两者同名（`Battle`），
-		#   若旧的还挂在 `Main` 下，Godot 会把新加进来的那个**自动改名**成
-		#   `@Battle@2` —— 自测当场抓到（`current_scene.get_node_or_null("Battle")`
-		#   返回 null）。`remove_child()` 是立刻生效的，`queue_free()` 只是排队等释放，
-		#   因此先摘再排队即可；释放仍然发生在这一帧结束时，不与输入处理冲突。
-		remove_child(battle)
-		battle.queue_free()
-	battle = _spawn_battle()
-	print("[main] 重玩本关：已换上一个新的战斗场景")
+## 把当前档案里的设置读进 `GameSettings`（每个档案各一份设置）
+func _load_settings_from_profile() -> void:
+	var profile = ProfileManager.active()
+	if profile == null:
+		return
+	GameSettings.from_dict(profile.settings)
 
 
-## 让旧的战斗场景**立刻停止一切活动**（在等到 `queue_free()` 之前）。
+## 把 `GameSettings` 写回当前档案（改设置之后调它）
+func _save_settings() -> void:
+	var profile = ProfileManager.active()
+	if profile == null:
+		return
+	profile.settings = GameSettings.to_dict()
+	ProfileManager.save_active()
+
+
+## 语言设置。
 ##
-## 为什么需要：`queue_free()` 要等到这一帧结束才真的释放，而这段时间里旧场景
-## 仍然在树上、仍然会收输入、仍然会 `_physics_process`（虽然它的时间倍率是 0）。
-## 把它一次性静音，才谈得上"重开"。
-func _retire_battle(old_battle) -> void:
-	old_battle.set_process(false)
-	old_battle.set_physics_process(false)
-	old_battle.set_process_input(false)
-	old_battle.set_process_unhandled_input(false)
-	old_battle.set_process_unhandled_key_input(false)
-	if old_battle is CanvasItem:
-		(old_battle as CanvasItem).visible = false
+## 11.1 已确认：首批语言只有**简体中文**。工程的 fallback 语言是 en，而我们没有 en 资源，
+## 所以这里先把语言固定为 zh_CN —— 否则在英文系统上 `tr()` 会直接返回键名。
+## 将来有设置界面时，这里改为读取玩家设置（14.4 第 31 项只影响键的命名，不影响本函数）。
+func _setup_locale() -> void:
+	TranslationServer.set_locale("zh_CN")
 
 
-## **临时调试**（G4 阶段连同其它调试入口一起清理）：
-## `-- --quit-after-cs <厘秒>` 让游戏跑够这么多**物理步**之后自己退出
-## （1 物理步 = 1 厘秒，见 4.8）。
+## 全局字体（第 15 轮）。
+func _setup_fonts() -> void:
+	Fonts.setup(TranslationServer.get_locale())
+
+
+## 显示设置：把根窗口的缩放方式从 VIEWPORT 改成 CANVAS_ITEMS。
 ##
-## ── 为什么需要它 ────────────────────────────────────────────
-##   波次系统是**按时间推进**的（第 29 轮），而"一局游戏"在实机里没有终点
-##   （失败流程属于 E4）。想在命令行里观察"一整关的波次序列"就必须有个
-##   能自己停下来的开关 —— 否则只能靠外部超时杀进程，那样读数会被截断。
+## ── 为什么必须改（Godot 4.7 实测）─────────────────────────────
+## project.godot 里是 window/stretch/mode="viewport"。该模式会把**整幅画面**
+## 先渲染进 448x242 / 480x270 的虚拟画布，再整数倍放大到窗口。于是字号 9 的文字是按
+## 9 像素栅格化的，放大 4 倍之后必然发虚。
 ##
-##   ⚠ 用**物理帧计数**而不是墙钟计时：无头下的物理步比实时慢不少
-##     （实测约 0.75 倍速），按墙钟算会白等好几倍的时间。
-##   ⚠ 它**只**在显式传参时生效；不传时游戏行为一个字节都不变。
+## 改成 CANVAS_ITEMS 之后渲染缓冲变成真正的窗口像素尺寸，字号 8 的文字会以
+## 8 x 4 = 32 像素栅格化并 1:1 落到屏幕上 —— 清晰。
+## ⚠ 代价：虚拟画布不再充当"整帧缓冲"，因此绘制位置要落在整数虚拟像素上。
+func _setup_display() -> void:
+	var window := get_window()
+	if window == null:
+		return
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+
+
+## **临时调试**：`-- --quit-after-cs <厘秒>` 让游戏跑够这么多**物理步**之后自己退出。
+## ⚠ 只接在自己启动的进程上（见 `docs/HANDOFF_PROMPT.md` 的"不要杀进程"）。
 var _auto_quit_left_cs: int = -1
 
 
@@ -131,7 +158,6 @@ func _setup_auto_quit() -> void:
 	print("[debug] auto quit after %d 厘秒（按物理步计）" % limit_cs)
 
 
-## 物理步计数：到点就退出（只有 `--quit-after-cs` 生效时才有事可做）
 func _physics_process(_delta: float) -> void:
 	if _auto_quit_left_cs < 0:
 		return
@@ -141,53 +167,350 @@ func _physics_process(_delta: float) -> void:
 		get_tree().quit(0)
 
 
-## 语言设置。
-##
-## 11.1 已确认：首批语言只有**简体中文**。工程的 fallback 语言是 en，而我们没有 en 资源，
-## 所以这里先把语言固定为 zh_CN —— 否则在英文系统上 `tr()` 会直接返回键名。
-## 将来有设置界面时，这里改为读取玩家设置（14.4 第 31 项只影响键的命名，不影响本函数）。
-func _setup_locale() -> void:
-	TranslationServer.set_locale("zh_CN")
+# ---------------------------------------------------------------------------
+# 菜单界面
+# ---------------------------------------------------------------------------
+
+func _build_menu_ui() -> void:
+	menu_layer = ScreenUiLayer.new()
+	menu_layer.name = "MenuLayer"
+	# ⚠ 刻意比战斗的屏幕 UI 层（95）低：菜单是"外面那一层"，不该盖住战斗界面
+	#   （两者不会同时可见，但这样即使出现意外也不会挡住玩家操作）
+	menu_layer.layer = 90
+	add_child(menu_layer)
+
+	main_menu = MainMenu.new()
+	main_menu.name = "MainMenu"
+	main_menu.setup(menu_layer)
+	main_menu.action_requested.connect(_on_menu_action)
+	menu_layer.add_child(main_menu)
+
+	profile_panel = ProfilePanel.new()
+	profile_panel.name = "ProfilePanel"
+	profile_panel.setup(menu_layer)
+	profile_panel.profile_changed.connect(_on_profile_changed)
+	profile_panel.action_requested.connect(_on_profile_panel_action)
+	menu_layer.add_child(profile_panel)
+
+	menu_settings = SettingsPanel.new()
+	menu_settings.name = "MenuSettings"
+	menu_settings.setup(menu_layer)
+	menu_settings.changed.connect(_on_menu_settings_changed)
+	menu_settings.action_requested.connect(_on_menu_settings_action)
+	menu_layer.add_child(menu_settings)
 
 
-## 全局字体（第 15 轮）。
-##
-## 第 15 轮起所有文字共用一个**可随语言变化的字体家族链**（简体中文下：
-## Roboto Slab → Roboto → HarmonyOS Sans SC → …），详见 core/fonts.gd 与文档 11.6。
-## 这里按当前语言建一次并设为默认主题字体；`project.godot` 里的 `gui/theme/custom_font`
-## 只是保证"启动瞬间就已经是对的"。
-func _setup_fonts() -> void:
-	Fonts.setup(TranslationServer.get_locale())
+## 回到主菜单（进入/离开关卡的唯一入口）
+func _show_main_menu() -> void:
+	_settle_battle()
+	# 离开关卡 -> 解除本局难度锁定（下一局重新按玩家设置定，见 8.7）
+	GameSettings.end_run()
+	if menu_layer != null and menu_layer.get_viewport() != null:
+		GameSettings.apply_all(menu_layer, get_viewport())
+	if main_menu != null:
+		main_menu.visible = true
+	if profile_panel != null:
+		profile_panel.close_panel()
+		profile_panel.rebuild_for_scale()
+	if menu_settings != null:
+		menu_settings.close_panel()
+		menu_settings.rebuild_for_scale()
+	_refresh_menu()
 
 
-## 显示设置：把根窗口的缩放方式从 VIEWPORT 改成 CANVAS_ITEMS。
-##
-## ── 为什么必须改（Godot 4.7 实测）─────────────────────────────
-## project.godot 里是 window/stretch/mode="viewport"。该模式会把**整幅画面**
-## 先渲染进 448x242 的虚拟画布，再整数倍放大到窗口。于是字号 9 的文字是按 9 像素
-## 栅格化的，放大 4 倍之后必然发虚 —— 屏幕上看到的只是"小字的放大产物"。
-##
-## 实测（1920x1080 下 4 倍放大，抓真实窗口截图后逐像素比对）：
-##   该模式下最终画面与"448x242 画布 ×4 最近邻放大"**完全相同**
-##   （0 / 318240 个像素含更细的细节），可见虚拟画布内的细节上限就是 448x242。
-##   因此在该模式下，无论怎么调字号/字体过滤，文字都不可能变清晰。
-##
-## ── 改成 CANVAS_ITEMS 之后 ──────────────────────────────────
-##   - 逻辑画布仍是 448x242（content_scale_size 不变，get_visible_rect() 仍返回
-##     448x242），整数倍缩放（scale_mode=integer）与 expand 行为都不变；
-##   - 但渲染缓冲变成真正的窗口像素尺寸（例如 1792x968），画布以整数倍变换绘制；
-##   - 于是字号 8 的文字会以 8 x 4 = 32 像素栅格化，并 1:1 落到屏幕上 —— 清晰。
-##   - UI 坐标、世界坐标、鼠标事件坐标实测都不变（见 design doc 16.4）。
-##
-## ── 代价（重要）──────────────────────────────────────────────
-##   虚拟画布不再充当"整帧缓冲"，所以**美术资源要在屏幕上保持像素完美，
-##   绘制位置就必须落在整数虚拟像素上**（世界坐标取整后再画）。
-##   当前所有绘制（debug_paint / grid_manager）本来就是整数坐标，不受影响。
-##
-## 注意：本函数只改运行时的缩放方式，不动 project.godot 的显示配置
-## （基准分辨率、整数缩放、expand 全部保持原样）。
-func _setup_display() -> void:
-	var window := get_window()
-	if window == null:
+## 刷新主菜单上的文案（玩家名 / 进度 / 冒险按钮）
+func _refresh_menu() -> void:
+	if main_menu == null:
 		return
-	window.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	var profile = ProfileManager.active()
+	if profile == null:
+		main_menu.refresh(tr("ui.menu.no_profile"), _version_text(), {
+			"label": tr("ui.menu.start_adventure"), "sub": "", "enabled": false})
+		return
+	main_menu.refresh(_player_line(profile), _version_text(), _adventure_button_state(profile))
+
+
+## 蓝卡上的那一行："名字 · 已通关 N/M 关"
+func _player_line(profile) -> String:
+	var total := 1
+	if campaign != null:
+		total = maxi(1, campaign.level_count())
+	return tr("ui.menu.player_line") % [profile.name, profile.cleared_count(), total]
+
+
+## 蓝卡第二行："版本 x.y.z · 点击管理档案"
+func _version_text() -> String:
+	return tr("ui.menu.version_line") % _version()
+
+
+func _version() -> String:
+	var raw = ProjectSettings.get_setting("application/config/version", "0.0.0")
+	return String(raw)
+
+
+## **冒险按钮现在该是什么样**（文案 + 副标题 + 能不能点）
+func _adventure_button_state(profile) -> Dictionary:
+	var target := _adventure_target(profile)
+	if target.is_empty():
+		return {"label": tr("ui.menu.start_adventure"), "sub": "", "enabled": false}
+	var level: Resource = target["level"]
+	var sub := _level_name(level)
+	if not target["run"].is_empty():
+		sub = "%s · %s" % [sub, Difficulty.describe(target["difficulty"])]
+	# "没玩过冒险"= 一条进度都没有 -> 开始冒险；否则继续冒险（业主第 33 轮的措辞）
+	var label := tr("ui.menu.start_adventure") if profile.run_count() == 0 \
+		else tr("ui.menu.continue_adventure")
+	return {"label": label, "sub": sub, "enabled": true}
+
+
+## **冒险模式现在该玩哪一关**（主菜单文案与"点击之后做什么"共用这一处）
+##
+## 规则（业主第 33 轮）：
+##   * 没玩过 -> 第一关（"暂定为第一关，因为后续可能会加入教程关"）；
+##   * 有没通关的进度 -> 继续它；
+##   * 最近的进度已通关 -> 下一关；已经在最后一关 -> 就在那一关重玩。
+func _adventure_target(profile) -> Dictionary:
+	if campaign == null or profile == null or campaign.level_count() == 0:
+		return {}
+	var latest: Dictionary = profile.latest_run()
+	if latest.is_empty():
+		return {"level": campaign.first(), "difficulty": GameSettings.global_difficulty,
+			"run": {}}
+	var current_id := StringName(String(latest.get("level_id", "")))
+	if bool(latest.get("cleared", false)):
+		var next: Resource = campaign.next_of_id(current_id)
+		if next != null:
+			return {"level": next, "difficulty": GameSettings.global_difficulty, "run": {}}
+		return {"level": campaign.level_by_id(current_id),
+			"difficulty": StringName(String(latest.get("difficulty", "normal"))),
+			"run": latest}
+	var level: Resource = campaign.level_by_id(current_id)
+	if level == null:
+		level = campaign.first()
+	return {"level": level, "difficulty": StringName(String(latest.get("difficulty", "normal"))),
+		"run": latest}
+
+
+## 关卡 id -> 玩家看得懂的名字（走国际化键）
+func _level_name(level: Resource) -> String:
+	if level == null:
+		return ""
+	if level.name_key != "":
+		return tr(level.name_key)
+	return String(level.id)
+
+
+func _on_menu_action(action: StringName) -> void:
+	match action:
+		MainMenu.ACTION_ADVENTURE:
+			_start_adventure()
+		MainMenu.ACTION_SETTINGS:
+			if menu_settings != null:
+				menu_settings.open(SettingsPanel.MODE_MENU)
+		MainMenu.ACTION_PROFILES:
+			if profile_panel != null:
+				profile_panel.open(campaign)
+		MainMenu.ACTION_QUIT:
+			get_tree().quit(0)
+		MainMenu.ACTION_SURVIVAL, MainMenu.ACTION_MINIGAME, MainMenu.ACTION_CHALLENGE:
+			if main_menu != null:
+				main_menu.show_message(tr("ui.menu.locked_message"))
+		MainMenu.ACTION_SHOP, MainMenu.ACTION_CODEX, MainMenu.ACTION_ACHIEVEMENT:
+			if main_menu != null:
+				main_menu.show_message(tr("ui.menu.coming_soon"))
+		_:
+			pass
+
+
+## 点"开始冒险 / 继续冒险"
+func _start_adventure() -> void:
+	var profile = ProfileManager.ensure_active()
+	if profile == null:
+		return
+	var target := _adventure_target(profile)
+	if target.is_empty():
+		if main_menu != null:
+			main_menu.show_message(tr("ui.menu.no_campaign"))
+		return
+	# ⚠ 业主要求"继续冒险"按钮可以被设置成"进入选关界面"。选关界面属于下一轮，
+	#   因此这里**如实告诉玩家**并按"直接继续"处理（而不是静默地什么都不做）。
+	if GameSettings.continue_goes_to_level_select and not target["run"].is_empty():
+		if main_menu != null:
+			main_menu.show_message(tr("ui.menu.level_select_soon"))
+	_play_target(profile, target)
+
+
+## 按"该玩哪一关"的描述真正进关（必要时先建一条新进度）
+func _play_target(profile, target: Dictionary) -> void:
+	if target.is_empty():
+		return
+	var run: Dictionary = target["run"]
+	if run.is_empty():
+		var level: Resource = target["level"]
+		if level == null:
+			return
+		run = profile.new_run(level.id, level.resource_path, target["difficulty"])
+		ProfileManager.save_active()
+	_play_run(run)
+
+
+func _play_run(run: Dictionary) -> void:
+	if run.is_empty():
+		return
+	_start_level(String(run.get("level_path", "")), StringName(String(run.get("difficulty", ""))),
+		String(run.get("id", "")))
+
+
+## **真正进关**：建战斗场景并把"这一关 / 这一局"注入进去。
+##
+## ⚠ 注入必须在 `add_child()` **之前**（`Battle._ready()` 里就会读它们）。
+func _start_level(level_path: String, difficulty: StringName, run_id: String) -> void:
+	_settle_battle()
+	if level_path == "" or not ResourceLoader.exists(level_path):
+		push_error("[main] 关卡文件不存在：%s" % level_path)
+		_show_main_menu()
+		return
+	if main_menu != null:
+		main_menu.visible = false
+	if profile_panel != null:
+		profile_panel.close_panel()
+	if menu_settings != null:
+		menu_settings.close_panel()
+	battle = BATTLE_SCENE.instantiate()
+	battle.name = "Battle"
+	battle.level_path = level_path
+	battle.run_difficulty = difficulty
+	battle.run_id = run_id
+	battle.campaign = campaign
+	battle.restart_requested.connect(_on_battle_restart_requested)
+	battle.exit_to_menu_requested.connect(_on_battle_exit_to_menu)
+	battle.settings_changed.connect(_on_battle_settings_changed)
+	add_child(battle)
+	# 战斗场景建好之后才能拿到它自己的屏幕 UI 层：把界面缩放应用上去
+	GameSettings.apply_gui_scale(battle.screen_ui_layer)
+
+
+## 把上一场战斗**退休并释放**（先 `remove_child` 再 `queue_free`，见文件头）
+func _settle_battle() -> void:
+	if battle == null or not is_instance_valid(battle):
+		battle = null
+		return
+	battle.set_process(false)
+	battle.set_physics_process(false)
+	battle.set_process_input(false)
+	battle.set_process_unhandled_input(false)
+	battle.set_process_unhandled_key_input(false)
+	if battle is CanvasItem:
+		(battle as CanvasItem).visible = false
+	remove_child(battle)
+	battle.queue_free()
+	battle = null
+
+
+# ---------------------------------------------------------------------------
+# 战斗场景发来的消息
+# ---------------------------------------------------------------------------
+
+## **重玩本关**（第 32 轮的做法：换掉战斗场景，不碰 SceneTree 的当前场景）
+func _on_battle_restart_requested() -> void:
+	if _restart_pending:
+		return
+	_restart_pending = true
+	_restart_battle.call_deferred()
+
+
+func _restart_battle() -> void:
+	_restart_pending = false
+	if battle == null or not is_instance_valid(battle):
+		return
+	var level_path: String = battle.level_path
+	var difficulty: StringName = battle.run_difficulty
+	var run_id: String = battle.run_id
+	_start_level(level_path, difficulty, run_id)
+	print("[main] 重玩本关：已换上一个新的战斗场景")
+
+
+## **离开这一局**（`advance = true` 表示去下一关）
+func _on_battle_exit_to_menu(advance: bool) -> void:
+	var finished_level_id := &""
+	if battle != null and is_instance_valid(battle) and battle.level != null:
+		finished_level_id = battle.level.id
+	if not advance or campaign == null or finished_level_id == &"":
+		_show_main_menu()
+		return
+	var next: Resource = campaign.next_of_id(finished_level_id)
+	if next == null:
+		_show_main_menu()
+		return
+	var profile = ProfileManager.ensure_active()
+	if profile == null:
+		_show_main_menu()
+		return
+	var run: Dictionary = profile.new_run(next.id, next.resource_path, GameSettings.global_difficulty)
+	ProfileManager.save_active()
+	_show_main_menu()          # 先把菜单/上一局收拾干净（它会释放旧战斗场景）
+	_play_run(run)
+
+
+## 战斗里改了设置 -> 落盘（应用那半边由战斗自己做了）
+func _on_battle_settings_changed(_field: StringName) -> void:
+	_save_settings()
+
+
+## 主菜单里的设置面板改了设置
+func _on_menu_settings_changed(field: StringName) -> void:
+	match field:
+		SettingsPanel.FIELD_GUI_SCALE:
+			GameSettings.apply_gui_scale(menu_layer)
+			if menu_settings != null:
+				menu_settings.rebuild_for_scale()
+			if profile_panel != null:
+				profile_panel.rebuild_for_scale()
+		SettingsPanel.FIELD_WORLD_ZOOM:
+			GameSettings.apply_world_zoom(get_viewport())
+		_:
+			pass
+	_save_settings()
+	_refresh_menu()
+
+
+func _on_menu_settings_action(action: StringName) -> void:
+	if action == SettingsPanel.ACTION_CLOSE and menu_settings != null:
+		menu_settings.close_panel()
+		_refresh_menu()
+
+
+## 档案面板换了当前档案 -> 重新读设置并应用到界面
+func _on_profile_changed() -> void:
+	_load_settings_from_profile()
+	GameSettings.apply_all(menu_layer, get_viewport())
+	if menu_settings != null:
+		menu_settings.rebuild_for_scale()
+	_refresh_menu()
+
+
+func _on_profile_panel_action(action: StringName) -> void:
+	match action:
+		ProfilePanel.ACTION_CLOSE:
+			if profile_panel != null:
+				profile_panel.close_panel()
+			_refresh_menu()
+		ProfilePanel.ACTION_CONTINUE:
+			var run: Dictionary = profile_panel.selected_run() if profile_panel != null else {}
+			if run.is_empty():
+				return
+			if profile_panel != null:
+				profile_panel.close_panel()
+			_play_run(run)
+		_:
+			pass
+
+
+## 调试读数（自测与排查用）
+func describe() -> String:
+	var battle_text := "none"
+	if battle != null and is_instance_valid(battle):
+		battle_text = battle.level_path
+	return "main: battle=%s campaign=%s menu=%s profiles=%s" % [
+		battle_text, str(campaign != null), str(main_menu != null and main_menu.visible),
+		ProfileManager.describe()]

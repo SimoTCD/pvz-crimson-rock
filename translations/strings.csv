@@ -85,3 +85,57 @@ ui.size.small,小型,Small
 ui.size.tiny,微型,Tiny
 ui.shovel.label,铲子,Shovel
 ui.debug.legend.6,D: 铲子　右键: 取消选中,D: Shovel　RMB: Deselect
+name.campaign.adventure,冒险模式,Adventure
+ui.menu.settings,设置,Settings
+ui.menu.quit,退出,Quit
+ui.menu.shop,商店,Shop
+ui.menu.codex,图鉴,Almanac
+ui.menu.achievement,成就,Achievements
+ui.menu.more,更多,More
+ui.menu.survival,生存,Survival
+ui.menu.minigame,小游戏,Minigames
+ui.menu.challenge,挑战,Challenge
+ui.menu.start_adventure,开始冒险,Start Adventure
+ui.menu.continue_adventure,继续冒险,Continue Adventure
+ui.menu.locked,未开放,Locked
+ui.menu.locked_message,该模式尚未开放,This mode is not available yet
+ui.menu.coming_soon,这个功能还在做，敬请期待,Coming soon
+ui.menu.player_line,%s · 已通关 %d / %d 关,%s · Cleared %d / %d
+ui.menu.version_line,版本 %s · 点击管理档案,Version %s · Click to manage saves
+ui.menu.no_profile,（没有档案）,(No profile)
+ui.menu.no_campaign,找不到关卡表（工程数据有问题）,Level list missing (data error)
+ui.menu.level_select_soon,选关界面还没做（下一轮）——这次仍然直接继续,Level select is not built yet - continuing directly
+ui.settings.title,常规设置,Settings
+ui.settings.music,音乐音量,Music volume
+ui.settings.sfx,音效音量,SFX volume
+ui.settings.volume_toggle,开关这一路声音,Enable or mute this channel
+ui.settings.on,开,ON
+ui.settings.off,关,OFF
+ui.settings.gui_scale,界面缩放,UI scale
+ui.settings.world_zoom,画面放大,Display zoom
+ui.settings.show_health,血量显示,Show health
+ui.settings.show_damage,伤害显示,Show damage numbers
+ui.settings.show_cooldown,卡牌冷却数字,Show card cooldowns
+ui.settings.difficulty,难度,Difficulty
+ui.settings.continue_to_select,继续冒险进入选关,Continue opens level select
+ui.settings.close,关闭,Close
+ui.pause.save_quit,保存并退出当前关卡,Save and exit level
+ui.flow.back_to_menu,返回主菜单,Back to title
+ui.flow.next_level,下一关,Next level
+ui.victory.title,关卡完成！,LEVEL CLEARED!
+ui.victory.summary,已通关 %d / %d 关 · 本关是第 %d 关,Cleared %d / %d · This is level %d
+ui.profile.title,玩家档案与进度,Profiles and progress
+ui.profile.profiles,玩家档案,Profiles
+ui.profile.runs,游戏进度,Progress
+ui.profile.name_hint,输入名字,Type a name
+ui.profile.create,新建,New
+ui.profile.rename,改名,Rename
+ui.profile.delete,删除档案,Delete profile
+ui.profile.delete_confirm,确认删除,Confirm delete
+ui.profile.delete_hint,再点一次「确认删除」才会真的删掉（不可恢复）,Click confirm once more to delete permanently
+ui.profile.continue_run,继续这条进度,Continue this run
+ui.profile.delete_run,删除进度,Delete run
+ui.profile.cleared,已通关,Cleared
+ui.profile.in_progress,进行中,In progress
+ui.profile.no_runs,还没有游戏进度,No progress yet
+ui.profile.close,关闭,Close

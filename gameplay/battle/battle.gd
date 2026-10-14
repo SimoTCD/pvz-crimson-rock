@@ -51,6 +51,10 @@ const GameSettings = preload("res://core/game_settings.gd")
 const MowerManager = preload("res://gameplay/battle/mower_manager.gd")
 ## 铲子按钮（第 32 轮，路线图 B5）：右下角，与选卡互斥
 const ShovelButton = preload("res://ui/shovel_button.gd")
+## 常规设置面板（第 33 轮）：暂停界面里用它，字段名常量也从这里取
+const SettingsPanel = preload("res://ui/settings_panel.gd")
+## 玩家档案（第 33 轮）：通关时把进度标成"已通关"
+const ProfileManager = preload("res://core/profile_manager.gd")
 
 ## **玩家请求重玩本关**（第 32 轮新增）。
 ##
@@ -62,9 +66,34 @@ const ShovelButton = preload("res://ui/shovel_button.gd")
 ##   换场景发生在输入处理之外，而且**不碰** SceneTree 的当前场景。
 signal restart_requested
 
-## 当前关卡的数据文件。将来由关卡选择界面提供，现在固定第一个关卡。
+## **玩家要求离开这一局**（第 33 轮新增）：`advance = true` 表示"进入下一关"，
+## `false` 表示"回主菜单"。由 `scenes/main.gd` 处理（它才知道关卡表与存档）。
+signal exit_to_menu_requested(advance: bool)
+
+## **玩家在这一局里改了设置**（第 33 轮新增）：参数是设置字段名。
+## `scenes/main.gd` 接上它去落盘（档案在哪只有它知道）。
+signal settings_changed(field: StringName)
+
+## 当前关卡的数据文件。
+##
+## ⚠ 第 33 轮起它是**可注入的**：主菜单/选关界面按玩家选的关卡把它设好，
+##   再由 `scenes/main.gd` 在 `add_child()` **之前**写进去（`_ready()` 里才读它）。
+##   因此字段名与默认值都保留着 —— 无头自测直接实例化战斗场景时**不设也能跑**。
 ## 命名约定（2.1）：编号从 1 开始、**不补零**（level_1 / level_2 / … / level_10）。
 const DEFAULT_LEVEL_PATH := "res://data/levels/level_1.tres"
+
+## 这一局玩的是哪一关（见 `DEFAULT_LEVEL_PATH` 的说明）
+var level_path: String = DEFAULT_LEVEL_PATH
+## 这一局属于哪个"模式"的关卡表（`CampaignData`；用来算"有没有下一关"）。
+## 为 null 时"通关界面"不会出现"下一关"按钮。
+var campaign = null
+## **这一局锁定的难度**（来自存档里的那条进度；留空 = 用玩家的全局难度）
+##
+## ⚠ 业主第 32 轮的规则是"难度在关卡开始的那一刻锁定"，而"继续冒险"要**沿用存档里
+##   那一档**（哪怕玩家后来改了全局难度）—— 那个值就存在进度里，由主菜单读出来塞进这里。
+var run_difficulty: StringName = &""
+## 这一局对应存档里的哪条进度（通关时用它把那条标成已通关；留空 = 自测/调试跑）
+var run_id: String = ""
 
 ## 本关的网格尺寸（**尺寸**，不是地格坐标）。由关卡数据解析而来，见 _setup_level()。
 var lawn_rows: int = GameConstants.LAWN_ROWS_DEFAULT
@@ -169,9 +198,9 @@ func _ready() -> void:
 ## 全局默认值（GameConstants / SunEnergy），因此"关卡不配置"就等于"用全局默认值"
 ## （4.5），战斗层不需要再做任何解析。
 func _setup_level() -> void:
-	level = load(DEFAULT_LEVEL_PATH)
+	level = load(level_path)
 	if level == null:
-		push_error("关卡数据载入失败：%s" % DEFAULT_LEVEL_PATH)
+		push_error("关卡数据载入失败：%s" % level_path)
 		return
 	# 1.1：草坪行列数由关卡数据提供，不写死
 	lawn_rows = maxi(1, level.lawn_rows)
@@ -182,7 +211,11 @@ func _setup_level() -> void:
 	#   而 `WaveDirector` 要等开场动画结束才 `begin()`；而且**任何**读难度的地方
 	#   （首波倒计时、每波预算、旗帜波额外出怪……）都从这里往后。
 	# ⚠ `begin_run()` 是幂等的：重玩本关会再走一次本函数，但**不会**重新抄全局难度。
-	GameSettings.begin_run(GameSettings.global_difficulty)
+	#
+	# ⚠ 第 33 轮起：如果这一局来自存档（`run_difficulty` 非空），锁定的是**存档里那一档**
+	#   —— 业主的例子："把全局难度改成普通之后，再次读档时还是困难难度"。
+	GameSettings.begin_run(run_difficulty if run_difficulty != &"" \
+		else GameSettings.global_difficulty)
 
 
 ## 建立阳光资源系统。
@@ -423,6 +456,8 @@ func _build_nodes() -> void:
 	game_flow_ui.name = "GameFlowUi"
 	game_flow_ui.setup(screen_ui_layer)
 	game_flow_ui.action_requested.connect(_on_flow_action)
+	# 第 33 轮：暂停界面里那张"常规设置"表改了设置 -> 本局立刻生效 + 转发给 Main 落盘
+	game_flow_ui.settings_changed.connect(_on_settings_changed)
 	screen_ui_layer.add_child(game_flow_ui)
 
 	# SECTION: 开局冷却进度（第 18 轮）
@@ -438,6 +473,17 @@ func _build_nodes() -> void:
 	# SECTION: 显示开关变化 -> 让场上所有生物立刻重画（第 24 轮）
 	# ⚠ 这两个连接必须在 planting / zombie_manager 都建好**之后**（回调要用它们）。
 	battle_ui.display_changed.connect(_on_display_changed)
+
+	# **把玩家设置里的三个显示开关应用到这一局**（第 33 轮）。
+	#
+	# ⚠ 必须在 `display_changed` 接上**之后**（`set_display()` 会发那个信号，
+	#   而回调要刷新场上生物）；也必须在 planting / zombie_manager 建好之后。
+	# ⚠ 缺省是**全关**（业主第 33 轮："默认全关，玩家可以自己去设置里打开"），
+	#   而 `BattleUi` 自己的字段缺省是 true —— 因此这里必须显式同步一次，
+	#   否则"设置里显示关着、场上却画着血条"。
+	battle_ui.set_display(BattleUi.FIELD_HEALTH, GameSettings.show_health)
+	battle_ui.set_display(BattleUi.FIELD_DAMAGE_NUMBERS, GameSettings.show_damage_numbers)
+	battle_ui.set_display(BattleUi.FIELD_CARD_COOLDOWN, GameSettings.show_card_cooldown)
 
 	# 调试叠层要显示这三个开关的状态与按键列表（第 17 轮）
 	debug_overlay.setup_battle_ui(battle_ui)
@@ -464,8 +510,29 @@ func _build_nodes() -> void:
 ## ── 为什么不做成"每帧问一次" ────────────────────────────────
 ##   那样每帧都要遍历所有生物并比较状态 —— 业主明确要求"能在低端机上流畅运行"
 ##   （见 PROJECT_RULES），而"按键才发生"的事件驱动版本在稳态下是**零开销**。
-func _on_display_changed(_field: StringName) -> void:
+func _on_display_changed(field: StringName) -> void:
 	refresh_all_creature_display()
+	# ⚠ 第 33 轮：**只同步"变了的那一项"**（`display_changed` 的参数就是它）。
+	#
+	#   早先的写法是"把三项都从 `battle_ui` 抄回玩家设置"，那会在**进关时**
+	#   出问题：`_build_nodes()` 里逐项把设置应用到这一局（健康->伤害->冷却），
+	#   而第一项触发的回调会把**还没应用的那两项的缺省值（true）**抄回玩家设置
+	#   —— 于是"我明明把伤害显示关掉了，进关之后它自己又打开了，而且还存进了档案"。
+	#   自测当场抓到（F 组："这一局的三个显示开关按设置初始化"）。
+	#   逐项同步之后，`BattleUi.set_display()` 成了**唯一落点**，
+	#   而快捷键（F9/F10/F11）与设置界面两条路都经过它。
+	if battle_ui == null:
+		return
+	match field:
+		BattleUi.FIELD_HEALTH:
+			GameSettings.show_health = battle_ui.show_health
+		BattleUi.FIELD_DAMAGE_NUMBERS:
+			GameSettings.show_damage_numbers = battle_ui.show_damage_numbers
+		BattleUi.FIELD_CARD_COOLDOWN:
+			GameSettings.show_card_cooldown = battle_ui.show_card_cooldown
+		_:
+			return
+	settings_changed.emit(field)
 
 
 ## 立刻重画场上所有生物的显示（血条 / 名字与倒计时的让位）。
@@ -548,6 +615,77 @@ func _on_wave_finished(result: StringName) -> void:
 		String(result),
 		wave_director.current_wave_number(),
 		wave_director.wave_count()])
+	if result != WaveDirector.RESULT_VICTORY:
+		return      # 失败由 `_on_zombie_reached_house()` 走另一条路
+	_show_victory()
+
+
+## **通关**（第 33 轮）：记进度 + 弹"关卡完成"界面。
+##
+## ⚠ 顺序有意：**先记进度（并落盘），再弹界面**。这样即使玩家在界面上直接关掉游戏，
+##   存档里也已经记下"这一关通关了"（业主模型里"继续冒险会告诉玩家当前进度"就靠它）。
+func _show_victory() -> void:
+	var profile = ProfileManager.active()
+	var summary := ""
+	var has_next := false
+	if profile != null and level != null:
+		profile.record_clear(level.id, run_id)
+		ProfileManager.save_active()
+	if campaign != null and level != null:
+		has_next = campaign.next_of_id(level.id) != null
+	if profile != null:
+		summary = _victory_summary(profile)
+	if game_flow_ui != null:
+		game_flow_ui.show_victory(summary, has_next)
+	_refresh_speed_ui()
+
+
+## 通关界面那行进度摘要（"已通关 N/M 关 · 下一关：第 K 关"之类）
+func _victory_summary(profile) -> String:
+	if level == null:
+		return ""
+	var total := 1
+	var index := 1
+	if campaign != null:
+		total = maxi(1, campaign.level_count())
+		var found: int = campaign.index_of_id(level.id)
+		if found >= 0:
+			index = found + 1
+	return tr("ui.victory.summary") % [profile.cleared_count(), total, index]
+
+
+## 玩家在设置面板里改了某项设置（第 33 轮）。
+##
+## ⚠ 本函数只做"**立刻让这一局生效**"那一半；"落盘"由 `scenes/main.gd` 负责
+##   （档案在哪只有它知道）。两者通过设置变化信号各管一头，互不依赖。
+func _on_settings_changed(field: StringName) -> void:
+	match field:
+		SettingsPanel.FIELD_SHOW_HEALTH:
+			if battle_ui != null:
+				battle_ui.set_display(BattleUi.FIELD_HEALTH, GameSettings.show_health)
+		SettingsPanel.FIELD_SHOW_DAMAGE:
+			if battle_ui != null:
+				battle_ui.set_display(BattleUi.FIELD_DAMAGE_NUMBERS,
+					GameSettings.show_damage_numbers)
+		SettingsPanel.FIELD_SHOW_COOLDOWN:
+			if battle_ui != null:
+				battle_ui.set_display(BattleUi.FIELD_CARD_COOLDOWN,
+					GameSettings.show_card_cooldown)
+		SettingsPanel.FIELD_GUI_SCALE:
+			GameSettings.apply_gui_scale(screen_ui_layer)
+			if game_flow_ui != null:
+				game_flow_ui.rebuild_settings_for_scale()
+		SettingsPanel.FIELD_WORLD_ZOOM:
+			GameSettings.apply_world_zoom(get_viewport())
+		_:
+			pass
+	# ⚠ 三个显示开关**不在这里**再发一次：`set_display()` 会发 `display_changed`，
+	#   而 `_on_display_changed()` 已经把值同步进设置并转发了（那才是唯一落点）。
+	if field == SettingsPanel.FIELD_SHOW_HEALTH \
+			or field == SettingsPanel.FIELD_SHOW_DAMAGE \
+			or field == SettingsPanel.FIELD_SHOW_COOLDOWN:
+		return
+	settings_changed.emit(field)
 
 
 ## 任何一个生物受到一次命中 -> 报告给"命中提示"层（伤害数字 / 免疫提示）。
@@ -646,6 +784,14 @@ func _handle_ui_input(event: InputEvent) -> bool:
 	# ── 1) 模态界面优先 ────────────────────────────────────────
 	if game_flow_ui != null and game_flow_ui.is_blocking():
 		if event is InputEventMouseButton:
+			# ⚠ 第 33 轮：**要看是什么状态**。
+			#   失败 / 通关两屏是手绘按钮 -> 事件交给 `handle_click()` 并吃掉；
+			#   暂停那一屏里面是**真控件**（滑块/下拉/开关）-> 必须让 GUI 系统去派发，
+			#   否则先把事件标记成"已处理"，控件就永远收不到点击。
+			#   （两种情况都不会漏到草坪：模态界面与设置面板都是全屏的
+			#     `MOUSE_FILTER_STOP` 控件，点在空白处会被它们吃掉。）
+			if not game_flow_ui.consumes_mouse():
+				return false
 			var flow_click := event as InputEventMouseButton
 			if flow_click.pressed:
 				game_flow_ui.handle_click(flow_click.position)
@@ -655,6 +801,8 @@ func _handle_ui_input(event: InputEvent) -> bool:
 				return true
 			return false
 		if event is InputEventMouseMotion:
+			if not game_flow_ui.consumes_mouse():
+				return false
 			game_flow_ui.handle_motion((event as InputEventMouseMotion).position)
 			return true
 		if event is InputEventKey:
@@ -1015,15 +1163,21 @@ func _on_speed_action(action: StringName) -> void:
 			toggle_pause()
 
 
-## 暂停 / 失败界面上的按钮
+## 暂停 / 失败 / 通关界面上的按钮（第 33 轮起暂停那一屏的按钮来自设置面板）
 func _on_flow_action(action: StringName) -> void:
 	match action:
 		GameFlowUi.ACTION_RESUME:
 			toggle_pause()
 		GameFlowUi.ACTION_RESTART:
 			restart_level()
-		GameFlowUi.ACTION_QUIT:
-			get_tree().quit(0)
+		GameFlowUi.ACTION_SAVE_QUIT:
+			# "保存并退出当前关卡"：进度在进关时就已记下，这里只把它写盘 + 回主菜单
+			ProfileManager.save_active()
+			exit_to_menu_requested.emit(false)
+		GameFlowUi.ACTION_MENU:
+			exit_to_menu_requested.emit(false)
+		GameFlowUi.ACTION_NEXT_LEVEL:
+			exit_to_menu_requested.emit(true)
 
 
 ## **重玩本关**（业主："重新开始本关" / "重玩当前关卡"）。

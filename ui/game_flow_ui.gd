@@ -1,26 +1,32 @@
 extends Control
 
-## **胜负界面与暂停界面**（第 31 轮新增，路线图 E4 / E5）。
+## **暂停 / 失败 / 通关界面**（第 31 轮新增，第 33 轮扩成三个状态）。
 ##
-## ── 业主的规格（原文要点）────────────────────────────────────
+## ── 三个状态 ────────────────────────────────────────────────
 ##
-## **失败**：*"一旦有任何僵尸走到房屋区域，游戏结束，显示一个「僵尸吃掉了你的脑子！」
-## 的文本动画。然后给玩家按钮，可以返回主菜单或重新开始本关。"*
+## | 状态 | 什么时候 | 界面长什么样 |
+## |---|---|---|
+## | `STATE_PAUSED` | 玩家按 `ESC` / 空格 / 点右上角暂停 | 遮罩 + "游戏已暂停" + **常规设置面板**（面板自带"重玩当前关卡 / 保存并退出当前关卡 / 回到游戏"） |
+## | `STATE_DEFEAT` | 僵尸成功入侵房屋（7.4） | 遮罩 + "僵尸吃掉了你的脑子！" + 重玩 / 返回主菜单 |
+## | `STATE_VICTORY` | 最后一波清场（8.4） | 遮罩 + "关卡完成！" + （有下一关时）下一关 / 重玩本关 / 返回主菜单 |
 ##
-## **暂停**：*"暂停（快捷键：ESC 或空格）为整个游戏暂停。期间玩家不能进行操作，
-## 会被锁定在一个弹出界面里。这个界面可以进行一些常规设置（暂时可以不用实现），
-## 重玩当前关卡，保存并返回主菜单（目前我们暂时没做出主菜单，所以这个按钮暂时是
-## 退出游戏按钮，而不是返回主菜单），或者继续游戏（也可以再按一次 ESC 或空格来继续游戏）。"*
+## ── 为什么暂停那一屏改用"内置控件面板"──────────────────────
+##   第 33 轮业主给暂停界面加了**常规设置**（音量滑块、下拉框、开关）——
+##   手绘滑块/下拉不划算（见 `ui/settings_panel.gd` 的文件头）。
+##   因此暂停这一屏由 `ui/settings_panel.gd` 自己画按钮与控件，
+##   本类只负责"遮罩 + 标题 + 状态"，以及把面板的动作转发成 `action_requested`。
+##   失败 / 通关两屏仍然是手绘按钮（第 31 轮的做法，业主已经验收过观感）。
 ##
-## ── 为什么用"手动冻结"而不是 `get_tree().paused = true` ────────
-##   见 `gameplay/battle/battle.gd` 的 `_tick_cs()`：整个游戏的时间都由**唯一一处**
-##   `_physics_process` 驱动，倍率与暂停都在那里乘/清零。用 `tree.paused` 的话
-##   本界面自己也要设 `PROCESS_MODE_ALWAYS`、而且"暂停"与"失败"要各写一套开关；
-##   手动冻结只有一条路径，也顺便让"慢动作 0.1 倍"和"暂停 0 倍"共用同一套代码。
+## ── 鼠标事件为什么在暂停时不"吃掉"────────────────────────────
+##   `Battle._handle_ui_input()` 会把鼠标事件交给本界面。暂停时里面是**真控件**，
+##   它们要靠 GUI 系统（`_gui_input`）才能收到点击；如果本界面先把事件标记成
+##   "已处理"，控件就永远收不到。因此约定：
 ##
-## ── 界面长什么样（占位阶段）─────────────────────────────────
-##   全屏半透明遮罩 + 一句大字 + 竖排按钮。**遮罩挡住整个屏幕**，
-##   因此底下的草坪既收不到点击也收不到键盘（Battle 里还有一道状态闸门，见 `is_blocking`）。
+##     * `consumes_mouse()` 为 true（失败 / 通关，手绘按钮）-> 事件交给 `handle_click()`；
+##     * 为 false（暂停）-> **不要消费**，让 GUI 把事件派给设置面板里的控件。
+##
+##   两种情况都**不会漏到草坪上**：本类与设置面板都是全屏的
+##   `MOUSE_FILTER_STOP` 控件，点在空白处会被它们吃掉。
 ##
 ## 实现约定：不使用 class_name，一律通过
 ##   const GameFlowUi = preload("res://ui/game_flow_ui.gd")
@@ -29,18 +35,28 @@ extends Control
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const Fonts = preload("res://core/fonts.gd")
 const BigTextBanner = preload("res://ui/big_text_banner.gd")
+## 暂停那一屏的常规设置（第 33 轮）
+const SettingsPanel = preload("res://ui/settings_panel.gd")
 
 ## 玩家按了某个按钮（参数：`ACTION_*`）
 signal action_requested(action: StringName)
+## 玩家在设置面板里改了某项设置（参数：字段名；本类只转发，应用与落盘是调用方的事）
+signal settings_changed(field: StringName)
 
 const ACTION_RESUME := &"resume"
 const ACTION_RESTART := &"restart"
-const ACTION_QUIT := &"quit"
+## 保存并退出当前关卡 -> 回主菜单（第 33 轮）
+const ACTION_SAVE_QUIT := &"save_quit"
+## 返回主菜单（不额外保存；进度在进关时就已记下）
+const ACTION_MENU := &"menu"
+## 进入下一关（只有通关界面会出现）
+const ACTION_NEXT_LEVEL := &"next_level"
 
 ## 界面状态
 const STATE_NONE := 0
 const STATE_PAUSED := 1
 const STATE_DEFEAT := 2
+const STATE_VICTORY := 3
 
 ## ── 颜色 ────────────────────────────────────────────────────
 const COLOR_SCRIM := Color(0, 0, 0, 0.62)
@@ -50,12 +66,17 @@ const COLOR_OUTLINE := Color(0.04, 0.07, 0.04, 0.95)
 const COLOR_BUTTON_TEXT := Color(1, 1, 1, 1)
 ## 失败标题用**与两个演出动画同一套观感**（粗描边、醒目）
 const COLOR_DEFEAT_TITLE := Color(0.95, 0.15, 0.10, 1)
+## 通关标题用金色（与卡槽选中、铲子选中同一个色系）
+const COLOR_VICTORY_TITLE := Color(1.0, 0.86, 0.25, 1)
 
 ## ── 布局（虚拟像素）──────────────────────────────────────────
 const BUTTON_SIZE := Vector2(120.0, 18.0)
 const BUTTON_GAP := 5.0
 const TITLE_FONT_SIZE := 18
 const BUTTON_FONT_SIZE := 8
+## 副标题（进度摘要 / 提示）的字号与距标题的距离
+const SUB_FONT_SIZE := 8
+const SUB_GAP := 8.0
 
 var _screen_ui = null
 var _state: int = STATE_NONE
@@ -65,6 +86,10 @@ var _buttons: Array = []
 var _hover: int = -1
 ## 当前标题的国际化键
 var _title_key: String = "ui.pause.title"
+## 副标题（直接是给玩家看的文字；空 = 不显示）
+var _subtitle: String = ""
+## 暂停那一屏的常规设置面板
+var _settings_panel = null
 
 
 func setup(screen_ui_layer) -> void:
@@ -72,12 +97,21 @@ func setup(screen_ui_layer) -> void:
 
 
 func _ready() -> void:
-	# 暂停/失败界面必须**始终处理输入**：虽然本项目不用 `tree.paused`，
+	# 暂停/失败/通关界面必须**始终处理输入**：虽然本项目不用 `tree.paused`，
 	# 但保留 ALWAYS 让"将来若改用 tree.paused"时本界面不会跟着一起冻住。
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	z_index = 100
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	# 常规设置面板（挂在暂停这一屏里面，由它自己画按钮与控件）
+	_settings_panel = SettingsPanel.new()
+	_settings_panel.name = "SettingsPanel"
+	_settings_panel.setup(_screen_ui)
+	_settings_panel.changed.connect(_on_settings_changed)
+	_settings_panel.action_requested.connect(_on_settings_action)
+	add_child(_settings_panel)
+	_layout()
+	get_viewport().size_changed.connect(_layout)
 
 
 func state() -> int:
@@ -89,34 +123,78 @@ func is_blocking() -> bool:
 	return _state != STATE_NONE
 
 
-## 显示暂停界面
+## **鼠标事件要不要交给 `handle_click()`**（见文件头的说明）
+##
+## 失败 / 通关用手绘按钮 -> 要；暂停里面是真控件 -> 不要（否则控件收不到点击）。
+func consumes_mouse() -> bool:
+	return _state == STATE_DEFEAT or _state == STATE_VICTORY
+
+
+## 常规设置面板（自测要问"面板开着吗"）
+func settings_panel():
+	return _settings_panel
+
+
+## 当前这一屏有没有某个按钮（自测用；例如"只有一关时不该有下一关按钮"）
+func has_action(action: StringName) -> bool:
+	for entry in _buttons:
+		if entry[0] == action:
+			return true
+	return false
+
+
+# ---------------------------------------------------------------------------
+# 三个状态
+# ---------------------------------------------------------------------------
+
+## 显示暂停界面（第 33 轮起：里面是常规设置面板）
 func show_paused() -> void:
-	_open(STATE_PAUSED, [
-		[ACTION_RESUME, "ui.pause.resume"],
-		[ACTION_RESTART, "ui.pause.restart"],
-		[ACTION_QUIT, "ui.pause.quit"],
-	])
+	_open(STATE_PAUSED, [], "ui.pause.title", "")
+	if _settings_panel != null:
+		_settings_panel.open(SettingsPanel.MODE_PAUSE)
 
 
-## 显示失败界面（参数：`ui` 里那句标题的键）
-func show_defeat(title_key: String = "ui.defeat.title") -> void:
+## 显示失败界面
+func show_defeat(title_key: String = "ui.defeat.title", subtitle := "") -> void:
+	if _settings_panel != null:
+		_settings_panel.close_panel()
 	_open(STATE_DEFEAT, [
-		[ACTION_RESTART, "ui.defeat.restart"],
-		[ACTION_QUIT, "ui.defeat.quit"],
-	], title_key)
+		[ACTION_RESTART, "ui.pause.restart"],
+		[ACTION_MENU, "ui.flow.back_to_menu"],
+	], title_key, subtitle)
+
+
+## 显示通关界面。
+##
+## `subtitle` 是给玩家看的进度摘要（由调用方拼好，例如"已通关 1/1 关"）；
+## `has_next` 为 false 时不显示"下一关"按钮（本关就是最后一关）。
+func show_victory(subtitle := "", has_next := false) -> void:
+	if _settings_panel != null:
+		_settings_panel.close_panel()
+	var buttons: Array = []
+	if has_next:
+		buttons.append([ACTION_NEXT_LEVEL, "ui.flow.next_level"])
+	buttons.append([ACTION_RESTART, "ui.pause.restart"])
+	buttons.append([ACTION_MENU, "ui.flow.back_to_menu"])
+	_open(STATE_VICTORY, buttons, "ui.victory.title", subtitle)
 
 
 ## 收起来
 func close() -> void:
 	_state = STATE_NONE
+	_title_key = "ui.pause.title"
+	_subtitle = ""
 	visible = false
 	_hover = -1
+	if _settings_panel != null:
+		_settings_panel.close_panel()
 	queue_redraw()
 
 
-func _open(state_value: int, buttons: Array, title_key: String = "ui.pause.title") -> void:
+func _open(state_value: int, buttons: Array, title_key: String, subtitle := "") -> void:
 	_state = state_value
 	_title_key = title_key
+	_subtitle = subtitle
 	_buttons = buttons
 	_hover = -1
 	visible = true
@@ -128,7 +206,8 @@ func _open(state_value: int, buttons: Array, title_key: String = "ui.pause.title
 # 输入
 # ---------------------------------------------------------------------------
 
-## 处理一次点击。返回是否**吃掉了**这次点击（吃掉后 Battle 不应再处理它）。
+## 处理一次点击（**只有失败 / 通关两屏会走到这里**，见 `consumes_mouse()`）。
+## 返回是否吃掉了这次点击。
 func handle_click(global_pos: Vector2) -> bool:
 	if !is_blocking():
 		return false
@@ -153,6 +232,15 @@ func handle_motion(global_pos: Vector2) -> void:
 		queue_redraw()
 
 
+## 设置面板里的动作 -> 本界面的动作（外面对接的口径只有一套）
+func _on_settings_action(action: StringName) -> void:
+	action_requested.emit(action)
+
+
+func _on_settings_changed(field: StringName) -> void:
+	settings_changed.emit(field)
+
+
 # ---------------------------------------------------------------------------
 # 布局与绘制
 # ---------------------------------------------------------------------------
@@ -160,7 +248,7 @@ func handle_motion(global_pos: Vector2) -> void:
 func _button_rect(index: int) -> Rect2:
 	var visible_rect := get_viewport().get_visible_rect()
 	var count := _buttons.size()
-	var total := BUTTON_SIZE.y * count + BUTTON_GAP * (count - 1)
+	var total := BUTTON_SIZE.y * count + BUTTON_GAP * maxi(0, count - 1)
 	# 竖排居中，整体略低于画面正中（上面留给标题）
 	var top := visible_rect.position.y + (visible_rect.size.y - total) * 0.5 + 14.0
 	return Rect2(
@@ -171,8 +259,18 @@ func _button_rect(index: int) -> Rect2:
 
 
 func _layout() -> void:
-	# 纯 `_draw()` 界面：没有子节点要摆，只需知道可见矩形（每次重绘现算）
+	# ⚠ 必须铺满可见范围：本控件靠"覆盖全屏 + MOUSE_FILTER_STOP"来吃掉
+	#   "点在按钮外面"的点击（否则那些点击会漏到草坪上）。
+	var visible_rect := get_viewport().get_visible_rect()
+	position = visible_rect.position
+	size = visible_rect.size
 	queue_redraw()
+
+
+## 界面缩放变了之后让设置面板按新字号重建（Battle 在设置变化时调）
+func rebuild_settings_for_scale() -> void:
+	if _settings_panel != null and _settings_panel.is_open():
+		_settings_panel.rebuild_for_scale()
 
 
 func _draw() -> void:
@@ -181,20 +279,41 @@ func _draw() -> void:
 	var visible_rect := get_viewport().get_visible_rect()
 	# 1) 全屏遮罩：既压暗画面，也把"这里不能操作"表达出来
 	draw_rect(Rect2(visible_rect.position, visible_rect.size), COLOR_SCRIM, true)
-	# 2) 标题（失败那一条用醒目的红色；暂停用普通白）
+	# 2) 标题（失败红 / 通关金 / 暂停白）
+	#
+	# ⚠ 暂停那一屏**不画标题**：它里面是常规设置面板（自己带"常规设置"标题），
+	#   而面板底色是 97% 不透明 —— 画了会在面板上方看到一层"游戏已暂停"的鬼影
+	#   （第 33 轮实机截图发现）。
+	var show_title: bool = _state != STATE_PAUSED
 	var title := tr(_title_key)
 	var title_font := Fonts.black()
 	var title_size := title_font.get_string_size(
 		title, HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_FONT_SIZE)
-	var title_color := COLOR_DEFEAT_TITLE if _state == STATE_DEFEAT else COLOR_BUTTON_TEXT
+	var title_color := COLOR_BUTTON_TEXT
+	if _state == STATE_DEFEAT:
+		title_color = COLOR_DEFEAT_TITLE
+	elif _state == STATE_VICTORY:
+		title_color = COLOR_VICTORY_TITLE
 	var title_pos := Vector2(
 		roundf(visible_rect.position.x + (visible_rect.size.x - title_size.x) * 0.5),
-		roundf(visible_rect.position.y + visible_rect.size.y * 0.5 - 16.0))
-	draw_string_outline(title_font, title_pos, title,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_FONT_SIZE, 3, COLOR_OUTLINE)
-	draw_string(title_font, title_pos, title,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_FONT_SIZE, title_color)
-	# 3) 按钮
+		roundf(visible_rect.position.y + visible_rect.size.y * 0.5 - 24.0))
+	if show_title:
+		draw_string_outline(title_font, title_pos, title,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_FONT_SIZE, 3, COLOR_OUTLINE)
+		draw_string(title_font, title_pos, title,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_FONT_SIZE, title_color)
+	# 2b) 副标题（进度摘要 / 提示）——放在标题下面
+	if _subtitle != "":
+		var sub_size := title_font.get_string_size(
+			_subtitle, HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_FONT_SIZE)
+		var sub_pos := Vector2(
+			roundf(visible_rect.position.x + (visible_rect.size.x - sub_size.x) * 0.5),
+			roundf(title_pos.y + SUB_GAP + TITLE_FONT_SIZE * 0.5))
+		draw_string_outline(title_font, sub_pos, _subtitle,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_FONT_SIZE, 2, COLOR_OUTLINE)
+		draw_string(title_font, sub_pos, _subtitle,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_FONT_SIZE, COLOR_BUTTON_TEXT)
+	# 3) 按钮（只有失败 / 通关两屏有；暂停那一屏由设置面板自己画）
 	var button_font := Fonts.black()
 	for index in _buttons.size():
 		var rect := _button_rect(index)
@@ -216,5 +335,7 @@ func _draw() -> void:
 
 
 func describe() -> String:
-	var names := ["none", "paused", "defeat"]
-	return "flow ui: %s" % names[clampi(_state, 0, 2)]
+	var names := ["none", "paused", "defeat", "victory"]
+	return "flow ui: %s%s" % [
+		names[clampi(_state, 0, 3)],
+		" panel=" + ("open" if _settings_panel != null and _settings_panel.is_open() else "closed")]

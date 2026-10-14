@@ -1,0 +1,188 @@
+extends RefCounted
+
+## **给内置控件用的主题**（第 33 轮新增）。
+##
+## ── 为什么突然用"内置控件"────────────────────────────────────
+##   本工程到第 32 轮为止所有界面都是**手绘**的（`_draw()` + 自己判命中）。
+##   那套做法对"几个按钮 + 一行文字"非常好，但常规设置里要**滑块（0~100 任意整数）、
+##   下拉框、开关、文本输入** —— 手绘这些不但代码量大，而且键盘/鼠标行为、焦点、
+##   无障碍细节全都要自己写一遍，属于"重复造轮子"。
+##
+##   因此第 33 轮的分工是：
+##     * **面板与背景**仍然手绘（`ui/settings_panel.gd` 自己画底板与分隔线）；
+##     * **控件本体**用引擎的 `HSlider` / `OptionButton` / `CheckBox` / `LineEdit` / `Button`。
+##
+##   ⚠ 代价与对策：内置控件默认是引擎灰色皮肤，与本工程的深色配色不一致 ——
+##   因此这里**在代码里造一个 `Theme`**，把配色、圆角、字号都改成本工程那一套。
+##   好处是"改皮肤只改这一个文件"，而且**不需要美术资源**（12.6 的占位阶段要求）。
+##
+## ── 字号与世界倍率的关系（重要）──────────────────────────────
+##   屏幕 UI 层画在**虚拟画布坐标**里，因此字号在屏幕上要乘世界倍数。
+##   `core/game_settings.gd` 的"界面缩放"（百分比）作用在**基准字号**上：
+##   本文件给出的字号已经是"基准字号 × 界面缩放"，由调用方通过
+##   `ui/screen_ui_layer.gd::font_size()` 算好传进来。
+##
+## 实现约定：不使用 class_name，一律通过
+##   const UiTheme = preload("res://ui/ui_theme.gd")
+## 引用。
+
+const Fonts = preload("res://core/fonts.gd")
+
+## ── 配色（与手绘的那套保持一致）────────────────────────────
+## 面板底 / 描边
+const COLOR_PANEL := Color(0.12, 0.14, 0.18, 0.97)
+const COLOR_PANEL_BORDER := Color(0.04, 0.07, 0.04, 0.98)
+## 普通按钮
+const COLOR_BUTTON := Color(0.20, 0.22, 0.26, 0.95)
+const COLOR_BUTTON_HOVER := Color(0.30, 0.33, 0.38, 0.95)
+const COLOR_BUTTON_PRESSED := Color(0.44, 0.48, 0.53, 0.95)
+const COLOR_BUTTON_DISABLED := Color(0.15, 0.16, 0.19, 0.70)
+## 高亮（"这个按钮是主行动"）：与卡槽选中色、铲子选中色同一个色系
+const COLOR_ACCENT := Color(1.0, 0.97, 0.55, 0.95)
+const COLOR_ACCENT_HOVER := Color(1.0, 0.99, 0.72, 0.95)
+## 文字
+const COLOR_TEXT := Color(0.95, 0.96, 0.98, 1.0)
+const COLOR_TEXT_DIM := Color(0.72, 0.75, 0.80, 1.0)
+const COLOR_TEXT_DISABLED := Color(0.45, 0.47, 0.52, 1.0)
+## 滑块的槽与滑块本身
+const COLOR_SLIDER_BG := Color(0.07, 0.08, 0.10, 0.95)
+const COLOR_SLIDER_FILL := Color(0.62, 1.0, 0.20, 0.95)
+
+## 圆角半径（虚拟像素）
+const CORNER := 2
+
+
+## **造一个主题**。`font_size` 是"已经算好的画布字号"（见文件头）。
+##
+## ⚠ 每次界面缩放变化都要重新造一个并赋给控件树 —— 主题对象是不可变的样式集合，
+##   改字号最省事的做法就是重建（代价是几微秒，只在玩家改设置时发生）。
+static func build(font_size: int = 8) -> Theme:
+	var theme := Theme.new()
+	var size := maxi(4, font_size)
+	theme.default_font_size = size
+	# ⚠ 必须**显式**给字体：本工程的语言字体链是 `core/fonts.gd` 在运行时
+	#   `Fonts.setup()` 建出来的，内置控件如果只依赖引擎默认字体，
+	#   中文可能落到 fallback 上去（字号/基线都不一样）。
+	var font := Fonts.regular()
+	if font != null:
+		theme.default_font = font
+	_build_label(theme, size)
+	_build_button(theme, size)
+	_build_check(theme, size)
+	_build_slider(theme, size)
+	_build_option(theme, size)
+	_build_line_edit(theme, size)
+	_build_panel(theme)
+	return theme
+
+
+static func _build_label(theme: Theme, size: int) -> void:
+	theme.set_font_size("font_size", "Label", size)
+	theme.set_color("font_color", "Label", COLOR_TEXT)
+	theme.set_color("font_color", "Label", COLOR_TEXT)
+
+
+static func _build_button(theme: Theme, size: int) -> void:
+	theme.set_font_size("font_size", "Button", size)
+	theme.set_color("font_color", "Button", COLOR_TEXT)
+	theme.set_color("font_hover_color", "Button", Color(1, 1, 1, 1))
+	theme.set_color("font_pressed_color", "Button", Color(0.10, 0.09, 0.03, 1))
+	theme.set_color("font_disabled_color", "Button", COLOR_TEXT_DISABLED)
+	theme.set_stylebox("normal", "Button", _box(COLOR_BUTTON))
+	theme.set_stylebox("hover", "Button", _box(COLOR_BUTTON_HOVER))
+	theme.set_stylebox("pressed", "Button", _box(COLOR_BUTTON_PRESSED))
+	theme.set_stylebox("disabled", "Button", _box(COLOR_BUTTON_DISABLED))
+	theme.set_stylebox("focus", "Button", _box(Color(0, 0, 0, 0)))
+	# "主行动"按钮用 `accent` 变体（`theme_type_variation`），例如"继续冒险"
+	theme.set_type_variation("AccentButton", "Button")
+	theme.set_color("font_color", "AccentButton", Color(0.06, 0.05, 0.02, 1))
+	theme.set_color("font_hover_color", "AccentButton", Color(0.06, 0.05, 0.02, 1))
+	theme.set_color("font_pressed_color", "AccentButton", Color(0.06, 0.05, 0.02, 1))
+	theme.set_color("font_disabled_color", "AccentButton", COLOR_TEXT_DISABLED)
+	theme.set_stylebox("normal", "AccentButton", _box(COLOR_ACCENT))
+	theme.set_stylebox("hover", "AccentButton", _box(COLOR_ACCENT_HOVER))
+	theme.set_stylebox("pressed", "AccentButton", _box(COLOR_ACCENT_HOVER))
+	theme.set_stylebox("disabled", "AccentButton", _box(COLOR_BUTTON_DISABLED))
+	theme.set_stylebox("focus", "AccentButton", _box(Color(0, 0, 0, 0)))
+
+
+static func _build_check(theme: Theme, size: int) -> void:
+	theme.set_font_size("font_size", "CheckBox", size)
+	theme.set_color("font_color", "CheckBox", COLOR_TEXT)
+	theme.set_color("font_hover_color", "CheckBox", Color(1, 1, 1, 1))
+	theme.set_color("font_disabled_color", "CheckBox", COLOR_TEXT_DISABLED)
+	# 勾选框本体：用 1 像素描边 + 填充色画，与手绘那套一致
+	theme.set_stylebox("normal", "CheckBox", _box(COLOR_SLIDER_BG))
+	theme.set_stylebox("hover", "CheckBox", _box(COLOR_BUTTON_HOVER))
+	theme.set_stylebox("pressed", "CheckBox", _box(COLOR_SLIDER_FILL))
+	theme.set_stylebox("checked", "CheckBox", _box(COLOR_SLIDER_FILL))
+	theme.set_stylebox("checked_hover", "CheckBox", _box(COLOR_ACCENT))
+	theme.set_stylebox("focus", "CheckBox", _box(Color(0, 0, 0, 0)))
+
+
+static func _build_slider(theme: Theme, size: int) -> void:
+	# 槽
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = COLOR_SLIDER_BG
+	bg.set_corner_radius_all(CORNER)
+	bg.content_margin_top = 0.0
+	bg.content_margin_bottom = 0.0
+	# 已填充的那一段
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = COLOR_SLIDER_FILL
+	fill.set_corner_radius_all(CORNER)
+	theme.set_stylebox("slider", "HSlider", bg)
+	theme.set_stylebox("grabber_area", "HSlider", fill)
+	theme.set_stylebox("grabber_area_highlight", "HSlider", fill)
+	theme.set_constant("center_grabber", "HSlider", 0)
+	# ⚠ 滑块（grabber）用**图标**而不是 StyleBox：内置 HSlider 的把手就是从主题图标来的。
+	#   这里不给图标、只把它的尺寸压小 —— 于是滑块表现为一条"能拖的细条"，
+	#   在 480×270 的画布里比一个 16×16 的把手更合适。
+	theme.set_constant("grabber_offset", "HSlider", 0)
+
+
+static func _build_option(theme: Theme, size: int) -> void:
+	theme.set_font_size("font_size", "OptionButton", size)
+	theme.set_color("font_color", "OptionButton", COLOR_TEXT)
+	theme.set_color("font_hover_color", "OptionButton", Color(1, 1, 1, 1))
+	theme.set_color("font_pressed_color", "OptionButton", COLOR_TEXT)
+	theme.set_color("font_disabled_color", "OptionButton", COLOR_TEXT_DISABLED)
+	theme.set_stylebox("normal", "OptionButton", _box(COLOR_BUTTON))
+	theme.set_stylebox("hover", "OptionButton", _box(COLOR_BUTTON_HOVER))
+	theme.set_stylebox("pressed", "OptionButton", _box(COLOR_BUTTON_PRESSED))
+	theme.set_stylebox("disabled", "OptionButton", _box(COLOR_BUTTON_DISABLED))
+	theme.set_stylebox("focus", "OptionButton", _box(Color(0, 0, 0, 0)))
+	# 下拉出来的列表
+	theme.set_stylebox("panel", "PopupMenu", _box(COLOR_PANEL))
+	theme.set_font_size("font_size", "PopupMenu", size)
+	theme.set_color("font_color", "PopupMenu", COLOR_TEXT)
+	theme.set_color("font_hover_color", "PopupMenu", Color(0.06, 0.05, 0.02, 1))
+	theme.set_stylebox("hover", "PopupMenu", _box(COLOR_ACCENT))
+
+
+static func _build_line_edit(theme: Theme, size: int) -> void:
+	theme.set_font_size("font_size", "LineEdit", size)
+	theme.set_color("font_color", "LineEdit", COLOR_TEXT)
+	theme.set_color("font_placeholder_color", "LineEdit", COLOR_TEXT_DIM)
+	theme.set_color("caret_color", "LineEdit", COLOR_TEXT)
+	theme.set_stylebox("normal", "LineEdit", _box(COLOR_SLIDER_BG))
+	theme.set_stylebox("focus", "LineEdit", _box(COLOR_BUTTON_HOVER))
+
+
+static func _build_panel(theme: Theme) -> void:
+	theme.set_stylebox("panel", "Panel", _box(COLOR_PANEL))
+	theme.set_stylebox("panel", "PanelContainer", _box(COLOR_PANEL))
+
+
+## 一个"深色描边 + 纯色填充 + 圆角"的样式盒（与手绘那套同一套做法）
+static func _box(fill: Color) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.set_corner_radius_all(CORNER)
+	box.set_border_width_all(1)
+	box.border_color = COLOR_PANEL_BORDER
+	box.content_margin_left = 3.0
+	box.content_margin_right = 3.0
+	box.content_margin_top = 1.0
+	box.content_margin_bottom = 1.0
+	return box

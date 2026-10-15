@@ -1,10 +1,11 @@
-[gd_resource type="Resource" load_steps=2 format=3]
+[gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://core/data/zombie_data.gd" id="1_zombie_data"]
 
 [resource]
 script = ExtResource("1_zombie_data")
+move_speed_px_per_cs = 0.1
 id = &"flagzombie"
 name_key = "name.zombie.flagzombie"
 design_note = "旗帜僵尸（第 29 轮新增）。业主第 29 轮的原话：「为此你可能需要补充一个旗帜僵尸的实例。旗帜僵尸的速度（move_speed_px_per_cs）为 0.1，其余都和普通僵尸一样（如果普通僵尸的某个属性留空不填、使用缺省值，那旗帜僵尸也一样留空不填、用缺省值）。」因此本文件**只写移动速度这一个数值字段**：生命值 200、体型 medium、啃食 50 伤害 / 50 厘秒、首次啃食延迟 0.25 个周期、穿刺伤害类型、生成消耗 1、生成权重 1、不带防具 —— 全部沿用僵尸字段表的缺省值，与 data/zombies/zombie.tres 完全一致。它**不是**衍生物（is_derivative 用缺省 false），因此计入波次推进的生命值阈值统计。它作为「旗帜波的缺省额外出怪」被 LevelData.flag_default_extra_spawns() 引用（业主规则第 8 条：旗帜波缺省多出一只旗帜僵尸，免费、最先出）。注意旗帜僵尸本身**不代表**它所在的那一波是旗帜波 —— 两者没有耦合，只是因为缺省规则让它们一起出现。"
-move_speed_px_per_cs = 0.1
+description_key = "desc.zombie.flagzombie"

@@ -73,6 +73,8 @@ const DEFAULTS := {
 	"continue_goes_to_level_select": false,
 	"global_difficulty": Difficulty.NORMAL,
 	"speed_up_multiplier": 1.75,
+	# 选卡界面（第 42 轮）：进关时自动重复玩家上一次的选卡，缺省**开**
+	"repeat_last_seed_selection": true,
 }
 
 ## ── **设置分组**（第 40 轮：业主的"恢复默认"按页恢复）────────────
@@ -92,7 +94,8 @@ const GROUPS := {
 	GROUP_AUDIO: ["music_volume", "music_enabled", "sfx_volume", "sfx_enabled"],
 	GROUP_DISPLAY: ["gui_scale_percent", "world_zoom", "window_mode", "window_resolution"],
 	GROUP_LANGUAGE: ["language"],
-	GROUP_GAME: ["global_difficulty", "continue_goes_to_level_select", "speed_up_multiplier"],
+	GROUP_GAME: ["global_difficulty", "continue_goes_to_level_select", "speed_up_multiplier",
+		"repeat_last_seed_selection"],
 	GROUP_ACCESS: ["show_health", "show_damage_numbers", "show_card_cooldown"],
 }
 
@@ -270,6 +273,20 @@ static var show_card_cooldown: bool = bool(DEFAULTS["show_card_cooldown"])
 ##   **先不锁**（谁都能改），因此本工程现在不做解锁判定 —— 将来加解锁只改这里。
 static var continue_goes_to_level_select: bool = bool(DEFAULTS["continue_goes_to_level_select"])
 
+## ── **进关时自动重复上一次的选卡**（第 42 轮新增）──────────────
+##
+## 业主第 42 轮的规格：*"如果玩家需要选择，那么系统自动重复玩家上一次的选卡
+## （玩家应当可以在设置里用开关启用或者禁用这个功能，此功能默认开启，
+## 如果关闭，那么系统每次都留空，而不是自动重复上一次的选卡）。"*
+##
+## 缺省 **true**（默认开启）。它**只在"玩家确实需要自己挑"时才有意义**：
+## 如果玩家已解锁的卡数不超过卡槽数（自动全带），这条设置根本不参与。
+##
+## "上一次的选卡"存在**玩家档案**里（`core/player_profile.gd` 的
+## `last_seed_selection`），因为它是"这个玩家的习惯"，不是"这一局的设置"
+## —— 业主明确要求它能被存进玩家进度里。
+static var repeat_last_seed_selection: bool = bool(DEFAULTS["repeat_last_seed_selection"])
+
 
 # ---------------------------------------------------------------------------
 # 恢复默认（第 40 轮：业主的"恢复默认设置"按钮 + 隐藏功能）
@@ -335,6 +352,8 @@ static func _apply_field_default(field: String) -> void:
 			show_card_cooldown = bool(value)
 		"continue_goes_to_level_select":
 			continue_goes_to_level_select = bool(value)
+		"repeat_last_seed_selection":
+			repeat_last_seed_selection = bool(value)
 		"global_difficulty":
 			global_difficulty = Difficulty.normalize(value)
 		"speed_up_multiplier":
@@ -366,6 +385,8 @@ static func to_dict() -> Dictionary:
 		"show_damage_numbers": show_damage_numbers,
 		"show_card_cooldown": show_card_cooldown,
 		"continue_goes_to_level_select": continue_goes_to_level_select,
+		# 选卡界面（第 42 轮）：进关时是否自动重复上一次的选卡
+		"repeat_last_seed_selection": repeat_last_seed_selection,
 		# 难度也属于玩家设置（第 31 轮：进关前定下来）
 		#
 		# ⚠ 被 `-- --difficulty` 覆盖过时写**覆盖之前**的那一档：测试参数不该改玩家的设置。
@@ -399,6 +420,8 @@ static func from_dict(data: Dictionary) -> void:
 	show_card_cooldown = bool(data.get("show_card_cooldown", show_card_cooldown))
 	continue_goes_to_level_select = bool(data.get(
 		"continue_goes_to_level_select", continue_goes_to_level_select))
+	repeat_last_seed_selection = bool(data.get(
+		"repeat_last_seed_selection", repeat_last_seed_selection))
 	var difficulty = data.get("global_difficulty", null)
 	if difficulty != null and Difficulty.is_valid(difficulty):
 		# ⚠ 被命令行覆盖着的时候**不动** `global_difficulty`（本次会话一律用命令行那一档），
@@ -788,14 +811,16 @@ static func reset_to_defaults(groups: Array, screen_ui_layer_ref = null,
 ## 调试读数
 static func describe() -> String:
 	return ("settings: music=%d%s sfx=%d%s gui=%d%% world=%s window=%s res=%s "
-		+ "health=%s damage=%s cooldown=%s difficulty=%s continue_to_select=%s lang=%s") % [
+		+ "health=%s damage=%s cooldown=%s difficulty=%s continue_to_select=%s "
+		+ "repeat_seed=%s lang=%s") % [
 		music_volume, "" if music_enabled else "(mute)",
 		sfx_volume, "" if sfx_enabled else "(mute)",
 		gui_scale_percent, "auto" if world_zoom <= 0 else "%dx" % world_zoom,
 		["off", "borderless", "exclusive"][clampi(window_mode, 0, 2)],
 		"auto" if window_resolution == "" else window_resolution,
 		str(show_health), str(show_damage_numbers), str(show_card_cooldown),
-		String(global_difficulty), str(continue_goes_to_level_select), language]
+		String(global_difficulty), str(continue_goes_to_level_select),
+		str(repeat_last_seed_selection), language]
 
 
 ## 设置全局难度。只接受合法记号（不合法时返回 false、不改动）。

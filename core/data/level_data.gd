@@ -17,6 +17,12 @@ extends Resource
 
 const GameConstants = preload("res://core/game_constants.gd")
 const SunEnergy = preload("res://core/sun_energy.gd")
+## **地图类型**的唯一清单（第 42 轮）：行列数与开场文字都由它给缺省值
+const MapTypes = preload("res://core/map_types.gd")
+## **出怪队列**（第 42 轮）：开场那份"这一关会出哪些僵尸"的名单要按
+## "波次累积解锁"的规则推导，而那条规则**只有一份实现**（先解锁、后锁定、按 id 去重），
+## 因此这里直接复用它，而不是把规则抄一遍（抄一遍就会与真的出怪分叉）。
+const WaveSpawnQueue = preload("res://gameplay/battle/wave_spawn_queue.gd")
 ## 难度清单（第 29 轮）：关卡可以逐档覆写难度系数
 const Difficulty = preload("res://core/difficulty.gd")
 ## 取整模式的唯一清单（第 34 轮）：使用次数修正里的"倍率运算怎么取整"
@@ -41,13 +47,59 @@ const SPAWN_BUDGET_FACTOR_DEFAULT := 1.0
 
 
 # ---------------------------------------------------------------------------
+# 地图类型（第 42 轮新增：**行列数与开场文字的缺省值都来自它**）
+# ---------------------------------------------------------------------------
+##
+## 业主第 42 轮的规格：*"为此需要声明一个适用于 level 的新变量：地图类型 `map_type`。
+## 目前暂时只枚举 `lawn` 这一种类型。缺省值为 `"lawn"`……为此请允许地图类型指定缺省的
+## 行数和列数，lawn 为默认的 5 横行、9 竖列，这样只需要在关卡中声明一个地图类型，
+## 即可自动指定合适的行列数，不需要再显式设置。"*
+##
+## 因此新写一个关卡时**一个字都不用写**：`map_type` 缺省就是 `lawn`，
+## 而草坪的 5 行 9 列由 `core/map_types.gd` 的 `SIZES` 给。
+##
+## ⚠ 用 `@export_custom` + `PROPERTY_HINT_ENUM` 而不是 `@export_enum`：
+##   与 `difficulty` / `plant_type` / `size` 三处写法保持一致
+##   （`@export_enum` 不接受 `StringName` 变量）。
+@export_custom(PROPERTY_HINT_ENUM, MapTypes.HINT) var map_type: StringName = MapTypes.DEFAULT
+
+
+# ---------------------------------------------------------------------------
 # 草坪尺寸（1.1：行列数由关卡提供，支持将来的 6 横行）
 # ---------------------------------------------------------------------------
+##
+## ⚠ **第 42 轮：两个字段的缺省值由 5 / 9 改成 0**，语义随之变成
+##   "0 = 没有显式指定，用地图类型的行列数"（见 `resolved_lawn_rows()`）。
+##   旧 `.tres` 里写着的 `lawn_rows = 5` / `lawn_cols = 9` **照旧正确**
+##   （5 与 9 恰好就是草坪地图的缺省值），因此这是一次**不会改变任何既有行为**的改动。
 
-## 草坪行数（横向行数）
-@export var lawn_rows: int = GameConstants.LAWN_ROWS_DEFAULT
-## 草坪列数（竖向列数）
-@export var lawn_cols: int = GameConstants.LAWN_COLS_DEFAULT
+## 草坪行数。**0 = 用地图类型的缺省行数**（草坪 5）
+@export var lawn_rows: int = 0
+## 草坪列数。**0 = 用地图类型的缺省列数**（草坪 9）
+@export var lawn_cols: int = 0
+
+
+## **这一关实际用几行**（**唯一**读取入口：`gameplay/battle/battle.gd` 与
+## `gameplay/battle/wave_spawn_queue.gd` 都调它，不要直接读 `lawn_rows`）。
+func resolved_lawn_rows() -> int:
+	if lawn_rows > 0:
+		return lawn_rows
+	return MapTypes.rows_of(map_type)
+
+
+## **这一关实际用几列**（见 `resolved_lawn_rows()`）
+func resolved_lawn_cols() -> int:
+	if lawn_cols > 0:
+		return lawn_cols
+	return MapTypes.cols_of(map_type)
+
+
+## **开场那一句台词该用哪一条翻译键**（值里带一个 `%s` = 玩家的名字）。
+##
+## 业主："文字是什么由地图类型决定……lawn 的文字采用默认值，默认值是：`%s 的房子`"。
+## 键 -> 译文的查表由界面层做（数据层不调 `tr()`，见 2.4 的 `name_key` 约定）。
+func intro_text_key() -> String:
+	return MapTypes.intro_text_key(map_type)
 
 
 # ---------------------------------------------------------------------------
@@ -92,9 +144,101 @@ const SPAWN_BUDGET_FACTOR_DEFAULT := 1.0
 ##   它本身不定义本关卡实际上出哪些僵尸"）。实际出怪完全由 `waves` 里
 ##   每一波的解锁 / 锁定与预算决定。
 ##
-## 它服务的是"开始游戏之前"的关卡介绍（还没做界面），因此**允许为空**
-## （为空就是"这一关不做预告"），也允许列得比实际更宽泛。
+## 它服务的是"开始游戏之前"的关卡介绍（**第 42 轮做了**：见
+## `gameplay/battle/level_intro.gd`），因此**允许为空**
+## （为空 = "自动读这一关会解锁的所有僵尸"，见 `resolved_zombie_roster()`），
+## 也允许列得比实际更宽泛。
 @export var zombie_roster: Array[Resource] = []
+
+## **开场要展示的僵尸名单**：每项 `{"zombie": ZombieData, "count": 数量}`。
+##
+## 业主第 42 轮的规格：*"关卡可以显式设置：展示哪些僵尸，每种僵尸展示几个。
+## 如果关卡不显示设置，缺省值是直接读取这个关卡会解锁的所有僵尸的种类，
+## 每种僵尸展示一个。"*
+##
+## ── 两种写法 ────────────────────────────────────────────────
+##   1. **紧凑写法**（推荐，与波次的固定出怪同一套写法）：
+##      `[{"zombie": ExtResource("201_zombie"), "count": 3}]`
+##      —— `count` **缺省 1**。
+##   2. **逐项写法**：`[{"zombie": ...}, {"zombie": ...}]` —— 一种一只。
+##
+## ⚠ 留空 = **自动推导**（这一关会解锁的僵尸各一只），不是"这一关不做预告"。
+##   要表达"什么都不展示"请写 `zombie_lineup_overridden = true` + 留空本字段
+##   （与 `WaveData.extra_spawns_overridden` 同一套约定：`@export` 分不清
+##   "没写"与"写了空数组"）。
+@export var zombie_lineup: Array[Dictionary] = []
+
+## 是否**显式**指定了 `zombie_lineup`（true = 就用它，即使它是空的）。
+##
+## ⚠ 这也是**兼容开关**：第 29~41 轮那份"纯展示"的名单叫 `zombie_roster`，
+##   本字段为 false 时，`resolved_zombie_roster()` 会先看 `zombie_roster`
+##   （业主第 29 轮那种"显式列几个"的写法照旧生效），再看波次推导。
+@export var zombie_lineup_overridden: bool = false
+
+
+## **这一关开场要展示的僵尸名单**（**唯一**读取入口）。
+##
+## 返回 `Array[Dictionary]`，每项 `{"zombie": ZombieData, "count": >= 1}`，
+## 顺序 = 展示顺序（同一行内从左到右）。
+##
+## ── 取值优先级 ──────────────────────────────────────────────
+##   1. `zombie_lineup_overridden` 为 true -> 用 `zombie_lineup`（空就是真的不展示）；
+##   2. `zombie_lineup` 非空 -> 用它；
+##   3. `zombie_roster` 非空 -> 用它（第 29 轮那份"纯展示"名单，每种一只）；
+##   4. 都没有 -> **读这一关会解锁的所有僵尸**（业主第 42 轮的缺省规则），
+##      按"首次解锁的顺序"排列，每种一只。
+##
+## ⚠ 第 4 条的推导**复用出怪队列的唯一实现** `WaveSpawnQueue.accumulate_unlocks()`
+##   （先解锁、后锁定，按 `id` 去重、保持首次解锁顺序），因此
+##   "开场预告的名单"与"真的会出的怪"在**同一个难度**下不可能对不上。
+##   难度取 `active_difficulty()` —— 与出怪、预算、使用次数读的是同一档
+##   （第 32 轮："难度在关卡开始的那一刻锁定"）。
+func resolved_zombie_roster() -> Array[Dictionary]:
+	if zombie_lineup_overridden:
+		return _normalize_lineup(zombie_lineup)
+	if not zombie_lineup.is_empty():
+		return _normalize_lineup(zombie_lineup)
+	if not zombie_roster.is_empty():
+		var from_roster: Array[Dictionary] = []
+		for zombie in zombie_roster:
+			if zombie != null:
+				from_roster.append({"zombie": zombie, "count": 1})
+		return from_roster
+	# 缺省规则：这一关会解锁的所有僵尸，每种一只
+	var result: Array[Dictionary] = []
+	for zombie in unlocked_zombies():
+		result.append({"zombie": zombie, "count": 1})
+	return result
+
+
+## **这一关在各个难度下会解锁的全部僵尸**（顺序 = 首次解锁顺序，按 `id` 去重）。
+##
+## 用的就是出怪队列的累积规则（先解锁后锁定），因此它与"实际会出什么"一致。
+func unlocked_zombies(difficulty = null) -> Array:
+	var active = active_difficulty() if difficulty == null else difficulty
+	return WaveSpawnQueue.accumulate_unlocks(waves, waves.size() - 1, [], active)
+
+
+## 把 `zombie_lineup` 归一成"每项都有 `zombie` 与 `count >= 1`"的形状，
+## 并跳过坏数据（没有 `zombie` 的项）。
+##
+## ⚠ 归一放在这里而不是界面里：开场演出只想知道"画哪几只、各画几个"，
+##   数据脏了不该让屏幕上出现一个空框（`--verify` 会报，但运行时也不能崩）。
+static func _normalize_lineup(entries: Array) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for entry in entries:
+		if not (entry is Dictionary):
+			continue
+		var item: Dictionary = entry
+		var zombie: Resource = item.get("zombie")
+		if zombie == null:
+			continue
+		var count := 1
+		var raw = item.get("count", 1)
+		if raw is int or raw is float:
+			count = maxi(1, int(raw))
+		result.append({"zombie": zombie, "count": count})
+	return result
 
 
 # ---------------------------------------------------------------------------

@@ -1,13 +1,10 @@
-[gd_resource type="Resource" load_steps=3 format=3]
+[gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
 [ext_resource type="Resource" path="res://data/bullets/ice_pea.tres" id="2_bullet"]
 
 [resource]
 script = ExtResource("1_plant_data")
-id = &"snowpea"
-name_key = "name.plant.snowpea"
-design_note = "寒冰射手（第 34 轮更新）：`cost` 改名为 `sun_cost`，并**显式写上 `cooldown_cs = &\"fast\"`**（冷却的字段缺省值在第 34 轮从 500 改成了 0 = 不受冷却限制，因此原来靠缺省拿到的 5 秒冷却必须写出来）。植物类型用缺省（ordinary）。"
 sun_cost = 5
 cooldown_cs = &"fast"
 attack_form = &"straight"
@@ -19,3 +16,7 @@ projectile_attack = {
 "speed_px_per_cs": 0.96
 }
 behaviors = Array[StringName]([&"projectile_attack"])
+id = &"snowpea"
+name_key = "name.plant.snowpea"
+design_note = "寒冰射手（第 34 轮更新）：`cost` 改名为 `sun_cost`，并**显式写上 `cooldown_cs = &\"fast\"`**（冷却的字段缺省值在第 34 轮从 500 改成了 0 = 不受冷却限制，因此原来靠缺省拿到的 5 秒冷却必须写出来）。植物类型用缺省（ordinary）。"
+description_key = "desc.plant.snowpea"

@@ -34,6 +34,53 @@ const DamageTypes = preload("res://core/damage_types.gd")
 ## 设计备注：在检查器里直接显示，用于标注"哪些数值还没确认"
 @export_multiline var design_note: String = ""
 
+## ── **玩家看到的简介**（第 42 轮新增）────────────────────────
+##
+## 业主第 42 轮的规格：*"为此你需要为植物和僵尸都加入一个新的变量：简介，
+## 字符串型，缺省值为「暂无简介」"*。
+##
+## 它出现在两个地方（都由界面层取译文）：
+##   * **开场展示僵尸**时，鼠标悬停 / 单击某一只弹出的小框里的正文；
+##   * **选卡界面**里选中/悬停某一张植物卡时的正文。
+##
+## ⚠ 与 `name_key` 同一套做法：**玩家可见的文字一律走国际化键**（11.1），
+##   因此"一句简介"在这里拆成两个字段：
+##     · `description_key` —— 指向 `translations/strings.csv` 的一条译文（**推荐**，
+##       写新内容时用它，中英双语由 CSV 保证）；
+##     · `description`     —— 直接写一句字面文本（**缺省值**就是业主指定的
+##       「暂无简介」）。它是给"还没写译文的占位内容"用的：
+##       写作时既可以把中文直接写在 `.tres` 里，也可以留空让下面那个读取入口兜底。
+##
+##   读取的唯一入口是 `resolved_description()`：**有键就走译文，否则用字面文本**，
+##   两者都空才回落到 `DEFAULT_DESCRIPTION`。
+@export var description: String = ""
+
+## 简介的国际化键（推荐；空 = 用上面的字面文本）
+@export var description_key: String = ""
+
+## 业主指定的缺省简介（`resolved_description()` 的最后兜底）。
+##
+## ⚠ 它是一个**字面中文**，就写在数据层里 —— 因为它是业主明确规定的缺省文案，
+##   而不是界面上的一句话（界面那边读到的是本函数的结果，不再二次 `tr()`）。
+##   这样"没写简介"的植物在任何语言下都显示同一句占位文案，
+##   不会出现"中文界面显示中文、英文界面显示键名"这种半截状态。
+const DEFAULT_DESCRIPTION := "暂无简介"
+
+
+## **这一份数据最终要显示给玩家的简介**（**唯一**读取入口）。
+##
+## 优先级：`description_key` 的译文 -> `description` 字面文本 -> `DEFAULT_DESCRIPTION`。
+## `tr()` 认不出的键会**原样返回键名**（引擎行为），因此这里额外判一次
+## "译文是不是等于键名"，等于就说明这条键没写进 CSV，此时退回字面文本/缺省文案。
+func resolved_description() -> String:
+	if description_key != "":
+		var translated := tr(description_key)
+		if translated != description_key and translated != "":
+			return translated
+	if description != "":
+		return description
+	return DEFAULT_DESCRIPTION
+
 
 # ---------------------------------------------------------------------------
 # 防御属性（3.3）

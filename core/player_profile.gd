@@ -56,6 +56,16 @@ var runs: Array = []
 ## 通关过的关卡（`level_id` -> true）。与 `runs` 分开存，因为"哪一关通关了"是
 ## 关卡选择 / 进度显示要问的最常见问题，不该每次去遍历全部进度。
 var cleared_levels: Dictionary = {}
+## **上一次在选卡界面里选了什么**（第 42 轮新增，业主明确要求"这个可以存储在玩家进度里"）。
+##
+## 形状：`{"plants": ["sunflower", "peashooter", ...], "special_plants": ["cherrybomb"]}`
+## —— 存的是**植物资源的 `id`**（`StringName` 转成 `String`，JSON 只认字符串），
+## 因为存 `res://...` 路径会把"数据文件搬家"变成"存档失效"。
+##
+## ⚠ 它是"这个玩家的习惯"而非"这一局的设置"，因此住在**玩家档案**里
+##   （与 `settings` 并列）；"要不要自动重复它"那个开关才是设置
+##   （`GameSettings.repeat_last_seed_selection`）。
+var last_seed_selection: Dictionary = {}
 
 
 # ---------------------------------------------------------------------------
@@ -74,6 +84,7 @@ static func create(profile_name := ""):
 	profile.settings = {}
 	profile.runs = []
 	profile.cleared_levels = {}
+	profile.last_seed_selection = {}
 	return profile
 
 
@@ -107,6 +118,7 @@ static func from_dict(data: Dictionary):
 		for key in raw_cleared.keys():
 			if bool(raw_cleared[key]):
 				profile.cleared_levels[String(key)] = true
+	profile.last_seed_selection = normalize_seed_selection(data.get("last_seed_selection", {}))
 	return profile
 
 
@@ -124,6 +136,7 @@ func to_dict() -> Dictionary:
 		"settings": settings,
 		"runs": clean_runs,
 		"cleared_levels": cleared_levels,
+		"last_seed_selection": normalize_seed_selection(last_seed_selection),
 	}
 
 
@@ -282,6 +295,82 @@ func is_cleared(level_id: StringName) -> bool:
 ## 通关过的关卡数（进度显示用；⚠ **不是**"玩到第几关"）
 func cleared_count() -> int:
 	return cleared_levels.size()
+
+
+# ---------------------------------------------------------------------------
+# 上一次的选卡（第 42 轮）
+# ---------------------------------------------------------------------------
+#
+# ── 业主第 42 轮的规格 ──────────────────────────────────────
+#   *"一键重选上次的选择[这个可以存储在玩家进度里]"*；
+#   *"如果玩家需要选择，那么系统自动重复玩家上一次的选卡（玩家应当可以在设置里
+#   用开关启用或者禁用这个功能……）"*。
+#
+#   因此这里存两份**id 名单**（普通 / 奇兵各一份），而不是资源引用或路径：
+#   它是"玩家上次挑了哪几株"，而"这一关能不能用它们"要等进关时才判
+#   （见 `gameplay/battle/level_intro.gd` 的过滤规则）。
+
+## 选卡名单里两个分组的键（= 两列卡槽的分组，见 `core/plant_types.gd::slot_group()`）
+const SEED_GROUP_PLANTS := "plants"
+const SEED_GROUP_SPECIAL := "special_plants"
+
+
+## **记下这一次的选卡**（`plants` / `special_plants` 都是"植物 id 的列表"）。
+##
+## 传进来的东西一律经过 `normalize_seed_selection()` 归一，因此坏数据进不了存档。
+func set_last_seed_selection(plants: Array, special_plants: Array) -> void:
+	last_seed_selection = normalize_seed_selection({
+		SEED_GROUP_PLANTS: plants,
+		SEED_GROUP_SPECIAL: special_plants,
+	})
+
+
+## 上一次选卡里的某一组（返回 `Array[String]`，元素是植物 id；没存过就是空数组）
+func last_seed_ids(group: String) -> Array:
+	var clean: Dictionary = normalize_seed_selection(last_seed_selection)
+	var raw = clean.get(group, [])
+	return raw if raw is Array else []
+
+
+## 存过选卡吗（两组**都**空 = 没存过 —— 玩家可能真的什么都没选，
+## 但那种情况在选卡界面上不可能"确认"，因此它等价于"没有历史"）
+func has_last_seed_selection() -> bool:
+	return not last_seed_ids(SEED_GROUP_PLANTS).is_empty() \
+		or not last_seed_ids(SEED_GROUP_SPECIAL).is_empty()
+
+
+## **把一份选卡名单归一成"一定安全的形状"**（读存档、写存档、界面取用三处共用）。
+##
+## 判据：两个键一定存在、值一定是**去重后的非空字符串数组**；
+## 认不出的键直接丢掉（存档文件是玩家能手改的文本）。
+static func normalize_seed_selection(raw) -> Dictionary:
+	var result := {SEED_GROUP_PLANTS: [], SEED_GROUP_SPECIAL: []}
+	if not (raw is Dictionary):
+		return result
+	var data: Dictionary = raw
+	for group in [SEED_GROUP_PLANTS, SEED_GROUP_SPECIAL]:
+		result[group] = _id_list(data.get(group, []))
+	return result
+
+
+## 把一个"可能是任何东西"的值变成"去重后的非空字符串数组"。
+##
+## ⚠ **必须用 `str()` 而不是 `String()`**：GDScript 4 的 `String(42)` 会报
+##   *"Invalid call. Nonexistent 'String' constructor"* 并**整条语句失效**
+##   （自测里就是这样：一个数字混进名单，整份名单被清空）。
+##   存档文件是玩家能手改的文本，"某一项是数字"是**预期之内**的脏数据。
+##
+## ⚠ 显式标类型（HANDOFF 4.5）：从 Variant / Dictionary 推断类型在本工程是错误。
+static func _id_list(raw) -> Array:
+	var result: Array = []
+	if not (raw is Array):
+		return result
+	for item in (raw as Array):
+		var text := str(item).strip_edges()
+		if text == "" or result.has(text):
+			continue
+		result.append(text)
+	return result
 
 
 func run_count() -> int:

@@ -185,6 +185,13 @@ static func yard_rect_for(lawn: Rect2) -> Rect2:
 ## 未定事项（14.4 第 29 项）。
 const CARD_SLOTS_DEFAULT := 5
 
+## **奇兵植物卡槽的初始数量**（第 42 轮业主给定："玩家初始有 5 个 ordinary seed slot
+## （常规植物卡卡槽）和 3 个 special seed slot（奇兵植物卡卡槽）"）。
+##
+## ⚠ 与 `CARD_SLOTS_DEFAULT` 同一个口径：这是**初始值**，升级后可变大，
+##   任何代码都不得把它当上限硬编码（上限仍是 14.4 第 29 项）。
+const SPECIAL_CARD_SLOTS_DEFAULT := 3
+
 ## **僵尸移动速度的缺省值**（虚拟像素 / 厘秒）。
 ##
 ## ⚠ **第 29 轮统一口径**：业主给的数值是 **0.066667**（约 6.7 秒走一格、

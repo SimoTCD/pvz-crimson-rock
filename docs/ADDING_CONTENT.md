@@ -113,6 +113,16 @@ behaviors = Array[StringName]([&"projectile_attack"])
 | `name_key` 且它在 `strings.csv` 里 | 卡槽 / 图鉴显示的名字；缺了自检会报 |
 | `behaviors`（会做事的植物） | 见下：**开关名 = 脚本文件名** |
 
+**可选但推荐：简介**（第 42 轮新增；植物与僵尸都有，因为字段加在基类 `entity_data.gd` 里）：
+
+```ini
+description_key = "desc.plant.<id>"
+```
+
+它在两处出现：**选卡界面**里悬停 / 选中某一张卡时的简介，以及（僵尸的）**开场展示**时
+悬停 / 单击弹出的小框正文。不写就用缺省文案 **"暂无简介"**。
+⚠ 写了键却忘了往 `strings.csv` 加那一行，`--verify` 会报（否则屏幕上会显示原始键名）。
+
 **`behaviors` 的约定（很重要）**：开关名就是 `gameplay/plant_behaviors/` 下的**文件名**。
 `gameplay/entities/plant.gd` 按名字去 load 同名脚本，因此**加一个新行为不需要改任何分派代码**：
 
@@ -171,6 +181,9 @@ armors = Array[Resource]([ExtResource("2_armor")])
 **体型**：`size` 是记号（`tiny`/`small`/`medium`/`large`/`huge`），碰撞箱由
 `core/entity_size.gd` 的表格决定；要精确覆盖就写 `body_size_override`。
 
+**简介**（第 42 轮）：`description_key = "desc.zombie.<id>"` 就是**开场展示**时
+悬停 / 单击那个小框里的正文（见上面"新增一个植物"里的说明）。
+
 ---
 
 ## 4. 新增一个关卡
@@ -179,10 +192,18 @@ armors = Array[Resource]([ExtResource("2_armor")])
 
 1. `data/levels/level_<n>.tres`（脚本 `res://core/data/level_data.gd`）：
    只写"本关真正关心的"字段，其余走缺省值。
+   - **`map_type`**（第 42 轮）：缺省 `&"lawn"`。**只声明它就够了** ——
+     草坪的 **5 行 9 列**由 `core/map_types.gd` 给（`lawn_rows` / `lawn_cols` 的缺省值
+     是 `0` = "用地图类型给的行列数"，**不要**再显式写一遍）。
+     想做一张 6 横行的草坪关就显式写 `lawn_rows = 6`。
    - `available_plants`：本关**能出现的植物**（顺序 = 卡槽顺序）。它是**唯一**的名单，
      Battle 按 `plant_type` 把它过滤成左列（普通）与右列（奇兵）；`fusional` 两边都不进。
    - `waves`：一串 `WaveData` **子资源**（见下）。
-   - `zombie_roster`：**纯展示**用的"本关会出哪些僵尸"，它**不**决定实际出怪。
+   - `zombie_roster`：**纯展示**用的"本关会出哪些僵尸"（第 29 轮那份），它**不**决定实际出怪。
+   - **`zombie_lineup`**（第 42 轮）：**开场演出要展示哪些僵尸、各展示几个**
+     （`[{"zombie": ExtResource("201_zombie"), "count": 3}]`，`count` 缺省 1）。
+     **留空 = 自动读"这一关会解锁的所有僵尸"每种一只**，因此绝大多数关卡一个字都不用写。
+     要"什么都不展示"就写 `zombie_lineup_overridden = true` + 留空。
    - 出怪时间 / 难度系数 / 初始阳光等都有缺省值，缺省值见第 6 节的 `LevelData`。
 2. **波次**：每一波是一个 `WaveData` 子资源（脚本 `res://core/data/wave_data.gd`），
    写在同一个 `.tres` 的 `[sub_resource]` 里：
@@ -254,6 +275,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
 | `design_note` | String | （空字符串） |  |
+| `description` | String | （空字符串） |  |
+| `description_key` | String | （空字符串） |  |
 | `resistances` | Dictionary | （空字典） |  |
 | `vulnerabilities` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
@@ -306,6 +329,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
 | `design_note` | String | （空字符串） |  |
+| `description` | String | （空字符串） |  |
+| `description_key` | String | （空字符串） |  |
 | `resistances` | Dictionary | （空字典） |  |
 | `vulnerabilities` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
@@ -332,6 +357,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
 | `design_note` | String | （空字符串） |  |
+| `description` | String | （空字符串） |  |
+| `description_key` | String | （空字符串） |  |
 | `resistances` | Dictionary | （空字典） |  |
 | `vulnerabilities` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
@@ -351,6 +378,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
 | `design_note` | String | （空字符串） |  |
+| `description` | String | （空字符串） |  |
+| `description_key` | String | （空字符串） |  |
 | `resistances` | Dictionary | （空字典） |  |
 | `vulnerabilities` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
@@ -371,6 +400,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
 | `design_note` | String | （空字符串） |  |
+| `description` | String | （空字符串） |  |
+| `description_key` | String | （空字符串） |  |
 | `resistances` | Dictionary | （空字典） |  |
 | `vulnerabilities` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
@@ -384,8 +415,9 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
 | `design_note` | String | （空字符串） |  |
-| `lawn_rows` | int | `5` |  |
-| `lawn_cols` | int | `9` |  |
+| `map_type` | StringName | `&"lawn"` | 枚举：`lawn` |
+| `lawn_rows` | int | `0` |  |
+| `lawn_cols` | int | `0` |  |
 | `initial_sun` | int | `3` |  |
 | `initial_sun_progress` | int | `0` |  |
 | `sun_rate` | int | `4` |  |
@@ -393,6 +425,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `available_plants` | Array | （空数组） |  |
 | `waves` | Array | （空数组） |  |
 | `zombie_roster` | Array | （空数组） |  |
+| `zombie_lineup` | Array | （空数组） |  |
+| `zombie_lineup_overridden` | bool | `false` |  |
 | `unlimited_spawning` | bool | `false` |  |
 | `spawn_budget_factors` | Dictionary | （空字典） |  |
 | `next_wave_countdown_first_wave` | int | `3600` |  |
@@ -456,7 +490,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 ## 7. `--verify` 能抓到什么（以及它抓不到什么）
 
 跑一次 `-- --verify` 会看到 `[verify] OK —— N 项检查全部通过`，或者一份问题清单。
-它覆盖（当前 **16** 项，加检查时这个数字会变）：
+它覆盖（当前 **17** 项，加检查时这个数字会变）：
 
 - **全工程每一个 `.tres` / `.tscn` 都加载得出来吗**（第 35 轮新增）。
   加载失败会**分清"根因"与"波及"**：先说"这个文件自己有问题"，
@@ -476,6 +510,10 @@ armors = Array[Resource]([ExtResource("2_armor")])
   行为开关有没有同名脚本、`name_key` 在不在 `strings.csv` 里、
   `available_plants` 引用的植物是否真的存在……
 - 关卡与波次：预算 / 解锁 / 固定出怪的形状、以及**干跑一遍出怪**看这一关能不能真的打完。
+- **开场介绍**（第 42 轮新增）：`map_type` 是合法记号（写错会**静默退回草坪**）、
+  推得出草坪行列数、`lawn_rows`/`lawn_cols` 不是负数、
+  `zombie_lineup` 的形状（每项要有 `zombie`、`count >= 1`、引用的僵尸在 `data/zombies` 里）、
+  以及"**开场僵尸名单推得出来**"（既没显式关掉、又推不出任何僵尸 -> 报错）。
 - 关卡表：至少有一个模式，`id` / `name_key` / `levels` 都对得上。
 - 翻译：`strings.csv` 里没有重复键；**代码里用到**的每个 `tr("...")` 键都存在。
 - 资源 `id` 不重复。
@@ -497,3 +535,6 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | 关卡进不去 | 忘了注册进 `data/campaigns/adventure.tres` 的 `levels` |
 | 卡槽里没有新植物 | `available_plants` 里没加，或它的 `plant_type` 是 `fusional`（融合植物不进卡槽） |
 | 波次字段"写了没用"（叶绿素变成 0） | 用的是**旧字段名**（第 41 轮把 `plant_food_per_wave` 更名成 `plant_food_this_wave`）。引擎对不认识的属性名静默忽略，`--verify` 有专门一条门禁 |
+| 开场那一屏的僵尸名单是空的 | 这一关的波次里没有任何 `unlock_zombies`（或全被 `lock_zombies` 去掉了），于是"读解锁推导"推不出东西。见第 4 节的 `zombie_lineup` |
+| 开场台词显示了 `ui.level_intro.xxx` 这种原始键名 | 那个地图类型的开场文字键没写进 `strings.csv`（`core/map_types.gd` 的 `INTRO_TEXT_KEYS`） |
+| 关卡里的草坪变成了 0 行 / 僵尸随机到奇怪的行 | 直接读了 `lawn_rows` / `lawn_cols`（第 42 轮起它们的缺省值是 `0` = 用地图类型）。要读 `resolved_lawn_rows()` / `resolved_lawn_cols()` |

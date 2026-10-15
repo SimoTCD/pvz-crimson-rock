@@ -82,7 +82,7 @@
 | 样式 | 现在的家族链 | 谁在用 |
 |---|---|---|
 | `default` | 简中：Roboto Slab → Roboto → HarmonyOS Sans SC → … → Arial → sans-serif；英文另有 `en_US` 一份 | **所有**没有规定字体的文字 |
-| `burbank_big` | Burbank Big → Burbank Big Regular → Burbank Small → Roboto Slab → Roboto → Arial →（汉字兜底）HarmonyOS Sans SC → Noto Sans SC → sans-serif。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体） |
+| `burbank_big` | Burbank Big → Burbank Big Regular → Burbank Small → Roboto Slab → Roboto → Arial →（汉字兜底）HarmonyOS Sans SC → Noto Sans SC → sans-serif。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体）；**关卡开场那句"XX 的房子"**（第 42 轮，**常规字重**，白字黑描边） |
 | `terror` | 简中：House of Terror → HouseofTerror → Roboto Slab → Roboto → 万事全兴体 →（中文兜底）HarmonyOS Sans SC → … → sans-serif；英文另有 `en_US` 一份 | 两个**大字号演出**：开局 **READY / SET / PLANT!** 与**大波僵尸来袭**预警（业主指定，见第 6 节） |
 
 > 本机实测（第 41 轮探针）：这三支 Burbank 家族**真的装着**，分别落到
@@ -126,6 +126,9 @@
 | **阳光 HUD**（`阳光 3` + 进度数字） | `ui/sun_hud.gd` + `ui/screen_ui_layer.gd` | `make_label()` | `FONT_SIZE_BODY = 8` / `FONT_SIZE_SMALL = 6`（引擎 `Label`，字重走主题默认 = `WEIGHT_REGULAR`） |
 | 右下角**调试读数** | `ui/debug_overlay.gd` | `_build_text()` | `FONT_SIZE_DEBUG = 5`（同上，`Label`） |
 | 主菜单 / 设置面板 / 档案面板 / 暂停界面的按钮与标签 | `ui/main_menu.gd`、`ui/settings_panel.gd`、`ui/profile_panel.gd`、`ui/game_flow_ui.gd`、`ui/speed_controls.gd`、`ui/shovel_button.gd` | 各自的 `_draw()` / `Label` | `Fonts.black()` / `Fonts.regular()` 等，见各文件顶部常量 |
+| **关卡开场那句台词**（`XX 的房子`） | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | **`Fonts.of_style(STYLE_BURBANK_BIG, WEIGHT_REGULAR)`**（业主指定），字号 `INTRO_TEXT_FONT = 14`，**白字 + 黑描边**（描边 = 2×GUI 缩放），贴屏幕底部 `INTRO_TEXT_BOTTOM = 18` |
+| **僵尸简介框**（开场展示时悬停 / 单击弹出） | 同上 | `_draw_info_box()` | 标题 = 僵尸名 **`WEIGHT_BOLD`** / `INFO_TITLE_FONT = 7`；正文 = 简介 **`Fonts.regular()`** / `INFO_BODY_FONT = 6`；"查看图鉴"按钮字号 6 |
+| **选卡界面**（卡片名 / 消耗数字 / 简介 / 按钮） | `ui/seed_select_panel.gd` | `_draw_plant_block()` / `_draw_grid()` / `_draw_cost()` / `_draw_button()` | 植物名 `NAME_FONT_SIZE = 8`（常规）；消耗数字 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`** / `COST_FONT_SIZE = 7` + `draw_centered_in_ink(snap=false)`；简介 `DESC_FONT_SIZE = 6`；标签 / 按钮 `TAB_FONT_SIZE = 8`；提示 `LABEL_FONT_SIZE = 7` |
 
 > ⚠ **两类文字的实现不同**，这一点很重要：
 > - **世界里的字**（血条、名字、倒计时、伤害数字、卡牌）是自己 `_draw()` +
@@ -134,6 +137,10 @@
 > - **屏幕上的字**（阳光 HUD、调试读数、设置面板的每一行）是引擎 `Label` —— 字号走
 >   `ui/screen_ui_layer.gd` 的 `FONT_SIZE_*` + `make_label()`，描边走主题覆盖
 >   （见该文件 `make_label()` 里的 `outline_size` / `font_outline_color`）。
+>
+> ⚠ 第 42 轮新增的两个界面（**开场演出**与**选卡界面**）也走"世界里的字"那一套：
+> 它们都是 `Control` + `_draw()` + `TextDraw`，**不是**引擎 `Label`，
+> 因此改字号就是改它们顶部的常量（`INTRO_TEXT_FONT` / `INFO_*` / `NAME_FONT_SIZE`…）。
 >
 > **第 41 轮的第二类里还有 6 个文件在自己 `draw_string*`**（`game_flow_ui` / `main_menu` /
 > `profile_panel` / `speed_controls` / `shovel_button` / `settings_panel`，
@@ -275,6 +282,11 @@
 | 改**南瓜头**这类植物的色条位置 | `data/plants/*.tres` 的 `body_size` 与 `body_offset` |
 | 改**分层**的血条 / 轮廓颜色 | `core/plant_layers.gd` 的 `HEALTH_OUTLINE_COLORS` |
 | 改**调试按键提示**的文案 | `translations/strings.csv` 的 `ui.debug.legend.*` |
+| **开场那句台词**（`XX 的房子`）的字号 / 位置 / 描边 | `gameplay/battle/level_intro.gd` 的 `INTRO_TEXT_FONT` / `INTRO_TEXT_BOTTOM`；**文字内容**在 `translations/strings.csv` 的 `ui.level_intro.*`（由 `core/map_types.gd` 的 `INTRO_TEXT_KEYS` 指过去） |
+| 开场演出的**时长 / 节奏** | 同文件的 `PAN_CS` / `HOLD_CS` / `TEXT_FADE_IN_CS` / `TEXT_FADE_OUT_CS` / `LINEUP_FADE_IN_CS` |
+| **僵尸简介框**的大小 / 字号 / 与僵尸的距离 | 同文件的 `INFO_WIDTH` / `INFO_PADDING` / `INFO_TITLE_FONT` / `INFO_BODY_FONT` / `INFO_BUTTON_HEIGHT` / `INFO_OFFSET` |
+| **僵尸名单的站位密度** | 同文件的 `COLUMN_MIN_GAP` / `MAX_COLUMNS` / `EXTRA_ROWS_EACH_SIDE` / `LAYOUT_SEED` |
+| **选卡界面**的面板大小 / 卡片尺寸 / 网格 | `ui/seed_select_panel.gd` 的 `PANEL_SIZE` / `CARD_SIZE` / `CARD_GAP` / `GRID_COLS` / `GRID_ROWS` / `PREVIEW_SIZE` / `INFO_SIZE` |
 | 改**任何**玩家可见的文案 | 同上（找不到键就在文件里搜中文） |
 
 ---

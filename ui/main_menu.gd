@@ -27,6 +27,10 @@ extends Control
 const Fonts = preload("res://core/fonts.gd")
 const TextMetrics = preload("res://core/text_metrics.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+## 警告文本的 `\n` / `\\` 转义（第 40 轮）
+const TextEscapes = preload("res://core/text_escapes.gd")
+## 确认弹窗里按钮的皮肤（与设置面板同一套）
+const UiTheme = preload("res://ui/ui_theme.gd")
 
 ## 玩家点了某个按钮（参数见下面的 `ACTION_*`）
 signal action_requested(action: StringName)
@@ -36,7 +40,10 @@ const ACTION_SETTINGS := &"settings"
 ## **切换语言**（第 39 轮）：按钮的文本是 `中/En`（翻译键 `ui.language.button`），
 ## 做的事是"换到下一个语言"——**不是**中英对调，见 `core/locales.gd`。
 const ACTION_LANGUAGE := &"language"
+## 玩家点了"退出"（**第 40 轮起只弹二次确认**，不真的退出）
 const ACTION_QUIT := &"quit"
+## 玩家在二次确认里点了"确认退出"（第 40 轮）——**只有这个是"真的退出"**
+const ACTION_QUIT_CONFIRMED := &"quit_confirmed"
 const ACTION_PROFILES := &"profiles"
 const ACTION_SHOP := &"shop"
 const ACTION_CODEX := &"codex"
@@ -88,6 +95,16 @@ const COLOR_MESSAGE := Color(1.0, 0.85, 0.40, 1.0)
 ## 提示文字（"该模式尚未开放"之类）显示多久（厘秒）
 const MESSAGE_CS := 180
 
+## ── "确认退出"弹窗（第 40 轮）────────────────────────────────
+##
+## 业主要求："退出游戏时应加弹窗提示二次确认"。
+## 本工程的界面全是手绘，因此按第 37 轮定下的结构做（见 HANDOFF 4.21）：
+## **覆盖层必须是后加入的子节点** —— 底板与文字由一个 `mouse_filter = IGNORE` 的
+## 子节点自己画，按钮与"挡输入"由另一个 `STOP` 的子节点负责。
+const CONFIRM_SIZE := Vector2(196.0, 84.0)
+const CONFIRM_PADDING := 8.0
+const CONFIRM_BUTTON_HEIGHT := 18.0
+
 var _screen_ui = null
 ## 每个按钮：{"rect": Rect2, "label": String, "sub": String, "action": StringName,
 ##           "enabled": bool, "color": Color, "hover": Color, "font": int, "sub_font": int}
@@ -96,8 +113,9 @@ var _hover: int = -1
 ## 玩家卡上的两行字
 var _player_line: String = ""
 var _version_line: String = ""
-## 底部提示
+## 底部提示（第 40 轮起支持多行：`\n` 转义 + 自动折行）
 var _message: String = ""
+var _message_lines: Array[String] = []
 var _message_left_cs: int = 0
 ## 上一次 `refresh()` 塞进来的"冒险按钮"三件套。
 ##
@@ -107,6 +125,13 @@ var _message_left_cs: int = 0
 var _adventure_label: String = ""
 var _adventure_sub: String = ""
 var _adventure_enabled: bool = true
+## 二次确认弹窗的三个节点（`_confirm` 挡输入 + 承载按钮，`_confirm_frame` 只画底板与文字）
+var _confirm: Control = null
+var _confirm_frame: Control = null
+var _confirm_buttons: Array = []
+var _confirm_lines: Array[String] = []
+## 菜单里内置按钮用的皮肤（懒建一次，缩放变化时由 `on_gui_scale_changed()` 丢掉重建）
+var _theme: Theme = null
 
 
 func setup(screen_ui_layer) -> void:
@@ -236,11 +261,175 @@ func _button(rect: Rect2, label: String, sub: String, action: StringName, enable
 
 
 ## 底部提示（"该模式尚未开放" / "已保存" 之类）。显示 `MESSAGE_CS` 厘秒。
+##
+## ⚠ 第 40 轮起支持**多行**（业主："警告文本全部支持多行"）：`\n` 是显式换行，
+##   太长会被自动折行（见 `_wrap_message()`）。
 func show_message(text: String) -> void:
 	_message = text
+	_message_lines = _wrap_message(text, _message_max_width())
 	_message_left_cs = MESSAGE_CS
 	set_process(true)
 	queue_redraw()
+
+
+## 提示文本允许的最大宽度（屏幕宽的 80%，与"大字号演出"同一套口径）
+func _message_max_width() -> float:
+	return get_viewport().get_visible_rect().size.x * 0.8
+
+
+## 按 `\n` 换行 + 按字符折行（第 40 轮；与设置面板的 `_wrap_text()` 同一套做法）
+func _wrap_message(text: String, max_width: float) -> Array[String]:
+	var lines: Array[String] = []
+	var font := Fonts.black()
+	var size: int = 8 if _screen_ui == null else _screen_ui.font_size(8)
+	for paragraph in TextEscapes.lines(text):
+		if paragraph == "":
+			lines.append("")
+			continue
+		if font == null:
+			lines.append(paragraph)
+			continue
+		var line := ""
+		for index in paragraph.length():
+			var ch := paragraph.substr(index, 1)
+			var candidate := line + ch
+			if line != "" and TextMetrics.advance_width(font, candidate, size) > max_width:
+				lines.append(line)
+				line = ch
+			else:
+				line = candidate
+		lines.append(line)
+	return lines
+
+
+# ---------------------------------------------------------------------------
+# "确认退出"弹窗（第 40 轮）
+# ---------------------------------------------------------------------------
+
+## 玩家点了"退出" -> 弹二次确认（业主要求："退出游戏时应加弹窗提示二次确认"）。
+func show_quit_confirm() -> void:
+	_close_confirm()
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	_confirm_lines = _wrap_message(tr("ui.menu.quit_confirm"),
+		CONFIRM_SIZE.x * k - CONFIRM_PADDING * 2.0 * k)
+	_confirm = Control.new()
+	_confirm.name = "QuitConfirm"
+	# 覆盖整屏 + STOP：既挡住"点到菜单按钮"，也挡住"点到外面"（点外面 = 什么都不做）
+	_confirm.mouse_filter = Control.MOUSE_FILTER_STOP
+	_confirm.z_index = 200
+	add_child(_confirm)
+	_confirm_frame = Control.new()
+	_confirm_frame.name = "Frame"
+	_confirm_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_confirm_frame.draw.connect(_draw_confirm_frame)
+	_confirm.add_child(_confirm_frame)
+	_confirm.add_child(_make_confirm_button(tr("ui.menu.quit_yes"), ACTION_QUIT_CONFIRMED))
+	_confirm.add_child(_make_confirm_button(tr("ui.menu.quit_cancel"), &"cancel_quit"))
+	_layout_confirm()
+	queue_redraw()
+
+
+## 弹窗里的一个按钮。`action` = `ACTION_QUIT_CONFIRMED` 时"真的退出"，其余只是关掉弹窗。
+func _make_confirm_button(label: String, action: StringName) -> Button:
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	var button := Button.new()
+	button.text = label
+	button.custom_minimum_size = Vector2(0.0, CONFIRM_BUTTON_HEIGHT * k)
+	button.theme = _menu_theme()
+	button.pressed.connect(func():
+		_close_confirm()
+		if action == ACTION_QUIT_CONFIRMED:
+			action_requested.emit(ACTION_QUIT_CONFIRMED))
+	_confirm_buttons.append(button)
+	return button
+
+
+## 弹窗还开着吗（自测与调用方用）
+func is_confirming() -> bool:
+	return _confirm != null
+
+
+func _close_confirm() -> void:
+	if _confirm != null:
+		_confirm.queue_free()
+		_confirm = null
+	_confirm_frame = null
+	_confirm_buttons.clear()
+	_confirm_lines.clear()
+	queue_redraw()
+
+
+## 菜单里的按钮需要一套皮肤（内置 `Button` 默认是引擎灰）——与设置面板共用 `UiTheme`。
+## 主题只在缩放变化时重建一次（`_theme` 缓存），不要在每次建按钮时重造。
+func _menu_theme() -> Theme:
+	if _theme == null:
+		var size: int = 8 if _screen_ui == null else _screen_ui.font_size(8)
+		_theme = UiTheme.build(size, ScreenUiLayer.scale_of(_screen_ui))
+	return _theme
+
+
+func _confirm_rect() -> Rect2:
+	var visible_rect := get_viewport().get_visible_rect()
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	var size := CONFIRM_SIZE * k
+	return Rect2(
+		Vector2(
+			roundf(visible_rect.position.x + (visible_rect.size.x - size.x) * 0.5),
+			roundf(visible_rect.position.y + (visible_rect.size.y - size.y) * 0.5)),
+		size)
+
+
+func _layout_confirm() -> void:
+	if _confirm == null:
+		return
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	var screen := get_viewport().get_visible_rect().size
+	_confirm.position = Vector2.ZERO
+	_confirm.size = screen
+	if _confirm_frame != null:
+		_confirm_frame.position = Vector2.ZERO
+		_confirm_frame.size = screen
+		_confirm_frame.queue_redraw()
+	var rect := _confirm_rect()
+	var count := _confirm_buttons.size()
+	if count == 0:
+		return
+	var gap := 4.0 * k
+	var button_width := (rect.size.x - CONFIRM_PADDING * 2.0 * k - gap * float(count - 1)) \
+		/ float(count)
+	var button_y := rect.position.y + rect.size.y - CONFIRM_PADDING * k \
+		- CONFIRM_BUTTON_HEIGHT * k
+	for index in count:
+		var button: Button = _confirm_buttons[index]
+		button.position = Vector2(
+			rect.position.x + CONFIRM_PADDING * k + float(index) * (button_width + gap),
+			button_y)
+		button.size = Vector2(button_width, CONFIRM_BUTTON_HEIGHT * k)
+
+
+## 画弹窗的遮罩、底板与文字（挂在 `_confirm_frame` 的 `draw` 信号上）
+func _draw_confirm_frame() -> void:
+	if _confirm_frame == null or _confirm_lines.is_empty():
+		return
+	var k := ScreenUiLayer.scale_of(_screen_ui)
+	_confirm_frame.draw_rect(Rect2(Vector2.ZERO, _confirm_frame.size),
+		Color(0, 0, 0, 0.55), true)
+	var rect := _confirm_rect()
+	_confirm_frame.draw_rect(rect, Color(0.12, 0.14, 0.18, 0.97), true)
+	_confirm_frame.draw_rect(rect, COLOR_BORDER, false, maxf(1.0, 2.0 * k))
+	var font := Fonts.black()
+	if font == null:
+		return
+	var size: int = 8 if _screen_ui == null else _screen_ui.font_size(8)
+	var y := rect.position.y + CONFIRM_PADDING * k + font.get_ascent(size)
+	for line in _confirm_lines:
+		var half := TextMetrics.optical_half_width(font, line, size)
+		var pos := Vector2(roundf(rect.position.x + rect.size.x * 0.5 - half), roundf(y))
+		_confirm_frame.draw_string_outline(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			size, 1, COLOR_BORDER)
+		_confirm_frame.draw_string(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+			COLOR_TEXT)
+		y += float(size) + 3.0 * k
 
 
 func message() -> String:
@@ -317,9 +506,18 @@ func _layout() -> void:
 
 
 ## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）。
-## 按钮尺寸与间距都要按新倍率重算。
+## 按钮尺寸与间距都要按新倍率重算；确认弹窗里的按钮皮肤与位置也一样。
 func on_gui_scale_changed() -> void:
+	_theme = null
 	_layout()
+	# 弹窗里是**内置按钮**：尺寸与皮肤都要按新倍率重造（重建一次最省事）
+	if _confirm != null:
+		show_quit_confirm()
+
+
+## 关掉二次确认弹窗（调用方在"要离开主菜单"时调，例如进关 / 换语言重建）
+func close_confirm() -> void:
+	_close_confirm()
 
 
 func _draw() -> void:
@@ -402,19 +600,24 @@ func _draw_card_text(font: Font) -> void:
 			COLOR_TEXT_DIM)
 
 
+## 底部提示（第 40 轮起**支持多行**：`\n` 显式换行 + 太长自动折行，居中叠放）
 func _draw_message(font: Font) -> void:
-	if _message == "":
+	if _message == "" or _message_lines.is_empty():
 		return
 	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var size: int = 8 if _screen_ui == null else _screen_ui.font_size(8)
+	var line_height := (float(size) + 3.0) * k
 	var visible_rect := get_viewport().get_visible_rect()
-	var half := TextMetrics.optical_half_width(font, _message, size)
-	var pos := Vector2(
-		roundf(visible_rect.position.x + visible_rect.size.x * 0.5 - half),
-		roundf(visible_rect.position.y + visible_rect.size.y * 0.5))
-	draw_string_outline(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
-		maxi(1, int(round(2.0 * k))), COLOR_BORDER)
-	draw_string(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, size, COLOR_MESSAGE)
+	var y := roundf(visible_rect.position.y + visible_rect.size.y * 0.5
+		- line_height * float(_message_lines.size() - 1) * 0.5)
+	for line in _message_lines:
+		var half := TextMetrics.optical_half_width(font, line, size)
+		var pos := Vector2(
+			roundf(visible_rect.position.x + visible_rect.size.x * 0.5 - half), roundf(y))
+		draw_string_outline(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+			maxi(1, int(round(2.0 * k))), COLOR_BORDER)
+		draw_string(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, size, COLOR_MESSAGE)
+		y += line_height
 
 
 ## 调试读数

@@ -71,6 +71,8 @@ func _ready() -> void:
 	# 它自己画（一个方块 + 两个字），与 `ui/speed_controls.gd` 同一套做法
 	z_index = 10
 	_layout()
+	# ⚠ 第 40 轮：可见虚拟范围一变就要重贴右下角（与 `ui/speed_controls.gd` 同一条理由）
+	get_viewport().size_changed.connect(_layout)
 
 
 func _layout() -> void:

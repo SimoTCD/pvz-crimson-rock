@@ -328,6 +328,11 @@ func _on_menu_action(action: StringName) -> void:
 			if profile_panel != null:
 				profile_panel.open(campaign)
 		MainMenu.ACTION_QUIT:
+			# **第 40 轮**：点"退出"只弹二次确认（业主："退出游戏时应加弹窗提示二次确认"），
+			# 真正退出走下面那个 `ACTION_QUIT_CONFIRMED`
+			if main_menu != null:
+				main_menu.show_quit_confirm()
+		MainMenu.ACTION_QUIT_CONFIRMED:
 			get_tree().quit(0)
 		MainMenu.ACTION_SURVIVAL, MainMenu.ACTION_MINIGAME, MainMenu.ACTION_CHALLENGE:
 			if main_menu != null:
@@ -395,6 +400,9 @@ func _start_level(level_path: String, difficulty: StringName, run_id: String) ->
 		return
 	if main_menu != null:
 		main_menu.visible = false
+		# 进关前把"确认退出"弹窗收掉（第 40 轮）：它是个全屏 STOP 覆盖层，
+		# 留着会挡住战斗界面的点击
+		main_menu.close_confirm()
 	if profile_panel != null:
 		profile_panel.close_panel()
 	if menu_settings != null:
@@ -493,19 +501,39 @@ func _on_menu_settings_changed(field: StringName) -> void:
 			_refresh_after_language_change()
 		SettingsPanel.FIELD_WORLD_ZOOM:
 			GameSettings.apply_world_zoom(get_viewport())
+			# ⚠ 第 40 轮：窗口尺寸是异步落定的，下一帧再按真实尺寸修正一次画布
+			GameSettings.apply_world_zoom_next_frame(get_viewport())
 		SettingsPanel.FIELD_WINDOW_RESOLUTION:
 			GameSettings.apply_window_resolution()
 			# 换分辨率会改变窗口尺寸 -> "强制 1~6 倍"的基准画布要跟着重算
 			GameSettings.apply_world_zoom(get_viewport())
+			GameSettings.apply_world_zoom_next_frame(get_viewport())
 		SettingsPanel.FIELD_WINDOW_MODE:
 			# 切换窗口模式会改变窗口尺寸 -> "强制 1~6 倍"的基准画布要跟着重算
 			# （`apply_window_mode()` 内部已含窗口分辨率的应用 / 复原）
 			GameSettings.apply_window_mode()
 			GameSettings.apply_world_zoom(get_viewport())
+			GameSettings.apply_world_zoom_next_frame(get_viewport())
+		SettingsPanel.FIELD_RESET:
+			# **恢复默认**（第 40 轮）：面板已经把值改回缺省了，这里负责"重新应用一切 + 重建界面"
+			# （恢复默认可能同时改了界面缩放 / 画面倍数 / 窗口模式 / 语言）
+			GameSettings.apply_all(menu_layer, get_viewport())
+			_refresh_after_reset()
 		_:
 			pass
 	_save_settings()
 	_refresh_menu()
+
+
+## **恢复默认之后重建界面**（第 40 轮）。
+##
+## 与"换语言"同一套做法（延迟一帧重建，避免在信号回调里 `queue_free()` 掉自己那一棵树）。
+func _refresh_after_reset() -> void:
+	_refresh_menu()
+	if menu_settings != null:
+		menu_settings.rebuild_for_scale.call_deferred()
+	if profile_panel != null:
+		profile_panel.rebuild_for_scale.call_deferred()
 
 
 func _on_menu_settings_action(action: StringName) -> void:

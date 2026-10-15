@@ -54,6 +54,8 @@ const Fonts = preload("res://core/fonts.gd")
 const TimeFormat = preload("res://core/time_format.gd")
 ## GUI 缩放的唯一入口（第 39 轮：卡牌尺寸、间距、字号都要跟着它走）
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+## 警告文本的 `\n` / `\\` 转义（第 40 轮）
+const TextEscapes = preload("res://core/text_escapes.gd")
 ## 居中绘制要走"按墨迹居中"（第 24 轮）：`get_string_size()` 是取整后的宽度，
 ## 用它居中会让文字在 4 倍放大下有 0~4 物理像素的来回抖动（见那个文件的文件头）。
 const TextMetrics = preload("res://core/text_metrics.gd")
@@ -194,6 +196,21 @@ func setup(planting, level, sun_energy, hand_ref = null, screen_ui_ref = null) -
 	_screen_ui = screen_ui_ref
 	_ensure_hand()
 	_rebuild_cards()
+
+
+## **一整列卡牌的"占地"**（设计像素；第 40 轮新增）。
+##
+## 给"用户界面缩放会不会把卡牌切出屏幕"用（见
+## `ui/settings_panel.gd::_max_fit_scale()`）：业主第 40 轮的原话是
+## "过大（会导致设置面板与左侧卡牌切出屏幕）"。
+##
+## 含：左侧边距 + 卡片宽、顶部留白 + N 张卡（卡与卡之间有一个 `CARD_GAP`）。
+## `slots` 缺省 = 玩家初始卡槽数（5）；实际卡数由关卡决定，这里按**最常用的 5 张**算。
+static func column_footprint(slots: int = GameConstants.CARD_SLOTS_DEFAULT) -> Vector2:
+	var count := maxi(1, slots)
+	return Vector2(
+		CARD_LEFT + CARD_SIZE.x,
+		CARD_TOP + float(count) * (CARD_SIZE.y + CARD_GAP) - CARD_GAP)
 
 
 ## **用户界面缩放倍率**（本类所有几何量的唯一来源，见 `ScreenUiLayer.scale_of()`）
@@ -752,15 +769,22 @@ func _draw_centered_text_in(rect: Rect2, text: String, font: Font, font_size: in
 
 
 ## 卡片区下方显示"为什么不能种"（阳光不足 / 冷却中 / 次数用完 / 该格已被占用 …）
+##
+## ⚠ 第 40 轮起**支持多行**（业主："警告文本全部支持多行"）：`\n` 显式换行，
+##   多行从上往下叠着画（这些文案现在都是单行，多行是给将来留的）。
 func _draw_message(font: Font) -> void:
 	if _message == "" or font == null:
 		return
 	var k := _k()
-	var pos := Vector2(0.0, roundf(_column_size().y + 7.0 * k))
-	draw_string_outline(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		_fs(6), maxi(1, int(round(2.0 * k))), Color(0, 0, 0, 0.8))
-	draw_string(font, pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(6),
-		Color(1, 0.85, 0.4))
+	var size := _fs(6)
+	var y := roundf(_column_size().y + 7.0 * k)
+	for line in TextEscapes.lines(_message):
+		var pos := Vector2(0.0, roundf(y))
+		draw_string_outline(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			size, maxi(1, int(round(2.0 * k))), Color(0, 0, 0, 0.8))
+		draw_string(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+			Color(1, 0.85, 0.4))
+		y += (float(size) + 2.0) * k
 
 
 ## 调试读数

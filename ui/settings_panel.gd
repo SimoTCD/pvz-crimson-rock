@@ -39,6 +39,10 @@ const GameSettings = preload("res://core/game_settings.gd")
 const Difficulty = preload("res://core/difficulty.gd")
 ## 语言清单与"语言自称"的翻译键（第 39 轮）
 const Locales = preload("res://core/locales.gd")
+## 警告文本的 `\n` / `\\` 转义（第 40 轮）
+const TextEscapes = preload("res://core/text_escapes.gd")
+## 左列卡牌（"界面缩放过大会不会把卡牌切出屏幕"要量它的占地，第 40 轮）
+const SeedPack = preload("res://ui/seed_pack.gd")
 
 ## 某个设置变了（参数是字段名，见下面的 `FIELD_*`）
 signal changed(field: StringName)
@@ -72,6 +76,12 @@ const FIELD_SHOW_DAMAGE := &"show_damage_numbers"
 const FIELD_SHOW_COOLDOWN := &"show_card_cooldown"
 const FIELD_DIFFICULTY := &"global_difficulty"
 const FIELD_CONTINUE_TO_SELECT := &"continue_goes_to_level_select"
+## **倍速按钮（`>>`）的倍速**（第 40 轮）
+const FIELD_SPEED := &"speed_up_multiplier"
+## **"恢复默认"专用**（第 40 轮）：它一次会改动很多字段（界面缩放 / 画面倍数 / 窗口模式 /
+## 语言……），逐个发信号会让调用方"应用一半、界面还是旧的"。因此发这**一个**信号，
+## 调用方收到后走一遍 `GameSettings.apply_all()` + 重建界面即可。
+const FIELD_RESET := &"reset"
 
 ## ── 分类页签（第 38 轮）──────────────────────────────────────
 ##
@@ -81,14 +91,25 @@ const FIELD_CONTINUE_TO_SELECT := &"continue_goes_to_level_select"
 ##
 ## 分类（业主第 38 轮给的清单）：
 ##   * `TAB_AUDIO`   音频选项（音乐音量、音效音量）；
-##   * `TAB_VIDEO`   视频选项（用户界面缩放、游戏画面缩放、窗口分辨率、全屏模式）；
-##   * `TAB_GAME`    游戏选项（难度、继续冒险时进入选关）—— **只有主菜单模式有**
-##                   （暂停时改难度对本局无效、也没有"继续冒险"按钮）；
-##   * `TAB_ACCESS`  辅助功能（生命值显示、伤害显示、植物卡冷却显示）。
+##   * `TAB_VIDEO`   视频选项（用户界面缩放、游戏画面缩放、窗口分辨率、全屏模式、语言）；
+##   * `TAB_GAME`    游戏选项（难度、继续冒险时进入选关、**倍速按钮的倍速**（第 40 轮））
+##                   —— **只有主菜单模式有**（暂停时改难度与倍速对本局无效）；
+##   * `TAB_ACCESS`  辅助功能（生命值显示、伤害显示、植物卡冷却显示 + 隐藏功能提示）。
 const TAB_AUDIO := 0
 const TAB_VIDEO := 1
 const TAB_GAME := 2
 const TAB_ACCESS := 3
+
+## 页签 -> `GameSettings` 的分组（第 40 轮："恢复默认"按页恢复要用它）。
+##
+## ⚠ 视频页 = 显示 + 语言两组：语言那一行确实在这一页里，
+##   而隐藏功能要恢复的"显示设置"**不含**语言（见 `GameSettings.GROUP_DISPLAY` 的说明）。
+const TAB_GROUPS := {
+	TAB_AUDIO: [GameSettings.GROUP_AUDIO],
+	TAB_VIDEO: [GameSettings.GROUP_DISPLAY, GameSettings.GROUP_LANGUAGE],
+	TAB_GAME: [GameSettings.GROUP_GAME],
+	TAB_ACCESS: [GameSettings.GROUP_ACCESS],
+}
 
 ## ── 布局（虚拟像素）──────────────────────────────────────────
 ##
@@ -176,6 +197,11 @@ var _active_tab: int = TAB_AUDIO
 ## 已经"提交"（应用 + 落盘）的画面倍数。玩家把一个**可能显得过小**的倍数选进来时，
 ## 先弹小框问"确认变动 / 撤销变动"；撤销就是回到这个值。
 var _world_zoom_committed: int = 0
+## 同上，界面缩放（第 40 轮：过大 / 过小都要确认）
+var _gui_scale_committed: int = 100
+## 倍速滑块的当前值显示（第 40 轮）
+var _speed_slider: HSlider = null
+var _speed_value: Label = null
 
 ## ── 窗口分辨率：拖动窗口边框 -> 记为"自定义"的检测（第 37 轮）──────────
 ## `_known_window_size` = 上一次**已知**的窗口尺寸（打开面板时先记下，
@@ -188,11 +214,14 @@ var _resize_settle: int = 0
 
 ## ── 面板内的小提示框 / 小确认框（第 37 轮）─────────────────────
 ##
-## 本工程的界面全是手绘，没有系统对话框，因此这两件事都做成面板内的一个覆盖层：
+## 本工程的界面全是手绘，没有系统对话框，因此这些事都做成面板内的一个覆盖层：
 ##   * `POPUP_NOTICE`：只告知（一个"确定"）—— 画面倍数超过设备上限、已自动夹取；
-##   * `POPUP_CONFIRM`：要玩家决定（"确认变动" / "撤销变动"）—— 倍数太小。
+##   * `POPUP_CONFIRM`：要玩家决定（"确认变动" / "撤销变动"，或"恢复默认"的三选一）；
+##   * `POPUP_COUNTDOWN`（第 40 轮）：**确认按钮自己带倒计时**，时间到自动确认
+##     —— 隐藏功能（长按标题 5 秒）用它，因为那时界面可能已经被切到屏幕外。
 const POPUP_NOTICE := 1
 const POPUP_CONFIRM := 2
+const POPUP_COUNTDOWN := 3
 ## 小框背后再压一层遮罩（比面板的 `COLOR_SCRIM` 更深），让底下的设置行"退后"
 const POPUP_SCRIM := Color(0, 0, 0, 0.45)
 var _popup: Control = null
@@ -204,8 +233,33 @@ var _popup_kind: int = 0
 var _popup_message: String = ""
 var _popup_lines: Array[String] = []
 var _popup_buttons: Array = []
-## 待确认的画面倍数：`{"value": int, "previous": int}`
-var _pending_zoom: Dictionary = {}
+## 待确认的一次"选择"：`{"field": StringName, "value": int, "previous": int}`
+##
+## ⚠ 第 38 轮的教训：`_open_popup()` 开头会调 `_close_popup()`，而后者清空本字典 ——
+##   因此**必须先弹框、后写 pending**（旧顺序让"确认/撤销"拿到空值）。
+var _pending_choice: Dictionary = {}
+
+## ── 隐藏功能：长按标题 5 秒（第 40 轮业主的要求）─────────────────
+##
+## 用途（业主原话）：*"为了防止玩家把某些组件改的过大，导致确认修改的功能超出屏幕/
+## 可点击范围"* —— 界面被切到屏幕外时，玩家还有一条"把显示设置恢复默认"的路。
+##
+## `_title_hold_ms` < 0 = 没在长按；>= 0 = 已经按住的毫秒数。
+const TITLE_HOLD_MS := 5000.0
+## 倒计时确认框自己等多久（业主："如果玩家 5 秒钟都没有操作，那么游戏自动确认"）
+const COUNTDOWN_MS := 5000.0
+var _title_hold_ms: float = -1.0
+## 倒计时确认框：剩余毫秒 + 到点要做的事
+var _popup_countdown_ms: float = 0.0
+var _popup_countdown_action: Callable = Callable()
+## 倒计时按钮的文字模板键（`%d` = 剩余秒数，向上取整）
+var _popup_countdown_key: String = "ui.settings.countdown"
+
+## 标题栏右侧那个"恢复默认"小按钮（第 40 轮）
+var _reset_button: Button = null
+## 辅助功能页里的"隐藏功能提示"文字（第 40 轮）—— 预先折行好的多行文本
+var _hidden_hint_control: Control = null
+var _hidden_hint_lines: Array[String] = []
 
 
 ## 必须在 add_child() 之前调用
@@ -242,6 +296,7 @@ func open(panel_mode: int) -> void:
 	_draw_scrim = _mode != MODE_PAUSE
 	_title = tr("ui.settings.title")
 	_close_popup()
+	_title_hold_ms = -1.0
 	_build_rows()
 	refresh_from_settings()
 	# 记下"当前的窗口尺寸"，之后只有真的被改大改小才算"自定义"（见 `_process`）
@@ -257,19 +312,26 @@ func open(panel_mode: int) -> void:
 
 func close_panel() -> void:
 	_close_popup()
+	_title_hold_ms = -1.0
 	set_process(false)
 	_open = false
 	visible = false
 	queue_redraw()
 
 
-## **界面缩放变了之后**重新造主题并按新字号重建（由调用方在设置变化后调用）
+## **界面缩放 / 语言变了之后**重新造主题并按新文案重建（由调用方在设置变化后调用）。
+##
+## ⚠ 第 40 轮修的一个真问题：标题（"常规设置"）原来只在 `open()` 里读一次 `tr()`，
+##   于是**换语言之后标题还是旧语言**（业主第 40 轮报的"标题没有被立即更改"）。
+##   现在标题也在这里重新读。
 func rebuild_for_scale() -> void:
+	_title = tr("ui.settings.title")
 	_rebuild_theme()
 	if _open:
 		_build_rows()
 		refresh_from_settings()
 		_layout()
+		queue_redraw()
 
 
 func _rebuild_theme() -> void:
@@ -300,6 +362,11 @@ func _build_rows() -> void:
 	if _root_box != null:
 		_root_box.queue_free()
 		_root_box = null
+	# ⚠ "恢复默认"按钮挂在**面板**上（不在 `_root_box` 里），因此不会跟着上面那行被释放 ——
+	#   不显式释放就会每重建一次多一个按钮（叠在同一个位置，点一下触发好几次）。
+	if _reset_button != null:
+		_reset_button.queue_free()
+		_reset_button = null
 	_clear_refs()
 	var k := _k()
 	_root_box = VBoxContainer.new()
@@ -330,11 +397,11 @@ func _build_rows() -> void:
 	# ── 视频页 ────────────────────────────────────────────
 	var video := _add_page(TAB_VIDEO, "ui.settings.tab.video")
 	_gui_option = _add_choice_row(video, "ui.settings.gui_scale", GameSettings.GUI_SCALE_OPTIONS,
-		func(value: int): _emit(FIELD_GUI_SCALE), func(value: int) -> String:
+		func(value: int): _on_gui_scale_selected(value), func(value: int) -> String:
 			return "%d%%" % value)
 	_zoom_option = _add_choice_row(video, "ui.settings.world_zoom", GameSettings.WORLD_ZOOM_OPTIONS,
 		func(value: int): _on_world_zoom_selected(value), func(value: int) -> String:
-			return "自动" if value <= 0 else "%d 倍" % value)
+			return _world_zoom_label(value))
 	# ⚠ **仅电脑**：手机没有"关 / 无边框 / 独占全屏"这三态，也不谈窗口尺寸，不建这两行
 	if GameSettings.is_desktop():
 		_resolution_option = _add_resolution_row(video)
@@ -351,19 +418,31 @@ func _build_rows() -> void:
 	# ── 游戏选项页（**只有主菜单模式**）──────────────────────
 	if _mode == MODE_MENU:
 		var game := _add_page(TAB_GAME, "ui.settings.tab.game")
+		# ⚠ 第 40 轮修：难度原来用 `Difficulty.describe()`（返回 `easy`/`normal`/`hard`
+		#   这种**英文记号**，那是给调试读数用的），于是中文界面里显示 `normal`。
+		#   现在走 `display_name()`（国际化键 `ui.difficulty.*`）。
 		_difficulty_option = _add_choice_row(game, "ui.settings.difficulty", _difficulty_options(),
 			func(value: int): _emit(FIELD_DIFFICULTY), func(value: int) -> String:
-				return Difficulty.describe(Difficulty.ALL[clampi(value, 0, 2)]))
+				return Difficulty.display_name(Difficulty.ALL[clampi(value, 0, 2)]))
 		_continue_option = _add_choice_row(game, "ui.settings.continue_to_select",
 			CONTINUE_OPTIONS,
 			func(value: int): _emit(FIELD_CONTINUE_TO_SELECT),
 			func(value: int) -> String: return _continue_label(value))
+		# **倍速按钮的倍速**（第 40 轮业主新增）：固定刻度的滑块
+		_speed_slider = _add_speed_row(game)
 
 	# ── 辅助功能页 ────────────────────────────────────────
 	var access := _add_page(TAB_ACCESS, "ui.settings.tab.access")
 	_health_check = _add_toggle_row(access, "ui.settings.show_health", FIELD_SHOW_HEALTH)
 	_damage_check = _add_toggle_row(access, "ui.settings.show_damage", FIELD_SHOW_DAMAGE)
 	_cooldown_check = _add_toggle_row(access, "ui.settings.show_cooldown", FIELD_SHOW_COOLDOWN)
+	# 隐藏功能的提示（第 40 轮业主："在合适的位置，通过警告文本将这个隐藏功能告诉玩家"）。
+	# 放在**辅助功能**页：玩家的界面一旦被改坏，会来这里找"能不能恢复"。
+	_add_hidden_hint(access)
+
+	# 标题栏右侧的"恢复默认"小按钮（第 40 轮）：放在标题那一行，**不占设置行的高度**
+	# （面板高度是按最高的那一页算的，多加一行会把面板撑高、把缩放的可用上限压低）。
+	_add_reset_button()
 
 	# 动作行（固定在底部）
 	if _mode == MODE_MENU:
@@ -429,6 +508,8 @@ func _clear_refs() -> void:
 	_sfx_slider = null
 	_sfx_check = null
 	_sfx_value = null
+	_speed_slider = null
+	_speed_value = null
 	_gui_option = null
 	_zoom_option = null
 	_language_option = null
@@ -438,6 +519,9 @@ func _clear_refs() -> void:
 	_health_check = null
 	_damage_check = null
 	_cooldown_check = null
+	# 隐藏功能提示是**行里的子控件**（跟着 `_root_box` 一起被释放），引用要清掉
+	_hidden_hint_control = null
+	_hidden_hint_lines.clear()
 	_difficulty_option = null
 	_continue_option = null
 	_tab_bar = null
@@ -455,12 +539,16 @@ func _add_volume_row(parent: VBoxContainer, kind: StringName, label_key: String)
 	slider.min_value = 0
 	slider.max_value = 100
 	slider.step = 1
-	slider.custom_minimum_size = Vector2(120.0 * k, ROW_HEIGHT * k - 3.0 * k)
+	# ⚠ 宽度预算（第 40 轮核对）：面板内宽 = 288 − 两侧 8 = **272**。
+	#   本行 = 名字 104 + 滑块 104 + 数字 18 + 开关 26 + 3 个间隔 4 = **264 ≤ 272**（8 像素余量）。
+	#   （第 39 轮把面板从 336 收窄到 288 时，这一行原来是 104+120+20+26+12 = 282，
+	#     会**溢出内宽 10 像素** —— 左右各 5 像素压到面板留白上，不报错、只是难看。）
+	slider.custom_minimum_size = Vector2(104.0 * k, ROW_HEIGHT * k - 3.0 * k)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(slider)
 	var number := Label.new()
-	number.custom_minimum_size = Vector2(20.0 * k, 0.0)
+	number.custom_minimum_size = Vector2(18.0 * k, 0.0)
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	number.add_theme_color_override("font_color", COLOR_VALUE)
 	row.add_child(number)
@@ -569,6 +657,118 @@ func _add_choice_row(parent: VBoxContainer, label_key: String, options: Array,
 	return option
 
 
+## 一行"**倍速按钮的倍速**"（第 40 轮业主新增）。
+##
+## 业主："使用有固定刻度的滑块：支持 1.25、1.5、1.75、2.0、2.5、3.0、3.5、4.0 倍"。
+## 因此滑块是**整数刻度**（0 … 7），值 = `GameSettings.SPEED_OPTIONS[刻度]`，
+## 右边那个数字显示实际的倍率（"2.5 倍"）—— 玩家看到的不是刻度号。
+##
+## ⚠ 它只出现在**游戏选项页**（主菜单模式）：暂停时改它对本局没有意义，
+##   而右上角那两个按钮（`>>` / `«`）就在手边。
+func _add_speed_row(parent: VBoxContainer) -> HSlider:
+	var k := _k()
+	var row := _make_row(parent, "ui.settings.speed_up")
+	var slider := HSlider.new()
+	slider.min_value = 0
+	slider.max_value = GameSettings.SPEED_OPTIONS.size() - 1
+	slider.step = 1
+	slider.allow_greater = false
+	slider.allow_lesser = false
+	# ⚠ 宽度预算（同 `_add_volume_row()`）：104 + 100 + 44 + 2 个间隔 4 = **256 ≤ 272**
+	slider.custom_minimum_size = Vector2(100.0 * k, ROW_HEIGHT * k - 3.0 * k)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(slider)
+	var number := Label.new()
+	number.custom_minimum_size = Vector2(44.0 * k, 0.0)
+	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	number.add_theme_color_override("font_color", COLOR_VALUE)
+	row.add_child(number)
+	slider.value_changed.connect(func(value: float):
+		if _refreshing:
+			return
+		var index := int(round(value))
+		GameSettings.speed_up_multiplier = GameSettings.speed_option_at(index)
+		_refresh_speed_text(number)
+		_emit(FIELD_SPEED))
+	_speed_value = number
+	_refresh_speed_text(number)
+	return slider
+
+
+func _refresh_speed_text(label: Label) -> void:
+	if label == null:
+		return
+	# ⚠ 倍率本身是数字，只有"倍"这个单位要翻译（第 40 轮：设置里的文本都要走多语言）。
+	#   格式统一成"至少一位小数"（业主列的是 1.25 / 1.5 / 1.75 / 2.0 / 2.5 / 3.0 / 3.5 / 4.0）：
+	#   直接用 `str(2.0)` 会得到 "2"，与业主的写法不一致。
+	label.text = tr("ui.settings.speed_up.value") % _speed_text(GameSettings.speed_up_multiplier)
+
+
+## 倍率 -> 显示文字（"1.75" / "2.0"，至少一位小数、最多两位）
+func _speed_text(value: float) -> String:
+	var text := String.num(value, 2)
+	if text.ends_with("0"):
+		text = text.substr(0, text.length() - 1)
+	return text
+
+
+## 辅助功能页底部的"隐藏功能"提示（第 40 轮）。
+##
+## ⚠ 预先自己折行（`_hidden_hint_lines`）再塞进 `Label.text`：`autowrap` 在
+##   "容器宽度还没定"时的最小高度不好预测（第 33 轮量控件最小尺寸的教训），
+##   而这里必须**确定**地知道它占几行 —— 面板高度是按最高那一页算的。
+func _add_hidden_hint(parent: VBoxContainer) -> void:
+	var k := _k()
+	_hidden_hint_lines = _wrap_text(tr("ui.settings.hidden_hint"))
+	var control := Control.new()
+	control.name = "HiddenHint"
+	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	control.custom_minimum_size = Vector2(0.0, float(_hidden_hint_lines.size())
+		* (float(_text_size()) + 3.0) * k + 2.0 * k)
+	var label := Label.new()
+	label.name = "HiddenHintText"
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.text = "\n".join(_hidden_hint_lines)
+	label.add_theme_color_override("font_color", COLOR_VALUE)
+	label.add_theme_font_size_override("font_size", _text_size())
+	label.add_theme_constant_override("outline_size", 0)
+	control.add_child(label)
+	parent.add_child(control)
+	_hidden_hint_control = control
+
+
+## 标题栏右侧那个"**恢复默认**"小按钮（第 40 轮业主新增）。
+##
+## ⚠ 位置：标题那一行（不是设置行）。理由是**面板高度**：面板高度按最高的那一页算，
+##   多加一行会把面板撑高，而"用户界面缩放"能到多大正好由面板尺寸决定
+##   （见 `_max_fit_scale()`）—— 加一行等于把可用的缩放上限压低一档。
+func _add_reset_button() -> void:
+	var k := _k()
+	var button := Button.new()
+	button.name = "ResetDefaults"
+	button.text = tr("ui.settings.reset")
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(0.0, (TITLE_HEIGHT - 4.0) * k)
+	button.pressed.connect(_on_reset_pressed)
+	add_child(button)
+	_reset_button = button
+	_place_reset_button()
+
+
+## 把"恢复默认"按钮摆到标题栏右侧（窗口尺寸变化 / 重建时都要调）
+func _place_reset_button() -> void:
+	if _reset_button == null:
+		return
+	var k := _k()
+	var rect := _panel_rect()
+	var width := 14.0 * k + _reset_button.get_combined_minimum_size().x
+	_reset_button.size = Vector2(width, (TITLE_HEIGHT - 4.0) * k)
+	_reset_button.position = Vector2(
+		roundf(rect.end.x - PADDING * k - width),
+		roundf(rect.position.y + (PADDING - 2.0) * k + 2.0 * k))
+
+
 ## 一行"窗口分辨率"（**仅电脑**）。
 ##
 ## ⚠ 与普通 `_add_choice_row` 不同：值是**字符串**（`""` = 自动 / `"1280x720"` / 自定义），
@@ -585,6 +785,66 @@ func _add_resolution_row(parent: VBoxContainer) -> OptionButton:
 		var value := _resolution_value_at(index)
 		_on_window_resolution_selected(value))
 	return option
+
+
+## **"用户界面缩放"被玩家选中某一档**（第 40 轮起会警告过大 / 过小）。
+##
+## 业主第 40 轮的要求：
+##   > *"如果用户选择了一个 gui 缩放档位，并且该档位过小，或者过大（会导致设置面板与
+##   > 左侧卡牌切出屏幕），应当警告用户（过小和过大是两个不同的警告文本），
+##   > 就像玩家把画面缩放调得过小一样。"*
+##
+## 判据（与"画面缩放"同一套写法，见 `_max_fit_scale()`）：
+##   * `目标 > 上限`            -> **过大**（会切出屏幕）-> 确认框；
+##   * `目标 × 2 < 上限`        -> **过小**（可能看不清）-> 确认框；
+##   * 其余直接生效。
+##
+## ⚠ 与"画面缩放"的唯一差别：画面倍数的"上限"是**设备上限**（超了就直接夹取），
+##   而界面缩放的上限是**屏幕放不下**（不是不可能，只是难看）—— 因此**不夹取**，
+##   只警告 + 让玩家自己确认（他可能就是想让界面大一点）。
+func _on_gui_scale_selected(value: int) -> void:
+	# ⚠ 走到这里时 `_apply_choice_value()` 已经把 `value` 写进 `GameSettings.gui_scale_percent`
+	var previous := _gui_scale_committed
+	var cap := _max_fit_scale()
+	var target := float(value) / 100.0
+	if target > cap:
+		# 过大：设置面板与左侧卡牌会被切出屏幕
+		GameSettings.gui_scale_percent = previous
+		_select_option(_gui_option, GameSettings.GUI_SCALE_OPTIONS, previous)
+		_show_confirm(tr("ui.settings.gui_scale.too_large") % [value,
+			int(floor(cap * 100.0))] + "\n\n" + tr("ui.settings.hidden_hint"))
+		_pending_choice = {"field": FIELD_GUI_SCALE, "value": value, "previous": previous}
+		return
+	if target * 2.0 < cap:
+		# 过小：界面上的字会小到看不清
+		GameSettings.gui_scale_percent = previous
+		_select_option(_gui_option, GameSettings.GUI_SCALE_OPTIONS, previous)
+		_show_confirm(tr("ui.settings.gui_scale.too_small") % [value])
+		_pending_choice = {"field": FIELD_GUI_SCALE, "value": value, "previous": previous}
+		return
+	_gui_scale_committed = value
+	_emit(FIELD_GUI_SCALE)
+
+
+## **当前画布下，"用户界面缩放"最大能到多少还放得下。**
+##
+## 判据来自业主第 40 轮的原话："过大（会导致设置面板与左侧卡牌切出屏幕）"。
+## 因此量两样东西，取**较小**的那个：
+##   1. 本面板自己（`PANEL_SIZE`）—— 它必须完整可见，否则玩家没法改回来；
+##   2. 左侧那一列卡牌（`SeedPack.column_footprint()`，5 张卡 + 顶部留白）。
+##
+## ⚠ 用**可见虚拟范围**（= 实机 16:9 窗口下就是 480×270），因此换分辨率 / 换窗口大小时
+##   这个上限会自动跟着变 —— 判定与实际"会不会被切"始终一致。
+##
+## ⚠ 无头下的可见范围是正方形（480×480，见 HANDOFF 4.25），因此无头自测里这个值偏大；
+##   自测断言要按设计画布算，不要拿它当"放得下"的依据。
+func _max_fit_scale() -> float:
+	var canvas := get_viewport().get_visible_rect().size
+	var by_panel := minf(canvas.x / PANEL_SIZE.x, canvas.y / PANEL_SIZE.y)
+	var footprint := SeedPack.column_footprint()
+	var by_cards := minf(canvas.x / maxf(1.0, footprint.x),
+		canvas.y / maxf(1.0, footprint.y))
+	return maxf(0.1, minf(by_panel, by_cards))
 
 
 ## "画面缩放"被玩家选中某一档。
@@ -610,10 +870,10 @@ func _on_world_zoom_selected(value: int) -> void:
 		# 下拉框先退回"上一个值"（确认之前，界面显示的应当是**实际**设置）
 		_select_option(_zoom_option, GameSettings.WORLD_ZOOM_OPTIONS, previous)
 		# ⚠ 第 38 轮修：`_show_confirm()` -> `_open_popup()` 会调 `_close_popup()`，
-		#   而后者会把 `_pending_zoom` 清空。所以**必须先弹窗、后写 pending**
+		#   而后者会把 pending 清空。所以**必须先弹窗、后写 pending**
 		#   （旧顺序把 pending 写在前面，导致确认/撤销拿到的都是空的 -> 总是回到"自动"）。
 		_show_confirm(tr("ui.settings.zoom.too_small") % [value])
-		_pending_zoom = {"value": value, "previous": previous}
+		_pending_choice = {"field": FIELD_WORLD_ZOOM, "value": value, "previous": previous}
 		return
 	_world_zoom_committed = value
 	_emit(FIELD_WORLD_ZOOM)
@@ -627,6 +887,19 @@ func _on_window_mode_selected(value: int) -> void:
 		GameSettings.window_resolution = ""
 	_refresh_resolution_selection()
 	_emit(FIELD_WINDOW_MODE)
+	# ⚠ 第 40 轮：切换窗口模式会**改变窗口尺寸**（见 `GameSettings.apply_window_mode()`），
+	#   而 `_process` 的"拖动检测"会把这次变化记成"自定义分辨率"（业主报的现象：
+	#   "全屏模式被关闭导致游戏窗口自行变成自定义分辨率"）。因此这里把新尺寸
+	#   记成"已知"，拖动检测就不再把它当成玩家的动作。
+	_sync_known_window_size()
+	_refresh_resolution_selection()
+
+
+## 把"当前窗口尺寸"记成已知（刚由我们自己改过窗口之后调用）
+func _sync_known_window_size() -> void:
+	_known_window_size = _current_window_size()
+	_resize_pending = _known_window_size
+	_resize_settle = 0
 
 
 ## "窗口分辨率"被玩家选中：写进设置并交给调用方应用（自己不动窗口）。
@@ -693,8 +966,12 @@ func refresh_from_settings() -> void:
 	_update_volume_text(_music_value, &"music")
 	_update_volume_text(_sfx_value, &"sfx")
 	_select_option(_gui_option, GameSettings.GUI_SCALE_OPTIONS, GameSettings.gui_scale_percent)
+	_gui_scale_committed = GameSettings.gui_scale_percent
 	_select_option(_zoom_option, GameSettings.WORLD_ZOOM_OPTIONS, GameSettings.world_zoom)
 	_world_zoom_committed = GameSettings.world_zoom
+	if _speed_slider != null:
+		_speed_slider.value = GameSettings.speed_index_of(GameSettings.speed_up_multiplier)
+	_refresh_speed_text(_speed_value)
 	_refresh_resolution_selection()
 	_select_option(_window_mode_option, GameSettings.WINDOW_MODE_OPTIONS, GameSettings.window_mode)
 	# 语言（第 39 轮）：下拉的选中项跟着**真值**走（`GameSettings.language`）
@@ -854,6 +1131,16 @@ func _window_mode_label(mode: int) -> String:
 			return tr("ui.settings.window_mode.borderless")
 
 
+## "游戏画面缩放"下拉里每一项的文字（值 -> 国际化文案）。
+##
+## ⚠ 第 40 轮修：这里原来是**裸中文字面量**（`"自动"` / `"%d 倍"`），
+##   在英文界面里会一直显示中文（业主第 40 轮报的"没有做多语言适配"）。
+func _world_zoom_label(value: int) -> String:
+	if value <= 0:
+		return tr("ui.settings.world_zoom.auto")
+	return tr("ui.settings.world_zoom.factor") % value
+
+
 func _emit(field: StringName) -> void:
 	changed.emit(field)
 
@@ -872,7 +1159,13 @@ func _current_window_size() -> Vector2i:
 ##
 ## 防抖：尺寸连续变化时不提交，等它**连续 `WINDOW_RESIZE_SETTLE_FRAMES` 帧不变**
 ## 才把最终尺寸记成"自定义"（否则拖动过程中会疯狂写设置、频繁落盘）。
-func _process(_delta: float) -> void:
+##
+## ⚠ 第 40 轮起这里还管两件"与窗口无关"的每帧活儿（都必须在上面那些提前返回**之前**）：
+##   ① 弹窗里的**倒计时确认**（隐藏功能）；
+##   ② **长按标题**的计时（隐藏功能）。
+func _process(delta: float) -> void:
+	_tick_countdown(delta)
+	_tick_title_hold(delta)
 	if not _open or not GameSettings.is_desktop():
 		return
 	if GameSettings.window_mode != GameSettings.WINDOW_MODE_WINDOWED:
@@ -903,6 +1196,166 @@ func _commit_window_size(size: Vector2i) -> void:
 
 
 # ---------------------------------------------------------------------------
+# 隐藏功能：长按标题 5 秒 -> 倒计时确认 -> 恢复显示设置（第 40 轮）
+# ---------------------------------------------------------------------------
+
+## **长按标题的计时**。`_title_hold_ms` >= 0 表示"正按着"。
+##
+## ⚠ 用**累积时间**而不是"按住时启动一个 Timer 节点"：面板会在重建时
+##   `queue_free()` 掉一棵控件树，多一个节点就多一处要照顾的生命周期。
+func _tick_title_hold(delta: float) -> void:
+	if _title_hold_ms < 0.0:
+		return
+	_title_hold_ms += delta * 1000.0
+	if _title_hold_ms < TITLE_HOLD_MS:
+		return
+	_title_hold_ms = -1.0
+	if _popup != null:
+		return      # 已经有框开着就不叠加
+	_show_hidden_reset()
+
+
+## 面板的鼠标输入：只有"按在标题那一行上"才起长按计时（其余位置一律取消）。
+##
+## ⚠ 设置行是引擎控件，它们自己会吃掉事件，这里收不到 —— 因此**不会**误触发。
+func _gui_input(event: InputEvent) -> void:
+	if not _open or _popup != null:
+		return
+	if not (event is InputEventMouseButton):
+		return
+	var mouse := event as InputEventMouseButton
+	if mouse.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if mouse.pressed and _title_rect().has_point(mouse.position):
+		_title_hold_ms = 0.0
+		return
+	_title_hold_ms = -1.0
+
+
+## 标题那一行（"恢复默认"按钮的左侧、面板顶部那条）的矩形
+func _title_rect() -> Rect2:
+	var k := _k()
+	var rect := _panel_rect()
+	var right := rect.end.x - PADDING * k
+	if _reset_button != null:
+		right = _reset_button.position.x - 2.0 * k
+	return Rect2(
+		Vector2(rect.position.x + PADDING * k, rect.position.y + (PADDING - 2.0) * k),
+		Vector2(maxf(1.0, right - (rect.position.x + PADDING * k)), TITLE_HEIGHT * k))
+
+
+## **隐藏功能的弹窗**：问一句"要把显示设置恢复为默认吗"，确认按钮带 5 秒倒计时，
+## 时间到**自动确认**（业主："如果玩家 5 秒钟都没有操作，那么游戏自动确认"）。
+##
+## 为什么这个隐藏功能存在（业主原话）：*"为了防止玩家把某些组件改的过大，
+## 导致确认修改的功能超出屏幕/可点击范围"* —— 那时玩家点不到任何按钮，
+## 只能靠"按住标题 5 秒 + 什么都不做"来自动恢复。
+func _show_hidden_reset() -> void:
+	_show_countdown(tr("ui.settings.hidden_confirm"),
+		Callable(self, "_reset_display_settings"))
+
+
+## 一个"确认按钮自己倒计时"的弹窗
+func _show_countdown(message: String, action: Callable) -> void:
+	_open_popup(POPUP_COUNTDOWN, message, [
+		[_countdown_button_text(int(COUNTDOWN_MS / 1000.0)), action],
+		[tr("ui.settings.cancel"), Callable(self, "_close_popup")],
+	])
+	_popup_countdown_ms = COUNTDOWN_MS
+	_popup_countdown_action = action
+	# 打开后立刻刷新一次文字（`_open_popup` 里已经建好按钮）
+	_refresh_countdown_text()
+
+
+func _countdown_button_text(seconds: int) -> String:
+	return tr(_popup_countdown_key) % maxi(0, seconds)
+
+
+func _refresh_countdown_text() -> void:
+	if _popup_buttons.is_empty() or _popup_countdown_ms <= 0.0:
+		return
+	var button: Button = _popup_buttons[0]
+	var seconds := int(ceil(_popup_countdown_ms / 1000.0))
+	button.text = _countdown_button_text(seconds)
+
+
+func _tick_countdown(delta: float) -> void:
+	if _popup == null or _popup_countdown_ms <= 0.0:
+		return
+	_popup_countdown_ms -= delta * 1000.0
+	if _popup_countdown_ms <= 0.0:
+		_popup_countdown_ms = 0.0
+		var action := _popup_countdown_action
+		_popup_countdown_action = Callable()
+		if action.is_valid():
+			action.call()
+		return
+	_refresh_countdown_text()
+
+
+# ---------------------------------------------------------------------------
+# 恢复默认（第 40 轮）
+# ---------------------------------------------------------------------------
+
+## 玩家点了标题栏右侧那个"恢复默认"按钮：问他是"只恢复这一页 / 全部恢复 / 取消"。
+##
+## 业主原话：*"点击这个按钮时，弹窗询问玩家：是仅把 %s（当前的设置页的分类标题）
+## 设置恢复为默认，还是把所有设置都恢复为默认，或者取消操作。"*
+func _on_reset_pressed() -> void:
+	var page_key := _tab_label_key(_active_tab)
+	var page_name := tr(page_key) if page_key != "" else tr("ui.settings.title")
+	_open_popup(POPUP_CONFIRM, tr("ui.settings.reset_ask") % page_name, [
+		[tr("ui.settings.reset_this_page"), Callable(self, "_reset_current_page")],
+		[tr("ui.settings.reset_all"), Callable(self, "_reset_all_settings")],
+		[tr("ui.settings.cancel"), Callable(self, "_close_popup")],
+	])
+
+
+## 某个页签的**分类标题键**（"恢复默认"的弹窗文案要用它；不存在时返回空串）
+func _tab_label_key(tab_id: int) -> String:
+	match tab_id:
+		TAB_AUDIO:
+			return "ui.settings.tab.audio"
+		TAB_VIDEO:
+			return "ui.settings.tab.video"
+		TAB_GAME:
+			return "ui.settings.tab.game"
+		TAB_ACCESS:
+			return "ui.settings.tab.access"
+	return ""
+
+
+## 只把**当前这一页**的设置恢复为默认
+func _reset_current_page() -> void:
+	var groups: Array = TAB_GROUPS.get(_active_tab, [])
+	_apply_reset(groups)
+
+
+## 全部恢复默认
+func _reset_all_settings() -> void:
+	_apply_reset(GameSettings.GROUPS.keys())
+
+
+## 隐藏功能用：**只恢复显示设置**（界面缩放 / 画面倍数 / 全屏模式 / 窗口分辨率）
+func _reset_display_settings() -> void:
+	_apply_reset([GameSettings.GROUP_DISPLAY])
+
+
+## 走一遍"恢复默认 + 通知调用方"
+##
+## ⚠ 只发**一个** `FIELD_RESET`：恢复默认可能同时改动界面缩放、画面倍数、窗口模式、
+##   语言这四样必须重新应用的东西，逐个发信号会让调用方"应用一半、界面还是旧的"。
+##   调用方收到之后走一遍 `GameSettings.apply_all()` + 重建面板即可（见 16.40 ⑤）。
+func _apply_reset(groups: Array) -> void:
+	GameSettings.reset_groups(groups)
+	_close_popup()
+	# 面板自己先把"值"对齐（语言 / 缩放 / 下拉的选中项），界面重建由调用方做
+	_title = tr("ui.settings.title")
+	rebuild_for_scale()
+	_emit(FIELD_RESET)
+
+
+# ---------------------------------------------------------------------------
 # 面板内的小提示框 / 小确认框
 # ---------------------------------------------------------------------------
 
@@ -914,8 +1367,8 @@ func _show_notice(message: String) -> void:
 
 func _show_confirm(message: String) -> void:
 	_open_popup(POPUP_CONFIRM, message, [
-		[tr("ui.settings.confirm"), Callable(self, "_confirm_pending_zoom")],
-		[tr("ui.settings.undo"), Callable(self, "_undo_pending_zoom")],
+		[tr("ui.settings.confirm"), Callable(self, "_confirm_pending_choice")],
+		[tr("ui.settings.undo"), Callable(self, "_undo_pending_choice")],
 	])
 
 
@@ -940,7 +1393,7 @@ func _open_popup(kind: int, message: String, actions: Array) -> void:
 	for entry in actions:
 		var button := Button.new()
 		button.text = String(entry[0])
-		button.custom_minimum_size = Vector2(0.0, ROW_HEIGHT)
+		button.custom_minimum_size = Vector2(0.0, ROW_HEIGHT * _k())
 		button.pressed.connect(entry[1])
 		_popup.add_child(button)
 		_popup_buttons.append(button)
@@ -958,49 +1411,93 @@ func _close_popup() -> void:
 	_popup_kind = 0
 	_popup_message = ""
 	_popup_lines.clear()
-	_pending_zoom = {}
+	# ⚠ 倒计时也要一起收掉：否则"关了框"之后它还会在 `_process` 里把动作执行掉
+	_popup_countdown_ms = 0.0
+	_popup_countdown_action = Callable()
+	_pending_choice = {}
 	queue_redraw()
 
 
-func _confirm_pending_zoom() -> void:
-	var value := int(_pending_zoom.get("value", 0))
-	GameSettings.world_zoom = value
-	_world_zoom_committed = value
-	_select_option(_zoom_option, GameSettings.WORLD_ZOOM_OPTIONS, value)
+## **确认一次待定的选择**（第 40 轮起同时服务"画面倍数"与"界面缩放"）
+func _confirm_pending_choice() -> void:
+	var field: StringName = _pending_choice.get("field", &"")
+	var value := int(_pending_choice.get("value", 0))
+	match field:
+		FIELD_GUI_SCALE:
+			GameSettings.gui_scale_percent = value
+			_gui_scale_committed = value
+			_select_option(_gui_option, GameSettings.GUI_SCALE_OPTIONS, value)
+		FIELD_WORLD_ZOOM:
+			GameSettings.world_zoom = value
+			_world_zoom_committed = value
+			_select_option(_zoom_option, GameSettings.WORLD_ZOOM_OPTIONS, value)
+		_:
+			_close_popup()
+			return
 	_close_popup()
-	_emit(FIELD_WORLD_ZOOM)
+	_emit(field)
 
 
-func _undo_pending_zoom() -> void:
-	var previous := int(_pending_zoom.get("previous", 0))
-	GameSettings.world_zoom = previous
-	_select_option(_zoom_option, GameSettings.WORLD_ZOOM_OPTIONS, previous)
+## **撤销**：回到上一个已提交的值
+func _undo_pending_choice() -> void:
+	var field: StringName = _pending_choice.get("field", &"")
+	var previous := int(_pending_choice.get("previous", 0))
+	match field:
+		FIELD_GUI_SCALE:
+			GameSettings.gui_scale_percent = previous
+			_select_option(_gui_option, GameSettings.GUI_SCALE_OPTIONS, previous)
+		FIELD_WORLD_ZOOM:
+			GameSettings.world_zoom = previous
+			_select_option(_zoom_option, GameSettings.WORLD_ZOOM_OPTIONS, previous)
+		_:
+			pass
 	_close_popup()
 
 
 ## 按**字符**贪心折行（中文没有空格，按词折行不适用；英文会被必要时从中间断）。
+##
+## ⚠ 第 40 轮：先按**显式换行**（`\n`，见 `core/text_escapes.gd`）切段，再对每段折行 ——
+##   业主："警告文本全部支持多行：在 translation 里支持转义符。用 `\n` 转义符来换行。"
+##   空行会保留（它是作者排版的一部分，用来在警告与提示之间留一行）。
 func _wrap_text(text: String) -> Array[String]:
 	var lines: Array[String] = []
 	if text == "":
 		return lines
 	var font := Fonts.black()
-	if font == null:
-		lines.append(text)
-		return lines
 	var size := _text_size()
 	var max_width := _popup_width() - 16.0 * _k()
-	var line := ""
-	for index in text.length():
-		var ch := text.substr(index, 1)
-		var candidate := line + ch
-		if line != "" and TextMetrics.advance_width(font, candidate, size) > max_width:
-			lines.append(line)
-			line = ch
-		else:
-			line = candidate
-	if line != "":
+	for paragraph in TextEscapes.lines(text):
+		if paragraph == "":
+			lines.append("")
+			continue
+		if font == null:
+			lines.append(paragraph)
+			continue
+		var line := ""
+		for index in paragraph.length():
+			var ch := paragraph.substr(index, 1)
+			var candidate := line + ch
+			if line != "" and TextMetrics.advance_width(font, candidate, size) > max_width:
+				# ⚠ 第 40 轮：**不要把数字从中间断开** —— 按字符折行会把"建议不超过 150%"
+				#   切成 `建议不超过 15` / `0%）`（实机截图里就是这样，很难看）。
+				#   折行前先把行尾的数字串整体挪到下一行。
+				var carry := ""
+				while line.length() > 1 and _is_number_char(line.substr(line.length() - 1, 1)):
+					carry = line.substr(line.length() - 1, 1) + carry
+					line = line.substr(0, line.length() - 1)
+				lines.append(line)
+				line = carry + ch
+			else:
+				line = candidate
 		lines.append(line)
 	return lines
+
+
+## 这个字符属于"不该被折行断开的数字串"吗（数字 / 小数点 / 百分号）
+func _is_number_char(ch: String) -> bool:
+	if ch == "%" or ch == ".":
+		return true
+	return ch >= "0" and ch <= "9"
 
 
 ## 画提示 / 确认用的字号
@@ -1081,6 +1578,7 @@ func _layout() -> void:
 	_root_box.size = Vector2(
 		rect.size.x - PADDING * 2.0 * k,
 		rect.size.y - (PADDING * 2.0 + TITLE_HEIGHT) * k)
+	_place_reset_button()
 	_layout_popup()
 	queue_redraw()
 

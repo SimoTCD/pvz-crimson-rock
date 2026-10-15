@@ -93,11 +93,25 @@ static func is_valid(value) -> bool:
 	return false
 
 
-## 英文记号（调试读数用；不要用于玩家界面）
+## 英文记号（**只给调试读数用；不要用于玩家界面**，玩家界面请用 `display_name()`）
 static func describe(value) -> String:
 	if not is_valid(value):
 		return "invalid(%s)" % str(value)
 	return String(normalize(value))
+
+
+## **给玩家看的难度名**（走国际化键 `ui.difficulty.*`）。
+##
+## ⚠ 第 40 轮修的一个真问题：设置面板的"难度"下拉、主菜单的冒险按钮副标题、
+##   档案面板的进度副标题原来都用 `describe()` —— 它返回 `easy` / `normal` / `hard`
+##   这种**英文记号**，于是中文界面上会看到"第 1 关 · normal"（业主第 40 轮报的
+##   "难度的文本没有做多语言适配"就是这个）。`describe()` 的注释本来就写着不要用于玩家界面，
+##   只是当初少了一个"给玩家看"的入口。
+##
+## ⚠ 静态函数里**不能**调 `tr()`（那是 `Object` 的实例方法），因此走
+##   `TranslationServer.translate()` —— 与 `tr()` 读的是同一张表。
+static func display_name(value) -> String:
+	return TranslationServer.translate(name_key(value))
 
 
 ## **难度系数**（这是本文件最常用的函数）。

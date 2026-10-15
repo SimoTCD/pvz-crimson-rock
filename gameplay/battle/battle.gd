@@ -799,19 +799,43 @@ func _on_settings_changed(field: StringName) -> void:
 			# 两列卡槽的**位置与尺寸**不受语言影响，不必重排。
 		SettingsPanel.FIELD_WORLD_ZOOM:
 			GameSettings.apply_world_zoom(get_viewport())
+			# ⚠ 第 40 轮：窗口尺寸是异步落定的，下一帧再按真实尺寸修正一次画布
+			GameSettings.apply_world_zoom_next_frame(get_viewport())
 		SettingsPanel.FIELD_WINDOW_RESOLUTION:
 			GameSettings.apply_window_resolution()
 			# 换分辨率会改变窗口尺寸 -> "强制 1~6 倍"的基准画布要跟着重算
 			GameSettings.apply_world_zoom(get_viewport())
+			GameSettings.apply_world_zoom_next_frame(get_viewport())
 		SettingsPanel.FIELD_WINDOW_MODE:
 			# 切换窗口模式会改变窗口尺寸 -> "强制 1~6 倍"的基准画布要跟着重算
 			# （`apply_window_mode()` 内部已含窗口分辨率的应用 / 复原）
 			GameSettings.apply_window_mode()
 			GameSettings.apply_world_zoom(get_viewport())
+			GameSettings.apply_world_zoom_next_frame(get_viewport())
+		SettingsPanel.FIELD_SPEED:
+			# **倍速按钮的倍速**（第 40 轮）：它只在 `Battle._effective_speed()` 里被读，
+			# 下一帧的推进就会用新倍率，因此这里只需要重画右上角的按钮状态。
+			_refresh_speed_ui()
+		SettingsPanel.FIELD_RESET:
+			# **恢复默认**（第 40 轮）：面板已经把值改回缺省了，这里重新应用一切
+			# （可能同时改了界面缩放 / 画面倍数 / 窗口模式 / 语言）
+			GameSettings.apply_all(screen_ui_layer, get_viewport())
+			# 三个显示开关的实际状态也要跟着回到缺省（`BattleUi` 有自己的字段）
+			if battle_ui != null:
+				battle_ui.set_display(BattleUi.FIELD_HEALTH, GameSettings.show_health)
+				battle_ui.set_display(BattleUi.FIELD_DAMAGE_NUMBERS,
+					GameSettings.show_damage_numbers)
+				battle_ui.set_display(BattleUi.FIELD_CARD_COOLDOWN,
+					GameSettings.show_card_cooldown)
+			_refresh_speed_ui()
+			if game_flow_ui != null:
+				game_flow_ui.rebuild_settings_for_scale.call_deferred()
 		_:
 			pass
 	# ⚠ 三个显示开关**不在这里**再发一次：`set_display()` 会发 `display_changed`，
 	#   而 `_on_display_changed()` 已经把值同步进设置并转发了（那才是唯一落点）。
+	#   其余字段（含第 40 轮的倍速与"恢复默认"）一律在这里转发一次 ——
+	#   `scenes/main.gd` 收到之后只做一件事：**把当前设置写回玩家档案**。
 	if field == SettingsPanel.FIELD_SHOW_HEALTH \
 			or field == SettingsPanel.FIELD_SHOW_DAMAGE \
 			or field == SettingsPanel.FIELD_SHOW_COOLDOWN:

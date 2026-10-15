@@ -116,6 +116,38 @@ func _broadcast_scale_changed(node: Node) -> void:
 		_broadcast_scale_changed(child)
 
 
+func _ready() -> void:
+	# 可见虚拟范围一变就重排所有子组件（第 40 轮，见 `_on_viewport_resized()`）
+	get_viewport().size_changed.connect(_on_viewport_resized)
+
+
+## **可见虚拟范围变了** -> 重排所有子组件（第 40 轮）。
+##
+## ── 为什么必须在这里做（业主第 40 轮报的真 bug）────────────────
+##   业主：*"调整用户界面缩放和游戏画面缩放时，右上角的按钮有可能会「消失」
+##   （可能只是「去了屏幕外面」），需要重新调整这些缩放方可让其重新出现。"*
+##
+##   根因有两层：
+##     1. 改"游戏画面缩放"会改**基准画布**（`content_scale_size`），于是
+##        `get_visible_rect()` 变了 —— 所有"贴屏幕边缘"的控件都要按新范围重排；
+##     2. 第 39 轮只给**一部分**组件接了 `size_changed`（漏了 `ui/speed_controls.gd`
+##        与 `ui/shovel_button.gd`），而那一轮新加的 `_apply_layout()` 也只刷新了铲子 ——
+##        于是右上角那三个按钮**留着旧坐标**，看起来就是"跑到屏幕外面去了"。
+##
+##   第 40 轮把"重排"提到**这一层**（唯一的入口）：范围一变就向所有实现了
+##   `on_gui_scale_changed()` 的子节点广播一次（与"界面缩放变化"走同一条路）。
+##   组件自己不需要记得接信号，也就不会再漏 —— 这是第 4.8 条"闸门放在唯一入口"。
+##
+##   ⚠ 为什么用信号而不是每帧比较：实测（`tmp_viewport_probe.gd`，跑完即删）
+##     `content_scale_size` 改变时 `Viewport.size_changed` **会**发出，而且在信号处理里
+##     `get_visible_rect()` 已经是新值 —— 因此不需要每帧轮询
+##     （符合 `PROJECT_RULES.md`"不要每帧轮询"的性能原则）。
+func _on_viewport_resized() -> void:
+	if not is_inside_tree():
+		return
+	_broadcast_scale_changed(self)
+
+
 ## 兼容旧调用名：世界倍数变化时 Battle 会调用它。
 ## 世界倍数**不影响字号**（只影响 HUD 位置，由坐标系自动处理），因此这里是空操作。
 func set_zoom(_world_zoom: float) -> void:

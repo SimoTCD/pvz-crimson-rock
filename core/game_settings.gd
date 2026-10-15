@@ -41,6 +41,61 @@ const GameConstants = preload("res://core/game_constants.gd")
 ## 语言清单与"把某个语言装上去"（第 39 轮）
 const Locales = preload("res://core/locales.gd")
 
+## ── **缺省值表**（第 40 轮新增）────────────────────────────────
+##
+## 业主第 40 轮要"恢复默认设置"（可以只恢复当前那一页，也可以全部恢复），
+## 于是缺省值必须**能被查出来**：以前它们散在每个 `static var` 的声明里，
+## 除了"初始值"没有第二处读得到，"恢复默认"根本无从下手。
+##
+## 现在**缺省值只写在这一处**：下面的 `static var` 初值、`reset_group()`、
+## 以及界面上"这一项是多少"都从它取值 —— "声明与恢复用的缺省值不一致"在结构上不可能出现。
+##
+## 键名 = 玩家档案里 `settings` 字典的键名（`to_dict()` 的输出），
+## 因此加设置项时的清单是：① 这里加一行；② `static var` 初值从它取；③ `to_dict()`/`from_dict()`。
+const DEFAULTS := {
+	# 音频
+	"music_volume": 70,
+	"music_enabled": true,
+	"sfx_volume": 80,
+	"sfx_enabled": true,
+	# 显示（"显示设置"这一组也是隐藏功能要恢复的那一组）
+	"gui_scale_percent": 100,
+	"world_zoom": 0,
+	"window_mode": WINDOW_MODE_BORDERLESS,
+	"window_resolution": "",
+	# 语言（第 39 轮）
+	"language": Locales.DEFAULT,
+	# 玩法显示开关（业主：缺省全关）
+	"show_health": false,
+	"show_damage_numbers": false,
+	"show_card_cooldown": false,
+	# 游戏
+	"continue_goes_to_level_select": false,
+	"global_difficulty": Difficulty.NORMAL,
+	"speed_up_multiplier": 1.75,
+}
+
+## ── **设置分组**（第 40 轮：业主的"恢复默认"按页恢复）────────────
+##
+## 一组的字段一起恢复。页签 -> 分组的映射在 `ui/settings_panel.gd` 里
+## （那是界面的事；本文件只知道"分组里有哪些字段"）。
+##
+## ⚠ `GROUP_DISPLAY` **不含语言**：它是业主那个隐藏功能要恢复的"显示设置"，
+##   而"顺手把界面语言也换掉"会让正在找按钮的玩家更懵。语言单独一组。
+const GROUP_AUDIO := &"audio"
+const GROUP_DISPLAY := &"display"
+const GROUP_LANGUAGE := &"language"
+const GROUP_GAME := &"game"
+const GROUP_ACCESS := &"access"
+
+const GROUPS := {
+	GROUP_AUDIO: ["music_volume", "music_enabled", "sfx_volume", "sfx_enabled"],
+	GROUP_DISPLAY: ["gui_scale_percent", "world_zoom", "window_mode", "window_resolution"],
+	GROUP_LANGUAGE: ["language"],
+	GROUP_GAME: ["global_difficulty", "continue_goes_to_level_select", "speed_up_multiplier"],
+	GROUP_ACCESS: ["show_health", "show_damage_numbers", "show_card_cooldown"],
+}
+
 ## 玩家全局难度（设置界面做出之前的唯一入口是命令行 / 这里）
 ##
 ## ⚠ 它是 `static`：本工程没有 autoload 单例（沿用"一律 preload"的约定），
@@ -74,8 +129,32 @@ static var run_active: bool = false
 ## 只在"**存档里该写哪一档**"这一件事上有用：测试用的难度不该污染玩家的设置。
 static var _saved_difficulty: StringName = &""
 
-## 玩家可以在设置里调的加速倍率（第 31 轮：加速功能的 n，缺省 1.75）
-static var speed_up_multiplier: float = 1.75
+## 玩家可以在设置里调的加速倍率（第 31 轮：加速功能的 n，缺省 1.75）。
+##
+## ⚠ **第 40 轮起它只取 `SPEED_OPTIONS` 里的一档**（业主要求"有固定刻度的滑块：
+##   1.25 / 1.5 / 1.75 / 2.0 / 2.5 / 3.0 / 3.5 / 4.0"）：读档时**吸附到最近的档位**
+##   （旧存档里的 1.8 会变成 1.75），界面也只在档位之间走。
+static var speed_up_multiplier: float = float(DEFAULTS["speed_up_multiplier"])
+
+## **倍速按钮（`>>`）的档位**（第 40 轮业主给定，顺序 = 滑块从左到右）
+const SPEED_OPTIONS: Array[float] = [1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 3.5, 4.0]
+
+
+## 把一个倍率**吸附到最近的档位**并返回下标（滑块与读档共用）。
+static func speed_index_of(value: float) -> int:
+	var best := 0
+	var best_distance := INF
+	for index in SPEED_OPTIONS.size():
+		var distance := absf(SPEED_OPTIONS[index] - value)
+		if distance < best_distance:
+			best_distance = distance
+			best = index
+	return best
+
+
+## 档位下标 -> 倍率（越界夹到合法范围）
+static func speed_option_at(index: int) -> float:
+	return SPEED_OPTIONS[clampi(index, 0, SPEED_OPTIONS.size() - 1)]
 
 ## 慢动作倍率（第 31 轮：0.1 倍速；业主说他之后会测这个常量是否合适）
 static var slow_motion_multiplier: float = 0.1
@@ -105,20 +184,20 @@ static var slow_motion_multiplier: float = 0.1
 const BUS_MUSIC := "Music"
 const BUS_SFX := "SFX"
 ## 音乐音量（0~100 的整数）与开关
-static var music_volume: int = 70
-static var music_enabled: bool = true
+static var music_volume: int = int(DEFAULTS["music_volume"])
+static var music_enabled: bool = bool(DEFAULTS["music_enabled"])
 ## 音效音量（0~100 的整数）与开关
-static var sfx_volume: int = 80
-static var sfx_enabled: bool = true
+static var sfx_volume: int = int(DEFAULTS["sfx_volume"])
+static var sfx_enabled: bool = bool(DEFAULTS["sfx_enabled"])
 
 ## ── 显示 ────────────────────────────────────────────────────
 ## 用户界面缩放（百分比）。影响 HUD 字号与设置界面自身的字号。
 ## ⚠ 与"游戏画面缩放"是**两件事**：这个只动 UI 的大小，不动世界。
-static var gui_scale_percent: int = 100
+static var gui_scale_percent: int = int(DEFAULTS["gui_scale_percent"])
 ## 游戏画面放大倍数：`0` = **自动**（基准分辨率用预设的第一项，倍数交给窗口）；
 ## 1~6 = 强制按这个整数倍显示（见 `core/display_scale.gd`）。
 ## ⚠ 超过当前窗口能放到的最大倍数时会被**自动夹到上限**（见 `clamp_world_zoom()`）。
-static var world_zoom: int = 0
+static var world_zoom: int = int(DEFAULTS["world_zoom"])
 ## 可选的用户界面缩放档位（百分比；第 37 轮补 50 / 175）
 const GUI_SCALE_OPTIONS: Array[int] = [50, 75, 100, 125, 150, 175, 200]
 ## 可选的游戏画面缩放档位（0 = 自动；第 37 轮补 1 / 2 / 6）
@@ -142,7 +221,7 @@ const WINDOW_MODE_BORDERLESS := 1
 const WINDOW_MODE_EXCLUSIVE := 2
 const WINDOW_MODE_OPTIONS: Array[int] = [WINDOW_MODE_WINDOWED, WINDOW_MODE_BORDERLESS,
 	WINDOW_MODE_EXCLUSIVE]
-static var window_mode: int = WINDOW_MODE_BORDERLESS
+static var window_mode: int = int(DEFAULTS["window_mode"])
 
 ## ── 窗口分辨率（第 37 轮新增；**仅电脑**，且只在"全屏模式 = 关"时可调）──────
 ##
@@ -151,7 +230,7 @@ static var window_mode: int = WINDOW_MODE_BORDERLESS
 ##
 ## ⚠ **切到无边框 / 独占全屏时**，这一项失效并**自动变回"自动"**
 ##   （见 `apply_window_mode()`）—— 全屏下窗口填满屏幕，谈"窗口分辨率"没有意义。
-static var window_resolution: String = ""
+static var window_resolution: String = String(DEFAULTS["window_resolution"])
 
 ## 窗口分辨率的**常见预设**（第 37 轮；16:9 为主）。"自动"与"自定义"不在表里：
 ##   * 自动 = 空串（不强制）；
@@ -177,19 +256,91 @@ const WINDOW_RESOLUTION_PRESETS: Array[Vector2i] = [
 ##      加第三门语言时不用改这里（见 `core/locales.gd` 的"加一门新语言要改几处"）。
 ##
 ## 缺省 = `Locales.DEFAULT`（简体中文），与第 12 轮以来 `_setup_locale()` 的硬编码一致。
-static var language: String = Locales.DEFAULT
+static var language: String = String(DEFAULTS["language"])
 
 ## ── 玩法显示开关（缺省全关）────────────────────────────────
 ## 与 `BattleUi.show_health` / `show_damage_numbers` / `show_card_cooldown` 一一对应
-static var show_health: bool = false
-static var show_damage_numbers: bool = false
-static var show_card_cooldown: bool = false
+static var show_health: bool = bool(DEFAULTS["show_health"])
+static var show_damage_numbers: bool = bool(DEFAULTS["show_damage_numbers"])
+static var show_card_cooldown: bool = bool(DEFAULTS["show_card_cooldown"])
 
 ## ── 主菜单的行为开关（第 33 轮）────────────────────────────
 ## "继续冒险"按钮：false = 直接继续游戏（缺省），true = 进入选关界面。
 ## ⚠ 业主要求这个设置**将来**要"先通关某个特定关卡才解锁"；第 33 轮他裁定
 ##   **先不锁**（谁都能改），因此本工程现在不做解锁判定 —— 将来加解锁只改这里。
-static var continue_goes_to_level_select: bool = false
+static var continue_goes_to_level_select: bool = bool(DEFAULTS["continue_goes_to_level_select"])
+
+
+# ---------------------------------------------------------------------------
+# 恢复默认（第 40 轮：业主的"恢复默认设置"按钮 + 隐藏功能）
+# ---------------------------------------------------------------------------
+
+## 某个字段的缺省值（不在表里 -> null）
+static func default_of(field: String) -> Variant:
+	return DEFAULTS.get(field, null)
+
+
+## 一个分组里有哪些字段（界面要显示"这一页包含什么"时可以读它）
+static func fields_of(group: StringName) -> Array:
+	return GROUPS.get(group, [])
+
+
+## **把若干组设置恢复成缺省值**。
+##
+## ⚠ 本函数**只改值**：不落盘（那是 `scenes/main.gd` 的事）、不应用（不重建字体 / 不换窗口）、
+##   也不重建界面 —— 调用方收到 `changed(FIELD_RESET)` 之后要自己走一遍
+##   `GameSettings.apply_all()` 与"重建面板"，因为恢复默认可能同时改动
+##   界面缩放、画面倍数、窗口模式、语言这四样**必须重新应用**的东西。
+static func reset_groups(groups: Array) -> void:
+	for group in groups:
+		for field in fields_of(group):
+			_apply_field_default(String(field))
+
+
+## 全部恢复默认
+static func reset_all() -> void:
+	reset_groups(GROUPS.keys())
+
+
+## 把**一个**字段写回缺省值（显式 `match`：静态变量是有类型的，Variant 必须显式转换 ——
+## 见 HANDOFF 4.5"从 Variant 推断类型是本工程的错误"）
+static func _apply_field_default(field: String) -> void:
+	if not DEFAULTS.has(field):
+		return
+	var value = DEFAULTS[field]
+	match field:
+		"music_volume":
+			music_volume = int(value)
+		"music_enabled":
+			music_enabled = bool(value)
+		"sfx_volume":
+			sfx_volume = int(value)
+		"sfx_enabled":
+			sfx_enabled = bool(value)
+		"gui_scale_percent":
+			gui_scale_percent = int(value)
+		"world_zoom":
+			world_zoom = int(value)
+		"window_mode":
+			window_mode = int(value)
+		"window_resolution":
+			window_resolution = String(value)
+		"language":
+			language = String(value)
+		"show_health":
+			show_health = bool(value)
+		"show_damage_numbers":
+			show_damage_numbers = bool(value)
+		"show_card_cooldown":
+			show_card_cooldown = bool(value)
+		"continue_goes_to_level_select":
+			continue_goes_to_level_select = bool(value)
+		"global_difficulty":
+			global_difficulty = Difficulty.normalize(value)
+		"speed_up_multiplier":
+			speed_up_multiplier = float(value)
+		_:
+			pass
 
 
 ## ── 设置 <-> 档案 ───────────────────────────────────────────
@@ -256,7 +407,9 @@ static func from_dict(data: Dictionary) -> void:
 			_saved_difficulty = Difficulty.normalize(difficulty)
 		else:
 			global_difficulty = Difficulty.normalize(difficulty)
-	speed_up_multiplier = maxf(0.01, float(data.get("speed_up_multiplier", speed_up_multiplier)))
+	# 倍速**吸附到最近的档位**（第 40 轮：滑块只有固定刻度，存档里的 1.8 -> 1.75）
+	speed_up_multiplier = speed_option_at(
+		speed_index_of(float(data.get("speed_up_multiplier", speed_up_multiplier))))
 	slow_motion_multiplier = maxf(0.0,
 		float(data.get("slow_motion_multiplier", slow_motion_multiplier)))
 
@@ -455,6 +608,32 @@ static func is_desktop() -> bool:
 	return OS.has_feature("pc")
 
 
+## **隔一帧再按"真正落定"的窗口尺寸重算一次基准画布**（第 40 轮新增）。
+##
+## ── 为什么需要它 ────────────────────────────────────────────
+##   改窗口模式 / 窗口分辨率时，`DisplayServer.window_set_size()` 是**异步**生效的
+##   （Windows 的窗口管理器稍后才把新尺寸应用上去），而"强制 N 倍"的基准画布是
+##   **按当前窗口尺寸反推**的（见 `core/display_scale.gd`）。同一帧里读到的可能还是旧尺寸，
+##   于是画布按"旧的大窗口"算出来 —— 画布比真实窗口还大时，整数缩放会掉到 1 倍、
+##   甚至出现"画面与鼠标位置对不上"。
+##
+##   因此：改完窗口之后**先应用一次**（即时反馈），再**下一帧补一次**（按落定尺寸修正）。
+##   ⚠ 这是第 40 轮业主报的"全屏模式关掉后鼠标悬停位置与可点击位置不一致"的
+##     两半修法之一（另一半见 `apply_window_mode()` 的说明：不再让窗口停在一个
+##     没人指定过的尺寸上）。
+static func apply_world_zoom_next_frame(viewport_ref) -> void:
+	if viewport_ref == null:
+		return
+	var loop := Engine.get_main_loop()
+	var tree := loop as SceneTree
+	if tree == null:
+		apply_world_zoom(viewport_ref)
+		return
+	tree.create_timer(0.0).timeout.connect(func():
+		if is_instance_valid(viewport_ref):
+			apply_world_zoom(viewport_ref))
+
+
 ## **全屏模式**：把语义档位翻成 `DisplayServer` 的窗口模式并应用。
 ##
 ## ⚠ **只在电脑上生效**：手机没有"关 / 无边框 / 独占全屏"这三态，
@@ -463,15 +642,61 @@ static func is_desktop() -> bool:
 ##   若每帧重设窗口模式会让玩家手动最大化的窗口被反复还原。
 ## ⚠ **切到非"关"时把"窗口分辨率"变回自动**（第 37 轮）—— 全屏下窗口填满屏幕，
 ##   这一项失效；`apply_window_resolution()` 随后会把它当"自动"处理。
+##
+## ── 第 40 轮：**关掉全屏时主动给窗口定一个"小一级"的分辨率** ──────
+##   业主实测报的问题：*"全屏模式被关闭导致游戏窗口自行变成自定义分辨率时，
+##   鼠标悬停的位置和游戏里可点击的位置不一样。"* 并要求：
+##   *"尝试从根源上修复这个问题，如果无法或难以修复，请让游戏窗口在全屏模式被关闭时
+##   自动调整成一个比玩家使用的设备的分辨率要小一级的分辨率（最小为支持的最小分辨率）。"*
+##
+##   我在这一轮做的事情（诚实记录）：
+##     * **查明的部分**：从全屏切回窗口时，窗口尺寸由引擎/系统决定（本工程启动就是全屏，
+##       "上一次的窗口尺寸"并不存在），而"窗口分辨率"此时是**自动**（空串）——
+##       于是窗口停在一个**没人指定过**的尺寸上，面板的"拖动检测"还会把它记成"自定义"。
+##       这一半是能确定修掉的：现在**主动**给一个已知的预设（比屏幕小一级），
+##       并把这次变化告诉面板（见 `ui/settings_panel.gd::_sync_known_window_size()`）。
+##     * **没查明的部分**："鼠标悬停位置与可点击位置不一致"本身没有稳定复现
+##       （它需要真的动鼠标去点，而无头自测里没有鼠标）。因此按业主给的兜底方案执行，
+##       并**不再声称**根因已修掉。
 static func apply_window_mode() -> void:
 	if not is_desktop():
 		return
 	if window_mode != WINDOW_MODE_WINDOWED:
 		window_resolution = ""
+	else:
+		# **窗口模式**：玩家没指定过尺寸（自动）时，替他选一个"比屏幕小一级"的预设
+		# （第 40 轮，见上面的说明）。已经指定过（预设或自定义）就尊重他的选择。
+		if window_resolution == "":
+			window_resolution = default_windowed_resolution()
 	var target := _display_window_mode()
 	if DisplayServer.window_get_mode() != target:
 		DisplayServer.window_set_mode(target)
 	apply_window_resolution()
+
+
+## **关掉全屏时该用多大的窗口**（第 40 轮业主的兜底方案）：
+## 比当前屏幕**小一级**的预设分辨率；屏幕比最小的预设还小时，用最小的那个预设。
+##
+## 例：设备 1920×1080 -> `1600x900`；设备 2560×1440 -> `1920x1080`；
+##     设备 1366×768（比最小预设 960×540 大、但没有任何预设比它更小且更合适）-> `960x540`。
+##
+## ⚠ 拿不到屏幕尺寸时（无头自测）返回预设里**最小的**那个 —— 宁可窗口小一点，
+##   也不要因为"不知道屏幕多大"就把它撑到屏幕外。
+static func default_windowed_resolution() -> String:
+	var presets := available_resolution_presets()
+	if presets.is_empty():
+		presets = WINDOW_RESOLUTION_PRESETS
+	if presets.is_empty():
+		return ""
+	var screen := screen_size()
+	if screen.x <= 0 or screen.y <= 0:
+		return resolution_text(presets[0])
+	# 预设是从小到大排的：取"最后一个**严格小于**屏幕的"，就是"小一级"
+	var chosen := presets[0]
+	for preset in presets:
+		if preset.x < screen.x and preset.y < screen.y:
+			chosen = preset
+	return resolution_text(chosen)
 
 
 ## **窗口分辨率**：仅电脑、仅"全屏模式 = 关"生效；自动（空串）时不强制尺寸。
@@ -545,6 +770,19 @@ static func apply_all(screen_ui_layer_ref = null, viewport_ref = null) -> void:
 	#   而"强制 1~6 倍"的基准画布是由窗口尺寸反推的（见 `display_scale.gd`）。
 	apply_window_mode()
 	apply_world_zoom(viewport_ref)
+	# ⚠ 第 40 轮：窗口尺寸是**异步**生效的（窗口管理器稍后才应用），
+	#   因此下一帧再按"真正落定"的尺寸修正一次基准画布 —— 否则画面与鼠标会错位。
+	apply_world_zoom_next_frame(viewport_ref)
+
+
+## **恢复默认 + 重新应用一切**（第 40 轮"恢复默认设置"的收尾）。
+##
+## 恢复默认可能同时改动界面缩放、画面倍数、窗口模式、语言这四样**必须重新应用**的东西，
+## 因此调用方（主菜单 / 战斗）收到设置面板的 `FIELD_RESET` 之后调这一个函数即可。
+static func reset_to_defaults(groups: Array, screen_ui_layer_ref = null,
+		viewport_ref = null) -> void:
+	reset_groups(groups)
+	apply_all(screen_ui_layer_ref, viewport_ref)
 
 
 ## 调试读数

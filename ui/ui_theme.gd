@@ -45,7 +45,12 @@ const COLOR_TEXT := Color(0.95, 0.96, 0.98, 1.0)
 const COLOR_TEXT_DIM := Color(0.72, 0.75, 0.80, 1.0)
 const COLOR_TEXT_DISABLED := Color(0.45, 0.47, 0.52, 1.0)
 ## 滑块的槽与滑块本身
-const COLOR_SLIDER_BG := Color(0.07, 0.08, 0.10, 0.95)
+##
+## ⚠ 第 40 轮修的真问题（业主：*"设置中的滑块控件只显示了滑块，没有显示轨道。"*）：
+##   槽原来的颜色是 `(0.07, 0.08, 0.10)`，而面板底色是 `(0.12, 0.14, 0.18)` ——
+##   两者亮度只差 5%，在 480×270 的画布上**肉眼看不出来**（实机截图里"只有把手、没有轨道"）。
+##   现在槽比面板**亮一档**并带描边，与非悬停按钮同色系。
+const COLOR_SLIDER_BG := Color(0.26, 0.28, 0.33, 0.95)
 const COLOR_SLIDER_FILL := Color(0.62, 1.0, 0.20, 0.95)
 
 ## 圆角半径（虚拟像素）
@@ -125,24 +130,60 @@ static func _build_check(theme: Theme, size: int, k: float) -> void:
 
 
 static func _build_slider(theme: Theme, size: int, k: float) -> void:
-	# 槽
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = COLOR_SLIDER_BG
-	bg.set_corner_radius_all(maxi(1, int(round(float(CORNER) * k))))
-	bg.content_margin_top = 0.0
-	bg.content_margin_bottom = 0.0
-	# 已填充的那一段
+	# 槽（轨道）
+	#
+	# ⚠⚠ 第 40 轮查明的**真正根因**（业主：*"滑块控件只显示了滑块，没有显示轨道。"*）：
+	#   Godot 的 `Slider` 画轨道时用的高度是 **`stylebox->get_minimum_size().height`**，
+	#   而 `StyleBoxFlat.get_minimum_size()` 就是上下 **content margin 之和**。
+	#   第 33 轮为了"别让槽顶破行高"把上下 margin 写成了 0 —— 于是轨道被画成**零高度**，
+	#   屏幕上只剩把手（改颜色、加描边都没有用，因为压根没画出来）。
+	#   现在给 3 像素（× GUI 缩放）：轨道高 6 像素，居中在行里。
+	var track := StyleBoxFlat.new()
+	track.bg_color = COLOR_SLIDER_BG
+	track.set_corner_radius_all(maxi(1, int(round(float(CORNER) * k))))
+	track.set_border_width_all(1)
+	track.border_color = COLOR_PANEL_BORDER
+	track.content_margin_top = 3.0 * k
+	track.content_margin_bottom = 3.0 * k
+	# 已填充的那一段（黄绿，从左边到把手）
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = COLOR_SLIDER_FILL
 	fill.set_corner_radius_all(maxi(1, int(round(float(CORNER) * k))))
-	theme.set_stylebox("slider", "HSlider", bg)
+	fill.content_margin_top = 3.0 * k
+	fill.content_margin_bottom = 3.0 * k
+	theme.set_stylebox("slider", "HSlider", track)
 	theme.set_stylebox("grabber_area", "HSlider", fill)
 	theme.set_stylebox("grabber_area_highlight", "HSlider", fill)
+	# ⚠ **把手要看得见，但不要太大**：`grabber` / `grabber_highlight` 是**图标**，
+	#   不给就用引擎默认的 16×16 圆点（在 480×270 的画布上偏大，会顶破 17 像素的行高）。
+	#   这里给两个小图标：普通态 = 浅灰圆点，悬停/拖动 = 亮黄（与"选中"同一色系）。
+	theme.set_icon("grabber", "HSlider", _dot_icon(COLOR_TEXT_DIM, k))
+	theme.set_icon("grabber_highlight", "HSlider", _dot_icon(COLOR_ACCENT, k))
 	theme.set_constant("center_grabber", "HSlider", 0)
-	# ⚠ 滑块（grabber）用**图标**而不是 StyleBox：内置 HSlider 的把手就是从主题图标来的。
-	#   这里不给图标、只把它的尺寸压小 —— 于是滑块表现为一条"能拖的细条"，
-	#   在 480×270 的画布里比一个 16×16 的把手更合适。
 	theme.set_constant("grabber_offset", "HSlider", 0)
+
+
+## 一个"圆点"图标（给滑块的把手用）。
+##
+## ⚠ 为什么自己画而不是用引擎默认：默认把手是 16×16 的图标，而本工程的画布只有 480×270、
+##   设置行只有 17 像素高 —— 默认把手会顶破行高（第 33 轮 CheckBox 的 24 像素是同一个坑）。
+static func _dot_icon(color: Color, k: float) -> ImageTexture:
+	var size := maxi(4, int(round(8.0 * k)))
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	var center := (float(size) - 1.0) * 0.5
+	var radius := float(size) * 0.5
+	for y in size:
+		for x in size:
+			var dx := float(x) - center
+			var dy := float(y) - center
+			var distance := sqrt(dx * dx + dy * dy)
+			if distance <= radius - 1.0:
+				image.set_pixel(x, y, color)
+			elif distance <= radius:
+				# 边缘一圈按覆盖率混一点深色描边，小尺寸下才不至于糊
+				image.set_pixel(x, y, color.lerp(COLOR_PANEL_BORDER, 0.5))
+	return ImageTexture.create_from_image(image)
 
 
 static func _build_option(theme: Theme, size: int, k: float) -> void:

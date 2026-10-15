@@ -16,7 +16,7 @@ ui.debug.legend.5,1~9: 选卡（主键盘/小键盘）　再点一次卡或右�
 ui.defeat.quit,退出游戏,Quit Game
 ui.defeat.restart,重玩本关,Restart Level
 ui.defeat.title,僵尸吃掉了你的脑子！,THE ZOMBIES ATE YOUR BRAINS!
-ui.pause.quit,保存并返回主菜单（当前：退出游戏）,Save & Title (Current = Quit Game)
+ui.pause.quit,退出游戏,Quit Game
 ui.pause.restart,重玩本关,Restart Level
 ui.pause.resume,继续游戏,Resume
 ui.pause.title,游戏已暂停,Game Paused
@@ -134,11 +134,11 @@ ui.settings.show_health,生命值显示,Show health
 ui.settings.show_damage,伤害显示,Show damage numbers
 ui.settings.show_cooldown,植物卡冷却显示,Show seed cooldowns
 ui.settings.difficulty,难度,Difficulty
-ui.settings.continue_to_select,点击【继续冒险】按钮时,When [Continue] is clicked
-ui.settings.continue_to_select.direct,直接游玩下一关,Play the next level directly
-ui.settings.continue_to_select.select,进入选关界面,Open the level select
+ui.settings.continue_to_select,继续冒险时...,When continuing adventure...
+ui.settings.continue_to_select.direct,直接开始下一关,Go to next level
+ui.settings.continue_to_select.select,进入选关界面,Select level
 ui.settings.close,关闭,Close
-ui.pause.save_quit,保存并退出当前关卡,Save and exit level
+ui.pause.save_quit,退出关卡,Exit level
 ui.flow.back_to_menu,返回主菜单,Back to title
 ui.flow.next_level,下一关,Next level
 ui.victory.title,关卡完成！,LEVEL CLEARED!
@@ -151,12 +151,12 @@ ui.profile.create,新建,New
 ui.profile.rename,改名,Rename
 ui.profile.delete,删除档案,Delete profile
 ui.profile.delete_confirm,确认删除,Confirm delete
-ui.profile.delete_hint,再点一次「确认删除」才会真的删掉（不可恢复）,Click confirm once more to delete permanently
+ui.profile.delete_hint,再次「确认删除」以将其永久删除（不可恢复！）,[Confirm] once more to delete it (PERMANENTLY!)
 ui.profile.continue_run,继续这条进度,Continue this run
 ui.profile.delete_run,删除进度,Delete run
 ui.profile.cleared,已通关,Cleared
 ui.profile.in_progress,进行中,In progress
-ui.profile.no_runs,还没有游戏进度,No progress yet
+ui.profile.no_runs,尚无游戏进度,No progress yet
 ui.profile.close,关闭,Close
 name.condition.plant_food,叶绿素时间,Plant Food
 name.condition.unshovelable,无法被铲除,Unshovelable
@@ -176,8 +176,25 @@ ui.cooldown.very_slow,很慢（40 秒）,Very slow (40 s)
 ui.planting.no_uses_left,这一关的次数已用完,No uses left this level
 ui.planting.not_enough_plant_food,叶绿素不足,More plant food required
 ui.planting.no_plant_food_target,这一格没有可以喂叶绿素的植物,No plant here can take plant food
-ui.debug.legend.7,F/鼠标中键: 叶绿素（选中后点植物 / 中键直接喂）　再按一次/右键: 取消,F/Middle mouse: Plant food (select then click a plant, or middle-click)　again/RMB: cancel
+ui.debug.legend.7,F/鼠标中键: 叶绿素（选中后点植物 / 中键直接喂）　再按一次/右键: 取消,F/Middle mouse: Plant food (select then click a plant / or middle-click)　again/RMB: cancel
 ui.language.button,中/En,中/En
-ui.language.zh_CN,简体中文,简体中文
-ui.language.en_US,English,English
-ui.settings.language,语言,Language
+ui.language.zh_CN,简体中文,Simplified Chinese (简体中文)
+ui.language.en_US,英语 (English),English
+ui.settings.language,语言 | Language | Язык,Language
+ui.settings.world_zoom.auto,自动,Auto
+ui.settings.world_zoom.factor,%d 倍,%dx
+ui.settings.speed_up,倍速按钮的倍速,Speed-up rate
+ui.settings.speed_up.value,%s 倍,%sx
+ui.settings.gui_scale.too_large,界面缩放 %d%% 会让设置面板与左侧卡牌被切出屏幕（建议不超过 %d%%）。\n确定要改吗？,Scaling the UI to %d%% will push the settings panel and the left card column off screen (max %d%% is recommended).\nApply anyway?
+ui.settings.gui_scale.too_small,界面缩放只有 %d%% 时，界面上的字可能小到看不清。\n确定要改吗？,At %d%% the UI text may be too small to read.\nApply anyway?
+ui.settings.hidden_hint,提示：界面太大导致点不到按钮时，\n按住标题 5 秒即可恢复显示设置。,Tip: if the UI gets too big to click —\nhold the title for 5 seconds to restore display settings.
+ui.settings.hidden_confirm,你想把显示设置恢复为默认吗？\n如果 5 秒内不操作，会自动确认。,Restore the display settings to their defaults?\nIf you do nothing it will be confirmed automatically in 5 seconds.
+ui.settings.countdown,确定（%d）,OK (%d)
+ui.settings.cancel,取消,Cancel
+ui.settings.reset,恢复默认,Reset
+ui.settings.reset_ask,要把「%s」的设置恢复为默认吗？,Restore defaults for the [%s] page?
+ui.settings.reset_this_page,恢复这一页,This page
+ui.settings.reset_all,恢复全部,Everything
+ui.menu.quit_confirm,确定要退出游戏吗？,Quit the game?
+ui.menu.quit_yes,确认退出,Quit
+ui.menu.quit_cancel,取消,Cancel

@@ -75,6 +75,10 @@ func _ready() -> void:
 	# 而这里的"字形"只是几个符号，直接 `draw_string` 更省。
 	z_index = 10
 	_layout()
+	# ⚠ 第 40 轮：可见虚拟范围一变就要重贴右边缘。屏幕 UI 层已经会广播
+	#   `on_gui_scale_changed()`，这里再接一道 `size_changed` 是为了"单独实例化本控件"
+	#   （无头自测）时也正确 —— 业主报的"右上角按钮跑到屏幕外"就是漏了这件事。
+	get_viewport().size_changed.connect(_layout)
 
 
 func _layout() -> void:

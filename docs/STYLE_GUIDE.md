@@ -297,6 +297,7 @@
 | 黄区颜色（四个模式） | `COLOR_YELLOW` / `COLOR_YELLOW_HOVER` | `(0.95,0.80,0.18)`（用深色字） |
 | **未解锁**模式的颜色 | `COLOR_LOCKED` | 暗黄灰 `(0.32,0.30,0.22)` |
 | 提示文字（"尚未开放"）停留多久 | `MESSAGE_CS` | 180 厘秒 |
+| **退出二次确认弹窗**（第 40 轮） | `CONFIRM_SIZE` / `CONFIRM_PADDING` / `CONFIRM_BUTTON_HEIGHT` | 196×84 / 8 / 18。文案 `ui.menu.quit_confirm`，按钮 `ui.menu.quit_yes` / `ui.menu.quit_cancel`；结构见设计文档 16.40 ④ |
 
 ### 6.9 常规设置面板：`ui/settings_panel.gd` + `ui/ui_theme.gd`（第 33 轮新增）
 
@@ -307,16 +308,24 @@
 |---|---|---|
 | 面板大小 / 行高 / 行距 / 左边那列名字的宽度 | `PANEL_SIZE` / `ROW_HEIGHT` / `ROW_SEPARATION` / `LABEL_WIDTH` | **288×178**（第 39 轮改成黄金比例）/ 17 / 2 / 104 |
 | ⚠ **一页最多几行** | 由上面几个值决定（画布只有 **270** 高） | 5 行/页（最高的"视频选项"页：用户界面缩放、游戏画面缩放、窗口分辨率、全屏模式、**语言**；手机少窗口那两项） |
-| 分类页签 | `TAB_AUDIO` / `TAB_VIDEO` / `TAB_GAME` / `TAB_ACCESS` | 音频 / 视频（含**语言**）/ 游戏（仅主菜单）/ 辅助功能 |
+| 分类页签 | `TAB_AUDIO` / `TAB_VIDEO` / `TAB_GAME` / `TAB_ACCESS` | 音频 / 视频（含**语言**）/ 游戏（仅主菜单，第 40 轮起含**倍速**）/ 辅助功能（第 40 轮起含**隐藏功能提示**） |
 | 面板内小提示 / 小确认框的宽度、遮罩 | `_popup_width()` / `POPUP_SCRIM` | 面板宽 −24 且 ≤260 / 黑 45% |
 | 面板底色 / 描边 / 标题色 | `UiTheme.COLOR_PANEL` / `COLOR_PANEL_BORDER` / `COLOR_TITLE` | 深蓝灰 / 近黑 / 亮黄 |
 | 按钮三态（普通/悬停/按下） | `UiTheme.COLOR_BUTTON` / `_HOVER` / `_PRESSED` | 深灰 → 浅灰 → 更浅 |
-| **"开"的强调色**（继续游戏、开着的开关、选中的页签） | `UiTheme.COLOR_ACCENT` / `COLOR_ACCENT_HOVER` | 亮黄 `(1.0,0.97,0.55)` |
-| 滑块槽与已填充色 | `UiTheme.COLOR_SLIDER_BG` / `COLOR_SLIDER_FILL` | 近黑 / 黄绿 |
+| **"开"的强调色**（继续游戏、开着的开关、选中的页签、滑块把手悬停） | `UiTheme.COLOR_ACCENT` / `COLOR_ACCENT_HOVER` | 亮黄 `(1.0,0.97,0.55)` |
+| **滑块的槽 / 已填充 / 把手** | `UiTheme.COLOR_SLIDER_BG` / `COLOR_SLIDER_FILL` / `_build_slider()` | 亮一档深灰 `(0.26,0.28,0.33)`（⚠ 见下方警告）/ 黄绿；把手是**自绘小圆点**（`_dot_icon()`，默认图标 16×16 会顶破行高） |
 | 下拉框（`OptionButton`）与弹出列表 | `_build_option()` 里的几个 `set_stylebox` | 与按钮同一套 |
 | 圆角 | `UiTheme.CORNER` | 2（**×GUI 缩放**，见 6.13） |
 | **开关**为什么是文字按钮而不是勾选框 | 见 `ui/settings_panel.gd` 的 `_make_toggle()` 注释 | 勾选框最小高 24px 会把面板撑破 |
 | **语言**那一行 | `_build_rows()` 里 `_add_choice_row(video, "ui.settings.language", ...)` | 选项文字 = 语言自称；换页签/挪位置只改这一行的 parent |
+| **倍速**那一行（第 40 轮） | `_add_speed_row(game)` + `GameSettings.SPEED_OPTIONS` | 固定刻度滑块（0…7 档），右边显示"1.75 倍" |
+| **恢复默认**按钮（第 40 轮） | `_add_reset_button()` / `_place_reset_button()` | 标题栏右侧；弹窗 `_on_reset_pressed()` 三选一（`reset_this_page` / `reset_all` / `cancel`） |
+| **隐藏功能**的长按与倒计时（第 40 轮） | `TITLE_HOLD_MS` / `COUNTDOWN_MS` / `ui.settings.hidden_*` | 长按标题 5 秒 -> 带倒计时的确认框；提示在辅助功能页底部 + "过大"警告里 |
+
+> ⚠⚠ **改滑块的槽之前先读 HANDOFF 4.26**：Godot 的 `Slider` 用
+> **`stylebox->get_minimum_size().height`** 当轨道高度，而它就是上下 **content margin 之和** ——
+> 把 margin 写成 0 会让轨道**零高度**（屏幕上只剩把手，而且没有任何报错）。
+> 现在留 `3 × GUI 缩放` 像素。
 
 ### 6.10 玩家档案与进度面板：`ui/profile_panel.gd`（第 33 轮新增）
 

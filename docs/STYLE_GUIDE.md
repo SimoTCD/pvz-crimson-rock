@@ -59,7 +59,7 @@
 | 某个样式在某个语言下用哪些家族 | `FAMILIES[样式][语言]`；语言键写 `"*"` = **所有语言共用同一份** |
 | 缺省样式 / 缺省语言 | `STYLE_DEFAULT`（`default`）/ `DEFAULT_LOCALE`（`zh_CN`，业主指定） |
 | 某处文字**用了**哪个样式 | 那一处的绘制代码：`Fonts.of_style(样式, 字重)`（见 2.3 的对照表） |
-| 数据字段要的下拉提示串 | `STYLE_HINT`（`"default,burbank_big"`） |
+| 数据字段要的下拉提示串 | `STYLE_HINT`（`"default,burbank_big,terror"`） |
 
 **取字体时的查找顺序**（`Fonts.families_for()`，五步，缺一不可）：
 
@@ -77,12 +77,13 @@
 > **`default` 样式在 `zh_CN` 下的静态副本**：编辑器和"启动第一帧"要用它（那时 `setup()`
 > 还没跑）。它与 `FAMILIES[default]["zh_CN"]` **必须逐字一致**，`-- --verify` 现在会查。
 
-**现在有两个样式**：
+**现在有三个样式**：
 
 | 样式 | 现在的家族链 | 谁在用 |
 |---|---|---|
 | `default` | 简中：Roboto Slab → Roboto → HarmonyOS Sans SC → … → Arial → sans-serif；英文另有 `en_US` 一份 | **所有**没有规定字体的文字 |
 | `burbank_big` | Burbank Big → Burbank Big Regular → Burbank Small → Roboto Slab → Roboto → Arial →（汉字兜底）HarmonyOS Sans SC → Noto Sans SC → sans-serif。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体） |
+| `terror` | 简中：House of Terror → HouseofTerror → Roboto Slab → Roboto → 万事全兴体 →（中文兜底）HarmonyOS Sans SC → … → sans-serif；英文另有 `en_US` 一份 | 两个**大字号演出**：开局 **READY / SET / PLANT!** 与**大波僵尸来袭**预警（业主指定，见第 6 节） |
 
 > 本机实测（第 41 轮探针）：这三支 Burbank 家族**真的装着**，分别落到
 > `Burbank Big Wide` / `Burbank Big Regular Light` / `Burbank Small Medium`。
@@ -318,7 +319,7 @@
 | **字号**（加大档，给 `PLANT!`） | `FONT_SIZE_LARGE` | 24 |
 | **字重** | `FONT_WEIGHT` | 900（black）。可换 300/400/500/600/700 |
 | **描边粗细** | `OUTLINE_WIDTH_NORMAL` / `OUTLINE_WIDTH_LARGE` | 2 / 3（0 = 不要描边） |
-| **换字体**（只换这两个动画） | `make_text()` 里的 `Fonts.of_weight(FONT_WEIGHT)` | 现在走全局字体链（见第 2 节） |
+| **换字体样式**（只换这两个动画） | `FONT_STYLE`（`make_text()` 里交给 `Fonts.of_style(FONT_STYLE, FONT_WEIGHT)`） | **`terror`**（恐怖风，业主指定；家族链见第 2 节） |
 
 > ⚠ 这两个动画**不走** `ui/screen_ui_layer.gd` 的 `make_label()`：
 > 那个入口的描边粗细是按字号自动算的、颜色固定白，与本处的规格相冲。
@@ -533,7 +534,7 @@
 | 填充的不透明度 | 同上 `DEBUG_SHAPE_ALPHA` | 0.3（业主指定） |
 | 边界线的额外不透明度 / 宽度 | 同上 `DEBUG_SHAPE_OUTLINE_ALPHA` / `DEBUG_SHAPE_OUTLINE_WIDTH` | 0.8 / 1（业主选的"0.3 填充 + 一圈更实的同色描边"） |
 | **颜色** | `core/damage_types.gd` 的 `BRIGHT_COLORS`（经 `core/effects.gd::debug_color()`） | 按**这次爆炸的伤害类型**取亮色；**不造成伤害**时取**无类型**的亮色（业主指定） |
-| 什么时候显示 | `F1` 的调试视图（`Battle._on_debug_mode_changed()`） | 调试视图开着才画（业主选的） |
+| 什么时候显示 | `F1` 的调试视图（`Battle._on_debug_mode_changed()`） | **"完整"与"仅布局"两种模式都画**，只有"关闭"才不画（与分区色块同一口径） |
 | 记哪些爆炸 | `core/effects.gd` 的 `resolve_explosion()`（**唯一入口**） | 每一次结算都记一笔几何 + 颜色，由叠层取走 |
 
 > ⚠ **"记账"在 `core/effects.gd`、"画"在 `gameplay/battle_ui.gd`**：前者是纯规则层

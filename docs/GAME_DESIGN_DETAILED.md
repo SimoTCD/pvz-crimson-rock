@@ -2173,7 +2173,7 @@ Project Owner 已决定把 `physics_ticks_per_second` 从 60 改为 **100**，
 
 | 概念 | 落地 |
 |---|---|
-| 样式清单 | `STYLES`（`default` / `burbank_big`）+ `STYLE_HINT`（给将来的数据字段下拉用） |
+| 样式清单 | `STYLES`（`default` / `burbank_big` / `terror`）+ `STYLE_HINT`（给将来的数据字段下拉用） |
 | **每个样式用什么家族** | `FAMILIES = {样式: {语言: [家族...]}}`；语言键写 `"*"` = **所有语言共用一份** |
 | 默认样式 / 默认语言 | `STYLE_DEFAULT`（`default`）/ `DEFAULT_LOCALE`（**`zh_CN`**，业主指定） |
 | 取字体的五步查找 | 精确语言 -> `"*"` -> 前缀语言（`en` <-> `en_US`）-> **默认语言那一份** -> `FAMILIES_DEFAULT` |
@@ -2181,6 +2181,7 @@ Project Owner 已决定把 `physics_ticks_per_second` 从 60 改为 **100**，
 | "没规定字体就用 default" | `Fonts.setup()` 把 default 装进**引擎默认主题**（`ThemeDB.get_default_theme().default_font`） |
 | 启动第一帧 | `theme/default_font.tres` = `default@zh_CN` 的**静态副本**，`--verify` 保证两处逐字一致 |
 | `burbank_big` | Burbank Big -> Burbank Big Regular -> Burbank Small -> Roboto Slab -> Roboto -> Arial ->（汉字兜底）HarmonyOS Sans SC -> Noto Sans SC -> sans-serif；**所有语言共用**；用途 = **卡牌上的阳光 / 叶绿素数值**（粗体） |
+| `terror` | 简中：House of Terror -> HouseofTerror -> Roboto Slab -> Roboto -> 万事全兴体 ->（中文兜底）HarmonyOS Sans SC -> … -> sans-serif；英文另有 `en_US` 一份；用途 = 两个**大字号演出**（开局 READY/SET/PLANT! 与大波僵尸来袭预警，绘制处 `ui/big_text_banner.gd`） |
 
 ⚠ **样式不规定字重与字号**（业主明确）：字重是 `of_style()` 的第二个参数，字号由绘制处决定。
 
@@ -2826,6 +2827,8 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 第 39 轮 | **语言开关 / 设置面板改黄金比例 / GUI 缩放缩放所有 GUI**（业主第 39 轮的四件事）。① ★ **语言开关（两个入口、一个入口函数）**：新增 `core/locales.gd`（语言清单 / 归一化 / 下一个 / `apply()`）+ `GameSettings.language` 与 `set_language()` / `toggle_language()`；主菜单右上角在**设置按钮左侧**加 `中/En` 按钮（文案走 `ui.language.button`，两份 CSV 同值），设置面板的**视频选项**页加"语言"下拉（选项是**语言自称** `简体中文` / `English`）。⚠ **不是中英对调**：`toggle_language()` 取 `Locales.ALL` 里的下一个，加语言时不用改。⚠ 抓到"加语言漏了第 4 步"：`project.godot` 只登记了 `zh_CN`，`en_US` 一直没被加载（会整屏显示键名）—— 已登记。见 **11.1.1 / 16.39 ①**。② ★ **设置面板改成黄金比例**：`PANEL_SIZE` `336×158 -> 288×178`（宽高比 2.13 -> **1.618**），高度按最高的视频页（现在 5 行）算。见 **11.10.2**。③ ★ **GUI 缩放从"只缩放文字"改成"缩放所有 GUI"**：唯一倍率来源 `ScreenUiLayer.scale_of()`，组件把几何量写成设计像素再乘它，`set_gui_scale()` **递归广播** `on_gui_scale_changed()`（没有需要维护的组件清单）；覆盖主菜单 / 两个面板 / 三态界面 / 两列卡牌 / 各种 HUD / 按钮 / 大字号演出 / 调试叠层，`ui_theme.gd` 的圆角与内边距也跟着走。**不覆盖**画在世界坐标里的血条与伤害数字（像素美术那一侧）。⚠ 实测：**125% / 150% 可用，175% / 200% 会把设置面板与卡牌切出屏幕，档案面板从 125% 起就被切**（表见 **11.10.3**，取舍见 **14.4 第 39 项**，业主未裁）。见 **11.10 / 16.39 ③**。④ **顺手修掉三个老毛病**：大字号演出标签被 `set_gui_scale()` 刷回 8 号字（缺 `base_font_size` meta）、主菜单"继续冒险"文案在窗口改变大小时退回"开始冒险"、HUD 标签描边宽度不跟缩放。见 **16.39 ④**。⑤ **实测**：`verify_round39.gd` **167 项断言全过**（跑完即删）；`--verify` **14 项**通过；17 个改动脚本 `--check-only` 全过；实机窗口截图 5 张（主菜单 / 设置面板 125% 与 150% / 战斗 150% / 档案面板 125%）。 |
 | 第 40 轮 | **缩放警告 / 倍速刻度 / 恢复默认与隐藏功能 / 退出确认 / 滑块轨道 / 全屏兜底**（业主一口气给了 8 件事）。① ★ **界面缩放的过大 / 过小警告**（两个不同文案，都是确认框）：上限 = `min(设置面板, 左侧卡牌列)` 在当前可见范围下的值（480×270 下 = 150%）；`_pending_zoom` 推广成按字段分派的 `_pending_choice`，与"画面缩放"共用确认/撤销。见 **11.10.4 / 16.40 ①**。② ★ **多语言补齐**：难度原来用 `Difficulty.describe()`（返回 `easy`/`normal`/`hard` 英文记号，那个函数的注释本来就写着"不要用于玩家界面"）—— 新增 `Difficulty.display_name()` 并换掉三处玩家可见调用点；"游戏画面缩放"下拉里的裸中文（`自动`/`%d 倍`）改成翻译键。见 **16.40 ②**。③ ★ **恢复默认设置**：`GameSettings.DEFAULTS` 成为**唯一缺省值表**（所有 `static var` 初值从它取）+ `GROUPS` 分组 + `reset_groups()/reset_all()`；标题栏右侧一个"恢复默认"按钮（**不占设置行** —— 面板高度决定"界面缩放能到多大"），弹窗三选一（本页 / 全部 / 取消），只发一个 `FIELD_RESET`。见 **11.11.1 / 16.40 ③**。④ ★ **隐藏功能**：**长按标题 5 秒** -> 弹"要把显示设置恢复为默认吗" + **确认按钮带 5 秒倒计时、时间到自动确认**（这是"界面被放得太大、点不到任何按钮"时的唯一自救通道）；提示放在辅助功能页 + "过大"警告里。见 **11.11.3**。⑤ ★ **退出游戏加二次确认**：`ACTION_QUIT` 只弹窗，`ACTION_QUIT_CONFIRMED` 才真的退出。见 **16.40 ④**。⑥ ★ **滑块只显示把手、没有轨道**（业主报的真 bug）：根因是 Godot 用 `stylebox->get_minimum_size().height` 当轨道高度，而第 33 轮把上下 content margin 写成了 0 -> 轨道被画成**零高度**；给 3 像素 margin + 提亮槽色 + 自绘小圆点把手。像素取证：轨道 177 -> **1051** 个采样点、填充 0 -> **3716**。见 **16.40 ⑤**。⑦ ★ **右上角按钮在改缩放后"消失"**（业主报的真 bug）：第 39 轮漏给两个组件接 `size_changed`；现在由 `ui/screen_ui_layer.gd` **统一广播重排**（唯一入口），并把可见范围从 480×480 改到 240×240 后仍贴边作为回归断言。见 **16.40 ⑦**。⑧ ★ **警告文本支持多行**：新增 `core/text_escapes.gd`（`\n` / `\\`，**幂等**）；探针实测 Godot 的 CSV 导入器**自己就做掉了这两个转义**；顺手让折行不再把"150%"从中间断开。见 **16.40 ⑧**。⑨ **关掉全屏的兜底**：切到"关"且分辨率为"自动"时主动选**比屏幕小一级的预设**，并在**下一帧**按落定尺寸重算基准画布；真实光标实测映射一致（差 2e-5 像素），但**原错位未复现**（14.4 第 42 项）。见 **11.11.4 / 16.40 ⑥**。⑩ 顺手修掉 `strings.csv` 英文里的裸 ASCII 逗号（会让译文**静默只剩前半句**），自测新增"每行 3 列"断言。⑪ **实测**：`verify_round40.gd` **141 项断言全过**（跑完即删）；`--verify` 14 项；**84 个脚本** `--check-only` 0 问题；引号门禁 26 份；实机截图 7 张。 |
 | 第 41 轮 | **字体样式系统 / 文字打印的唯一实现 / 名字行距 / 会自己消失的提示 / 叶绿素为 0 不能拿起 / 爆炸范围的调试图形 / 字段更名**（业主第 41 轮给了 6 件事）。① ★ **字体样式系统**（业主："系统预先声明一些字体样式……如果某个语言没有指定某个字体样式使用什么字体家族，默认使用默认语言的字体样式。默认语言定义为简体中文。"）：**全部样式都定义在 `core/fonts.gd`** —— `STYLES`（清单）/ `FAMILIES`（`{样式: {语言: 家族链}}`，语言键写 `"*"` = 所有语言共用）/ `DEFAULT_LOCALE` = `zh_CN` / `STYLE_HINT`；取字体走五步查找（精确语言 -> `"*"` -> 前缀语言 -> **默认语言那一份** -> 兜底），`-- --verify` 新增"不许掉到最后兜底"与"`theme/default_font.tres` 必须等于 `default@zh_CN`"两条检查。**样式不规定字重与字号**（业主明确）：`of_style(样式, 字重)`。新增样式 **`burbank_big`**（Burbank Big -> Burbank Big Regular -> Burbank Small -> Roboto Slab -> Roboto -> Arial -> 汉字兜底，所有语言共用），用在**卡牌上的阳光 / 叶绿素数值**上（粗体）。见 **16.41 ①** 与 `STYLE_GUIDE.md` 2.1。② ★ **文字打印的唯一实现** `core/text_draw.gd`（业主："如果有必要，可以考虑把文字打印做成一个 function，甚至可以统一甚至重构目前所有文字被打印的方式"）：`draw()` / `baseline_in_rect()` / `baseline_centered_on()` / `baseline_left_aligned()` / `baseline_right_aligned()` / `draw_block_centered()` / `wrap_lines()`，参数表写在 `STYLE_GUIDE.md` 2.4；**世界里的字与卡牌已全部搬过去**，剩 6 个引擎界面文件的 15 处单行绘制没搬（要实机逐屏验收，登记 14.4 第 45 项）。见 **16.41 ②**。③ ★ **名字的行距**（业主："行高比字符实际的视觉高度要大很多"）：离屏渲染**数像素**实测 —— `get_height(6)` = 9 像素、一行汉字**墨迹只有 5 像素**、旧行距 10 像素（两行之间空 5），改成 `TextDraw.line_advance()` = **7 像素**（空 2）；旋钮只有 `INK_RATIO`(0.84) 与 `LINE_GAP`(2)。血条那一叠行**没动**。见 **16.41 ③**。④ ★ **会自己消失的提示**（业主："保持 2.5 秒，然后花费 0.5 秒匀速淡出消失。目前的阳光不足、冷却时间未到等其他提示也请一并修改成这个原则"）：新增 `core/fading_message.gd`（`HOLD_CS` 250 + `FADE_CS` 50，浮点年龄，走界面真实时间，配色也集中在这里），接到卡槽提示 / 叶绿素提示 / 主菜单提示三处；顺手修掉主菜单那条"按帧减 1"的老毛病。见 **16.41 ④**。⑤ ★ **叶绿素为 0 时手根本不能拿起它**（业主的规格）：闸门只在 `Battle.toggle_plant_food()`（`F` 与点击共用），点击时显示"没有叶绿素"；另外把 `plant_food_bank.changed` 接进战斗层 —— **数量回到 0 就自动收起手里的叶绿素**。见 **16.41 ⑤**。⑥ ★ **爆炸覆盖范围的调试图形**（业主："画一个短暂停留半秒、不透明度 0.3 的圆形或方形（颜色为这次爆炸的伤害类型的亮色，不造成伤害则使用 typeless damage 的亮色）"）：记账在 `core/effects.gd::resolve_explosion()`（爆炸的唯一入口，取出即清空），画在 `gameplay/battle_ui.gd`（世界坐标），**跟随 `F1` 的调试视图**；离屏渲染实测圆心 alpha 0.298、直径 98 像素、矩形 65×33、不造成伤害的是白色。见 **16.41 ⑥** 与 `STYLE_GUIDE.md` 6.14。⑦ ★ **`plant_food_per_wave` 安全更名为 `plant_food_this_wave`**（业主指定）：改 `@export` 名 + 全部 `.tres`（含业主手加的两行）+ 工具 + 文档；`-- --verify` 新增 `RETIRED_FIELD_NAMES` 门禁（旧名字在 `.tres` 里会被引擎**静默忽略**）。见 **16.41 ⑦**。⑧ **实测**：`verify_round41.gd` **139 项断言全过、0 失败**（含**真实战斗场景**：叶绿素为 0 不能拿起、被用光自动收起、卡槽提示 3 秒后消失、樱桃炸弹引信 50 厘秒后炸出 1 个调试图形）；`--verify` **16 项**；**85 个脚本** `--check-only` 0 问题；引号门禁 26 份；两张离屏渲染探针（行距与 burbank 数字宽度、爆炸图形的半径 / 不透明度 / 颜色）；两轮负面对照（旧字段名 / `theme/default_font.tres` 被改）都当场抓出。 |
+
+| 第 41 轮（续） | **`terror` 字体样式 / 两个大字号演出换字体 / 爆炸范围调试图形的显示口径**（业主第 41 轮验收后的追加）。① ★ **新增字体样式 `terror`**（恐怖风标题字体，家族链由业主写定：简中 House of Terror -> HouseofTerror -> Roboto Slab -> Roboto -> 万事全兴体 -> 汉字兜底；英文另有 `en_US` 一份）：`core/fonts.gd` 里**同时**补上 `STYLE_TERROR` 常量、`STYLES` 与 `STYLE_HINT` ——⚠ 只在 `FAMILIES` 里写一份家族链而漏掉另外三处，会让 `core/fonts.gd` **整个脚本解析失败**（`STYLE_TERROR` 未声明），新样式必须在四处同时登记（见 `STYLE_GUIDE.md` 2.1）。`-- --verify` 的"清单与提示串一致 / 不许掉到兜底"两条门禁继续约束它。② ★ **两个"大字号演出"改用 `terror`**：`ui/big_text_banner.gd` 新增 `FONT_STYLE = Fonts.STYLE_TERROR`，`make_text()` 从 `Fonts.of_weight(FONT_WEIGHT)` 改成 `Fonts.of_style(FONT_STYLE, FONT_WEIGHT)` —— 于是开局 **READY/SET/PLANT!** 与**旗帜波预警横幅**自动一起换（外观仍只有一个出处，见 `STYLE_GUIDE.md` 6.1）。③ ★ **爆炸范围调试图形的显示口径**：`Battle._on_debug_mode_changed()` 里明确成**"完整"与"仅布局"两种模式都画**，只有"关闭"才不画（与分区色块同一口径，见 `STYLE_GUIDE.md` 6.14）。 |
 
 ---
 
@@ -6150,7 +6153,7 @@ Godot 里兄弟节点的绘制顺序在 `z_index` **相同**时由**节点顺序
 
 | 文件 | 职责 |
 |---|---|
-| `ui/big_text_banner.gd`（新） | **两个大字号演出的外观唯一出处**：字号两档 / black 字重 / 纯红 / 粗描边 / 屏幕内定位（含"左边缘之外""右边缘之外"两个位移量） |
+| `ui/big_text_banner.gd`（新） | **两个大字号演出的外观唯一出处**：字体样式（`terror`）/ 字号两档 / black 字重 / 纯红 / 粗描边 / 屏幕内定位（含"左边缘之外""右边缘之外"两个位移量） |
 | `ui/plant_food_hud.gd`（新） | 叶绿素计数 HUD：贴屏幕右侧、**给右上角的倍速/暂停按钮预留高度**（`TOP_RESERVED_PX`） |
 | `gameplay/battle/ready_set_plant.gd`（重写） | 硬切时间轴（三词各 30 厘秒 + 30 厘秒空白），`PLANT!` 加大档 |
 | `ui/wave_banner.gd`（重写） | 左→中→右的运镜；运镜算式抽成**纯静态函数** `motion_at()`（便于逐厘秒断言） |
@@ -6266,7 +6269,7 @@ zombie_roster = [...ExtResource("12_zombie")]   ← 引用的是旧 id
 
 | 想改 | 文件 | 常量 |
 |---|---|---|
-| 文字颜色 / 描边粗细 / 字重 / 字号 | `ui/big_text_banner.gd` | `COLOR_TEXT` / `OUTLINE_WIDTH_*` / `FONT_WEIGHT` / `FONT_SIZE_*` |
+| 字体样式 / 文字颜色 / 描边粗细 / 字重 / 字号 | `ui/big_text_banner.gd` | `FONT_STYLE` / `COLOR_TEXT` / `OUTLINE_WIDTH_*` / `FONT_WEIGHT` / `FONT_SIZE_*` |
 | 每个词停留多久 | `gameplay/battle/ready_set_plant.gd` | `WORD_SHOW_CS` / `WORD_HIDE_CS` |
 | 横幅飞多快、停多久 | `ui/wave_banner.gd` | `SLIDE_IN_CS` / `SLIDE_OUT_CS` / `ANIMATION_CS` |
 | 闪光颜色 / 快慢 | `placeholder_visual.gd` / `zombie.gd` | `PLANT_FOOD_GLOW_COLOR` / `PLANT_FOOD_GLOW_PERIOD_CS` |
@@ -7391,7 +7394,8 @@ HUD 的 `handle_click()` **原本不判鼠标按键**，于是"中键点在叶�
 - 绘制在 **`gameplay/battle_ui.gd::_draw_debug_shapes()`**（世界坐标，与摄像机同一套变换）：
   圆形 48 段 `draw_arc` + `draw_circle`，矩形 `draw_rect`（填充 + 描边）。
   `DEBUG_SHAPE_CS = 50`（半秒）、`DEBUG_SHAPE_ALPHA = 0.3`、`DEBUG_SHAPE_OUTLINE_ALPHA = 0.8`。
-- **跟随 `F1` 的调试视图**（业主选的开关）：`Battle._on_debug_mode_changed()` 里一行。
+- **跟随 `F1` 的调试视图**（业主选的开关）：`Battle._on_debug_mode_changed()` 里一行，
+  **"完整"与"仅布局"两种模式都画**，只有"关闭"才不画（与分区色块同一口径）。
   关掉时**记录照取样**（`take_recent_explosions()` 取出即清空），否则按开 `F1` 会突然冒出旧账。
 - 离屏渲染实测（探针 + 逐像素）：圆心 alpha **0.298 ≈ 0.3**、颜色 = 爆炸伤害亮色 × alpha；
   穿过圆心的横向宽度 **98 像素**（= 2×48 + 1 像素描边）；矩形 **65×33**（数据 64×32）；

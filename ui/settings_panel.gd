@@ -449,8 +449,8 @@ func _build_rows() -> void:
 		_add_action_row([["ui.settings.close", ACTION_CLOSE, false]])
 	else:
 		_add_action_row([
-			["ui.pause.restart", ACTION_RESTART, false],
 			["ui.pause.save_quit", ACTION_SAVE_QUIT, false],
+			["ui.pause.restart", ACTION_RESTART, false],
 			["ui.pause.resume", ACTION_RESUME, true],
 		])
 

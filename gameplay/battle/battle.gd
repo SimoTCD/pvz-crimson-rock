@@ -1226,9 +1226,11 @@ func _on_debug_mode_changed(new_mode: int) -> void:
 	if debug_paint != null:
 		debug_paint.visible = new_mode != GameConstants.DEBUG_MODE_OFF
 		debug_paint.refresh()
-	# 第 41 轮：**爆炸覆盖范围**的调试图形也跟随调试视图（业主选的开关）
+	# 第 41 轮：**爆炸覆盖范围**的调试图形也跟随调试视图（业主选的开关）。
+	# 与上面的分区色块同一口径：**"完整"与"仅布局"两种模式下都显示**，只有关闭时隐藏。
 	if battle_ui != null:
-		battle_ui.set_debug_shapes_enabled(new_mode != GameConstants.DEBUG_MODE_OFF)
+		battle_ui.set_debug_shapes_enabled(new_mode == GameConstants.DEBUG_MODE_FULL \
+			or new_mode == GameConstants.DEBUG_MODE_LAYOUT_ONLY)
 
 
 func _physics_process(_delta: float) -> void:

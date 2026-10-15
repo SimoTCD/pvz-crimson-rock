@@ -67,11 +67,14 @@ const STYLE_DEFAULT := &"default"
 ## **burbank_big**（第 41 轮新增）：PvZ 系列那种方块感很强的标题字体，
 ## 用在**卡牌上的阳光 / 叶绿素数值**上（业主指定）。
 const STYLE_BURBANK_BIG := &"burbank_big"
+## **terror**（恐怖风标题字体）：用在**开局 READY/SET/PLANT!** 与
+## **大波僵尸来袭预警**这两种"大字号演出"上（见 `ui/big_text_banner.gd`）。
+const STYLE_TERROR := &"terror"
 
 ## 全部已知样式（校验 / 遍历 / 将来的下拉框用）。
-const STYLES: Array[StringName] = [STYLE_DEFAULT, STYLE_BURBANK_BIG]
+const STYLES: Array[StringName] = [STYLE_DEFAULT, STYLE_BURBANK_BIG, STYLE_TERROR]
 ## `@export_custom(PROPERTY_HINT_ENUM, ...)` 要的提示串（加样式时同步加一个）
-const STYLE_HINT := "default,burbank_big"
+const STYLE_HINT := "default,burbank_big,terror"
 
 ## **默认语言**（业主指定）：某个语言没有定义某个样式时，用这个语言的那一份。
 const DEFAULT_LOCALE := "zh_CN"
@@ -113,8 +116,8 @@ const FAMILIES := {
 		#   -> 用 `"*"` 表达"所有语言共用"。将来某个语言要换（例如繁体中文换
 		#      HarmonyOS Sans TC），在同一个字典里加一个该语言自己的键即可。
 		"*": [
-			"Burbank Big",          # 本机 = Burbank Big Wide（业主指定）
 			"Burbank Big Regular",  # 本机 = Burbank Big Regular Light
+			"Burbank Big",          # 本机 = Burbank Big Wide（业主指定）
 			"Burbank Small",        # 本机 = Burbank Small Medium
 			"Roboto Slab",          # ↓ 一路回滚到基础字体（业主指定）
 			"Roboto",
@@ -122,6 +125,34 @@ const FAMILIES := {
 			# ↓ 汉字兜底：Burbank 系列**没有汉字**，万一这处文字里混进中文，
 			#   这两行保证它不会变成空白/豆腐块（画数字时永远用不到）。
 			"HarmonyOS Sans SC",
+			"Noto Sans SC",
+			"sans-serif",
+		],
+	},
+	STYLE_TERROR: {
+		"zh_CN": [
+			"House of Terror",
+			"HouseofTerror",
+			"Roboto Slab",
+			"Roboto",
+			"万事全兴体",
+			"HarmonyOS Sans SC",    # 中文（鸿蒙黑体，可变字重）
+			"Noto Sans SC",         # 中文兜底（Android / Linux 常见）
+			"Noto Sans S Chinese",  # 同上的另一种家族名
+			"Microsoft YaHei UI",   # Windows 中文兜底
+			"PingFang SC",          # macOS 中文兜底
+			"Hiragino Sans GB",     # macOS 中文兜底（旧名）
+			"Segoe UI",             # Windows 西文兜底
+			"Arial",
+			"sans-serif",
+		],
+		"en_US": [
+			"House of Terror",
+			"HouseofTerror",
+			"Roboto Slab",
+			"Roboto",
+			"Segoe UI",
+			"Arial",
 			"Noto Sans SC",
 			"sans-serif",
 		],

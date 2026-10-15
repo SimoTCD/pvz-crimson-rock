@@ -49,6 +49,12 @@ const FONT_SIZE_LARGE := 24
 ## 也可以直接写 100~900 的任意数（可变字体会挑最接近的字面）。
 const FONT_WEIGHT := Fonts.WEIGHT_BLACK
 
+## **字体样式**：业主指定的 **terror**（恐怖风）。
+##
+## 样式只回答"用哪些字体家族"，家族链定义在 `core/fonts.gd` 的 `FAMILIES`；
+## 这里只写**用哪一个**（想换成别的样式就改这一行）。
+const FONT_STYLE := Fonts.STYLE_TERROR
+
 ## 文本颜色：业主指定的**纯红**。
 const COLOR_TEXT := Color(1, 0, 0, 1)
 
@@ -107,7 +113,7 @@ func make_text(tier: int = 0) -> Label:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_override("font", Fonts.of_weight(FONT_WEIGHT))
+	label.add_theme_font_override("font", Fonts.of_style(FONT_STYLE, FONT_WEIGHT))
 	label.set_meta("base_font_size", design_size)
 	label.set_meta("base_outline_size", design_outline)
 	label.add_theme_font_size_override("font_size", _scaled(design_size))

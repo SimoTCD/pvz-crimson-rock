@@ -269,6 +269,85 @@ static func filter_same_row(targets: Array, center_point: Vector2,
 
 
 # ---------------------------------------------------------------------------
+# 调试：最近发生的爆炸的覆盖范围（第 41 轮新增）
+# ---------------------------------------------------------------------------
+##
+## 业主第 41 轮：*"我希望增加一个调试功能：当爆炸产生时（樱桃炸弹，土豆地雷，
+## 冰冻生菜等等），在屏幕上画一个短暂停留半秒的不透明度为 0.3 的圆形或方形
+## （颜色为这次爆炸的伤害类型的亮色，不造成伤害则使用 typeless damage 的亮色），
+## 来展示爆炸会覆盖的范围。"*
+##
+## ── 为什么"记账"在这里、"画"在别处 ──────────────────────────
+##   本文件是**纯规则层**：它不知道摄像机、也不知道谁是界面。而调试图形必须与
+##   世界坐标同一套变换才能"画在爆炸真的发生的地方"。
+##   因此这里只**记下几何与颜色**（`_record_explosion()`），由世界坐标里的
+##   调试叠层（`gameplay/battle_ui.gd`）每个物理步**取走**并画 50 厘秒。
+##   `take_recent_explosions()` 是"取出并清空"，所以不会一帧一帧地重复画同一个爆炸。
+##
+## ⚠ 这是**唯一的爆炸入口** `resolve_explosion()` 的副作用。凡是"爆炸"都走它
+##   （植物亡语、土豆地雷/冰冻生菜/樱桃炸弹、子弹命中时的爆炸效应），
+##   所以不需要在每种植物里各记一笔。
+
+## 未取走的记录最多留几条（防御性上限：一次大范围爆炸 + 自测里连着跑很多场）
+const DEBUG_RECENT_LIMIT := 32
+
+## 待取走的爆炸记录（见上面那段说明）
+static var _recent: Array[Dictionary] = []
+
+
+## **取出**自上次调用以来结算过的所有爆炸（并清空）。
+##
+## 每项：`{shape, rect, center, radius_px, color}`：
+##   `shape`      `SHAPE_CIRCLE` / `SHAPE_RECTANGLE`
+##   `rect`       矩形的世界矩形（圆心形状时忽略）
+##   `center`     圆心（矩形形状时忽略）
+##   `radius_px`  半径
+##   `color`      这次爆炸读到的**调试颜色**（见 `debug_color()`）
+static func take_recent_explosions() -> Array[Dictionary]:
+	var taken := _recent
+	_recent = []
+	return taken
+
+
+## 现在有几条待取走的记录（自测用）
+static func recent_explosion_count() -> int:
+	return _recent.size()
+
+
+## 清空待取走的记录（换关卡 / 自测清场用）
+static func clear_recent_explosions() -> void:
+	_recent = []
+
+
+## **这次爆炸该用什么颜色画调试图形**（业主的规格）。
+##
+## * 造成伤害 -> 该**伤害类型**的亮色（`core/damage_types.gd` 的 `BRIGHT_COLORS`）；
+## * **不造成伤害**（`damage <= 0`）-> **无类型**的亮色。
+##
+## ⚠ 判断的是"这场爆炸**有没有伤害**"，不是"有没有写伤害类型"：
+##   冰冻生菜那种"50 点冰霜伤害 + 冻结"用冰霜色，而将来"只上状态、不造成伤害"
+##   的爆炸会落到无类型的亮色上 —— 正是业主那句话的意思。
+static func debug_color(damage: int, damage_type: StringName) -> Color:
+	if damage <= 0:
+		return DamageTypes.bright_color(DamageTypes.TYPELESS)
+	return DamageTypes.bright_color(damage_type)
+
+
+## 记一笔（只从 `resolve_explosion()` 调用）
+static func _record_explosion(shape: StringName, rect: Rect2, center: Vector2,
+		radius_px: float, damage: int, damage_type: StringName) -> void:
+	if _recent.size() >= DEBUG_RECENT_LIMIT:
+		_recent.pop_front()
+	_recent.append({
+		"shape": shape,
+		"rect": rect,
+		"center": center,
+		"radius_px": radius_px,
+		"color": debug_color(damage, damage_type),
+	})
+
+
+# ---------------------------------------------------------------------------
 # 结算
 # ---------------------------------------------------------------------------
 
@@ -342,6 +421,10 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 				target.apply_status(
 					entry.get("condition", &""), int(entry.get("duration_cs", 0)))
 		details.append({"target": target, "damage": dealt})
+
+	# 第 41 轮：记一笔"这场爆炸覆盖了哪儿"，供世界坐标里的调试叠层画半秒
+	# （见本文件"调试：最近发生的爆炸"那一节）
+	_record_explosion(shape, rect, origin, radius_px, damage, damage_type)
 
 	return {
 		"hit": targets.size(),

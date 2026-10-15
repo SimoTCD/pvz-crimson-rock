@@ -52,6 +52,10 @@ const CampaignData = preload("res://core/data/campaign_data.gd")
 ## 取整模式的清单（第 34 轮）：使用次数修正里的"倍率运算怎么取整"
 const Rounding = preload("res://core/rounding.gd")
 const Cooldowns = preload("res://core/cooldowns.gd")
+## 第 41 轮：字体样式系统的检查要用它（样式清单、家族链、缺省语言）
+const Fonts = preload("res://core/fonts.gd")
+## 第 41 轮：叶绿素那句提示的键写在它里面
+const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 ## 植物类型的清单（第 34 轮）：ordinary / fusional / special
 const PlantTypes = preload("res://core/plant_types.gd")
 
@@ -111,6 +115,9 @@ func _run_all() -> void:
 	_check_translations(translations)
 	_check_code_translation_keys(translations)
 	_check_resource_ids()
+	# 第 41 轮新增的两条
+	_check_font_styles()
+	_check_retired_field_names()
 
 
 ## **`.tres` / `.tscn` 里 `ExtResource` / `SubResource` 的 id 自检**（第 29 轮新增）。
@@ -846,7 +853,7 @@ func _check_level_waves(level: Resource, path: String, zombie_ids: Dictionary) -
 		# 预算现在可以是标量或"三档数组"（第 29 轮），因此逐档检查一遍；
 		# 只要**有任何一个难度**的预算 < 1 且没有覆盖的固定出怪，就报出来。
 		_check_difficulty_array(wave.spawn_budget, where, "spawn_budget")
-		_check_difficulty_array(wave.plant_food_per_wave, where, "plant_food_per_wave")
+		_check_difficulty_array(wave.plant_food_this_wave, where, "plant_food_this_wave")
 		for difficulty in Difficulty.ALL:
 			if wave.budget_for(difficulty) < 1 and wave.overridden_spawns.is_empty():
 				_problem("%s：%s 难度下 spawn_budget = %d（< 1，而且没有覆盖的固定出怪 -> "
@@ -899,7 +906,7 @@ func _check_level_waves(level: Resource, path: String, zombie_ids: Dictionary) -
 
 ## **"可以是标量、也可以是三档数组"的字段自检**（第 29 轮新增）。
 ##
-## 业主第 29 轮要求 `spawn_budget` / `plant_food_per_wave` / `unlock_zombies`
+## 业主第 29 轮要求 `spawn_budget` / `plant_food_this_wave` / `unlock_zombies`
 ## 都能按难度变化，并提议用"长度 3 的数组"（顺序 = 由易到难）。
 ##
 ## 本函数检查写法本身，返回"这个值合法吗"：
@@ -916,7 +923,7 @@ func _check_difficulty_array(value, where: String, field: String) -> bool:
 		return false
 	var list: Array = value
 	if list.is_empty():
-		# 空数组：`spawn_budget` 会落回缺省 1、`plant_food_per_wave` 落回 0，
+		# 空数组：`spawn_budget` 会落回缺省 1、`plant_food_this_wave` 落回 0，
 		# 都能跑；但"写了个空数组"几乎一定是手滑，报出来。
 		_problem("%s 的 %s 是空数组（要么写一个数，要么写满 [简单, 普通, 困难]）"
 			% [where, field])
@@ -1119,6 +1126,9 @@ func _check_translations(translations: Dictionary) -> void:
 	for token in BulletData.ON_HIT_TOKENS:
 		_require_key(translations, "ui.bullet.on_hit.%s" % String(token),
 			"子弹命中行为 %s" % String(token))
+	# 第 41 轮：叶绿素不够时那句提示（键写在 core/plant_food_bank.gd 里，
+	# 因此 `_check_code_translation_keys()` 的 `tr("字面量")` 扫描看不到它）
+	_require_key(translations, PlantFoodBank.EMPTY_TEXT_KEY, "没有叶绿素的提示")
 
 
 func _require_key(translations: Dictionary, key: String, what: String) -> void:
@@ -1385,6 +1395,114 @@ func _check_tres_quotes() -> void:
 		file.close()
 	if checked == 0:
 		_problem("一个 .tres / .tscn 都没扫到（扫描逻辑坏了？）")
+
+
+# ---------------------------------------------------------------------------
+# 第 41 轮新增的两条检查
+# ---------------------------------------------------------------------------
+
+## **已经退休的字段名**不许再出现在 `.tres` 里。
+##
+## ── 它防的是什么 ────────────────────────────────────────────
+##   第 41 轮把 `WaveData.plant_food_per_wave` 更名成 `plant_food_this_wave`
+##   （业主："安全更名为"）。`.tres` 里**旧名字不会报错**：引擎只认 `@export`
+##   声明的属性名，多出来的那行被**静默忽略**，于是"这一波本该带 1 个叶绿素"
+##   变成"一个都不带"，而屏幕上没有任何提示 —— 正是本工程最忌讳的那类事故
+##   （与 4.1 的裸引号、4.18 的漏逗号同一族）。因此把旧名字钉在这里。
+##
+## `RETIRED_FIELD_NAMES` 是一张"旧名字 -> 新名字"的表：以后更名时往里加一行即可。
+const RETIRED_FIELD_NAMES := {
+	"plant_food_per_wave": "plant_food_this_wave",
+}
+
+
+func _check_retired_field_names() -> void:
+	_checks_run += 1
+	for path in all_resource_paths():
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			continue
+		var line_number := 0
+		while not file.eof_reached():
+			var line := file.get_line()
+			line_number += 1
+			var trimmed := line.strip_edges()
+			for old_name in RETIRED_FIELD_NAMES.keys():
+				if not trimmed.begins_with(String(old_name)):
+					continue
+				# 只认"这一行是一个属性赋值"的形状（`旧名字 = ...`），
+				# 免得把 design_note 里提到旧名字的句子也当成问题
+				var rest := trimmed.substr(String(old_name).length()).strip_edges()
+				if not rest.begins_with("="):
+					continue
+				_problem("%s 第 %d 行还写着**已经更名**的字段 `%s` -> 请改成 `%s`"
+					% [path, line_number, old_name, RETIRED_FIELD_NAMES[old_name]]
+					+ "（旧名字会被引擎静默忽略，那一项于是变成缺省值）")
+		file.close()
+
+
+## **字体样式系统**的自检（第 41 轮）。
+##
+## 查三件事：
+##   ① `STYLES` 里每个样式都能解析出家族链，而且**不会掉到最后兜底**
+##      （掉兜底说明"这个样式漏了某个语言的默认语言那一份"，见 `fonts.gd` 的五步顺序）；
+##   ② `theme/default_font.tres`（`project.godot` 的 `custom_font`）与
+##      `FAMILIES[default][zh_CN]` **逐字一致** —— 它是"启动第一帧"用的静态副本，
+##      两处不一致会让"进游戏前后字体不一样"（而且很难查）；
+##   ③ 样式清单与提示串（`STYLE_HINT`）一致（将来给数据字段做下拉框时不能缺项）。
+func _check_font_styles() -> void:
+	_checks_run += 1
+	var hint_items := Fonts.STYLE_HINT.split(",", false)
+	if hint_items.size() != Fonts.STYLES.size():
+		_problem("字体样式清单与提示串不一致：STYLES=%s，STYLE_HINT=%s"
+			% [str(Fonts.STYLES), Fonts.STYLE_HINT])
+	for style in Fonts.STYLES:
+		for locale in [Fonts.DEFAULT_LOCALE, "en_US", "zh_TW", "ja_JP"]:
+			var families := Fonts.families_for(locale, style)
+			if families.is_empty():
+				_problem("字体样式「%s」在语言 %s 下解析出空家族链" % [String(style), locale])
+			elif _same_families(families, Fonts.FAMILIES_DEFAULT) \
+					and not _has_own_families(style, locale):
+				_problem("字体样式「%s」在语言 %s 下掉到了最后兜底链 —— "
+					% [String(style), locale]
+					+ "说明它既没有该语言的定义、也没有 `%s`（默认语言）的定义"
+					% Fonts.DEFAULT_LOCALE)
+	# theme/default_font.tres 的静态副本
+	var theme_font := load("res://theme/default_font.tres")
+	if theme_font == null or not (theme_font is Font):
+		_problem("theme/default_font.tres 加载失败或不是字体（它是 default 样式的静态副本）")
+		return
+	var expected := Fonts.families_for(Fonts.DEFAULT_LOCALE, Fonts.STYLE_DEFAULT)
+	# ⚠ 显式标类型：右边是未标明类型的调用（4.5）
+	var actual: PackedStringArray = (theme_font as Font).get_font_names()
+	if not _same_families(actual, expected):
+		_problem("theme/default_font.tres 的家族链与 fonts.gd 的 default@%s 不一致：\n"
+			% Fonts.DEFAULT_LOCALE
+			+ "      theme = %s\n      fonts = %s\n"
+			% [", ".join(actual), ", ".join(expected)]
+			+ "      两者必须逐字一致（前者是编辑器和启动第一帧用的静态副本）")
+
+
+## 两个家族链是不是同一串（顺序也要一样）
+func _same_families(a: PackedStringArray, b: PackedStringArray) -> bool:
+	if a.size() != b.size():
+		return false
+	for i in a.size():
+		if a[i] != b[i]:
+			return false
+	return true
+
+
+## 这个样式在查找顺序里**真的有自己的定义**吗（用于区分"命中兜底"与"恰好相同"）
+func _has_own_families(style: StringName, locale: String) -> bool:
+	var table: Dictionary = Fonts.FAMILIES.get(style, {})
+	if table.has(locale) or table.has("*") or table.has(Fonts.DEFAULT_LOCALE):
+		return true
+	var short := locale.split("_")[0]
+	for key in table.keys():
+		if String(key).split("_")[0] == short:
+			return true
+	return false
 
 
 # ---------------------------------------------------------------------------

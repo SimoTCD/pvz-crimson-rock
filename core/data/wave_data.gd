@@ -172,12 +172,19 @@ static func resolve_difficulty_list(entries: Array, difficulty) -> Array:
 ##   * 叶绿素的**具体功能本期不实现**，只做"计数 + 显示 + 视觉提示"。
 ##
 ## ⚠ 空数组 `[]` 是合法数据（= 各难度都用缺省 0），与"没写"等价。
-@export var plant_food_per_wave: Variant = 0
+##
+## ⚠ **第 41 轮更名**：业主："我希望在代码中将关卡中的 `plant_food_per_wave`
+##   安全更名为 `plant_food_this_wave`。" —— 因为它说的是**这一波**（this wave），
+##   而不是"每一波平均多少"。旧名字**不再被识别**（`.tres` 里还写着旧名字的话，
+##   那个字段会被静默忽略、叶绿素变成 0），所以：
+##     ① 全部 `.tres` 与文档已同步更名；
+##     ② `-- --verify` 多了一条检查，专门扫 `data/levels/*.tres` 里的旧名字。
+@export var plant_food_this_wave: Variant = 0
 
 
 ## 这一波在 `difficulty` 下要发出多少个叶绿素（唯一的读取入口）
 func plant_food_for(difficulty) -> int:
-	return maxi(0, Difficulty.array_int(plant_food_per_wave, difficulty, 0))
+	return maxi(0, Difficulty.array_int(plant_food_this_wave, difficulty, 0))
 
 
 # ---------------------------------------------------------------------------

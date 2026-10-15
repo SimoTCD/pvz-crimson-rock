@@ -56,9 +56,10 @@ const TimeFormat = preload("res://core/time_format.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 ## 警告文本的 `\n` / `\\` 转义（第 40 轮）
 const TextEscapes = preload("res://core/text_escapes.gd")
-## 居中绘制要走"按墨迹居中"（第 24 轮）：`get_string_size()` 是取整后的宽度，
-## 用它居中会让文字在 4 倍放大下有 0~4 物理像素的来回抖动（见那个文件的文件头）。
-const TextMetrics = preload("res://core/text_metrics.gd")
+## **文字打印的唯一实现**（第 41 轮）：按墨迹居中、先描边再字身、行距都在它里面
+const TextDraw = preload("res://core/text_draw.gd")
+## **会自己消失的提示**（第 41 轮）：保持 2.5 秒 + 匀速淡出 0.5 秒，规则只有一份
+const FadingMessage = preload("res://core/fading_message.gd")
 ## 植物类型的唯一清单（第 34 轮）：底色、可携带性、卡槽分组都在它里面
 const PlantTypes = preload("res://core/plant_types.gd")
 ## 叶绿素的颜色（黄绿色）与"奇兵植物卡消耗圆"的颜色（紫色），第 34 轮
@@ -181,7 +182,8 @@ var _hand = null
 ## 这一列实际画出来的卡（= 本关可用植物里**类型对上**的那些）
 var _cards: Array = []
 
-var _message := ""
+## 卡片区下方那一行"为什么不能种 / 选"（第 41 轮：改成会自己消失的提示）
+var _message := FadingMessage.new()
 
 
 ## 由 Battle 在 add_child() 之前调用。
@@ -284,8 +286,11 @@ func _ready() -> void:
 	_layout()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_layout()
+	# 提示的寿命走**真实时间**（厘秒），见 `core/fading_message.gd` 的说明。
+	# `_delta` 换成 `delta` 是有意的：本函数要推进它。
+	_message.age(delta * 100.0)
 	queue_redraw()
 
 
@@ -360,8 +365,16 @@ func selected_data() -> Resource:
 	return card_data(selected_index())
 
 
+## 当前显示的提示文本（空串 = 没有提示）。
+## ⚠ 第 41 轮起提示会**自己消失**，所以这个函数在 3 秒之后会返回空串
+##   （调试读数与自测想知道"刚刚是谁报的错"要看它当时的值）。
 func message() -> String:
-	return _message
+	return _message.text
+
+
+## 当前提示的不透明度（0 = 正在淡出到透明）
+func message_alpha() -> float:
+	return _message.alpha()
 
 
 # ---------------------------------------------------------------------------
@@ -373,7 +386,7 @@ func select(index: int) -> bool:
 	if index < 0 or index >= card_count():
 		return false
 	_ensure_hand()
-	_message = ""
+	_message.clear()
 	return _hand.select_card(global_slot(index))
 
 
@@ -485,12 +498,12 @@ func _on_card_clicked(index: int) -> void:
 	# 玩家想放下这张卡时，即使它此刻因为冷却/阳光不可用，也应该能取消选中）
 	if selected_index() == index:
 		clear_selection()
-		_message = ""
+		_message.clear()
 		return
 	var reason: String = _planting.card_block_reason(data, global_slot(index))
 	if reason != "":
-		# 不可用的卡点不动，只把原因显示出来
-		_message = tr(reason)
+		# 不可用的卡点不动，只把原因显示出来（第 41 轮起它会自己淡出消失）
+		_message.show(tr(reason))
 		return
 	select(index)
 
@@ -513,17 +526,17 @@ func try_plant(cell: Vector2i) -> bool:
 	var index := selected_index()
 	var data := card_data(index)
 	if data == null:
-		_message = tr("ui.seedpack.no_selection")
+		_message.show(tr("ui.seedpack.no_selection"))
 		return false
 	var slot := global_slot(index)
 	var reason: String = _planting.plantability(data, cell, slot)
 	if reason != "":
-		_message = tr(reason)
+		_message.show(tr(reason))
 		return false
 	var plant: Node = _planting.plant(data, cell, slot)
 	if plant == null:
 		return false
-	_message = ""
+	_message.clear()
 	clear_selection()
 	return true
 
@@ -571,13 +584,17 @@ func _flag_present(flag: String) -> bool:
 
 func _draw() -> void:
 	var regular := Fonts.regular()
-	var bold := Fonts.bold()
+	# 卡牌上的**阳光 / 叶绿素数值**用 `burbank_big` 字体样式 + **粗体**（业主第 41 轮指定）。
+	# ⚠ 样式只回答"用哪些字体家族"，**不**规定字重与字号：
+	#   字重 = 这里的第二个参数，字号仍然是 `COST_FONT_SIZE`。
+	#   （`.tres` / 界面里换样式只改这一行；样式本身在 `core/fonts.gd` 的 FAMILIES 里）
+	var cost_font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
 	for i in card_count():
-		_draw_card(i, _card_rect(i), regular, bold)
+		_draw_card(i, _card_rect(i), regular, cost_font)
 	_draw_message(regular)
 
 
-func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
+func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void:
 	var data := card_data(index)
 	if data == null:
 		return
@@ -594,7 +611,7 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 	var sun_margin := SUN_MARGIN * k
 	var name_rect := Rect2(rect.position + Vector2(3.0 * k, 2.0 * k),
 		Vector2(rect.size.x - 3.0 * k - (sun_radius * 2.0 + sun_margin), rect.size.y - 4.0 * k))
-	_draw_centered_text_in(name_rect, tr(data.name_key), regular, _fs(NAME_FONT_SIZE), NAME_COLOR)
+	TextDraw.draw_centered_in(self, regular, tr(data.name_key), name_rect, _fs(NAME_FONT_SIZE), NAME_COLOR)
 
 	# 3) 右下角的消耗圆 + 粗体数字
 	#
@@ -618,8 +635,9 @@ func _draw_card(index: int, rect: Rect2, regular: Font, bold: Font) -> void:
 		# 叶绿素圆的数字恒为**白**（业主："上面以一个白色的居中数字"）；
 		# "买不起"由整张卡的不可种植遮罩表达（见第 6 步），不靠数字变色。
 		text_color = COST_COLOR_PLANT_FOOD
-	_draw_centered_text_in(Rect2(circle_center - Vector2(sun_radius, sun_radius),
-		Vector2(sun_radius * 2.0, sun_radius * 2.0)), str(amount), bold,
+	TextDraw.draw_centered_in(self, cost_font, str(amount),
+		Rect2(circle_center - Vector2(sun_radius, sun_radius),
+			Vector2(sun_radius * 2.0, sun_radius * 2.0)),
 		_fs(COST_FONT_SIZE), text_color)
 
 	# 4) 每关剩余使用次数（第 34 轮）：只有"受次数限制"的卡才画
@@ -667,16 +685,12 @@ func _draw_uses_left(rect: Rect2, remaining: int, font: Font) -> void:
 	var k := _k()
 	var content := "×%d" % maxi(0, remaining)
 	var size := _fs(USES_FONT_SIZE)
-	# 右对齐：用**前进宽度**（`get_string_size`）而不是墨迹宽度 ——
-	# 右对齐要的是"文字占据的横向长度"，而墨迹宽度在比例字体下会更窄，
-	# 用它对齐会让数字离右边缘忽远忽近。
-	var width := font.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var pos := Vector2(
-		roundf(rect.end.x - 2.0 * k - width),
-		roundf(rect.position.y + 2.0 * k + font.get_ascent(size)))
-	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		size, USES_OUTLINE, COOLDOWN_OUTLINE_COLOR)
-	draw_string(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1, size, USES_COLOR)
+	# 右对齐：用**前进宽度**而不是墨迹宽度 —— 右对齐要的是"文字占据的横向长度"，
+	# 而墨迹宽度在比例字体下会更窄，用它对齐会让数字离右边缘忽远忽近。
+	var pos := TextDraw.baseline_right_aligned(font, content, rect.end.x - 2.0 * k,
+		rect.position.y + 2.0 * k + font.get_ascent(size), size)
+	TextDraw.draw(self, font, content, pos, size, USES_COLOR, USES_OUTLINE,
+		COOLDOWN_OUTLINE_COLOR)
 
 
 ## 在卡牌中心画"还需要冷却多久"（单位秒）。
@@ -699,14 +713,8 @@ func _draw_cooldown_seconds(area: Rect2, remaining_cs: int, font: Font) -> void:
 		area.position.y + area.size.y * (1.0 - COOLDOWN_AREA_HEIGHT_RATIO),
 		area.size.x,
 		area.size.y * COOLDOWN_AREA_HEIGHT_RATIO)
-	var half := TextMetrics.optical_half_width(font, content, size)
-	var pos := Vector2(
-		roundf(band.position.x + band.size.x * 0.5 - half),
-		roundf(band.position.y + (band.size.y - font.get_height(size)) * 0.5
-			+ font.get_ascent(size)))
-	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		size, COOLDOWN_OUTLINE, COOLDOWN_OUTLINE_COLOR)
-	draw_string(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1, size, COOLDOWN_TEXT_COLOR)
+	TextDraw.draw_centered_in(self, font, content, band, size,
+		COOLDOWN_TEXT_COLOR, COOLDOWN_OUTLINE, COOLDOWN_OUTLINE_COLOR)
 
 
 ## 卡牌内的"逆时针轮辐"遮罩：从 12 点方向开始，逆时针扫过 ratio 比例的面积。
@@ -751,40 +759,33 @@ func _ray_to_rect_edge(dir: Vector2, half: Vector2) -> Vector2:
 	return dir * t
 
 
-## 在给定矩形内居中画一行文字
-## （文字最初设计时是带描边的，但经过实际测试发现，不带描边更加清晰易读，所以把描边相关内容注释掉了）
+## 卡片区下方显示"为什么不能种 / 不能选"（阳光不足 / 冷却中 / 次数用完 / 该格已被占用 …）
 ##
-## 水平方向**按墨迹居中**（第 24 轮）：阳光消耗数字里"1"与"8"的墨迹宽度不同，
-## 按取整后的前进宽度居中会让它们在黄圆里左右差 2 物理像素（4 倍放大下），
-## 业主报的"尤其是在有数字 1 的情况下"就是这个。理由见 `core/text_metrics.gd`。
-func _draw_centered_text_in(rect: Rect2, text: String, font: Font, font_size: int, color: Color) -> void:
-	if font == null or text == "":
-		return
-	var half := TextMetrics.optical_half_width(font, text, font_size)
-	var pos := Vector2(
-		roundf(rect.position.x + rect.size.x * 0.5 - half),
-		roundf(rect.position.y + (rect.size.y - font.get_height(font_size)) * 0.5
-			+ font.get_ascent(font_size)))
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
-
-
-## 卡片区下方显示"为什么不能种"（阳光不足 / 冷却中 / 次数用完 / 该格已被占用 …）
+## ── 第 41 轮的两处改动（业主的规格）──────────────────────────
+##   ① **会自己消失**：保持 2.5 秒 + 匀速淡出 0.5 秒，规则在
+##      `core/fading_message.gd`（业主："阳光不足、冷却时间未到等其他提示
+##      也请一并修改成这个原则"）。在此之前这行字会一直挂着。
+##   ② 绘制走 `TextDraw`（唯一实现），多行的行距也跟着
+##      `TextDraw.line_advance()` 走 —— 不再自己写 `size + 2`。
 ##
-## ⚠ 第 40 轮起**支持多行**（业主："警告文本全部支持多行"）：`\n` 显式换行，
-##   多行从上往下叠着画（这些文案现在都是单行，多行是给将来留的）。
+## `\n` 显式换行仍然支持（第 40 轮业主："警告文本全部支持多行"）。
 func _draw_message(font: Font) -> void:
-	if _message == "" or font == null:
+	if font == null or not _message.is_visible():
 		return
 	var k := _k()
 	var size := _fs(6)
+	var alpha := _message.alpha()
 	var y := roundf(_column_size().y + 7.0 * k)
-	for line in TextEscapes.lines(_message):
-		var pos := Vector2(0.0, roundf(y))
-		draw_string_outline(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			size, maxi(1, int(round(2.0 * k))), Color(0, 0, 0, 0.8))
-		draw_string(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
-			Color(1, 0.85, 0.4))
-		y += (float(size) + 2.0) * k
+	var advance := TextDraw.line_advance(size) * k
+	for line in TextEscapes.lines(_message.text):
+		var baseline := Vector2(0.0, roundf(y))
+		var fill := FadingMessage.COLOR_TEXT
+		fill.a *= alpha
+		var outline := FadingMessage.COLOR_OUTLINE
+		outline.a *= alpha
+		TextDraw.draw(self, font, line, baseline, size, fill,
+			maxi(1, int(round(2.0 * k))), outline)
+		y += advance
 
 
 ## 调试读数
@@ -792,4 +793,4 @@ func describe() -> String:
 	return "pack anchor=%s base=%d types=%s cards=%d shown=%d hand=%s msg=%s" % [
 		"right" if anchor == ANCHOR_RIGHT else "left", slot_base,
 		str(allowed_types), _cards.size(), card_count(),
-		hand().describe(), _message]
+		hand().describe(), _message.describe()]

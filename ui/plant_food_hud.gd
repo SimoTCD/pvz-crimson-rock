@@ -29,8 +29,14 @@ extends Control
 ## 引用。
 
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+## 字体（第 41 轮：提示文字要自己画，所以这里也要取字体）
+const Fonts = preload("res://core/fonts.gd")
 ## 叶绿素的唯一颜色出处（与奇兵植物卡的底色同源，第 34 轮）
 const PlantFoodBank = preload("res://core/plant_food_bank.gd")
+## **会自己消失的提示**（第 41 轮）：保持 2.5 秒 + 匀速淡出 0.5 秒
+const FadingMessage = preload("res://core/fading_message.gd")
+## **文字打印的唯一实现**（第 41 轮）
+const TextDraw = preload("res://core/text_draw.gd")
 
 ## 数量文本的国际化键（11.1：代码里不得出现自然语言字面串）
 const KEY_LABEL := "ui.hud.plant_food"
@@ -66,6 +72,13 @@ const COLOR_SELECTED_TEXT := Color(0.06, 0.05, 0.02, 1.0)
 const PAD_X := 2.0
 const PAD_Y := 1.0
 
+## ── 第 41 轮：提示（"没有叶绿素"）────────────────────────────
+## 提示画在**整行之下**这么多像素处（设计像素），**右对齐**到整行的右边缘 ——
+## 这一行本身贴着屏幕右边缘，因此提示只能向左生长（否则会跑出屏幕）。
+const HINT_GAP := 1.0
+## 提示的字号（设计像素；比正文小一号，与卡槽下方那行提示同级）
+const HINT_FONT_SIZE := 6
+
 var _screen_ui = null
 var _label: Label = null
 ## 当前显示的数量
@@ -76,6 +89,8 @@ var _bank = null
 var selected: bool = false
 ## 整行的矩形（虚拟画布坐标）—— 点击命中判定与自测都用它
 var _row_rect: Rect2 = Rect2()
+## **会自己淡出的提示**（第 41 轮）：叶绿素为 0 时点它 -> "没有叶绿素"
+var _hint := FadingMessage.new()
 
 
 ## 必须在 add_child() 之前调用。
@@ -109,6 +124,37 @@ func _ready() -> void:
 func set_count(value: int) -> void:
 	_count = maxi(0, value)
 	refresh()
+
+
+## **显示一句会自己淡出的提示**（第 41 轮）。
+##
+## `key` 是**国际化键**（代码里不得出现自然语言字面串，见 11.1）。
+## 用法见 `gameplay/battle/battle.gd::_show_plant_food_empty()`。
+func show_hint(key: String) -> void:
+	_hint.show(tr(key))
+	queue_redraw()
+
+
+## 当前提示的文本（调试与自测用；会自己消失，所以过一会儿就变回空串）
+func hint() -> String:
+	return _hint.text
+
+
+## 当前提示的不透明度（0 = 正在淡出到透明）
+func hint_alpha() -> float:
+	return _hint.alpha()
+
+
+## 推进提示的寿命（第 41 轮）。
+##
+## ⚠ 走的是**界面自己的真实时间**（厘秒），不是游戏时间 —— 理由见
+##   `core/fading_message.gd`：提示属于界面，暂停时照样到点消失。
+## 只有"正在显示"时才推进并重画（没有提示时这一步什么都不做，省掉每帧重绘）。
+func _process(delta: float) -> void:
+	if not _hint.is_visible():
+		return
+	_hint.age(delta * 100.0)
+	queue_redraw()
 
 
 ## 记账处报来了新数量（第 34 轮：HUD 不自己记账）
@@ -217,10 +263,36 @@ func _draw() -> void:
 	# 描边画在外圈（12.6：图形要描边），因此先画大一圈的深色、再画填充
 	draw_circle(center, dot_radius, COLOR_OUTLINE)
 	draw_circle(center, maxf(0.0, dot_radius - 1.0 * k), COLOR_TEXT)
+	_draw_hint(k, row_height)
+
+
+## **画那一句会淡出的提示**（第 41 轮）。
+##
+## 位置：整行**之下** `HINT_GAP` 像素，**右对齐**到整行的右边缘。
+## 画在控件矩形之外是允许的（Control 默认不裁剪自己的绘制，见 `clip_contents`）。
+func _draw_hint(k: float, row_height: float) -> void:
+	if not _hint.is_visible():
+		return
+	var font := Fonts.regular()
+	if font == null:
+		return
+	# ⚠ 显式标 `int`，并且**不要把局部变量叫 `size`** —— `Control.size` 是
+	#   本控件自己的矩形，同名会把 `size.x` 解析成"数字的 x"（第 41 轮踩到过）。
+	var text_size: int = HINT_FONT_SIZE if _screen_ui == null \
+		else _screen_ui.font_size(HINT_FONT_SIZE)
+	var baseline_y := row_height + HINT_GAP * k + font.get_ascent(text_size)
+	var alpha := _hint.alpha()
+	var fill := FadingMessage.COLOR_TEXT
+	fill.a *= alpha
+	var outline := FadingMessage.COLOR_OUTLINE
+	outline.a *= alpha
+	TextDraw.draw(self, font, _hint.text,
+		TextDraw.baseline_right_aligned(font, _hint.text, size.x, baseline_y, text_size),
+		text_size, fill, maxi(1, int(round(1.0 * k))), outline)
 
 
 ## 调试读数用：这一行的文本与屏幕位置
 func describe() -> String:
-	return "plant_food=%d text=%s pos=(%.0f,%.0f) selected=%s" % [
+	return "plant_food=%d text=%s pos=(%.0f,%.0f) selected=%s %s" % [
 		_count, _label.text if _label != null else "?", position.x, position.y,
-		"on" if selected else "off"]
+		"on" if selected else "off", _hint.describe()]

@@ -46,6 +46,16 @@ const COLOR := Color(0.62, 1.0, 0.20)
 ## 当前数量（**只能通过下面三个函数改动**，见文件头）
 var count: int = DEFAULT_COUNT
 
+## **"没有叶绿素"的提示文案**的国际化键（第 41 轮）。
+##
+## 业主：*"如果玩家当前的 plant food 数量 <= 0，那么玩家的「手」应当根本不能选中
+## （拿起）plant food，当玩家尝试点击 plant food 时，无法选中 plant food，
+## 并提示玩家没有叶绿素。"*
+##
+## ⚠ 放在这里而不是 `ui/plant_food_hud.gd`：判断"能不能拿起"的是战斗层，
+##   显示提示的是 HUD，两边必须用**同一个键**（少一处写错的机会）。
+const EMPTY_TEXT_KEY := "ui.hud.plant_food.empty"
+
 
 ## 按关卡 / 存档给的初值配置（缺省 0）。
 func configure(initial: int = DEFAULT_COUNT) -> void:

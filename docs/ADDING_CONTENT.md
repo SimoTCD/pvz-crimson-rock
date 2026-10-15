@@ -192,7 +192,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
    script = ExtResource("2_wave_data")   # 关卡的 ext_resource 里要有 wave_data.gd
    design_note = "第 1 波：小波"
    spawn_budget = [1, 2, 2]              # 标量 = 三档通用；数组 = 由易到难
-   plant_food_per_wave = [0, 1, 1]
+   plant_food_this_wave = [0, 1, 1]
    unlock_zombies = Array[Resource]([ExtResource("201_zombie")])
    ```
    几件常被问的事：
@@ -421,7 +421,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `spawn_budget` | int | `1` |  |
 | `unlock_zombies` | Array | （空数组） |  |
 | `lock_zombies` | Array | （空数组） |  |
-| `plant_food_per_wave` | int | `0` |  |
+| `plant_food_this_wave` | int | `0` |  |
 | `overridden_spawns` | Array | （空数组） |  |
 | `extra_spawns` | Array | （空数组） |  |
 | `extra_spawns_overridden` | bool | `false` |  |
@@ -456,7 +456,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 ## 7. `--verify` 能抓到什么（以及它抓不到什么）
 
 跑一次 `-- --verify` 会看到 `[verify] OK —— N 项检查全部通过`，或者一份问题清单。
-它覆盖（当前 **14** 项，加检查时这个数字会变）：
+它覆盖（当前 **16** 项，加检查时这个数字会变）：
 
 - **全工程每一个 `.tres` / `.tscn` 都加载得出来吗**（第 35 轮新增）。
   加载失败会**分清"根因"与"波及"**：先说"这个文件自己有问题"，
@@ -466,6 +466,12 @@ armors = Array[Resource]([ExtResource("2_armor")])
 - **`.tres` / `.tscn` 字符串里的裸 ASCII 双引号**（第 35 轮新增，判据与
   `tools/check_tres_quotes.ps1` 一致）。⚠ 它**不会**让文件加载失败，只会**静默吞掉**
   后面的内容 —— 因此必须单独查（第 19 轮那个"植物数据无效"就是这么来的）。
+- **已经退休的字段名**（第 41 轮新增）：`RETIRED_FIELD_NAMES` 表里的旧名字
+  不许再作为属性出现在任何 `.tres` / `.tscn` 里。⚠ 引擎对"不认识的属性名"
+  **只会静默忽略** —— 例如第 41 轮把 `plant_food_per_wave` 更名成
+  `plant_food_this_wave` 之后，旧名字还写着的话那一波叶绿素会直接变成 0 而没有报错。
+- **字体样式系统**（第 41 轮新增）：每个样式都要能解析出家族链且**不掉到最后兜底**；
+  `theme/default_font.tres` 必须与 `core/fonts.gd` 的 `default@zh_CN` 逐字一致。
 - 每类资源的字段自洽（植物 / 僵尸 / 防具 / 子弹）：数值范围、枚举取值、
   行为开关有没有同名脚本、`name_key` 在不在 `strings.csv` 里、
   `available_plants` 引用的植物是否真的存在……
@@ -490,3 +496,4 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | 新植物的行为一点没跑 | `behaviors` 里的名字与 `gameplay/plant_behaviors/` 下的文件名不一致（拼写 / 少了 `_behavior` 之类） |
 | 关卡进不去 | 忘了注册进 `data/campaigns/adventure.tres` 的 `levels` |
 | 卡槽里没有新植物 | `available_plants` 里没加，或它的 `plant_type` 是 `fusional`（融合植物不进卡槽） |
+| 波次字段"写了没用"（叶绿素变成 0） | 用的是**旧字段名**（第 41 轮把 `plant_food_per_wave` 更名成 `plant_food_this_wave`）。引擎对不认识的属性名静默忽略，`--verify` 有专门一条门禁 |

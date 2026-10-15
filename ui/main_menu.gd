@@ -26,6 +26,10 @@ extends Control
 
 const Fonts = preload("res://core/fonts.gd")
 const TextMetrics = preload("res://core/text_metrics.gd")
+## **文字打印的唯一实现**（第 41 轮）：底部提示的绘制走它
+const TextDraw = preload("res://core/text_draw.gd")
+## **会自己淡出的提示**（第 41 轮）：保持 2.5 秒 + 匀速淡出 0.5 秒
+const FadingMessage = preload("res://core/fading_message.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 ## 警告文本的 `\n` / `\\` 转义（第 40 轮）
 const TextEscapes = preload("res://core/text_escapes.gd")
@@ -92,7 +96,9 @@ const COLOR_TEXT_DARK := Color(0.08, 0.07, 0.02, 1)
 const COLOR_TEXT_DIM := Color(0.80, 0.80, 0.78, 1)
 const COLOR_MESSAGE := Color(1.0, 0.85, 0.40, 1.0)
 
-## 提示文字（"该模式尚未开放"之类）显示多久（厘秒）
+## ⚠ 第 41 轮起**不再用这个常量**：提示改走 `core/fading_message.gd` 的统一规则
+##   （保持 2.5 秒 + 匀速淡出 0.5 秒），而且那个规则用的是**厘秒**而不是帧。
+##   保留这一行只是为了让"改过什么"一眼可见；确认无人引用后可以删掉。
 const MESSAGE_CS := 180
 
 ## ── "确认退出"弹窗（第 40 轮）────────────────────────────────
@@ -113,10 +119,10 @@ var _hover: int = -1
 ## 玩家卡上的两行字
 var _player_line: String = ""
 var _version_line: String = ""
-## 底部提示（第 40 轮起支持多行：`\n` 转义 + 自动折行）
-var _message: String = ""
+## 底部提示（第 40 轮起支持多行：`\n` 转义 + 自动折行；
+## 第 41 轮起是一个**会自己淡出**的提示对象，见 `core/fading_message.gd`）
+var _message := FadingMessage.new()
 var _message_lines: Array[String] = []
-var _message_left_cs: int = 0
 ## 上一次 `refresh()` 塞进来的"冒险按钮"三件套。
 ##
 ## ⚠ 为什么记下来：`_layout()` 与"GUI 缩放变化"都要重排按钮，而**重排不该改变文案**。
@@ -260,14 +266,19 @@ func _button(rect: Rect2, label: String, sub: String, action: StringName, enable
 	}
 
 
-## 底部提示（"该模式尚未开放" / "已保存" 之类）。显示 `MESSAGE_CS` 厘秒。
+## 底部提示（"该模式尚未开放" / "已保存" 之类）。
+##
+## ⚠ 第 41 轮改成与卡槽下方那行提示**同一条规则**（业主："目前的阳光不足、
+##   冷却时间未到等其他提示也请一并修改成这个原则"）：保持 2.5 秒 + 匀速淡出 0.5 秒。
+##   顺带修掉一个老毛病：原来 `MESSAGE_CS` 是**按帧**减 1 的（每帧一步），
+##   在 60 fps 下实际显示 3 秒而不是 1.8 秒 —— 现在走 `FadingMessage` 的**厘秒**。
 ##
 ## ⚠ 第 40 轮起支持**多行**（业主："警告文本全部支持多行"）：`\n` 是显式换行，
 ##   太长会被自动折行（见 `_wrap_message()`）。
 func show_message(text: String) -> void:
-	_message = text
+	_message.show(text)
 	_message_lines = _wrap_message(text, _message_max_width())
-	_message_left_cs = MESSAGE_CS
+	# 只在"真的有提示"这段时间里跑 `_process`（省掉空闲时每帧一次回调）
 	set_process(true)
 	queue_redraw()
 
@@ -433,7 +444,7 @@ func _draw_confirm_frame() -> void:
 
 
 func message() -> String:
-	return _message
+	return _message.text
 
 
 ## 让调用方（自测）能问"现在有哪些按钮、分别干什么"
@@ -484,14 +495,13 @@ func _index_at(pos: Vector2) -> int:
 	return -1
 
 
-func _process(_delta: float) -> void:
-	if _message_left_cs <= 0:
+func _process(delta: float) -> void:
+	# 提示的寿命走真实时间（厘秒）：见 `core/fading_message.gd`
+	if not _message.is_visible():
 		set_process(false)
 		return
-	_message_left_cs -= 1
-	if _message_left_cs <= 0:
-		_message = ""
-		queue_redraw()
+	_message.age(delta * 100.0)
+	queue_redraw()
 
 
 # ---------------------------------------------------------------------------
@@ -601,22 +611,29 @@ func _draw_card_text(font: Font) -> void:
 
 
 ## 底部提示（第 40 轮起**支持多行**：`\n` 显式换行 + 太长自动折行，居中叠放）
+##
+## 第 41 轮：文字走 `TextDraw`（唯一实现）、行距走 `TextDraw.line_advance()`、
+## 整块按 `FadingMessage.alpha()` 淡出。
 func _draw_message(font: Font) -> void:
-	if _message == "" or _message_lines.is_empty():
+	if font == null or not _message.is_visible() or _message_lines.is_empty():
 		return
 	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var size: int = 8 if _screen_ui == null else _screen_ui.font_size(8)
-	var line_height := (float(size) + 3.0) * k
+	# ⚠ 行距用 `TextDraw.line_advance()`、**不再乘 `k`**：`size` 已经是"乘过倍率的
+	#   屏幕字号"，再乘一次会把行距放大成两倍多（第 41 轮顺手修掉的老毛病）。
+	var line_height := TextDraw.line_advance(size)
 	var visible_rect := get_viewport().get_visible_rect()
+	var center_x := visible_rect.position.x + visible_rect.size.x * 0.5
 	var y := roundf(visible_rect.position.y + visible_rect.size.y * 0.5
 		- line_height * float(_message_lines.size() - 1) * 0.5)
+	var alpha := _message.alpha()
+	var fill := COLOR_MESSAGE
+	fill.a *= alpha
+	var outline := COLOR_BORDER
+	outline.a *= alpha
 	for line in _message_lines:
-		var half := TextMetrics.optical_half_width(font, line, size)
-		var pos := Vector2(
-			roundf(visible_rect.position.x + visible_rect.size.x * 0.5 - half), roundf(y))
-		draw_string_outline(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
-			maxi(1, int(round(2.0 * k))), COLOR_BORDER)
-		draw_string(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, size, COLOR_MESSAGE)
+		TextDraw.draw_centered_on(self, font, line, center_x, y, size,
+			fill, maxi(1, int(round(2.0 * k))), outline)
 		y += line_height
 
 

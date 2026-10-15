@@ -95,6 +95,32 @@ Separate:
 
 Avoid hardcoding individual creatures (plants, zombies, etc.), levels, and fusion recipes into unrelated scripts.
 
+### One source of truth per concern (added in round 41)
+
+Several concerns in this project have exactly **one** place to change, and adding a second one is a
+defect. Before touching any of these, edit the file in the right-hand column — not the call sites:
+
+| Concern | The only place |
+| --- | --- |
+| **Font styles** (which font families a style falls back through, per language) | `core/fonts.gd` -> `FAMILIES` (plus `STYLES` / `STYLE_HINT`) |
+| **Drawing any text** (wrap, line spacing, ink-centred alignment, outline) | `core/text_draw.gd` (see `docs/STYLE_GUIDE.md` 2.4) |
+| **Transient player hints** (how long a hint stays and how it fades) | `core/fading_message.gd` |
+| Cooldown tiers (`none` / `fast` / ...) | `core/cooldowns.gd` |
+| Damage type list and its bright/dark colours | `core/damage_types.gd` |
+| Explosion geometry and hit tests | `core/effects.gd` |
+| Values that a level or plant may override | the `@export` field's **default** in `core/data/*.gd`, not the `.tres` files |
+
+Two consequences worth writing down:
+
+- **A style never carries a weight or a size.** `Fonts.of_style(style, weight)` picks the family
+  chain, the caller picks the weight and the font size. Putting a weight into `FAMILIES` makes
+  "change the weight here" a two-place edit.
+- **Renaming a data field is not a plain rename.** `.tres` files that still use the old name do not
+  error: Godot silently ignores unknown properties, so the value becomes the default. Add the old
+  name to `tools/verify_data.gd`'s `RETIRED_FIELD_NAMES` table **in the same round** (that is how
+  `plant_food_per_wave` -> `plant_food_this_wave` was made safe in round 41), and update every
+  `.tres` plus `docs/ADDING_CONTENT.md`.
+
 ## Testing
 
 Every implemented feature must have a simple way to verify that it works.
@@ -211,7 +237,7 @@ What does **not** belong there:
 导致这个文档里的内容失效或过时的时候也被这个 AI 自动更新"*, and *"HANDOFF_PROMPT.md 也期望被你
 更新，以及可以被自动更新（修改工作原则文档来让能读到它的 AI 记得去更新它）"*.)
 
-Three documents are part of the deliverable, not notes about it. Each one has an owner, a
+Four documents are part of the deliverable, not notes about it. Each one has an owner, a
 trigger, and a rule:
 
 | Document | What it is | It must be updated... |
@@ -219,6 +245,7 @@ trigger, and a rule:
 | `docs/GAME_DESIGN_DETAILED.md` | the design record: confirmed rules, measured facts, rejected approaches, open questions | continuously, and at the end of every round (see above) |
 | `docs/ADDING_CONTENT.md` | the **operational manual**: how to add a plant / zombie / level, and every data field with its type and default | **in the same round** as any change to a data field, a default value, an enum token, a behaviour token, or a data directory |
 | `docs/HANDOFF_PROMPT.md` | the entry point the **next** session reads first: status, lessons, next tasks | **at the end of every round**, before the report is written |
+| `docs/STYLE_GUIDE.md` | the "I want to change X, which file do I touch" table for **text / fonts / outlines / colours** | **in the same round** as any change to a font style, a text-drawing entry point, a hint's timing or colours, or a per-component colour/size constant (round 41) |
 
 Rules:
 

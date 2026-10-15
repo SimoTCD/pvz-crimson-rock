@@ -24,8 +24,9 @@ extends Node2D
 const Fonts = preload("res://core/fonts.gd")
 ## 用 `health_visible()` 查询"生物生命值"显示开关（它同时决定文字要不要上移）
 const HealthLabels = preload("res://ui/creature_health_labels.gd")
-## 居中绘制按**墨迹**而不是"取整后的前进宽度"（第 24 轮，见那个文件的文件头）
-const TextMetrics = preload("res://core/text_metrics.gd")
+## **文字打印的唯一实现**（第 41 轮）：换行、行距、按墨迹居中都走它
+## （`TextDraw` 里面再用 `core/text_metrics.gd` 的墨迹度量）
+const TextDraw = preload("res://core/text_draw.gd")
 
 ## 类别：决定占位图形的默认配色与尺寸
 const CATEGORY_PLANT := "plant"
@@ -44,8 +45,9 @@ const CATEGORY_OTHER := "other"
 const OUTLINE_WIDTH := 2
 ## 文字描边宽度（虚拟像素）
 const TEXT_OUTLINE := 2
-## 文字行距额外增量（虚拟像素）
-const LINE_EXTRA := 1.0
+## ⚠ 第 41 轮删掉了原来的 `LINE_EXTRA`：行距改成由 `core/text_draw.gd` 统一算
+##   （= 字号 × `INK_RATIO` + `LINE_GAP`，见那个文件头的实测表）。
+##   想调"名字两行之间有多空"，改的是 `TextDraw.LINE_GAP`，**不是**本文件。
 
 ## ── 状态色（第 16 轮新增）────────────────────────────────────
 ## 僵尸处于寒冷 / 冻结状态时，把占位图形的**填充色**换掉——这样实机截图就能看出
@@ -319,6 +321,7 @@ func name_offset() -> float:
 ##
 ## 水平方向**按墨迹居中**（第 24 轮）：业主报的"倒计时的括号忽近忽远"就出在这里
 ## —— `(7.5)` 与 `(1.5)` 这类字符串用"取整后的前进宽度"居中会左右跳 0.5 像素。
+## ⚠ 第 41 轮起绘制本身走 `TextDraw`（唯一实现），本函数只负责"画在哪"。
 func _draw_sub_text(area: Rect2) -> void:
 	if not sub_text_provider.is_valid():
 		return
@@ -328,47 +331,36 @@ func _draw_sub_text(area: Rect2) -> void:
 	var font := Fonts.regular()
 	if font == null:
 		return
-	var half := TextMetrics.optical_half_width(font, content, sub_font_size)
 	# 下缘留 2 像素空隙，避免贴边被裁；`draw_string` 的 y 是**基线**，
 	# 所以用"下缘 - 空隙"作为基线即可让它落在最下面一行。
 	var baseline := area.end.y - SUB_TEXT_BOTTOM_GAP + name_offset()
-	var pos := Vector2(roundf(-half), roundf(baseline))
-	draw_string_outline(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		sub_font_size, TEXT_OUTLINE, text_outline_color)
-	draw_string(font, pos, content, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		sub_font_size, text_color)
+	# 水平居中于"本组件自己的中心"（= 局部坐标的 x = 0，占位图形以原点为中心）
+	TextDraw.draw_centered_on(self, font, content, 0.0, baseline, sub_font_size,
+		text_color, TEXT_OUTLINE, text_outline_color)
 
 
+## 画**名字**（可能多行）。
+##
+## ⚠ 第 41 轮把"怎么换行、行距多大、怎么居中"全部交给 `TextDraw.draw_block_centered()`：
+##   业主报的"行高比字符实际的视觉高度大很多"根因就是这里原来用
+##   `font.get_height(6) + 1 = 10` 像素当行距，而一行汉字的墨迹只有 5 像素
+##   （实测见 `core/text_draw.gd` 的文件头与设计文档 16.41 ①）。
 func _draw_centered_text(area: Rect2) -> void:
 	# 第 15 轮起用全局字体（可随语言变化的家族链，见 core/fonts.gd），
 	# 而不是引擎内置 fallback —— 这样世界里的占位文字和 UI 文字是同一套字体。
 	var font := Fonts.regular()
 	if font == null:
 		return
-	var lines := _wrap_lines(text, font, font_size, area.size.x)
-	if lines.is_empty():
-		return
-	var line_height := font.get_height(font_size) + LINE_EXTRA
-	var total_height := line_height * float(lines.size())
 	# 有第二行时把名字整体上移，避免与它重叠（第 17 轮实机截图发现的问题）；
-	# `name_offset()` 再叠一层（第 18 轮：给"生命值"让位）
+	# `name_offset()` 再叠一层（第 18 轮：给"生命值"让位）。
+	# ⚠ 两者的符号约定不同：`name_offset()` 是**负值表示上移**，而
+	#   `draw_block_centered()` 的 `lift` 是**正值表示上移**，所以这里是减去它。
 	var lift := 0.0
 	if _has_sub_text():
 		lift = SUB_TEXT_NAME_LIFT
-	var top := roundf(-total_height * 0.5 - lift + name_offset())
-	for i in lines.size():
-		var line: String = lines[i]
-		# 按**墨迹**居中（第 24 轮）：中文的墨迹与前进方框基本重合，但换行后
-		# 每一行的字数不同，仍然要各算各的（见 `core/text_metrics.gd`）。
-		var half := TextMetrics.optical_half_width(font, line, font_size)
-		var pos := Vector2(
-			roundf(-half),
-			roundf(top + line_height * float(i) + font.get_ascent(font_size)))
-		# 文字描边：先画描边再画字身，保证在任何背景上都看得清（12.6）
-		draw_string_outline(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			font_size, TEXT_OUTLINE, text_outline_color)
-		draw_string(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			font_size, text_color)
+	TextDraw.draw_block_centered(self, font, text, area.get_center(), font_size,
+		text_color, area.size.x, TEXT_OUTLINE, text_outline_color,
+		lift - name_offset())
 
 
 ## 当前有没有第二行要画（`_draw_centered_text` 用它决定名字要不要上移）
@@ -376,21 +368,3 @@ func _has_sub_text() -> bool:
 	if not sub_text_provider.is_valid():
 		return false
 	return str(sub_text_provider.call()) != ""
-
-
-## 逐字换行：中文没有词边界，按"再加一个字会不会超宽"来断行即可。
-func _wrap_lines(source: String, font: Font, size: int, max_width: float) -> PackedStringArray:
-	var lines := PackedStringArray()
-	var current := ""
-	for i in source.length():
-		var ch := source[i]
-		var candidate := current + ch
-		if current != "" and font.get_string_size(
-				candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > max_width:
-			lines.append(current)
-			current = ch
-		else:
-			current = candidate
-	if current != "":
-		lines.append(current)
-	return lines

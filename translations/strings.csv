@@ -8,7 +8,7 @@ name.condition.chilled,寒冷,Chilled
 name.condition.frozen,冻结,Froze
 name.condition.invulnerable,无敌,Invulnerable
 ui.combat.immune,免疫,Immunized
-ui.debug.legend.1,ESC/空格: 暂停　F1: 调试视图　F2: 阳光数值　F3: 占位样例　F5: 分辨率,
+ui.debug.legend.1,ESC/空格: 暂停　F1: 调试视图（含爆炸范围）　F2: 阳光数值　F3: 占位样例　F5: 分辨率,
 ui.debug.legend.2,J/K/L: 放大 3/4/5 倍　-: 一键冷却　Z: +阳光进度　X: +1 阳光,
 ui.debug.legend.3,F6: 每行一只僵尸/清场　F7: 一对僵尸,
 ui.debug.legend.4,F9: 生命值显示　F10: 伤害数字　F11: 卡牌冷却,
@@ -71,6 +71,7 @@ ui.bullet.on_hit.vanish,消失,Vanish
 ui.bullet.on_hit.pierce,穿透,Pierce
 ui.bullet.on_hit.explode,爆炸,Explode
 ui.hud.plant_food,叶绿素 %d,Plant Food: %d
+ui.hud.plant_food.empty,没有叶绿素,No plant food
 ui.hud.sun,阳光 %d,Sun: %d
 ui.planting.cell_occupied,该格已被占用,Cell occupied
 ui.planting.cooling,冷却中,Cooling
@@ -180,12 +181,12 @@ ui.debug.legend.7,F/鼠标中键: 叶绿素（选中后点植物 / 中键直接�
 ui.language.button,中/En,中/En
 ui.language.zh_CN,简体中文,Simplified Chinese (简体中文)
 ui.language.en_US,英语 (English),English
-ui.settings.language,语言 | Language | Язык,Language
+ui.settings.language,语言 | Language | Язык,Language | 语言 | Язык
 ui.settings.world_zoom.auto,自动,Auto
 ui.settings.world_zoom.factor,%d 倍,%dx
 ui.settings.speed_up,倍速按钮的倍速,Speed-up rate
 ui.settings.speed_up.value,%s 倍,%sx
-ui.settings.gui_scale.too_large,界面缩放 %d%% 会让设置面板与左侧卡牌被切出屏幕（建议不超过 %d%%）。\n确定要改吗？,Scaling the UI to %d%% will push the settings panel and the left card column off screen (max %d%% is recommended).\nApply anyway?
+ui.settings.gui_scale.too_large,界面缩放 %d%% 会让设置面板与左侧卡牌被切出屏幕\n（建议不超过 %d%%）。\n确定要改吗？,Scaling the UI to %d%% will push the settings panel and the left card column off screen (max %d%% is recommended).\nApply anyway?
 ui.settings.gui_scale.too_small,界面缩放只有 %d%% 时，界面上的字可能小到看不清。\n确定要改吗？,At %d%% the UI text may be too small to read.\nApply anyway?
 ui.settings.hidden_hint,提示：界面太大导致点不到按钮时，\n按住标题 5 秒即可恢复显示设置。,Tip: if the UI gets too big to click —\nhold the title for 5 seconds to restore display settings.
 ui.settings.hidden_confirm,你想把显示设置恢复为默认吗？\n如果 5 秒内不操作，会自动确认。,Restore the display settings to their defaults?\nIf you do nothing it will be confirmed automatically in 5 seconds.

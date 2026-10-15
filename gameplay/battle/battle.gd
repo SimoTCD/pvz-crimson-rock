@@ -262,6 +262,22 @@ func _setup_plant_food() -> void:
 	plant_food_bank.configure()
 	hand = Hand.new()
 	hand.changed.connect(_on_hand_changed)
+	# 第 41 轮：叶绿素**用完的那一刻**要把手里正拿着的叶绿素收起来
+	# （业主："数量 <= 0 时手根本不能选中它"；被用光却还举着就是一个漏网状态）
+	plant_food_bank.changed.connect(_on_plant_food_changed)
+
+
+## **叶绿素数量变了**（第 41 轮）。唯一的规则：数量回到 0 时，手里不能还拿着它。
+func _on_plant_food_changed(total: int) -> void:
+	if total > 0 or hand == null:
+		return
+	if hand.is_plant_food():
+		hand.clear()
+
+
+## 现在**拿得动**叶绿素吗（数量 > 0）。第 41 轮业主的规格：<= 0 时根本不能选中。
+func has_plant_food() -> bool:
+	return plant_food_bank != null and plant_food_bank.count > 0
 
 
 func _build_nodes() -> void:
@@ -1210,6 +1226,9 @@ func _on_debug_mode_changed(new_mode: int) -> void:
 	if debug_paint != null:
 		debug_paint.visible = new_mode != GameConstants.DEBUG_MODE_OFF
 		debug_paint.refresh()
+	# 第 41 轮：**爆炸覆盖范围**的调试图形也跟随调试视图（业主选的开关）
+	if battle_ui != null:
+		battle_ui.set_debug_shapes_enabled(new_mode != GameConstants.DEBUG_MODE_OFF)
 
 
 func _physics_process(_delta: float) -> void:
@@ -1476,10 +1495,36 @@ func toggle_shovel() -> void:
 
 
 ## 切换叶绿素（快捷键 `F` / 点右侧那一行 = 同一条路）
+##
+## ── 第 41 轮的闸门（业主的规格）──────────────────────────────
+##   *"如果玩家当前的 plant food 数量 <= 0，那么玩家的「手」应当根本不能选中
+##   （拿起）plant food，当玩家尝试点击 plant food 时，无法选中 plant food，
+##   并提示玩家没有叶绿素。"*
+##
+##   因此"能不能拿起"这条规则**只写在这里**（快捷键与点击都走本函数）：
+##     1. 手里已经拿着它 -> 再按一次是**放下**（即使刚好用完了也必须放得下，
+##        否则会出现"举着一个 0"的死状态；`_on_plant_food_changed()` 会主动收，
+##        但按下这一下也要有确定的含义）；
+##     2. 数量 <= 0 -> **不选中**，只显示一句提示；
+##     3. 否则照旧选中。
 func toggle_plant_food() -> void:
 	if hand == null:
 		return
+	if hand.is_plant_food():
+		hand.select_plant_food()
+		return
+	if not has_plant_food():
+		_show_plant_food_empty()
+		return
 	hand.select_plant_food()
+
+
+## 叶绿素不够时的那一句提示（文案的键在 `core/plant_food_bank.gd`，单一来源）
+func _show_plant_food_empty() -> void:
+	if plant_food_hud != null:
+		plant_food_hud.show_hint(PlantFoodBank.EMPTY_TEXT_KEY)
+	if debug_overlay != null:
+		debug_overlay.note_click("plant food empty -> %s" % tr(PlantFoodBank.EMPTY_TEXT_KEY))
 
 
 ## **放下手里的一切**（右键 / 点在草坪外 / 一次无效的操作）。

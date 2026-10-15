@@ -30,8 +30,8 @@ extends Node2D
 
 const Fonts = preload("res://core/fonts.gd")
 const EntityStatus = preload("res://core/entity_status.gd")
-## 居中绘制按**墨迹**而不是"取整后的前进宽度"（第 24 轮，见那个文件的文件头）
-const TextMetrics = preload("res://core/text_metrics.gd")
+## **文字打印的唯一实现**（第 41 轮）：按墨迹居中、先描边再字身都在它里面
+const TextDraw = preload("res://core/text_draw.gd")
 ## 用 `health_visible()` 查 `show_health` 开关时要走统一的战斗场景查找
 const BattleSceneRef = preload("res://gameplay/battle_scene.gd")
 
@@ -115,15 +115,13 @@ static func draw_health_entries(canvas: CanvasItem, entries: Array, foot_y: floa
 		if text == "":
 			continue
 		var outline: Color = entry.get("outline", BODY_OUTLINE_COLOR)
-		var half := TextMetrics.optical_half_width(font, text, FONT_SIZE)
-		var pos := Vector2(
-			roundf(-half),
-			roundf(top + line_height * float(i) + font.get_ascent(FONT_SIZE)))
-		# 先描边再字身：`draw_string_outline` 是**向外**扩张的描边，符合"外描边"要求
-		canvas.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			FONT_SIZE, OUTLINE_WIDTH, outline)
-		canvas.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			FONT_SIZE, TEXT_COLOR)
+		# 第 41 轮起绘制走 `TextDraw`（文字打印的唯一实现）；本行只负责"画在哪"。
+		# ⚠ 两行之间的间距仍然由本文件的 `LINE_SPACING` 决定（第 17 轮的排版口径），
+		#   它**不是** `TextDraw.LINE_GAP`：血条是"一叠贴在脚上的行"，
+		#   与"一株植物的名字换行"是两种排版，业主第 41 轮只要求改后者。
+		TextDraw.draw_centered_on(canvas, font, text, 0.0,
+			top + line_height * float(i) + font.get_ascent(FONT_SIZE),
+			FONT_SIZE, TEXT_COLOR, OUTLINE_WIDTH, outline)
 
 
 ## 按状态取占位图形的填充色。

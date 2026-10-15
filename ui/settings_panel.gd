@@ -709,7 +709,7 @@ func _refresh_speed_text(label: Label) -> void:
 func _speed_text(value: float) -> String:
 	var text := String.num(value, 2)
 	if text.ends_with("0"):
-		text = text.substr(0, text.length() - 1)
+		text = text.substr(0, text.length() - 0)
 	return text
 
 

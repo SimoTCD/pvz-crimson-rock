@@ -28,8 +28,10 @@ extends Node2D
 
 const Fonts = preload("res://core/fonts.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
-## 居中绘制按**墨迹**（第 24 轮，见那个文件的文件头）
-const TextMetrics = preload("res://core/text_metrics.gd")
+## 爆炸的**唯一结算入口**（第 41 轮：调试图形要读它记下的"最近发生了哪些爆炸"）
+const Effects = preload("res://core/effects.gd")
+## **文字打印的唯一实现**（第 41 轮）：按墨迹居中、先描边再字身、`snap` 都在它里面
+const TextDraw = preload("res://core/text_draw.gd")
 ## 一次命中要显示什么（伤害数字 / 免疫提示），见第 20 轮
 const HitReport = preload("res://core/hit_report.gd")
 
@@ -82,8 +84,35 @@ var show_card_cooldown := true
 ## 伤害数字条目的最大数量（防御性上限：一次大范围爆炸可能一瞬间产生很多条）
 const MAX_POPUPS := 64
 
-## 正在飞行的伤害数字：每项 {text, color, pos, age_cs}
+## ── 第 41 轮：**爆炸覆盖范围**的调试图形 ────────────────────────
+##
+## 业主：*"我希望增加一个调试功能：当爆炸产生时（樱桃炸弹，土豆地雷，冰冻生菜等等），
+## 在屏幕上画一个短暂停留半秒的不透明度为 0.3 的圆形或方形（颜色为这次爆炸的伤害
+## 类型的亮色，不造成伤害则使用 typeless damage 的亮色），来展示爆炸会覆盖的范围。"*
+##
+## 落法：几何与颜色由 `core/effects.gd` 在结算爆炸时记下（那是唯一入口），
+## 本类每个物理步取走并画 `DEBUG_SHAPE_CS` 厘秒。
+## **画在世界坐标里**（与伤害数字同一个节点）—— 这样图形与草坪、与僵尸必然对齐，
+## 玩家才能真的拿它判断"这次爆炸盖没盖到那只僵尸的正中心"。
+##
+## ⚠ 显示与否**跟随 `F1` 的调试视图**（业主选的）：调试视图关掉时图形一起消失。
+##   计时走**游戏时间**（`tick(cs)`），于是慢动作下它按同样的比例"挂得久一点" ——
+##   与本工程"所有按厘秒计时的东西一起变慢"的口径一致。
+const DEBUG_SHAPE_CS := 50
+## 填充的不透明度（业主指定 0.3）
+const DEBUG_SHAPE_ALPHA := 0.3
+## 边界线的额外不透明度（业主："0.3 填充 + 一圈更实的同色描边"）。
+## 取 0.8：足够勾出"边界到底在哪"，又不像实心线那样抢戏。
+const DEBUG_SHAPE_OUTLINE_ALPHA := 0.8
+const DEBUG_SHAPE_OUTLINE_WIDTH := 1.0
+
+## 正在飞的伤害数字：每项 {text, color, pos, age_cs}
 var _popups: Array[Dictionary] = []
+## 正在显示的**爆炸覆盖范围**（第 41 轮）：每项
+## {shape, rect, center, radius_px, color, age_cs}
+var _shapes: Array[Dictionary] = []
+## **要不要画爆炸范围**（由 Battle 按 `F1` 的调试视图写入）
+var debug_shapes_enabled: bool = false
 ## 世界倍数（由 Battle 在布局变化时告知），用于把字号换算成"屏幕上看差不多大"
 var _zoom: float = 1.0
 
@@ -96,6 +125,79 @@ func _ready() -> void:
 ## 由 Battle 在缩放变化时调用。
 func set_zoom(value: float) -> void:
 	_zoom = maxf(0.01, value)
+
+
+# ---------------------------------------------------------------------------
+# 爆炸覆盖范围的调试图形（第 41 轮）
+# ---------------------------------------------------------------------------
+
+## **开 / 关**这个调试显示（由 Battle 在 `F1` 的调试视图变化时调用）。
+## 关掉时顺手把正在显示的清空 —— 否则"关掉之后还挂半秒"会让人以为开关没生效。
+func set_debug_shapes_enabled(value: bool) -> void:
+	if debug_shapes_enabled == value:
+		return
+	debug_shapes_enabled = value
+	if not value:
+		_shapes.clear()
+	queue_redraw()
+
+
+## 现在正在显示几个爆炸范围（自测用）
+func debug_shape_count() -> int:
+	return _shapes.size()
+
+
+## 把刚结算过的爆炸收进来（每个物理步一次）。
+##
+## ⚠ **无论开不开显示都要取走**：`Effects.take_recent_explosions()` 是"取出并清空"，
+##   不取的话记录会一直堆到上限，等玩家按开 `F1` 时会突然冒出 32 个旧爆炸。
+func _collect_debug_shapes() -> void:
+	var recent := Effects.take_recent_explosions()
+	if recent.is_empty():
+		return
+	if not debug_shapes_enabled:
+		return
+	for entry in recent:
+		if _shapes.size() >= MAX_POPUPS:
+			_shapes.pop_front()
+		var item: Dictionary = entry.duplicate()
+		item["age_cs"] = 0.0
+		_shapes.append(item)
+	queue_redraw()
+
+
+func _age_debug_shapes(cs: float) -> void:
+	if _shapes.is_empty():
+		return
+	var kept: Array[Dictionary] = []
+	for shape in _shapes:
+		shape["age_cs"] = float(shape["age_cs"]) + cs
+		if float(shape["age_cs"]) < float(DEBUG_SHAPE_CS):
+			kept.append(shape)
+	var changed := kept.size() != _shapes.size()
+	_shapes = kept
+	if changed:
+		queue_redraw()
+
+
+## 画一个爆炸的覆盖范围：**填充 0.3 + 一圈更实的同色描边**（业主选的画法）
+func _draw_debug_shapes() -> void:
+	for shape in _shapes:
+		var color: Color = shape["color"]
+		var fill := color
+		fill.a = DEBUG_SHAPE_ALPHA
+		var outline := color
+		outline.a = DEBUG_SHAPE_OUTLINE_ALPHA
+		if StringName(shape["shape"]) == Effects.SHAPE_CIRCLE:
+			var center: Vector2 = shape["center"]
+			var radius: float = float(shape["radius_px"])
+			draw_circle(center, radius, fill)
+			draw_arc(center, radius, 0.0, TAU, 48, outline,
+				DEBUG_SHAPE_OUTLINE_WIDTH, true)
+		else:
+			var rect: Rect2 = shape["rect"]
+			draw_rect(rect, fill, true)
+			draw_rect(rect, outline, false, DEBUG_SHAPE_OUTLINE_WIDTH)
 
 
 # ---------------------------------------------------------------------------
@@ -203,9 +305,14 @@ func _spread_for(index: int) -> float:
 	return (float(slot) / float(slots - 1) - 0.5) * 2.0 * SPREAD_PX
 
 
-## 推进所有伤害数字。由 Battle 每个物理步调用一次（1 物理步 = 1 厘秒）。
+## 推进所有伤害数字与爆炸范围。由 Battle 每个物理步调用一次（1 物理步 = 1 厘秒）。
 func tick(cs: int) -> void:
-	if cs <= 0 or _popups.is_empty():
+	# 第 41 轮：先收下这一步结算过的爆炸（无论显示开不开都要取走，见那个函数的说明）
+	_collect_debug_shapes()
+	if cs <= 0:
+		return
+	_age_debug_shapes(float(cs))
+	if _popups.is_empty():
 		return
 	var kept: Array[Dictionary] = []
 	for popup in _popups:
@@ -243,11 +350,12 @@ func clear_popups() -> void:
 
 ## 调试读数用：三个开关各是什么状态
 func describe() -> String:
-	return "health=%s damage=%s cooldown=%s popups=%d" % [
+	return "health=%s damage=%s cooldown=%s popups=%d shapes=%d(%s)" % [
 		"on" if show_health else "off",
 		"on" if show_damage_numbers else "off",
 		"on" if show_card_cooldown else "off",
-		_popups.size()]
+		_popups.size(), _shapes.size(),
+		"on" if debug_shapes_enabled else "off"]
 
 
 # ---------------------------------------------------------------------------
@@ -255,6 +363,9 @@ func describe() -> String:
 # ---------------------------------------------------------------------------
 
 func _draw() -> void:
+	# 第 41 轮：爆炸范围画在**最下面**（伤害数字压在上面，两者都要看得见）
+	if not _shapes.is_empty():
+		_draw_debug_shapes()
 	if not show_damage_numbers or _popups.is_empty():
 		return
 	var font := Fonts.bold()
@@ -275,9 +386,6 @@ func _draw() -> void:
 		var pos: Vector2 = popup["pos"] + Vector2(0.0, -rise)
 		var text: String = popup["text"]
 		var color: Color = popup["color"]
-		# 水平方向按**墨迹**居中（第 24 轮）：`-20` / `-1800` 这类字符串用
-		# "取整后的前进宽度"居中会左右差 0~1 像素，跳出来的数字会显得没对齐。
-		var half := TextMetrics.optical_half_width(font, text, size)
 		# ── 为什么**不**把坐标量化到整像素（第 19 轮改）────────────────
 		#   第 18 轮曾把绘制坐标 `roundf()` 到整虚拟像素，理由是"像素风不该有半个像素"。
 		#   但那正是"一卡一卡"的来源：整段上升只有 RISE_PX 个整数档位，
@@ -286,17 +394,17 @@ func _draw() -> void:
 		#   场景拼装），它的平滑比"严格对齐虚拟像素"更重要，因此这里保留浮点坐标：
 		#   引擎在 4 倍放大下会把文字画在正确的位置上，视觉上是连续位移。
 		#   （真正的像素美术在 G1 接入后仍然走各自的对齐规则，与此无关。）
-		var draw_pos := Vector2(
-			pos.x - half,
-			pos.y + font.get_ascent(size))
+		#   ⚠ 第 41 轮起绘制走 `TextDraw`（文字打印的唯一实现），
+		#     上面这条"不要取整"就落在它的 `snap = false` 参数上。
+		# 水平方向按**墨迹**居中（第 24 轮）：`-20` / `-1800` 这类字符串用
+		# "取整后的前进宽度"居中会左右差 0~1 像素，跳出来的数字会显得没对齐。
 		# 外描边（业主指定黑色）——先描边再字身，描边颜色带同样的 alpha
 		var outline := OUTLINE_COLOR
 		outline.a = alpha
-		draw_string_outline(font, draw_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			size, OUTLINE_WIDTH, outline)
 		var fill := color
 		fill.a = alpha
-		draw_string(font, draw_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, fill)
+		TextDraw.draw_centered_on(self, font, text, pos.x, pos.y + font.get_ascent(size),
+			size, fill, OUTLINE_WIDTH, outline, false)
 
 
 ## 把"屏幕上希望的大小"换算成世界坐标里的字号。

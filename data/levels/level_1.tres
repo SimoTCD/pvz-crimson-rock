@@ -21,18 +21,20 @@
 script = ExtResource("2_wave_data")
 design_note = "第 1 波：小波。解锁普通僵尸。预算是**按难度写的三档数组** [1, 2, 2]：简单 1 点、普通与困难 2 点（数组顺序固定为 由易到难）。叶绿素同样按难度：[0, 1, 1] 表示简单难度这一波不带叶绿素、普通与困难各带 1 个。⚠ 预算乘上难度预算系数（LevelData.spawn_budget_factors，缺省 1.0）之后才是真正拿到的点数。"
 spawn_budget = [1, 2, 2]
-plant_food_per_wave = [0, 1, 1]
+plant_food_this_wave = [0, 1, 1]
 unlock_zombies = Array[Resource]([ExtResource("201_zombie")])
 
 [sub_resource type="Resource" id="WaveData_w2"]
 script = ExtResource("2_wave_data")
 design_note = "第 2 波：小波。预算是标量 2（三档通用）—— 标量与数组可以混用。解锁路障僵尸，但**简单难度不解锁**（difficulties 写成 [\"normal\", \"hard\"]）：这是「按难度解锁」的示范写法，比数组套数组好编辑得多。"
+plant_food_this_wave = 1
 spawn_budget = 2
 unlock_zombies = Array[Dictionary]([{"zombie": ExtResource("203_coneheadzombie"), "difficulties": ["normal", "hard"]}])
 
 [sub_resource type="Resource" id="WaveData_w3"]
 script = ExtResource("2_wave_data")
 design_note = "第 3 波：小波。不解锁也不锁定任何僵尸（继承前两波：普通 + 路障），预算 4。业主的例子里第 3 波正是这个形状。"
+plant_food_this_wave = 1
 spawn_budget = 4
 
 [sub_resource type="Resource" id="WaveData_w4"]
@@ -70,7 +72,7 @@ script = ExtResource("2_wave_data")
 design_note = "第 10 波（最后一波）：大波（旗帜波）。预算 14。这一波是最后一波，因此不再「提前推进」，只能清场通关（8.4）。它没有写 extra_spawns，所以走业主规定的缺省值：先免费出一只旗帜僵尸（LevelData.flag_default_extra_spawns）。"
 is_flag_wave = true
 spawn_budget = [12, 14, 16]
-plant_food_per_wave = [2, 3, 4]
+plant_food_this_wave = [2, 3, 4]
 
 [resource]
 script = ExtResource("1_level_data")

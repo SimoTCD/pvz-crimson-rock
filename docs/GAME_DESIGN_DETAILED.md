@@ -2832,6 +2832,8 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 
 | 第 41 轮（续 2） | **卡牌圆内的阳光 / 叶绿素数字改为按"字形轮廓墨迹"居中**（业主报的视觉 bug："游戏场景中的植物卡，显示其 sun 和 plant food 的字在视觉上没有居于对应圆圈的正中心"）。① ★ **根因**：`TextDraw.baseline_in_rect()`（第 17 轮口径）竖直方向把 **`font.get_height()` 那个"行盒"**在矩形里居中 —— 行盒把**上伸 / 下伸 / 行距**都算进去、比数字墨迹高得多（7 号字：行盒 10 像素、数字墨迹只有约 5.1 像素），且**上下留白不对称**（数字上方留 3.08、下方只留 1.81），于是行盒中心比数字墨迹中心**高**、数字被摆**低 0.63 虚拟像素**（Burbank Big，4 倍界面缩放下约 2.5 物理像素）。② ★ **新增** `TextMetrics.visual_bounds()`（**字形矢量轮廓** `font_get_glyph_contours()` 的并集，取不到轮廓才退回纹理盒）与 `TextDraw.baseline_in_rect_ink()` / `draw_centered_in_ink()`；`ui/seed_pack.gd::_draw_card()` 的消耗数字改走它，并传 **`snap = false`**。③ ⚠ **不能直接用已有的 `measure()["ink"]`**：那是**字形纹理盒**（含抗锯齿内边距，且**上下不对称**），它的中心比真实轮廓中心**低 0.37 像素**。④ **无头探针实测**（Burbank Big 7 号字、10 像素消耗圆）：行盒居中 **+0.633**、纹理盒居中 **+0.367**、**轮廓居中且不取整 = 0.000**（`0/1/…/2000` 全部为 0；水平方向也顺便变准）。见 **16.42** 与 `STYLE_GUIDE.md` 2.4。 |
 
+| 第 41 轮（续 3） | **四个"大字号演出"横幅的外观各自独立（`SPECS` 表）**（业主："我希望所有 4 个横幅（ready, set, plant, 大波僵尸）的效果（字号，描边大小，位置，等等这些）都可以被完全拆分开来，且易于编辑（引入详细的、对不熟悉 godot 的编程初学者更友好的注释，使其更接近"可模块化调整"）"）。① ★ **旧结构的问题**：外观只有"正文档 / 加大档"两档（`font_size_for(tier)` / `outline_width_for(tier)`），于是 **READY / SET / 大波预警被迫共用同一档**，单独调其中一个做不到；位置也有一半散在调用方（`wave_banner.gd` 的 `_vertical_offset()`）。② ★ **改成一张表**：`ui/big_text_banner.gd` 新增 **`SPECS`**（四个横幅各一条，字段 = `font_size` / `outline_width` / `weight` / `style` / `text_color` / `outline_color` / `offset_ratio` / `offset_px` / `width_ratio` / `label_height`，**每条都写全、互不影响**）+ **`DEFAULTS`**（漏项兜底）+ 代号常量 `READY` / `SET` / `PLANT` / `WAVE` / `ALL`；`make_text(代号)` / `center_position_for(label, 代号)` 都按代号取那一条。**位置也统一进表**：`offset_ratio`（可见区域比例，窗口改大小相对位置不变）+ `offset_px`（设计像素，微调），最终位置 = 正中 + 两者之和（旧 `_vertical_offset()` 的 `-12%` 变成 `SPECS["wave"]["offset_ratio"] = (0, -0.12)`）。③ ★ **定位算式抽成纯静态函数** `layout_for(代号, 可见矩形, 缩放)`（仿既有 `motion_at()` / `_visible_index_at()` 的做法）：不碰任何节点，自测直接拿假尺寸断言。④ **注释写成"给初学者看"的**：表头逐项解释每个字段、`Color()` / `Vector2()` 怎么读、"想改一个 / 想四个一起改"分别怎么做。⑤ **调用方**：`ready_set_plant.gd` 的 `WORD_TIERS = [0,0,1]` -> `WORD_IDS = [READY,SET,PLANT]`；`wave_banner.gd` 删掉 `_vertical_offset()`。⑥ **无头探针实测**（跑完即删）：`SPECS` 4 条、`PLANT.font_size(36) > READY(28)`、`WAVE.offset_ratio = (0,-0.12)`；`layout_for` 在 480×270 下 centered y=115、wave y=83（= 115 − 0.12×270）、2 倍缩放下 label_height 40→80。见 **16.43** 与 `STYLE_GUIDE.md` 6.1。 |
+
 ---
 
 ## 16. 当前实现状态
@@ -6155,7 +6157,7 @@ Godot 里兄弟节点的绘制顺序在 `z_index` **相同**时由**节点顺序
 
 | 文件 | 职责 |
 |---|---|
-| `ui/big_text_banner.gd`（新） | **两个大字号演出的外观唯一出处**：字体样式（`terror`）/ 字号两档 / black 字重 / 纯红 / 粗描边 / 屏幕内定位（含"左边缘之外""右边缘之外"两个位移量） |
+| `ui/big_text_banner.gd`（新） | **两个大字号演出的外观唯一出处**：字体样式（`terror`）/ 字号两档 / black 字重 / 纯红 / 粗描边 / 屏幕内定位（含"左边缘之外""右边缘之外"两个位移量）。⚠ **第 41 轮（续 3）起改为 `SPECS` 表：四个横幅各自一条（见 16.43）** |
 | `ui/plant_food_hud.gd`（新） | 叶绿素计数 HUD：贴屏幕右侧、**给右上角的倍速/暂停按钮预留高度**（`TOP_RESERVED_PX`） |
 | `gameplay/battle/ready_set_plant.gd`（重写） | 硬切时间轴（三词各 30 厘秒 + 30 厘秒空白），`PLANT!` 加大档 |
 | `ui/wave_banner.gd`（重写） | 左→中→右的运镜；运镜算式抽成**纯静态函数** `motion_at()`（便于逐厘秒断言） |
@@ -6271,7 +6273,7 @@ zombie_roster = [...ExtResource("12_zombie")]   ← 引用的是旧 id
 
 | 想改 | 文件 | 常量 |
 |---|---|---|
-| 字体样式 / 文字颜色 / 描边粗细 / 字重 / 字号 | `ui/big_text_banner.gd` | `FONT_STYLE` / `COLOR_TEXT` / `OUTLINE_WIDTH_*` / `FONT_WEIGHT` / `FONT_SIZE_*` |
+| 字体样式 / 文字颜色 / 描边粗细 / 字重 / 字号 / 位置 | `ui/big_text_banner.gd` | `SPECS` 表（四个横幅各一条；⚠ 第 41 轮续 3 起，旧的 `FONT_STYLE` / `COLOR_TEXT` / `OUTLINE_WIDTH_*` / `FONT_WEIGHT` / `FONT_SIZE_*` 已合并进 `SPECS` + `DEFAULTS`，见 16.43） |
 | 每个词停留多久 | `gameplay/battle/ready_set_plant.gd` | `WORD_SHOW_CS` / `WORD_HIDE_CS` |
 | 横幅飞多快、停多久 | `ui/wave_banner.gd` | `SLIDE_IN_CS` / `SLIDE_OUT_CS` / `ANIMATION_CS` |
 | 闪光颜色 / 快慢 | `placeholder_visual.gd` / `zombie.gd` | `PLANT_FOOD_GLOW_COLOR` / `PLANT_FOOD_GLOW_PERIOD_CS` |
@@ -7490,6 +7492,81 @@ HUD 的 `handle_click()` **原本不判鼠标按键**，于是"中键点在叶�
 （`TextMetrics.visual_bounds()`）。以后遇到"某个字看起来偏了"，先量轮廓中心的误差，
 再决定用哪个口径 —— **只有"内容确定没有下伸部"的居中（数字、大写）才该换轮廓口径**；
 正文 / 名字这类含下伸部的字符串，行盒口径反而更稳（不受个别字符影响）。
+
+### 16.43 四个"大字号演出"横幅的外观各自独立（第 41 轮续 3）
+
+业主原话：*"我希望所有 4 个横幅（ready, set, plant, 大波僵尸）的效果（字号，描边大小，
+位置，等等这些）都可以被完全拆分开来，且易于编辑（引入详细的、对不熟悉 godot 的编程
+初学者更友好的注释，使其更接近"可模块化调整"）。"*
+
+**① 旧结构为什么做不到"单独调一个"**
+
+- 外观只有**两档**：`font_size_for(tier)` / `outline_width_for(tier)`，`tier` 0 = 正文档、
+  1 = 加大档。调用方用 `WORD_TIERS = [0, 0, 1]`、`make_text()`（默认 0）来选档。
+- 于是 **READY / SET / 大波预警三个横幅共用 tier 0**——想让 SET 比 READY 大一点都不行
+  （除非再加一档，那又会牵动它俩）。
+- **位置**还散着一半：三个词靠 `center_position_for(label, offset_y)` 传 0，
+  横幅的"往上 12%"写在**另一个文件** `ui/wave_banner.gd::_vertical_offset()` 里。
+
+**② 新结构：一张表 + 一个代号**
+
+`ui/big_text_banner.gd` 里：
+
+| 新增 | 作用 |
+|---|---|
+| 代号常量 `READY` / `SET` / `PLANT` / `WAVE` | 四个横幅的"名字"（调用方写常量，不写字面串） |
+| `ALL` | 四个代号的清单（遍历用） |
+| `SPECS` | **四个横幅各自一条**完整外观（见下） |
+| `DEFAULTS` | 每条横幅的**漏项兜底值** |
+| `spec_of(代号)` | 取某横幅的完整外观（`DEFAULTS.merged(SPECS[代号])`） |
+| `layout_for(代号, 可见矩形, 缩放)` | 定位的**唯一算式**（纯静态，便于自测） |
+
+每条横幅有 **10 个字段**（写全，互不影响）：`font_size`、`outline_width`、`weight`、
+`style`、`text_color`、`outline_color`、`offset_ratio`、`offset_px`、`width_ratio`、
+`label_height`。
+
+**③ 位置也统一进表**
+
+- `offset_ratio`：按**可见区域比例**偏移（`Vector2(左右, 上下)`），窗口改大改小相对位置不变 ——
+  旧的 `_vertical_offset()` 就变成 `SPECS["wave"]["offset_ratio"] = Vector2(0, -0.12)`。
+- `offset_px`：按**设计像素**偏移（× 界面缩放），用来做"就差几个像素"的微调。
+- 最终位置 = 画面正中 + `offset_ratio` × 可见区域大小 + `offset_px` × 界面缩放。
+
+**④ 定位算式抽成纯静态函数（可自测）**
+
+`static func layout_for(banner_id, visible_rect, scale) -> Dictionary` 返回
+`{"size": Vector2, "position": Vector2}`，**不碰任何节点** —— 与既有的
+`wave_banner.motion_at()` / `ready_set_plant._visible_index_at()` 是同一个思路
+（"能断言就不要截图量像素"）。`center_position_for()` 只是它的一层薄封装（负责 `get_viewport()`
+与写 `label.size`）。
+
+**⑤ 给初学者看的注释**
+
+表头逐项解释了：每个字段什么意思、`Color(红,绿,蓝,透明度)` 与 `Vector2(左右,上下)` 怎么读、
+`font_size` 是**设计像素**（屏幕上还要乘界面缩放）、"只想改一个横幅怎么办"、
+"想让四个一样怎么办"。
+
+**⑥ 调用方的改动**
+
+- `gameplay/battle/ready_set_plant.gd`：`WORD_TIERS = [0, 0, 1]` -> `WORD_IDS = [READY, SET, PLANT]`
+  （代号数组）；`make_text(代号)` / `center_position_for(label, 代号)`。
+- `ui/wave_banner.gd`：`make_text()` -> `make_text(WAVE)`；**删掉 `_vertical_offset()`**
+  （位置搬进表里）。
+
+**⑦ 无头探针实测**（跑完即删）：
+
+- `SPECS` 有 4 条；`spec_of("不存在")` 回落成全套 `DEFAULTS`（不崩）。
+- `PLANT.font_size = 36 > READY.font_size = 28`；`READY == SET == 28`（旧行为保持）；
+  `WAVE.offset_ratio = (0, -0.12)`（旧行为保持）。
+- `layout_for`：可见矩形 480×270、缩放 1 时，三个居中横幅 `size=(432,40) position=(24,115)`；
+  `wave` 的 y = **83**（= 115 − 0.12×270）；缩放 2 时 `label_height` 40→80、centered y→95
+  （宽度 432 是 480×0.9，不随高度缩放变）。
+- `-- --verify` 16 项通过；四个改动脚本 `--check-only` 通过；`-- --wait-ready --quit-after-cs 200`
+  无 SCRIPT ERROR。
+
+> ⚠ 同一次改动里也**顺带带上**了业主在 `ui/big_text_banner.gd` 里未提交的字号 / 描边调整
+> （`font_size` 16→**28**、PLANT 24→**36**、`outline_width` 2/3→**6/6**）—— 它们正是重构后
+> `SPECS` 表里的当前值。
 
 ---
 

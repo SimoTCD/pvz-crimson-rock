@@ -8,12 +8,17 @@ extends Node
 ##   next_wave_countdown_flag_hint 厘秒的额外倒计时，不论该预警动画是否被播放完毕，
 ##   旗帜波的僵尸都会在这个 next_wave_countdown_flag_hint 厘秒的倒计时到时后立即生成。"*
 ##
-## ── 演出规格（业主第 29 轮验收后调整，见 `ui/big_text_banner.gd` 的常量）──
+## ── 演出规格（业主第 29 轮验收后调整，见 `ui/big_text_banner.gd` 的 `SPECS` 表）──
 ##   * 字号**放大**、字重 **black**、颜色**纯红**、**外描边更粗**；
 ##   * 运镜改成业主指定的分段：**极快地从屏幕左边一边淡入一边飞入正中 -> 停留
 ##     -> 极快地一边飞向屏幕右边一边消失**；
 ##   * ⚠ 业主明确否掉了上一版"缓缓上升"的做法（*"目前的缓缓上升不够平滑且太机械了"*），
 ##     因此本类**没有**任何纵向位移，只有横向位移 + 淡入淡出，用缓动曲线而不是匀速。
+##
+## ── 横幅的"外观"在哪 ────────────────────────────────────────
+##   字号 / 描边 / 颜色 / 字体 / **上下位置**都在 `ui/big_text_banner.gd` 的
+##   `SPECS["wave"]` 那一条里（本文件只管"时间轴与运镜"）。以前那个
+##   `_vertical_offset()` 已搬进表里的 `"offset_ratio"`。
 ##
 ## ── "横幅"与"倒计时"是**两件事**，本类只管横幅 ──────────────
 ##   横幅（本类）：飘 `ANIMATION_CS`。
@@ -84,19 +89,14 @@ func _ready() -> void:
 func _build_label() -> void:
 	if _banner == null:
 		return
-	_label = _banner.make_text()
+	_label = _banner.make_text(BigTextBanner.WAVE)
 	_label.name = "FlagWarningText"
 	_label.text = tr(TEXT_KEY)
-	# 上下位置：**纵向偏上**（三分之一处），免得压住画面正中将来可能出现的东西
-	_label.position = _banner.center_position_for(_label, _vertical_offset())
+	# 上下位置由 `SPECS["wave"]` 的 `"offset_ratio"` 决定（业主第 29 轮：纵向偏上 12%，
+	# 免得压住画面正中将来可能出现的东西）—— 这里只给"哪一条横幅"。
+	_label.position = _banner.center_position_for(_label, BigTextBanner.WAVE)
 	_in_dx = _banner.offscreen_left_dx(_label)
 	_out_dx = _banner.offscreen_right_dx(_label)
-
-
-## 横幅的纵向偏移：从画面正中往上挪可见高度的 12%（约三分之一处偏上）
-func _vertical_offset() -> float:
-	var visible_rect := get_viewport().get_visible_rect()
-	return -visible_rect.size.y * 0.12
 
 
 ## 显示横幅（**不可跳过**：本类不监听任何输入）
@@ -110,7 +110,7 @@ func show_for(hint_cs: int) -> void:
 	_label.text = tr(TEXT_KEY)
 	_label.visible = true
 	# ⚠ 必须重算一次：`_ready()` 里算的那一份是在窗口尺寸可能还没稳定时取的
-	_label.position = _banner.centered_position_with_dx(_label, _in_dx, _vertical_offset())
+	_label.position = _banner.centered_position_with_dx(_label, _in_dx, BigTextBanner.WAVE)
 	_in_dx = _banner.offscreen_left_dx(_label)
 	_out_dx = _banner.offscreen_right_dx(_label)
 	set_physics_process(true)
@@ -154,7 +154,7 @@ func _apply_frame() -> void:
 	if _label == null:
 		return
 	var frame := motion_at(_age_cs)
-	_label.position = _banner.centered_position_with_dx(_label, frame.x, _vertical_offset())
+	_label.position = _banner.centered_position_with_dx(_label, frame.x, BigTextBanner.WAVE)
 	_label.modulate = Color(1, 1, 1, frame.y)
 
 
@@ -206,5 +206,5 @@ func is_showing() -> bool:
 func current_dx_and_alpha() -> Vector2:
 	if _age_cs < 0 or _label == null:
 		return Vector2.ZERO
-	var base: Vector2 = _banner.center_position_for(_label, _vertical_offset())
+	var base: Vector2 = _banner.center_position_for(_label, BigTextBanner.WAVE)
 	return Vector2(_label.position.x - base.x, _label.modulate.a)

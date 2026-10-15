@@ -8,10 +8,14 @@ extends Node
 ##   游戏正式开始后，在经过了 next_wave_countdown_first_wave*(1-难度系数) 厘秒之后，
 ##   进入第一波。"*
 ##
-## ── 演出规格（业主第 29 轮验收后调整，见 `ui/big_text_banner.gd` 的常量）──
+## ── 演出规格（业主第 29 轮验收后调整，见 `ui/big_text_banner.gd` 的 `SPECS` 表）──
 ##   * 字号**放大**、字重 **black**、颜色**纯红**、**外描边更粗**；
 ##   * **没有渐变**：三个词都是**直接出现、直接消失**（硬切）；
 ##   * `READY` 与 `SET` **一样大**，`PLANT!` **更大**。
+##
+##   ⚠ 第 41 轮（续 3）起，三个词**各自有一条独立的外观**（`READY` / `SET` / `PLANT`）：
+##     本文件只负责"第几个词用哪一条外观、什么时候显示"，具体字号 / 描边 / 颜色 /
+##     位置都在 `ui/big_text_banner.gd` 的 `SPECS` 表里改。
 ##
 ##   因此本类的时间轴是"离散的"：每个词只在一段固定的厘秒区间里可见，
 ##   区间之外**根本不显示**（不是透明度渐变）。这样也顺带满足了
@@ -71,8 +75,16 @@ const WORD_HIDE_CS := 30
 static func word_start_cs(index: int) -> int:
 	return index * (WORD_SHOW_CS + WORD_HIDE_CS)
 
-## 每个词的尺寸档：`PLANT!` 加大（业主："plant 的字号更大一些"）
-const WORD_TIERS: Array[int] = [0, 0, 1]
+## 每个词用**哪一条外观**（代号见 `ui/big_text_banner.gd` 的 `SPECS` 表）。
+##
+## `PLANT!` 用 `PLANT` 那一条 —— 业主："ready 和 set 的字号一样，plant 的字号更大一些"。
+## ⚠ 三个词现在**各自独立**：想让 SET 和 READY 长得不一样，改表里 `SET` 那一条即可，
+##   这里**不用动**（这里只决定"第几个词用哪一条外观"）。
+const WORD_IDS: Array[String] = [
+	BigTextBanner.READY,
+	BigTextBanner.SET,
+	BigTextBanner.PLANT,
+]
 
 ## 动画播放完了（或者是被跳过了）-> 游戏正式开始
 signal finished
@@ -106,10 +118,10 @@ func _build_labels() -> void:
 	if _banner == null:
 		return
 	for index in WORD_KEYS.size():
-		var label: Label = _banner.make_text(WORD_TIERS[index])
+		var label: Label = _banner.make_text(WORD_IDS[index])
 		label.name = "Word%d" % index
 		label.text = tr(WORD_KEYS[index])
-		label.position = _banner.center_position_for(label)
+		label.position = _banner.center_position_for(label, WORD_IDS[index])
 		_labels.append(label)
 
 
@@ -137,7 +149,7 @@ func _refresh_visible_word() -> void:
 	for index in _labels.size():
 		_labels[index].visible = (index == showing)
 		# 位置每帧重算：窗口比例变化（expand）时要保持居中
-		_labels[index].position = _banner.center_position_for(_labels[index])
+		_labels[index].position = _banner.center_position_for(_labels[index], WORD_IDS[index])
 
 
 ## 第 `cs` 厘秒时该显示第几个词（没有则返回 -1）。抽成静态函数便于自测直接验时间轴。

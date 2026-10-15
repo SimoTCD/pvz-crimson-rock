@@ -6,20 +6,23 @@ extends Node
 ##   *"对于这两个动画都：放大他们的文字字号、使用 black 字重、文本颜色使用纯红色、
 ##   文本的外描边变得更粗"*
 ##
-##   落到代码里就是下面四个 `FONT_*` / `COLOR_*` / `OUTLINE_*` 常量 ——
-##   两个动画（开局 READY/SET/PLANT 与旗帜波预警）都从**本文件**读它们，
-##   因此"想再调一次外观"只需要改这一个文件（详见 `docs/STYLE_GUIDE.md`）。
+## ── 第 41 轮（续 3）：四个横幅**各自独立** ────────────────────
+##   以前只有"正文档 / 加大档"两档，于是 READY / SET / 大波预警**被迫共用**同一档，
+##   想单独调其中一个做不到。现在改成**一张表**（下面 `SPECS`）：
+##   四个横幅各占一条，各自的**字号 / 描边 / 颜色 / 字重 / 字体样式 / 位置**
+##   全部可以单独改，互不影响。
+##
+##   四个横幅的代号（就是表里的"名字"）：
+##     · `READY` —— 开局第一个词 "READY"
+##     · `SET`   —— 开局第二个词 "SET"
+##     · `PLANT` —— 开局第三个词 "PLANT!"（业主：这个更大）
+##     · `WAVE`  —— 旗帜波预警 "一大波僵尸正在接近！"
 ##
 ## ── 为什么单独一个文件 ──────────────────────────────────────
-##   两个动画的**时间轴与运镜完全不同**（一个是硬切、一个是飞入飞出），
-##   但**外观**（字重/颜色/描边/尺寸档）必须完全一致，否则两种"大字号演出"
-##   在同一个屏幕上会像两个游戏。因此把外观与"造标签"这一步收在这里，
-##   把时间轴留给各自的调用方。
-##
-## ── 用法 ────────────────────────────────────────────────────
-##   由调用方（`gameplay/battle/ready_set_plant.gd` / `ui/wave_banner.gd`）
-##   先 `setup(screen_ui_layer)`，再 `make_text()` 造标签，
-##   然后用 `center_position_for()` 算居中位置、用 `apply_style()` 上色。
+##   四个动画的**时间轴与运镜完全不同**（三个词是硬切、横幅是飞入飞出），
+##   但**外观**必须放在一处、一眼能对比 —— 否则四种"大字号演出"会像四个游戏。
+##   因此把"外观（这张表）"收在这里，把"时间轴"留给各自的调用方
+##   （`gameplay/battle/ready_set_plant.gd` / `ui/wave_banner.gd`）。
 ##
 ## 实现约定：不使用 class_name，一律通过
 ##   const BigTextBanner = preload("res://ui/big_text_banner.gd")
@@ -29,58 +32,145 @@ const Fonts = preload("res://core/fonts.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 
 # ---------------------------------------------------------------------------
-# 外观（⭐ 业主想自己调"字体 / 字号 / 字重 / 颜色 / 描边"就改这一段）
+# 四个横幅的代号（就是外观表里的"名字"；调用方写这几个常量，不要写字面串）
 # ---------------------------------------------------------------------------
 
-## 正文档字号（"尺寸档 0"）：虚拟画布像素。
+## 开局第一个词 "READY"
+const READY := "ready"
+## 开局第二个词 "SET"
+const SET := "set"
+## 开局第三个词 "PLANT!"（业主：比 READY / SET 更大）
+const PLANT := "plant"
+## 旗帜波预警 "一大波僵尸正在接近！"
+const WAVE := "wave"
+
+## 全部横幅（自测遍历、将来做"调参面板"时用）
+const ALL: Array[String] = [READY, SET, PLANT, WAVE]
+
+# ---------------------------------------------------------------------------
+# ⭐ 想调整任何一个横幅的效果，只改下面这一段
+# ---------------------------------------------------------------------------
+#
+# 【怎么看这张表】
+#   · `SPECS` 是一个"字典"（Dictionary，GDScript 里的 `{ }` 写法）：
+#     里面一条一条写着 `"名字": 值`。本表有 4 条 = 上面那 4 个横幅。
+#   · 每条横幅自己又是一个小字典，列出**这一条横幅**的全部可调项。
+#   · **每一项都写全了**，所以想改谁就改谁那一条，不会牵动别人。
+#     例如想让 SET 变成蓝色，只改 `SET` 这一条的 `"text_color"`。
+#
+# 【每一项是什么意思】（四条横幅的项完全一样）
+#   "font_size"      字号（**设计像素**，整数）。数字越大字越大。
+#                    ⚠ 这是**虚拟画布**上的大小，屏幕上还要乘"界面缩放"，
+#                    所以它不一定等于你眼睛看到的物理像素。
+#   "outline_width"  外描边粗细（设计像素，整数）。0 = 不要描边。
+#   "weight"         字重（笔画粗细）。用 `Fonts.WEIGHT_*`：
+#                    300 细 / 400 常规 / 500 中黑 / 600 半粗 / 700 粗 / 900 极粗。
+#   "style"          字体样式（用哪一套字体家族）。用 `Fonts.STYLE_*`
+#                    （家族链定义在 `core/fonts.gd`）。
+#   "text_color"     字的颜色。写法 `Color(红, 绿, 蓝, 透明度)`，每个取值 0.0 ~ 1.0。
+#   "outline_color"  外描边的颜色（画在字的**外面**，同一套 Color 写法）。
+#   "offset_ratio"   位置偏移，按**可见区域的比例**算。`Vector2(左右, 上下)`：
+#                    `Vector2(0, 0)` = 正好画面正中；"上下"写 -0.12 = 往上挪
+#                    可见高度的 12%。**窗口改大改小，相对位置不变** —— 一般用它。
+#   "offset_px"      位置偏移，按**设计像素**算（`Vector2(左右, 上下)`，
+#                    +x 往右、+y 往下）。用来做"就差几个像素"的微调；
+#                    不用就写 `Vector2(0, 0)`。
+#   "width_ratio"    标签宽度占可见宽度的比例（引擎用它做水平居中）。
+#                    0.9 = 占 90%；文案很长、怕换行时调到接近 1.0 更保险。
+#   "label_height"   标签的**设计**高度，只用来算"上下居中"，不必等于字号。
+#
+#   最终位置 = 画面正中 + offset_ratio × 可见区域大小 + offset_px × 界面缩放。
+#
+# 【只改"某一个横幅的某一个效果"】
+#   找到那个横幅的名字，改它那一条里对应的那一项，保存、重新运行游戏即可。
+#
+# 【想"四个一起改"】
+#   四条里对应的项各改一次（本表刻意不共用，就是为了互不影响）。
+#   想恢复"四个完全一样"，把四条里对应的项都写成同一个值即可。
+
+## 每一项的**兜底值**：哪条横幅漏写了一项，就用这里对应的值。
+## （正常不需要改这里 —— 要改效果请直接改下面 `SPECS` 里对应横幅的那一项。）
+const DEFAULTS := {
+	"font_size": 28,
+	"outline_width": 6,
+	"weight": Fonts.WEIGHT_BLACK,
+	"style": Fonts.STYLE_TERROR,
+	"text_color": Color(1, 0, 0, 1),
+	"outline_color": Color(0, 0, 0, 1),
+	"offset_ratio": Vector2(0, 0),
+	"offset_px": Vector2(0, 0),
+	"width_ratio": 0.9,
+	"label_height": 40.0,
+}
+
+## ⭐ **四个横幅各自的外观**（每个横幅一条，全部写出来，互不影响）
 ##
-## ⚠ 这个数不是屏幕像素：文字画在虚拟画布坐标系里，最终屏幕大小
-##   = 本值 × 世界放大倍数（4 倍时 16 -> 屏幕 64 像素）。见 1.8 / 16.4。
-const FONT_SIZE_NORMAL := 16
+## ⚠ 只改这里就够了：四个横幅在代码里都按"代号"取自己这一条。
+const SPECS := {
+	# ── ① 开局的第一个词 "READY" ──────────────────────────────
+	READY: {
+		"font_size": 28,
+		"outline_width": 6,
+		"weight": Fonts.WEIGHT_BLACK,
+		"style": Fonts.STYLE_TERROR,
+		"text_color": Color(1, 0, 0, 1),
+		"outline_color": Color(0, 0, 0, 1),
+		"offset_ratio": Vector2(0, 0),
+		"offset_px": Vector2(0, 0),
+		"width_ratio": 0.9,
+		"label_height": 40.0,
+	},
+	# ── ② 开局的第二个词 "SET" ────────────────────────────────
+	SET: {
+		"font_size": 28,
+		"outline_width": 6,
+		"weight": Fonts.WEIGHT_BLACK,
+		"style": Fonts.STYLE_TERROR,
+		"text_color": Color(1, 0, 0, 1),
+		"outline_color": Color(0, 0, 0, 1),
+		"offset_ratio": Vector2(0, 0),
+		"offset_px": Vector2(0, 0),
+		"width_ratio": 0.9,
+		"label_height": 40.0,
+	},
+	# ── ③ 开局的第三个词 "PLANT!" ─────────────────────────────
+	# 业主："ready 和 set 的字号一样，plant 的字号更大一些" —— 所以这里字号更大。
+	PLANT: {
+		"font_size": 36,
+		"outline_width": 6,
+		"weight": Fonts.WEIGHT_BLACK,
+		"style": Fonts.STYLE_TERROR,
+		"text_color": Color(1, 0, 0, 1),
+		"outline_color": Color(0, 0, 0, 1),
+		"offset_ratio": Vector2(0, 0),
+		"offset_px": Vector2(0, 0),
+		"width_ratio": 0.9,
+		"label_height": 40.0,
+	},
+	# ── ④ 旗帜波预警 "一大波僵尸正在接近！" ───────────────────
+	WAVE: {
+		"font_size": 28,
+		"outline_width": 6,
+		"weight": Fonts.WEIGHT_BLACK,
+		"style": Fonts.STYLE_TERROR,
+		"text_color": Color(1, 0, 0, 1),
+		"outline_color": Color(0, 0, 0, 1),
+		# 业主第 29 轮定的"纵向偏上"：往上挪可见高度的 12%（约三分之一处偏上），
+		# 免得压住画面正中将来可能出现的东西。想改高度就改这个 -0.12。
+		"offset_ratio": Vector2(0.0, -0.12),
+		"offset_px": Vector2(0, 0),
+		"width_ratio": 0.9,
+		"label_height": 40.0,
+	},
+}
 
-## 加大档字号（"尺寸档 1"）：给 READY... SET... PLANT! 里的 **PLANT!** 用
-## （业主："ready 和 set 的字号一样，plant 的字号更大一些"）。
-const FONT_SIZE_LARGE := 24
 
-## 字重：业主指定的 **black（900）**。
+## 取某个横幅的**完整外观**（把该横幅这一条与 `DEFAULTS` 合并，缺项自动兜底）。
 ##
-## 可换的值见 `core/fonts.gd` 的 `WEIGHT_*`：
-##   300 细 / 400 常规 / 500 中黑 / 600 半粗 / 700 粗 / 900 极粗。
-## 也可以直接写 100~900 的任意数（可变字体会挑最接近的字面）。
-const FONT_WEIGHT := Fonts.WEIGHT_BLACK
-
-## **字体样式**：业主指定的 **terror**（恐怖风）。
-##
-## 样式只回答"用哪些字体家族"，家族链定义在 `core/fonts.gd` 的 `FAMILIES`；
-## 这里只写**用哪一个**（想换成别的样式就改这一行）。
-const FONT_STYLE := Fonts.STYLE_TERROR
-
-## 文本颜色：业主指定的**纯红**。
-const COLOR_TEXT := Color(1, 0, 0, 1)
-
-## 文本的**外描边**颜色（纯黑，与纯红对比最强）。
-const COLOR_OUTLINE := Color(0, 0, 0, 1)
-
-## **外描边宽度**（像素）。业主："外描边变得更粗"。
-##
-## 它按"尺寸档"给两个值：大字号需要更粗的描边才能保持同样的观感比例。
-## 想更粗 / 更细就改这两个数（0 = 不要描边）。
-const OUTLINE_WIDTH_NORMAL := 2
-const OUTLINE_WIDTH_LARGE := 3
-
-## 演出标签的**设计**高度（虚拟像素，100% 时）。它只用来算"纵向居中"，
-## 因此不必等于字号 —— 但必须跟着 GUI 缩放走（见 `center_position_for()`）。
-const LABEL_HEIGHT := 40.0
-
-
-## 取某个尺寸档的字号（`tier` = 0 正文 / 1 加大）
-static func font_size_for(tier: int) -> int:
-	return FONT_SIZE_LARGE if tier > 0 else FONT_SIZE_NORMAL
-
-
-## 取某个尺寸档的描边宽度
-static func outline_width_for(tier: int) -> int:
-	return OUTLINE_WIDTH_LARGE if tier > 0 else OUTLINE_WIDTH_NORMAL
+## 返回的是一个新的字典，改它**不会**影响 `SPECS` 本身。
+static func spec_of(banner_id: String) -> Dictionary:
+	var entry: Dictionary = SPECS.get(banner_id, {})
+	return DEFAULTS.merged(entry, true)
 
 
 # ---------------------------------------------------------------------------
@@ -95,30 +185,29 @@ func setup(screen_ui_layer) -> void:
 	_screen_ui = screen_ui_layer
 
 
-## 造一个"大字号演出"标签（**已经把外观全部配好**，调用方只需管文本与位置）。
+## 按 `banner_id` 造一个"大字号演出"标签（外观已按那张表配好，调用方只需管文本与位置）。
 ##
-## `tier`：0 = 正文档、1 = 加大档（只有 PLANT! 用）。
-##
-## ⚠ 本函数**不走** `ScreenUiLayer.make_label()`：那个入口把字号换算成
-##   "基准字号 × gui_scale"、颜色固定白、描边按字号自动算 —— 与本处的
-##   "纯红 + black + 粗描边"规格相冲。这里显式配一遍，业主调参时只看本文件。
+## ⚠ 本函数**不走** `ScreenUiLayer.make_label()`：那个入口把颜色固定白、描边按字号
+##   自动算 —— 与本处的"纯红 + black + 粗描边"规格相冲。这里显式配一遍，
+##   于是"调参"只需要看本文件的 `SPECS` 那张表。
 ##
 ## ⚠ 但它**必须**写两个 meta（`base_font_size` / `base_outline_size`）：
 ##   第 39 轮起 `set_gui_scale()` 会递归刷新**所有** Label 的字号，没有 meta 的
 ##   会被刷回正文 8 号 —— 症状是"改一下用户界面缩放，READY/PLANT! 就变小了"。
-func make_text(tier: int = 0) -> Label:
-	var design_size := font_size_for(tier)
-	var design_outline := outline_width_for(tier)
+func make_text(banner_id: String) -> Label:
+	var spec := spec_of(banner_id)
+	var design_size: int = spec["font_size"]
+	var design_outline: int = spec["outline_width"]
 	var label := Label.new()
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_override("font", Fonts.of_style(FONT_STYLE, FONT_WEIGHT))
+	label.add_theme_font_override("font", Fonts.of_style(spec["style"], spec["weight"]))
 	label.set_meta("base_font_size", design_size)
 	label.set_meta("base_outline_size", design_outline)
 	label.add_theme_font_size_override("font_size", _scaled(design_size))
-	label.add_theme_color_override("font_color", COLOR_TEXT)
-	label.add_theme_color_override("font_outline_color", COLOR_OUTLINE)
+	label.add_theme_color_override("font_color", spec["text_color"])
+	label.add_theme_color_override("font_outline_color", spec["outline_color"])
 	label.add_theme_constant_override("outline_size", _scaled(design_outline))
 	label.visible = false
 	if _screen_ui != null:
@@ -135,30 +224,46 @@ func _scaled(value: int) -> int:
 	return maxi(1, _screen_ui.font_size(value))
 
 
-## 把标签摆到画面正中的 `offset_y` 处。
+## 把某个横幅的标签摆到"画面正中 + 该横幅自己的偏移"处。
 ##
 ## 位置**每帧重算**（可见虚拟范围会随窗口比例变化，见 1.2 的 `expand`），
 ## 因此窗口一改大小、文字仍然居中。
 ##
-## `width_ratio` = 标签宽度占可见宽度的比例（居中用，越大越不怕长文本换行）。
-func center_position_for(label: Label, offset_y: float = 0.0,
-		width_ratio: float = 0.9) -> Vector2:
+## 真正的算式在 `layout_for()`（纯静态函数，便于自测直接断言）。
+func center_position_for(label: Label, banner_id: String) -> Vector2:
 	if label == null:
 		return Vector2.ZERO
-	var visible_rect := get_viewport().get_visible_rect()
-	# 标签高度也要跟着 GUI 缩放走（它决定纵向居中），见 ScreenUiLayer.scale_of()
-	var size := Vector2(visible_rect.size.x * width_ratio,
-		LABEL_HEIGHT * ScreenUiLayer.scale_of(_screen_ui))
-	label.size = size
-	return Vector2(
-		roundf(visible_rect.position.x + (visible_rect.size.x - size.x) * 0.5),
-		roundf(visible_rect.position.y + (visible_rect.size.y - size.y) * 0.5 + offset_y))
+	var layout := layout_for(banner_id, get_viewport().get_visible_rect(),
+		ScreenUiLayer.scale_of(_screen_ui))
+	label.size = layout["size"]
+	return layout["position"]
 
 
-## 把标签摆到"画面正中的基础上再平移 `dx`"的位置（横幅飞入飞出用）。
-func centered_position_with_dx(label: Label, dx: float, offset_y: float = 0.0,
-		width_ratio: float = 0.9) -> Vector2:
-	var base := center_position_for(label, offset_y, width_ratio)
+## **定位的唯一算式**（纯静态函数：不碰任何节点，自测可以直接拿一个假尺寸来断言）。
+##
+## 返回 `{"size": Vector2, "position": Vector2}`：
+##   · `size`     = 标签尺寸：宽度 = 可见宽度 × `width_ratio`；高度 = `label_height` × 界面缩放。
+##   · `position` = 标签**左上角**坐标 = 画面正中（扣掉自身尺寸的一半）+ 该横幅的偏移。
+##
+## 偏移来自 `SPECS[banner_id]`：
+##   `offset_ratio`（可见区域比例）+ `offset_px`（设计像素 × 界面缩放）。
+static func layout_for(banner_id: String, visible_rect: Rect2, scale: float) -> Dictionary:
+	var spec := spec_of(banner_id)
+	var size := Vector2(visible_rect.size.x * float(spec["width_ratio"]),
+		float(spec["label_height"]) * scale)
+	var offset_px: Vector2 = spec["offset_px"]
+	var offset_ratio: Vector2 = spec["offset_ratio"]
+	var offset := offset_px * scale + Vector2(offset_ratio.x * visible_rect.size.x,
+		offset_ratio.y * visible_rect.size.y)
+	var position := Vector2(
+		roundf(visible_rect.position.x + (visible_rect.size.x - size.x) * 0.5 + offset.x),
+		roundf(visible_rect.position.y + (visible_rect.size.y - size.y) * 0.5 + offset.y))
+	return {"size": size, "position": position}
+
+
+## 把标签摆到"该横幅的正常位置再平移 `dx`"的位置（横幅飞入飞出用）。
+func centered_position_with_dx(label: Label, dx: float, banner_id: String) -> Vector2:
+	var base := center_position_for(label, banner_id)
 	return Vector2(roundf(base.x + dx), base.y)
 
 

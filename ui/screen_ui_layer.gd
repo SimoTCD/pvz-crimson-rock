@@ -196,7 +196,7 @@ func refresh_label(label: Label, base_size: int = FONT_SIZE_BODY) -> void:
 ##
 ## ⚠ 第 39 轮：以前只有 `font_size()` 那一半，因此"大字号演出"（READY / 旗帜波横幅，
 ##   见 `ui/big_text_banner.gd`）的标签会被 `set_gui_scale()` **刷回正文大小** ——
-##   它们在 `make_text()` 里显式设了 16 / 24 号字，却没有写 `base_font_size`。
+##   它们在 `make_text()` 里显式设了更大的字号，却没有写 `base_font_size`。
 ##   现在两者都走这里：字号看 meta `base_font_size`，描边看下面两种约定之一。
 func _apply_label_size(label: Label, base_size: int) -> void:
 	if label == null:

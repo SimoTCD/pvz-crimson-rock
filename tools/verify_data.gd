@@ -58,6 +58,8 @@ const Fonts = preload("res://core/fonts.gd")
 const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 ## 植物类型的清单（第 34 轮）：ordinary / fusional / special
 const PlantTypes = preload("res://core/plant_types.gd")
+## **地图类型**的清单（第 42 轮）：关卡的行列数与开场文字都由它给缺省值
+const MapTypes = preload("res://core/map_types.gd")
 
 ## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
 const STRINGS_CSV := "res://translations/strings.csv"
@@ -106,7 +108,7 @@ func _run_all() -> void:
 	for plant in plants:
 		_check_plant(plant, translations)
 	for zombie in zombies:
-		_check_zombie(zombie, armors)
+		_check_zombie(zombie, armors, translations)
 	for armor in armors:
 		_check_armor(armor)
 	_check_bullet_ids(bullets)
@@ -301,6 +303,7 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 	if not PlantLayers.is_valid(plant.plant_layer):
 		_problem("%s：plant_layer = %s 不在清单里（shell / suspended / main / base）"
 			% [where, str(plant.plant_layer)])
+	_check_description(plant, where, translations)
 
 	# 攻击形态 / 攻击间隔 / 子弹
 	if not AttackForm.is_valid(plant.attack_form):
@@ -571,7 +574,7 @@ func _check_bullet_ids(bullets: Array) -> void:
 		seen[id_text] = true
 
 
-func _check_zombie(zombie: Resource, armors: Array) -> void:
+func _check_zombie(zombie: Resource, armors: Array, translations: Dictionary) -> void:
 	var where := "僵尸 %s" % _id_of(zombie)
 	if zombie.health <= 0:
 		_problem("%s：health = %d" % [where, zombie.health])
@@ -602,6 +605,36 @@ func _check_zombie(zombie: Resource, armors: Array) -> void:
 	for armor in zombie.armors:
 		if armor == null:
 			_problem("%s：armors 里有一项是 null" % where)
+	_check_description(zombie, where, translations)
+
+
+## **简介字段的自检**（第 42 轮新增）。
+##
+## 业主第 42 轮给植物与僵尸各加了一个"简介"（`description` / `description_key`），
+## 它出现在开场的僵尸简介框与选卡界面的植物简介里。两个字段都是**可选**的
+## （缺省走 `EntityData.DEFAULT_DESCRIPTION`），因此这里只查"写了键却查不到译文"
+## 这一种 —— 那会让屏幕上显示**原始键名**（`desc.plant.foo`），
+## 而 `tr()` 认不出键时**不报任何错**（11.5 的老陷阱）。
+func _check_description(entity: Resource, where: String, translations: Dictionary) -> void:
+	# ⚠ 用 `get_property_list()` 而不是 `"description_key" in entity`：
+	#   `in` 走的是 `_get()` / 脚本成员的查找，而这里要的是"这个类**声明**了它吗"
+	#   —— 防具之类的数据类没有这两个字段，直接 `entity.description_key` 会报错。
+	if not _has_property(entity, "description_key"):
+		return
+	var key := String(entity.get("description_key"))
+	if key == "":
+		return
+	if not translations.has(key):
+		_problem("%s：description_key「%s」不在 %s 里（屏幕上会直接显示这个键名）"
+			% [where, key, STRINGS_CSV])
+
+
+## 某个 Resource **声明**了某个属性吗（见 `_check_description()` 的说明）
+func _has_property(entity: Resource, property_name: String) -> bool:
+	for prop in entity.get_property_list():
+		if String(prop["name"]) == property_name:
+			return true
+	return false
 
 
 func _check_armor(armor: Resource) -> void:
@@ -724,6 +757,7 @@ func _check_levels(plants: Array) -> void:
 					% [path, id_text] + "游戏里会报「植物数据无效」、永远种不下去")
 		_check_level_waves(level, path, zombie_ids)
 		_check_level_plant_use_rules(level, path)
+		_check_level_intro(level, path, zombie_ids)
 
 
 ## **每关使用次数修正的自检**（第 34 轮新增）。
@@ -746,6 +780,49 @@ func _check_level_plant_use_rules(level: Resource, path: String) -> void:
 			if not Rounding.is_valid(entry):
 				_problem("%s：plant_use_rounding 数组里有一项 %s 不在清单里"
 					% [path, str(entry)])
+
+
+## **开场介绍（关卡开始之前的流程）的数据自检**（第 42 轮新增）。
+##
+## 查四件事，它们都属于"写错了也不会报错、只会在屏幕上表现得很怪"那一类：
+##   1. `map_type` 是合法记号 —— 写错会**静默退回草坪**（行数、开场文字全变），
+##      而屏幕上只会看到"一段不属于这张地图的台词"；
+##   2. `map_type` 认得出时，它的行列数必须能推出来（`SIZES` 表里缺项就查不到）；
+##   3. `lawn_rows` / `lawn_cols` 要么是 0（= 用地图类型的缺省值），要么是正数 ——
+##      负数会让草坪"一行都没有"；
+##   4. **开场僵尸名单推导得出来**：显式写了就查形状（`zombie` 必须在 `data/zombies` 里、
+##      `count >= 1`），没写就查"按波次解锁推导"的结果 —— 名单为空说明
+##      **这一关一个僵尸都不会出**（与 `_check_level_waves()` 报的是同一类问题，
+##      但那条查的是"出怪队列能不能抽到"，这条查的是"开场要展示什么"）。
+##
+## ⚠ 名单为空**不算错**：`zombie_lineup_overridden = true` + 空数组是合法的
+##   （"这一关不做预告"）。只有"既没显式关掉、又推不出任何僵尸"才报。
+func _check_level_intro(level: Resource, path: String, zombie_ids: Dictionary) -> void:
+	_checks_run += 1
+	if not MapTypes.is_valid(level.map_type):
+		_problem("%s：map_type = %s 不在清单里（%s）—— 运行时会被静默当成 %s"
+			% [path, str(level.map_type), MapTypes.HINT, MapTypes.describe(level.map_type)])
+	if level.lawn_rows < 0 or level.lawn_cols < 0:
+		_problem("%s：lawn_rows / lawn_cols 不能是负数（0 = 用地图类型的缺省值，实际 %d / %d）"
+			% [path, level.lawn_rows, level.lawn_cols])
+	var rows: int = level.resolved_lawn_rows()
+	var cols: int = level.resolved_lawn_cols()
+	if rows < 1 or cols < 1:
+		_problem("%s：推不出草坪尺寸（map_type = %s 给了 %d 行 %d 列）"
+			% [path, MapTypes.describe(level.map_type), rows, cols])
+	if level.zombie_lineup_overridden or not level.zombie_lineup.is_empty():
+		for index in level.zombie_lineup.size():
+			var problem := WaveData.check_spawn_entry(level.zombie_lineup[index])
+			if problem != "":
+				_problem("%s：zombie_lineup 第 %d 项：%s" % [path, index + 1, problem])
+			var zombie: Resource = level.zombie_lineup[index].get("zombie")
+			if zombie != null and not zombie_ids.has(String(_id_of(zombie))):
+				_problem("%s：zombie_lineup 第 %d 项引用的僵尸「%s」不在 data/zombies 里"
+					% [path, index + 1, String(_id_of(zombie))])
+	var lineup: Array = level.resolved_zombie_roster()
+	if lineup.is_empty() and not level.zombie_lineup_overridden:
+		_problem("%s：开场僵尸名单推不出来（既没有显式 zombie_lineup，波次里也没有解锁任何僵尸）"
+			% path)
 
 
 ## `data/zombies` 里所有僵尸的 id（波次数据只能引用它们）

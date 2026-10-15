@@ -413,6 +413,11 @@ func _start_level(level_path: String, difficulty: StringName, run_id: String) ->
 	battle.run_difficulty = difficulty
 	battle.run_id = run_id
 	battle.campaign = campaign
+	# **玩家的名字**（第 42 轮）：开场那句"XX 的房子"要它（见地图类型）。
+	# ⚠ 也必须在 `add_child()` 之前注入 —— `Battle._ready()` 里就会把它交给开场演出。
+	var profile = ProfileManager.active()
+	if profile != null:
+		battle.player_name = profile.name
 	battle.restart_requested.connect(_on_battle_restart_requested)
 	battle.exit_to_menu_requested.connect(_on_battle_exit_to_menu)
 	battle.settings_changed.connect(_on_battle_settings_changed)

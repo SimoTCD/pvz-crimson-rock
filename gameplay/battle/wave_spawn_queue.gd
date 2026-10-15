@@ -294,10 +294,17 @@ static func _resolve_row(level: Resource, row: int, rng) -> int:
 # 行与错峰
 # ---------------------------------------------------------------------------
 
-## 本关的草坪行数（关卡的 `lawn_rows`，最小 1）
+## 本关的草坪行数（关卡推出来的行数，最小 1）
+##
+## ⚠ 第 42 轮起走 `LevelData.resolved_lawn_rows()`：`lawn_rows` 的缺省值变成了 0
+##   （= "没有显式指定，用**地图类型**的行数"），因此**不能**再直接读那个字段
+##   —— 否则随机会算出一个不存在的行（`randi_range(0, -1)`）。
+##   这里的 `has_method` 守卫只是为了兼容自测里那种"只声明了 `lawn_rows` 的替身关卡"。
 static func _row_count(level: Resource) -> int:
 	if level == null:
 		return 1
+	if level.has_method("resolved_lawn_rows"):
+		return maxi(1, int(level.resolved_lawn_rows()))
 	return maxi(1, int(level.lawn_rows))
 
 

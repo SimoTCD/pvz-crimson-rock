@@ -199,3 +199,39 @@ ui.settings.reset_all,恢复全部,Everything
 ui.menu.quit_confirm,确定要退出游戏吗？,Quit the game?
 ui.menu.quit_yes,确认退出,Quit
 ui.menu.quit_cancel,取消,Cancel
+ui.map_type.lawn,草坪,Lawn
+ui.level_intro.house,%s 的房子,%s's House
+ui.description.none,暂无简介,No description yet
+desc.plant.peashooter,用豌豆把僵尸打成筛子，本作最经典的远程植物。,Pummels the undead with peas — the classic ranged plant.
+desc.plant.sunflower,每隔一段时间产出 1 点阳光，是整条经济链的起点。,Produces extra sun at regular intervals — the root of your economy.
+desc.plant.wallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
+desc.plant.potatomine,埋进土里要等一会儿才准备好，准备好之后谁踩到谁没命。,Needs time to arm — then anything that steps on it is gone.
+desc.plant.iceberglettuce,被啃掉或者被踩到时，把周围的僵尸冻住。,Freezes nearby zombies when it is eaten or triggered.
+desc.plant.snowpea,打出的豌豆会让僵尸变冷，走得慢、咬得也慢。,Its peas chill zombies — they walk and bite much slower.
+desc.plant.repeater,一次打出两颗豌豆，火力是豌豆射手的两倍。,Fires two peas at a time — double the peashooter's output.
+desc.plant.cabbagepult,把卷心菜抛过前排，直接砸在后方的僵尸头上。,Lobs cabbages over the front line onto distant zombies.
+desc.plant.starfruit,朝五个方向各打出一颗星星，四面八方都是火力。,Fires a star in five directions — nothing gets close for free.
+desc.plant.threepeater,同时打三条横行的僵尸，一人守三路。,Covers three lanes at once — one plant holds three rows.
+desc.plant.pumpkin,罩住同一格里的另一株植物，替它挨啃。,Shells another plant in the same tile and takes the bites.
+desc.plant.cherrybomb,种下立刻点燃引信，把附近的一切炸成碎片。,Lights its fuse the moment it is planted — everything nearby goes up.
+desc.zombie.zombie,最普通的僵尸，只会一直往前走，然后啃你的植物。,The ordinary walking dead — it just keeps coming and chews your plants.
+desc.zombie.coneheadzombie,头上扣了一个路障，比普通僵尸耐打得多。,Wears a traffic cone — much harder to put down than a plain zombie.
+desc.zombie.flagzombie,举着旗子走在最前面，它一出现就意味着一大波僵尸。,Carries the flag at the head of the horde — its arrival means a big wave.
+ui.seedselect.title,选择你的植物卡,Choose Your Seeds
+ui.seedselect.tab.plants,常规植物,Plants
+ui.seedselect.tab.special,奇兵植物,Elite Plants
+ui.seedselect.slots,%d / %d,%d / %d
+ui.seedselect.hint,点卡片把它加进来，再点一次拿掉,Click a card to add it — click again to remove it
+ui.seedselect.last,重选上次,Last Choice
+ui.seedselect.clear,清空,Clear
+ui.seedselect.codex,查看图鉴,Almanac
+ui.seedselect.lawn,查看草坪,View Lawn
+ui.seedselect.pause,暂停,Pause
+ui.seedselect.start,开始游戏,Start
+ui.seedselect.need_plant,至少带一株常规植物才能开始,Take at least one plant to start
+ui.seedselect.full,%s 的卡槽已经满了,%s's slots are full
+ui.seedselect.empty,上一次的选卡在这一关一株都用不上,None of your last picks are available here
+ui.seedselect.auto_all,已解锁的植物不超过卡槽数，全部自动带上,Everything unlocked fits in your slots — all brought along
+ui.seedselect.no_special,本关没有奇兵植物,No elite plants in this level
+ui.codex.not_ready,图鉴功能还没做，敬请期待,The almanac is not built yet — coming soon
+ui.settings.repeat_seed_selection,自动重复上次的选卡,Repeat last seed choice

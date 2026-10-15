@@ -63,6 +63,10 @@ const Hand = preload("res://gameplay/battle/hand.gd")
 const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 ## 植物类型的唯一清单（第 34 轮）：两列卡槽各收哪几类由它决定
 const PlantTypes = preload("res://core/plant_types.gd")
+## **关卡开始之前的流程**（第 42 轮）：开场运镜 / 僵尸名单 / 选卡界面
+const LevelIntro = preload("res://gameplay/battle/level_intro.gd")
+## 选卡界面（第 42 轮）：`auto_lineup()` / 分组的键名从这里取（**同一份实现**）
+const SeedSelectPanel = preload("res://ui/seed_select_panel.gd")
 
 ## **玩家请求重玩本关**（第 32 轮新增）。
 ##
@@ -102,6 +106,21 @@ var campaign = null
 var run_difficulty: StringName = &""
 ## 这一局对应存档里的哪条进度（通关时用它把那条标成已通关；留空 = 自测/调试跑）
 var run_id: String = ""
+
+## **玩家的名字**（第 42 轮新增）：开场那句"XX 的房子"要它（见 42 轮的地图类型）。
+##
+## ⚠ 由 `scenes/main.gd` 在 `add_child()` **之前**注入（档案在它手里）。
+##   无头自测直接实例化本场景时留空，那时开场台词会退回"（没有档案）"那一句。
+var player_name: String = ""
+
+## **关卡开始之前的流程**（第 42 轮新增）：开场运镜 + 僵尸名单 + 选卡界面。
+##
+## ⚠ 它在 `_build_nodes()` 里建出来、**在所有界面都建好之后**才 `start()` ——
+##   因为它要藏那些界面（见 `level_intro.gd` 的"建立顺序"）。
+##   它 `is_active()` 期间 `_tick_cs()` 整个不推进（那是"演出期间玩法冻结"的唯一闸门）。
+var level_intro = null
+## 玩家在选卡界面确认的名单（等 `ready_set_plant` 播完才用它记账，见 `begin_after_lineup()`）
+var _pending_lineup: Dictionary = {}
 
 ## 本关的网格尺寸（**尺寸**，不是地格坐标）。由关卡数据解析而来，见 _setup_level()。
 var lawn_rows: int = GameConstants.LAWN_ROWS_DEFAULT
@@ -207,12 +226,38 @@ func _ready() -> void:
 
 	# 临时调试：命令行参数触发的动作必须放在 _apply_layout() **之后**
 	# （它们要按已配置好的网格算格位中心，见 16.11 记录的 bug）。
+	#
+	# ⚠ **第 42 轮**：`--demo-plant` 这类演示要"进关就摆一株植物出来看看"，
+	#   而第 42 轮起卡组要等玩家在选卡界面确认 —— 无头演示里没有那个界面。
+	#   因此这里给演示补一份"按关卡顺序取前 N 张"的卡组（第 34~41 轮的行为），
+	#   只影响带 `--demo-plant` 的那一次运行。
+	_seed_demo_lineup_if_requested()
 	if debug_placeholder_spawner != null:
 		debug_placeholder_spawner.auto_spawn_if_requested()
 	if seed_pack != null:
 		seed_pack.demo_plant_if_requested()
 	if debug_zombie_spawner != null:
 		debug_zombie_spawner.auto_spawn_if_requested()
+
+
+## 调试演示（`--demo-plant`）用的"自动卡组"（第 42 轮，见 `_ready()` 的说明）
+func _seed_demo_lineup_if_requested() -> void:
+	if not _flag_present("--demo-plant"):
+		return
+	var auto := SeedSelectPanel.auto_lineup(level.available_plants if level != null else [])
+	var plants: Array = auto.get(SeedSelectPanel.TAB_PLANTS, [])
+	var specials: Array = auto.get(SeedSelectPanel.TAB_SPECIAL, [])
+	plants = plants.slice(0, GameConstants.CARD_SLOTS_DEFAULT)
+	specials = specials.slice(0, GameConstants.SPECIAL_CARD_SLOTS_DEFAULT)
+	if seed_pack != null:
+		seed_pack.set_carried(plants)
+	if special_pack != null:
+		special_pack.set_carried(specials)
+	_seed_card_accounts(plants, specials)
+
+
+func _flag_present(flag: String) -> bool:
+	return OS.get_cmdline_args().has(flag) or OS.get_cmdline_user_args().has(flag)
 
 
 ## 载入关卡数据。
@@ -226,8 +271,12 @@ func _setup_level() -> void:
 		push_error("关卡数据载入失败：%s" % level_path)
 		return
 	# 1.1：草坪行列数由关卡数据提供，不写死
-	lawn_rows = maxi(1, level.lawn_rows)
-	lawn_cols = maxi(1, level.lawn_cols)
+	#
+	# ⚠ 第 42 轮起走 `resolved_lawn_rows()` / `resolved_lawn_cols()`：
+	#   那两个字段的缺省值变成了 0（= "没有显式指定，用**地图类型**的行列数"），
+	#   因此这里**不能**再直接读它们（否则会变成一个 0 行的草坪）。
+	lawn_rows = maxi(1, level.resolved_lawn_rows())
+	lawn_cols = maxi(1, level.resolved_lawn_cols())
 	# **难度在"关卡开始的那一刻"锁定**（第 32 轮业主的裁定，见 GameSettings.run_difficulty）。
 	#
 	# ⚠ 必须在这里（而不是 `wave_director.setup()` 里）：关卡一进来就定下来，
@@ -458,16 +507,10 @@ func _build_nodes() -> void:
 	wave_banner.setup(screen_ui_layer)
 	screen_ui_layer.add_child(wave_banner)
 
-	# 开场动画（第 29 轮）：播完（或被跳过）才 `wave_director.begin()`。
-	#
-	# ⚠ 顺序有意：`add_child()` 会**立刻**触发 `_ready()`，而 `_ready()` 里就可能
-	#   因为"无头环境自动跳过"而当场发出 `finished`。因此必须**先接信号、再加节点**，
-	#   否则无头 / 快速跳过的那一帧会丢掉"开始"这件事（表现是首波永远不来）。
-	ready_set_plant = ReadySetPlant.new()
-	ready_set_plant.name = "ReadySetPlant"
-	ready_set_plant.setup(screen_ui_layer)
-	ready_set_plant.finished.connect(_on_ready_set_plant_finished)
-	add_child(ready_set_plant)
+	# 开场动画 "READY... SET... PLANT!"（第 29 轮）**不在这里建**：
+	# ⚠ 第 42 轮起它要等玩家在选卡界面按下"开始游戏"之后才播（见 `begin_after_lineup()`）。
+	#   第 29~41 轮它在 `_build_nodes()` 里就建出来，于是"进关即开播"；
+	#   现在提前建它会**当场开始倒计时**，而玩家那时还在看选卡界面。
 
 	# 叶绿素计数 HUD（第 29 轮）：挂在屏幕 UI 层上，贴右侧、避开右上角的预留区
 	#
@@ -483,6 +526,11 @@ func _build_nodes() -> void:
 	#   · **左列** = 普通植物（第一张卡距屏幕顶端 32 像素，上方留给阳光数）；
 	#   · **右列** = 奇兵植物（从 `RIGHT_TOP` 起排，避开右上角按钮与叶绿素 HUD）。
 	# 两列**共用**同一个"手"（第 34 轮），因此"同时只有一个东西被选中"天然成立。
+	#
+	# ⚠ **第 42 轮**：这两列里装什么由**选卡界面**（`gameplay/battle/level_intro.gd`）决定 ——
+	#   它在玩家按下"开始游戏"之后调 `begin_after_lineup()`，
+	#   把玩家挑好的植物写进 `prebuilt`。在它之前这里建的是**空的**两列
+	#   （`slots` 只用来给"没有选卡入口"的自测当裁剪量）。
 	seed_pack = _make_seed_pack("SeedPack", SeedPack.SLOT_BASE_LEFT,
 		SeedPack.ANCHOR_LEFT, [PlantTypes.ORDINARY], true)
 	special_pack = _make_seed_pack("SpecialPack", SeedPack.SLOT_BASE_RIGHT,
@@ -520,10 +568,9 @@ func _build_nodes() -> void:
 	screen_ui_layer.add_child(game_flow_ui)
 
 	# SECTION: 开局冷却进度（第 18 轮）与使用次数账户（第 34 轮）
-	# ⚠ 必须在两列卡槽都建好**之后**：卡组是谁由卡槽决定（取关卡的前 N 张），
-	#   而"哪些植物开局已经冷了一半 / 这一关能种几次"是每张卡自己的数据。
-	# 业主："游戏开始时，并不是所有植物都是冷却完成的状态。"
-	_seed_all_card_accounts()
+	# ⚠ 第 42 轮起这里**不再记账**：卡组要等玩家在选卡界面确认之后才知道
+	#   （见 `begin_after_lineup()`）。第 34~41 轮那种"取关卡前 N 张"的记账
+	#   只留给"没有选卡入口"的调试演示（`--demo-plant`）。
 
 	# 把"新生成的实体"接到伤害数字上（信号已在上面说明理由）
 	planting.planted.connect(_on_plant_planted)
@@ -550,6 +597,23 @@ func _build_nodes() -> void:
 	debug_overlay.setup_wave_director(wave_director)
 	# 以及"手里拿着什么 / 叶绿素数量 / 每张卡还能用几次"（第 34 轮）
 	debug_overlay.setup_tools(hand, plant_food_bank, seed_packs, planting)
+
+	# SECTION: **关卡开始之前的流程**（第 42 轮，路线图 B2 / 14.4 第 29 项）
+	#
+	# ⚠ 必须放在**最后**：它要藏那些界面（阳光 HUD / 两列卡槽 / 铲子 / 叶绿素 /
+	#   右上角按钮），而它们全都在上面才建好。`level_intro.gd` 因此**不用 `_ready()`**，
+	#   而是由这里显式 `start()`（见那个文件的"建立顺序"）。
+	# ⚠ 演出期间 `_tick_cs()` 整个不推进（唯一闸门），因此阳光不会偷偷涨、波次不会开打。
+	level_intro = LevelIntro.new()
+	level_intro.name = "LevelIntro"
+	level_intro.setup(self, level, grid_manager, camera, screen_ui_layer, player_name,
+		{PlantTypes.ORDINARY: GameConstants.CARD_SLOTS_DEFAULT,
+			PlantTypes.SPECIAL: GameConstants.SPECIAL_CARD_SLOTS_DEFAULT})
+	add_child(level_intro)
+	level_intro.start()
+	# ⚠ 再调一次 `finish_setup()`：到这一刻 `Battle` 上的引用才齐（上面那一行是 `_build_nodes()`
+	#   的**最后两句**，而 `start()` 里藏界面时 `debug_overlay` 还不存在）。
+	level_intro.finish_setup()
 
 
 # ---------------------------------------------------------------------------
@@ -578,18 +642,94 @@ func _make_seed_pack(node_name: String, slot_base: int, anchor: int, types: Arra
 	return pack
 
 
-## **给两列卡槽的每一张卡开出"开局冷却进度"与"使用次数账户"**（第 34 轮）。
+## **给两列卡槽开出"开局冷却进度"与"使用次数账户"**（第 34 轮；第 42 轮改成显式传卡）。
 ##
 ## 顺序有意义：`seed_use_limits()` 里的上限要用到"这一局锁定的难度"
 ## （`LevelData.resolved_plant_use_limit()` 读 `active_difficulty()`），
 ## 而难度在 `_setup_level()` 里就已经锁好了。两者都不依赖对方，因此先后无所谓。
-func _seed_all_card_accounts() -> void:
-	for pack in seed_packs:
-		if pack == null:
-			continue
-		var cards: Array = pack.card_datas()
-		planting.seed_initial_cooldowns(cards, pack.slot_base)
-		planting.seed_use_limits(cards, pack.slot_base)
+##
+## ⚠ 第 42 轮起**不再从卡槽里读**：那时玩家还没选卡（两列都是空的），
+##   卡组要等 `begin_after_lineup()` 拿到玩家的名单之后才知道。
+func _seed_card_accounts(planting_data: Array, special_data: Array) -> void:
+	if planting == null:
+		return
+	planting.seed_initial_cooldowns(planting_data, SeedPack.SLOT_BASE_LEFT)
+	planting.seed_use_limits(planting_data, SeedPack.SLOT_BASE_LEFT)
+	planting.seed_initial_cooldowns(special_data, SeedPack.SLOT_BASE_RIGHT)
+	planting.seed_use_limits(special_data, SeedPack.SLOT_BASE_RIGHT)
+
+
+# ---------------------------------------------------------------------------
+# 关卡开始之前的流程（第 42 轮）
+# ---------------------------------------------------------------------------
+
+## **玩家在选卡界面确认了名单**（由 `gameplay/battle/level_intro.gd` 调）。
+##
+## 做三件事，**顺序有意**：
+##   1. 把名单写进两列卡槽（`prebuilt` -> 卡槽从此就画这几张）；
+##   2. 按这份名单开"开局冷却进度"与"使用次数账户"（放在这里而不是建场景时，
+##      因为那时还不知道玩家会带哪几张）；
+##   3. **等 `READY... SET... PLANT!` 播完**才记账 —— 理由见 `_on_ready_set_plant_finished()`：
+##      无头 / 快速跳过时那个动画会在 `add_child()` 里**当场**发 `finished`，
+##      因此"先接信号、再加节点"，而账单必须在信号之后才算，
+##      否则 `seed_use_limits()` 会用掉次数（樱桃炸弹会变成"开局就用完了"）。
+func begin_after_lineup(plants: Array, special_plants: Array) -> void:
+	_pending_lineup = {"plants": plants, "special_plants": special_plants}
+	if seed_pack != null:
+		seed_pack.set_carried(plants)
+	if special_pack != null:
+		special_pack.set_carried(special_plants)
+	# 手里可能还拿着"演出之前"的东西（正常是空的，这里只是保险）
+	if hand != null:
+		hand.clear()
+	# 开场动画（第 29 轮）：播完（或被跳过）才 `wave_director.begin()`。
+	#
+	# ⚠ 顺序有意：`add_child()` 会**立刻**触发 `_ready()`，而 `_ready()` 里就可能
+	#   因为"无头环境自动跳过"而当场发出 `finished`。因此必须**先接信号、再加节点**，
+	#   否则无头 / 快速跳过的那一帧会丢掉"开始"这件事（表现是首波永远不来）。
+	ready_set_plant = ReadySetPlant.new()
+	ready_set_plant.name = "ReadySetPlant"
+	ready_set_plant.setup(screen_ui_layer)
+	ready_set_plant.finished.connect(_on_ready_set_plant_finished)
+	add_child(ready_set_plant)
+
+
+## **玩家不需要自己选卡**（业主第 42 轮："如果两者都小于等于，那就不需要玩家来选择，
+## 跳过选择植物卡的阶段，直接继续"）。名单 = 全部可携带的植物。
+##
+## ⚠ 这条路上**没有选卡界面**，因此也就没有"玩家档案里记下这一次选卡"那一步 ——
+## 那是业主那条规则的自然含义（他没选，没什么可记的）。
+func skip_lineup_and_start(plants: Array, special_plants: Array) -> void:
+	begin_after_lineup(plants, special_plants)
+
+
+# ---------------------------------------------------------------------------
+# 关卡开始之前的流程（第 42 轮）
+# ---------------------------------------------------------------------------
+
+## **关卡开始之前的流程还在进行吗**（开场演出 + 选卡界面）。
+##
+## 它是"演出期间玩法冻结"与"演出期间不接受任何玩法输入"的**唯一**判据：
+##   * `_tick_cs()` 在它期间直接返回（阳光 / 波次 / 僵尸全停）；
+##   * `_input()` 在它期间只保留"暂停"与"数字键不生效"之外的一切交给出演层。
+func prebattle_active() -> bool:
+	return level_intro != null and is_instance_valid(level_intro) \
+		and level_intro.is_active()
+
+
+## 本局的玩家档案（`core/player_profile.gd` 的 `PlayerProfile`；没有则 null）。
+##
+## ⚠ 选卡界面要知道"上一次选了什么"，而档案住在 `ProfileManager` 里 ——
+##   战斗层不持有它，因此这里代问一次（`level_intro.gd` 只调这一个入口）。
+##   无头自测直接实例化本场景时 `ProfileManager` 可能没有活动档案，那时返回 null，
+##   选卡界面按"没有历史"处理（不会崩）。
+func active_profile():
+	return ProfileManager.active()
+
+
+## 把当前档案落盘（选卡界面确认名单之后由 `level_intro.gd` 调）。
+func save_profile() -> void:
+	ProfileManager.save_active()
 
 
 ## **手里拿着的东西变了**（第 34 轮）：这是全部视图的**唯一**同步点。
@@ -714,7 +854,18 @@ func _spawn_wave_zombie(data: Resource, row: int):
 
 
 ## 开场动画播完了（或被玩家跳过）-> 游戏正式开始，首波倒计时开始。
+##
+## ⚠ **第 42 轮**：卡组的"开局冷却进度"与"使用次数账户"也在这里才结算 ——
+##   第 34~41 轮它们在 `_build_nodes()` 里就算好了（那时卡组就是"关卡前 N 张"），
+##   现在卡组要等玩家在选卡界面确认（`begin_after_lineup()`）才知道。
+##   放在这个回调里是因为无头 / 快速跳过时 `ReadySetPlant` 会在 `add_child()` 里
+##   **当场**发 `finished`：先结算再挂节点的话，`seed_use_limits()` 会在
+##   "那一刻起就算用过"的语义下把次数算错（樱桃炸弹会变成开局就用完了）。
 func _on_ready_set_plant_finished() -> void:
+	var plants: Array = _pending_lineup.get("plants", [])
+	var specials: Array = _pending_lineup.get("special_plants", [])
+	_seed_card_accounts(plants, specials)
+	_pending_lineup = {}
 	if wave_director != null:
 		wave_director.begin()
 
@@ -1024,6 +1175,12 @@ func _handle_ui_input(event: InputEvent) -> bool:
 					return true
 
 	# ── 3) 右上角三个按钮 + 右下角的铲子按钮 + 右侧的叶绿素 ───────
+	#
+	# ⚠ **第 42 轮**：关卡开始之前的流程期间**只留暂停按钮** ——
+	#   慢动作 / 加速 / 铲子 / 叶绿素在演出与选卡期间都不该被点到
+	#   （业主："整个画面的所有按钮（暂停按钮和查看草坪按钮除外）全部也暂时消失"）。
+	#   这几个按钮此刻本来就 `visible = false`（`_hide_combat_ui()` 藏了），
+	#   但 `handle_click()` 只判矩形、不判可见性，因此这里必须显式挡一道。
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
 		# ⚠ 第 35 轮：**这些按钮只认左键**。两个原因：
@@ -1035,6 +1192,9 @@ func _handle_ui_input(event: InputEvent) -> bool:
 				if viewport != null:
 					viewport.set_input_as_handled()
 				return true
+			if prebattle_active():
+				# 演出 / 选卡期间除了暂停，别的按钮都不响应（它们也看不见）
+				return false
 			if shovel_button != null and shovel_button.handle_click(mouse_event.position):
 				if viewport != null:
 					viewport.set_input_as_handled()
@@ -1106,13 +1266,23 @@ func _input(event: InputEvent) -> void:
 	# ⚠ 放在 `Battle._input` 而不是卡槽自己：卡槽是 Control，只有拿到焦点时才收键盘；
 	#   而 `Battle._input` 在场景树更外层、只要窗口有焦点就能收到。
 	#   注意大键盘与小键盘都要支持（业主明确要求）。
+	#
+	# ⚠ **第 42 轮**：关卡开始之前的流程期间（演出 / 选卡）不处理数字键 ——
+	#   那时两列卡槽是空的，而且键盘该由选卡界面（如果将来加）说了算。
 	if event is InputEventKey:
 		var key_event := event as InputEventKey
-		if key_event.pressed and not key_event.echo:
+		if key_event.pressed and not key_event.echo and not prebattle_active():
 			var slot := _number_key_slot(key_event.physical_keycode)
 			if slot > 0 and seed_pack != null:
 				seed_pack.select_by_number(slot)
 				get_viewport().set_input_as_handled()
+		return
+
+	# ⚠ **第 42 轮**：关卡开始之前的流程期间（演出 / 选卡）不处理"点草坪"这一类玩法输入。
+	#   鼠标事件留给 `gameplay/battle/level_intro.gd` 的 `_unhandled_input()`：
+	#   演出期间它拿它来"点屏幕跳过 / 悬停看简介 / 点简介框上的图鉴"，
+	#   选卡期间它拿它来"点暂停 / 查看草坪"（选卡面板自己是 Control，收得到点击）。
+	if prebattle_active():
 		return
 
 	if not (event is InputEventMouseButton):
@@ -1312,6 +1482,11 @@ func _effective_speed() -> float:
 func _tick_cs(cs: int) -> void:
 	if cs <= 0:
 		return
+	# **关卡开始之前的流程**（第 42 轮）：演出与选卡期间**整个游戏世界停住**。
+	# ⚠ 唯一的闸门（放在唯一推进入口上）：阳光不涨、波次不动、僵尸不走。
+	#   界面（暂停 / 选卡）自己有 `_process` / `_physics_process`，不受这里影响。
+	if prebattle_active():
+		return
 	if sun_energy != null:
 		sun_energy.tick(cs)
 	if planting != null:
@@ -1360,7 +1535,18 @@ func toggle_pause() -> void:
 		game_flow_ui.close()
 	else:
 		game_flow_ui.show_paused()
+	_sync_intro_pause()
 	_refresh_speed_ui()
+
+
+## 把"暂停了没有"告诉关卡开始之前那一层（第 42 轮）。
+##
+## 演出期间按 `ESC` 时时间轴也要停住（否则玩家一边看选卡一边演出在背后跑完），
+## 而它自己**不读** `game_flow_ui`（那是战斗层的状态）—— 因此由这里转达一次。
+func _sync_intro_pause() -> void:
+	if level_intro != null and is_instance_valid(level_intro) \
+			and level_intro.has_method("set_paused"):
+		level_intro.set_paused(game_flow_ui != null and game_flow_ui.is_blocking())
 
 
 ## 把"当前生效状态"告诉按钮界面（它才知道该怎么点亮）

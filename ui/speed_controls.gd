@@ -63,6 +63,16 @@ var slow_effective: bool = false
 var fast_effective: bool = false
 ## 暂停中（暂停时三个按钮都不响应，且整体压暗）
 var suspended: bool = false
+## **精简模式**（第 42 轮）：只显示"暂停"那一个按钮。
+##
+## ── 什么时候用 ──────────────────────────────────────────────
+##   关卡开始之前的演出与选卡界面里，业主的要求是
+##   *"整个画面的所有按钮（暂停按钮和查看草坪按钮除外）全部也暂时消失"*。
+##   因此那一整段期间**慢动作与加速都要收起来**，而暂停必须留着。
+##
+##   ⚠ 它只改"画几个 / 点哪几个"：`_rects` 仍然照常算三个按钮的矩形，
+##     于是退出精简模式时位置与之前完全一致（不需要额外的重排逻辑）。
+var compact: bool = false
 
 
 ## 必须在 add_child() 之前调用
@@ -117,11 +127,21 @@ func set_suspended(value: bool) -> void:
 	queue_redraw()
 
 
+## **精简模式**（第 42 轮）：只留"暂停"那一个按钮（见 `compact` 的说明）。
+func set_compact(value: bool) -> void:
+	if compact == value:
+		return
+	compact = value
+	queue_redraw()
+
+
 ## 鼠标点击：命中哪个按钮就发哪个动作。返回是否吃掉了这次点击。
 func handle_click(global_pos: Vector2) -> bool:
 	if suspended:
 		return false
 	for index in _rects.size():
+		if index < _first_visible_index():
+			continue
 		if _rects[index].has_point(global_pos):
 			match index:
 				0:
@@ -134,20 +154,28 @@ func handle_click(global_pos: Vector2) -> bool:
 	return false
 
 
+## 第一个**可见**按钮的下标（精简模式 = 2，也就是只有暂停）
+func _first_visible_index() -> int:
+	return 2 if compact else 0
+
+
 ## 窗口比例变化后重新贴右边缘
 func refresh_layout() -> void:
 	_layout()
 
 
 func _draw() -> void:
-	if _rects.is_empty():
+	if _rects.size() <= _first_visible_index():
 		return
 	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var font := Fonts.black()
 	# 字号也走 GUI 缩放（第 39 轮：按钮变大，里面的符号要一起变大）
 	var font_size: int = 7 if _screen_ui == null else _screen_ui.font_size(7)
 	var glyphs := ["«", "»", "||"]
+	var first := _first_visible_index()
 	for index in _rects.size():
+		if index < first:
+			continue
 		var rect := _rects[index]
 		var fill := COLOR_IDLE
 		var pressed := (index == 0 && slow_pressed) || (index == 1 && fast_pressed)

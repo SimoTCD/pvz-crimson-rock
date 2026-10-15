@@ -76,6 +76,8 @@ const FIELD_SHOW_DAMAGE := &"show_damage_numbers"
 const FIELD_SHOW_COOLDOWN := &"show_card_cooldown"
 const FIELD_DIFFICULTY := &"global_difficulty"
 const FIELD_CONTINUE_TO_SELECT := &"continue_goes_to_level_select"
+## **自动重复上一次的选卡**（第 42 轮）：游戏页里的一个开关，缺省开
+const FIELD_REPEAT_SEED_SELECTION := &"repeat_last_seed_selection"
 ## **倍速按钮（`>>`）的倍速**（第 40 轮）
 const FIELD_SPEED := &"speed_up_multiplier"
 ## **"恢复默认"专用**（第 40 轮）：它一次会改动很多字段（界面缩放 / 画面倍数 / 窗口模式 /
@@ -182,6 +184,8 @@ var _cooldown_check: Button = null
 var _difficulty_option: OptionButton = null
 ## "继续冒险"行为下拉（第 38 轮：从开关改成下拉，见 `ui.settings.continue_to_select`）
 var _continue_option: OptionButton = null
+## **自动重复上一次的选卡**（第 42 轮）：游戏页里的一个开关
+var _repeat_seed_check: Button = null
 
 ## ── 分类页签（第 38 轮）──────────────────────────────────────
 ## `_tab_ids` / `_page_boxes` / `_tab_buttons` **同一个下标对应同一页**；
@@ -428,6 +432,10 @@ func _build_rows() -> void:
 			CONTINUE_OPTIONS,
 			func(value: int): _emit(FIELD_CONTINUE_TO_SELECT),
 			func(value: int) -> String: return _continue_label(value))
+		# **自动重复上一次的选卡**（第 42 轮业主新增，缺省开）：
+		# 放在游戏页（与难度、继续冒险、倍速同一页），因为它是"进关行为的偏好"。
+		_repeat_seed_check = _add_toggle_row(game, "ui.settings.repeat_seed_selection",
+			FIELD_REPEAT_SEED_SELECTION)
 		# **倍速按钮的倍速**（第 40 轮业主新增）：固定刻度的滑块
 		_speed_slider = _add_speed_row(game)
 
@@ -630,6 +638,9 @@ func _add_toggle_row(parent: VBoxContainer, label_key: String, field: StringName
 				GameSettings.show_damage_numbers = pressed
 			FIELD_SHOW_COOLDOWN:
 				GameSettings.show_card_cooldown = pressed
+			FIELD_REPEAT_SEED_SELECTION:
+				# 第 42 轮：进关时是否自动重复上一次的选卡（缺省开）
+				GameSettings.repeat_last_seed_selection = pressed
 		_refresh_toggle_look(check)
 		_emit(field))
 	return check
@@ -989,8 +1000,11 @@ func refresh_from_settings() -> void:
 	if _continue_option != null:
 		_select_option(_continue_option, CONTINUE_OPTIONS,
 			1 if GameSettings.continue_goes_to_level_select else 0)
+	if _repeat_seed_check != null:
+		_repeat_seed_check.button_pressed = GameSettings.repeat_last_seed_selection
 	# 开关按钮的"文字 + 配色"（开 = 黄色 开，关 = 深灰 关）
-	for button in [_music_check, _sfx_check, _health_check, _damage_check, _cooldown_check]:
+	for button in [_music_check, _sfx_check, _health_check, _damage_check, _cooldown_check,
+			_repeat_seed_check]:
 		_refresh_toggle_look(button)
 	# ⚠ 关掉"开关"时把滑块也画成灰的（让人一眼看出"这个通道整体静音了"）
 	if _music_slider != null and _music_check != null:

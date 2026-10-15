@@ -21,7 +21,9 @@ extends Control
 ##   - **第一张卡距屏幕顶端 `CARD_TOP = 32`**：上面那 32 像素留给阳光数与进度条；
 ##   - 单卡 **48 × 28**（"躺着的矩形"），卡间距 `CARD_GAP`；
 ##   - **横排只留参数**（`LAYOUT_VERTICAL` / `LAYOUT_HORIZONTAL`），本期不实现；
-##   - 卡槽数量**不写死**：取"这一列有几张卡"与"玩家卡槽数"的较小值。
+##   - 卡槽数量**不写死**：取"这一列有几张卡"与"玩家卡槽数"的较小值
+##     （⚠ **第 42 轮起多了一条来源**：选卡界面把玩家挑好的卡直接写进 `prebuilt`，
+##     那时"带哪几张"就是玩家的决定，本类不再裁剪 —— 见 `prebuilt` 的说明）。
 ##   - **右侧那一列**从 `RIGHT_TOP` 起排：要在右上角三个按钮与叶绿素 HUD **之下**
 ##     （业主："需要给右上角的倍速功能和暂停功能提前让出位置"）。
 ##
@@ -167,7 +169,19 @@ var allowed_types: Array = [PlantTypes.ORDINARY]
 ## 那说的是**左边那一列**；右列只能点，因此它的本字段为 false）
 var number_keys: bool = true
 ## 玩家能带几张（来自 GameConstants.CARD_SLOTS_DEFAULT，升级后可变大）
+##
+## ⚠ **第 42 轮起它的角色变了**：选卡界面会把"这一局实际带了哪几张"直接写进
+##   `prebuilt`（见那里的说明），那时 `slots` 不再参与裁剪 —— 玩家选了 3 张就是 3 张。
+##   它只在**没有选卡界面**的入口（无头自测直接实例化本控件、调试演示）里
+##   继续充当"取前 N 张"的裁剪量。
 var slots: int = GameConstants.CARD_SLOTS_DEFAULT
+## **这一局实际携带的植物**（第 42 轮新增）。
+##
+## 非空时**就是本列的全部卡**（顺序 = 手上的顺序），本类不再去关卡里筛、也不按 `slots`
+## 裁剪 —— 因为"带哪几张"已经是玩家的决定（选卡界面），再裁一次会把他选的最后几张悄悄丢掉。
+##
+## 空数组（缺省）= 老行为：从关卡的 `available_plants` 里按类型筛、取前 `slots` 张。
+var prebuilt: Array = []
 
 var _planting = null
 var _level = null
@@ -242,6 +256,17 @@ func setup_battle_ui(battle_ui) -> void:
 	_battle_ui = battle_ui
 
 
+## **设定这一列实际携带的卡**（第 42 轮：由选卡界面在玩家按下"开始游戏"之后调）。
+##
+## ⚠ 必须在本控件 `add_child()` **之后**调（它要重新算卡牌数量与布局）；
+##   在 `setup()`（add_child 之前）里也可以直接写 `prebuilt` 字段。
+func set_carried(plants_list: Array) -> void:
+	prebuilt = plants_list
+	_rebuild_cards()
+	_layout()
+	queue_redraw()
+
+
 ## 没有注入 Hand 时自建一个（**只为了无头自测能独立实例化本控件**）。
 func _ensure_hand() -> void:
 	if _hand == null:
@@ -254,14 +279,23 @@ func hand():
 	return _hand
 
 
-## 按"这一列收哪些类型"过滤本关的可用植物（第 34 轮）。
+## 这一列实际画出来的卡。
+##
+## ── 两个来源（第 42 轮）──────────────────────────────────────
+##   1. **`prebuilt` 非空** -> 就是它（玩家在选卡界面里挑好的那几张，顺序也照它）；
+##   2. 否则 -> 从关卡的 `available_plants` 里按 `allowed_types` 筛，
+##      并取前 `slots` 张（第 34~41 轮的行为，无头自测与调试入口仍走这条路）。
 ##
 ## 融合植物**永远不会**出现在任何一列里（`PlantTypes.is_carriable()` 为 false），
 ## 因此"双发射手是融合植物"这件事的表现就是"它不再出现在左边的卡槽里"。
 func _rebuild_cards() -> void:
 	_cards = []
+	if not prebuilt.is_empty():
+		_cards = prebuilt.duplicate()
+		return
 	if _level == null:
 		return
+	var filtered: Array = []
 	for plant in _level.available_plants:
 		if plant == null:
 			continue
@@ -269,7 +303,8 @@ func _rebuild_cards() -> void:
 		if group == &"":
 			continue          # 不能被携带（融合植物）
 		if allowed_types.has(group):
-			_cards.append(plant)
+			filtered.append(plant)
+	_cards = filtered.slice(0, maxi(0, slots))
 
 
 ## 卡牌正中央要不要显示剩余冷却秒数（业主第 17 轮要求的显示开关）
@@ -303,15 +338,17 @@ func available_count() -> int:
 	return _cards.size()
 
 
-## 画出来的卡牌数量 = min(这一列有几张卡, 卡槽数)。
+## 画出来的卡牌数量。
 ##
-## 注意：**不是**"这一列有几张卡"本身——玩家只能带 N 张（初始 5）。
-## "玩家怎么挑这 N 张"属于卡牌选择界面（未定事项 14.4 第 29 项），
-## 在做出来之前先取前 N 张。
+## ⚠ **不是**"这一列有几张卡"：玩家只能带 N 张。
+##   * `prebuilt` 非空（第 42 轮）-> 就是它的长度（玩家在选卡界面里已经挑过了，
+##     这里**不再**按 `slots` 裁一次，否则他选的最后几张会被悄悄丢掉）；
+##   * 否则按 `slots` 裁（第 34~41 轮的行为，见 `_rebuild_cards()`）。
 ##
-## ⚠ 两列**各自**取前 N 张（第 34 轮）：普通卡槽与奇兵卡槽是两组独立的携带名额。
-##   将来做卡牌选择界面时，这里就是"这一组实际带了哪几张"的落点。
+## ⚠ 两列的携带名额是**各自独立**的（普通 5 / 奇兵 3，第 42 轮由选卡界面注入）。
 func card_count() -> int:
+	if not prebuilt.is_empty():
+		return _cards.size()
 	return mini(available_count(), maxi(0, slots))
 
 
@@ -528,6 +565,9 @@ func try_plant(cell: Vector2i) -> bool:
 	if data == null:
 		_message.show(tr("ui.seedpack.no_selection"))
 		return false
+	if _planting == null:
+		# 没有规则层（无头自测里直接实例化本控件）：什么都不做，也不要崩
+		return false
 	var slot := global_slot(index)
 	var reason: String = _planting.plantability(data, cell, slot)
 	if reason != "":
@@ -644,29 +684,35 @@ func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void
 		_fs(COST_FONT_SIZE), text_color, 0, Color(0, 0, 0, 1), false)
 
 	# 4) 每关剩余使用次数（第 34 轮）：只有"受次数限制"的卡才画
-	var limit: int = _planting.effective_use_limit(data, global_slot(index))
-	if limit >= 0:
-		var remaining: int = _planting.uses_remaining(data, global_slot(index))
-		_draw_uses_left(rect, remaining, regular)
+	#
+	# ⚠ 第 42 轮：`_planting` 可能为 null（无头自测里直接实例化本控件，
+	#   用来验"携带几张卡"这种纯显示逻辑）。那种情况下既不画 `×N`、
+	#   也不画冷却遮罩 —— 而不是让 `_draw()` 每帧报一串 SCRIPT ERROR。
+	if _planting != null:
+		var limit: int = _planting.effective_use_limit(data, global_slot(index))
+		if limit >= 0:
+			var remaining: int = _planting.uses_remaining(data, global_slot(index))
+			_draw_uses_left(rect, remaining, regular)
 
 	# 5) 冷却遮罩：12 点方向起，顺时针扫过"剩余冷却"的比例
 	#
 	# ⚠ 一律**带着全局卡槽序号**去问冷却（第 24 轮）：冷却按**卡槽**记录，
 	#   因此"同一株植物的两张卡"各自独立冷却（业主第 24 轮的要求）。
-	var cooldown_ratio: float = _planting.cooldown_ratio(data, global_slot(index))
-	if cooldown_ratio > 0.0:
-		_draw_sector_mask(inner, cooldown_ratio, Color(0, 0, 0, MASK_ALPHA))
-		# 5b) 剩余冷却的**秒数**（业主第 17 轮）：白色字 + 黑色外描边，画在卡牌正中心。
-		#     可以按键隐藏（见 ui/debug_overlay.gd 的 F10）。
-		if _show_cooldown_seconds():
-			_draw_cooldown_seconds(
-				inner, _planting.cooldown_remaining_cs(data, global_slot(index)), regular)
+	if _planting != null:
+		var cooldown_ratio: float = _planting.cooldown_ratio(data, global_slot(index))
+		if cooldown_ratio > 0.0:
+			_draw_sector_mask(inner, cooldown_ratio, Color(0, 0, 0, MASK_ALPHA))
+			# 5b) 剩余冷却的**秒数**（业主第 17 轮）：白色字 + 黑色外描边，画在卡牌正中心。
+			#     可以按键隐藏（见 ui/debug_overlay.gd 的 F10）。
+			if _show_cooldown_seconds():
+				_draw_cooldown_seconds(
+					inner, _planting.cooldown_remaining_cs(data, global_slot(index)), regular)
 
 	# 6) 不可种植遮罩：整张卡（与冷却遮罩叠加 → 更暗）
 	#
 	# ⚠ 第 34 轮起它同时表达"**这一关的次数用完了**"（`card_block_reason` 的新分支），
 	#   而右上角那个 `×N` 告诉玩家"是因为次数"。
-	if not _planting.card_ready(data, global_slot(index)):
+	if _planting != null and not _planting.card_ready(data, global_slot(index)):
 		draw_rect(inner, Color(0, 0, 0, MASK_ALPHA), true)
 
 	# 7) 选中态（画在最上层，保证看得见）—— "选中了哪一张"问的是**手**

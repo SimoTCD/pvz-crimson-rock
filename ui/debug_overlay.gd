@@ -63,6 +63,16 @@ func setup(grid, screen_ui_layer) -> void:
 	_screen_ui = screen_ui_layer
 
 
+## **右下角那片读数**（第 42 轮新增的访问入口）。
+##
+## ⚠ 它是挂在**屏幕 UI 层**上的一个 `Label`，**不是本层的子节点** ——
+##   因此 `Battle.debug_overlay.visible = false` **不会**把它藏起来
+##   （第 42 轮的开场演出就被这一点坑过：以为藏了叠层，屏幕上那片字照旧）。
+##   谁能读到本入口，谁就能真正把它收起来（开场演出用它）。
+func readout_label() -> Label:
+	return _label
+
+
 ## 由 Battle 注入"玩法显示层"（第 17 轮）。它持有三个显示开关，本层负责按键切换。
 func setup_battle_ui(battle_ui) -> void:
 	_battle_ui = battle_ui

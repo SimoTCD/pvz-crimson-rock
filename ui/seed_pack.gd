@@ -635,10 +635,13 @@ func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void
 		# 叶绿素圆的数字恒为**白**（业主："上面以一个白色的居中数字"）；
 		# "买不起"由整张卡的不可种植遮罩表达（见第 6 步），不靠数字变色。
 		text_color = COST_COLOR_PLANT_FOOD
-	TextDraw.draw_centered_in(self, cost_font, str(amount),
+	# 数字**按轮廓墨迹**居中，而不是按"行盒"（`draw_centered_in` 是后者）：
+	# Burbank Big 的字号盒比数字本身高不少，行盒居中会让数字整体偏低约 0.6 虚拟像素。
+	# 且**不取整**（`snap = false`）：圆里要的是"正中"，取整会再引入最多半个虚拟像素的偏。
+	TextDraw.draw_centered_in_ink(self, cost_font, str(amount),
 		Rect2(circle_center - Vector2(sun_radius, sun_radius),
 			Vector2(sun_radius * 2.0, sun_radius * 2.0)),
-		_fs(COST_FONT_SIZE), text_color)
+		_fs(COST_FONT_SIZE), text_color, 0, Color(0, 0, 0, 1), false)
 
 	# 4) 每关剩余使用次数（第 34 轮）：只有"受次数限制"的卡才画
 	var limit: int = _planting.effective_use_limit(data, global_slot(index))

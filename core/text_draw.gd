@@ -131,6 +131,36 @@ static func baseline_in_rect(font: Font, text: String, rect: Rect2, font_size: i
 	return Vector2(roundf(pos.x), roundf(pos.y)) if snap else pos
 
 
+## 让一行字的**真实视觉墨迹**在 `rect` 里水平、竖直都居中，返回**基线左端点**。
+##
+## 与 `baseline_in_rect()` 的唯一区别是**竖直口径**：
+##   · `baseline_in_rect()` 按"行盒"（`font.get_height()`）居中 —— 行盒把**上伸 / 下伸 /
+##     行距**都算进去，比数字墨迹高得多，而且**上下留白不对称**，于是**行盒中心比数字
+##     墨迹中心高**、数字被压低（详见下面实测）；
+##   · 本函数按**字形矢量轮廓**（`TextMetrics.visual_bounds()`）居中 —— 那才是"看起来的中心"。
+##
+## ── 为什么需要它（业主第 41 轮报的真实 bug）────────────────────────
+##   卡牌圆里的阳光 / 叶绿素数字用 `burbank_big`。这个字体的行盒 / 墨迹比例很差：
+##   实测 7 号字 **行盒 10 像素、数字墨迹只有约 5.1 像素**，且数字上方留白 3.08、
+##   下方只留 1.81 —— 于是行盒居中会让数字整体**偏低 0.63 虚拟像素**
+##   （4 倍界面缩放下约 2.5 物理像素），业主一眼就看出"没有居于对应圆圈的正中心"。
+##
+## `snap` 见 `baseline_in_rect()`。**圆里的数字建议传 false**：那里要的是"正中"，
+## 取整最多还会再引入半个虚拟像素的偏移（4 倍缩放下就是 2 物理像素）。
+static func baseline_in_rect_ink(font: Font, text: String, rect: Rect2, font_size: int,
+		snap: bool = true) -> Vector2:
+	if font == null or text == "":
+		return rect.position
+	var bounds := TextMetrics.visual_bounds(font, text, font_size)
+	if bounds.size.x <= 0.0 and bounds.size.y <= 0.0:
+		# 没有墨迹（空串 / 全空白 / 取不到轮廓）：退回行盒居中
+		return baseline_in_rect(font, text, rect, font_size, snap)
+	var pos := Vector2(
+		rect.position.x + rect.size.x * 0.5 - bounds.get_center().x,
+		rect.position.y + rect.size.y * 0.5 - bounds.get_center().y)
+	return Vector2(roundf(pos.x), roundf(pos.y)) if snap else pos
+
+
 ## 一行字在 `center_x` 处**按墨迹**水平居中，基线放在 `baseline_y`（`snap` 见上）
 static func baseline_centered_on(font: Font, text: String, center_x: float,
 		baseline_y: float, font_size: int, snap: bool = true) -> Vector2:
@@ -139,7 +169,6 @@ static func baseline_centered_on(font: Font, text: String, center_x: float,
 	var half := TextMetrics.optical_half_width(font, text, font_size)
 	var pos := Vector2(center_x - half, baseline_y)
 	return Vector2(roundf(pos.x), roundf(pos.y)) if snap else pos
-
 
 ## 一行字**左对齐**到 `left_x`（基线左端就是它，因此只是取整）
 static func baseline_left_aligned(_font: Font, _text: String, left_x: float,
@@ -184,6 +213,16 @@ static func draw_centered_in(canvas: CanvasItem, font: Font, text: String, rect:
 		font_size: int, color: Color, outline_width: int = 0,
 		outline_color: Color = Color(0, 0, 0, 1), snap: bool = true) -> void:
 	draw(canvas, font, text, baseline_in_rect(font, text, rect, font_size, snap),
+		font_size, color, outline_width, outline_color)
+
+
+## 画一行**按真实视觉墨迹在矩形里居中**的字（卡牌圆里的阳光 / 叶绿素数字用它）。
+##
+## 与 `draw_centered_in()` 的区别只在基线怎么算，见 `baseline_in_rect_ink()`。
+static func draw_centered_in_ink(canvas: CanvasItem, font: Font, text: String, rect: Rect2,
+		font_size: int, color: Color, outline_width: int = 0,
+		outline_color: Color = Color(0, 0, 0, 1), snap: bool = true) -> void:
+	draw(canvas, font, text, baseline_in_rect_ink(font, text, rect, font_size, snap),
 		font_size, color, outline_width, outline_color)
 
 

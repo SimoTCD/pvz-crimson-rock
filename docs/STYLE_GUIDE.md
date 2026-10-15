@@ -119,7 +119,7 @@
 | **伤害数字** / 免疫提示 | `gameplay/battle_ui.gd` | `_draw()` | `Fonts.bold()`，屏幕字号 `SCREEN_FONT_SIZE = 14` |
 | **爆炸覆盖范围**的调试图形（不是文字） | 同上 | `_draw_debug_shapes()` | 颜色 = 伤害类型的**亮色**，见 6.14 |
 | **卡牌**上的植物名 | `ui/seed_pack.gd` | `_draw_card()` | `Fonts.regular()`，`NAME_FONT_SIZE = 6` |
-| 卡牌上的**阳光 / 叶绿素数值** | 同上 | `_draw_card()` | **`Fonts.of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`**，`COST_FONT_SIZE = 7` |
+| 卡牌上的**阳光 / 叶绿素数值** | 同上 | `_draw_card()` | **`Fonts.of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`**，`COST_FONT_SIZE = 7`；居中走 `TextDraw.draw_centered_in_ink(..., snap = false)`（**按轮廓墨迹**，见 2.4） |
 | 卡牌中央的**冷却秒数** | 同上 | `_draw_cooldown_seconds()` | `Fonts.regular()`，`COOLDOWN_FONT_SIZE = 7` |
 | 卡槽下方的**提示**（阳光不足…） | 同上 | `_draw_message()` | `Fonts.regular()`，字号 6（**会自己淡出**，见第 5 节第 5 条） |
 | 右侧叶绿素那一行的**提示**（没有叶绿素） | `ui/plant_food_hud.gd` | `_draw_hint()` | `Fonts.regular()`，`HINT_FONT_SIZE = 6`（同样会自己淡出） |
@@ -146,17 +146,30 @@
 
 业主第 41 轮：*"然后告诉我它是在哪里定义的，具体什么样的代码 / 哪行代码是用来把文字打印
 上去的，其参数又如何填写。"* —— 答案就是 **`core/text_draw.gd`：全工程"画字"的唯一实现**
-（引擎 `Label` 除外）。四个函数，按"我知道什么"挑一个：
+（引擎 `Label` 除外）。一组函数，按"我知道什么"挑一个：
 
 | 我想…… | 用哪个函数 | 参数怎么填 |
 |---|---|---|
 | 我已经知道**基线**画在哪 | `TextDraw.draw(canvas, font, text, baseline_left, font_size, color, outline_width, outline_color)` | `canvas` = 谁在画（`Node2D`/`Control` 都行）；`baseline_left` = **基线左端点**（不是左上角！）；`outline_width = 0` = 不要描边；描边是**外**描边 |
 | 让一行字在**矩形里**看起来正中 | `var pos := TextDraw.baseline_in_rect(font, text, rect, font_size)` 再 `TextDraw.draw(...)` | 竖直用"行盒居中"（第 17 轮口径），水平**按墨迹**居中（第 24 轮） |
+| 让一行字在**矩形里**真正**视觉**正中（**圆里的数字**） | `TextDraw.draw_centered_in_ink(canvas, font, text, rect, font_size, color, …, snap)` | 与上一行的区别：**竖直也按"字形轮廓墨迹"居中**（不是"行盒"，因此不受下伸部空档影响）；卡牌圆里的**阳光 / 叶绿素数字**用它，并传 `snap = false`（见下） |
 | 让一行字在**某个点**居中 / 左对 / 右对 | `baseline_centered_on` / `baseline_left_aligned` / `baseline_right_aligned` | 右对齐用**前进宽度**（不然数字会离右边缘忽远忽近） |
 | 画**多行**（名字换行、警告文本） | `TextDraw.draw_block_centered(canvas, font, text, center, font_size, color, max_width, outline_width, outline_color, lift)` | `center` 是整块的中心；`max_width` 超了就逐字换行；`lift` = 整块上移多少（名字要让开下面那行时用）；**返回值 = 行数** |
 
+> ⚠ **"行盒居中"与"轮廓墨迹居中"是两种口径**（第 41 轮续 2）：
+> `baseline_in_rect()` 把 `font.get_height()` 那个"行盒"在矩形里居中 —— 行盒把
+> **上伸 / 下伸 / 行距**都算进去，比数字墨迹高得多（实测 Burbank Big 7 号字：行盒
+> **10** 像素，数字墨迹只有约 **5.1** 像素），而且**上下留白不对称**（数字上方留 3.08、
+> 下方只留 1.81 像素）—— 于是**行盒中心比数字墨迹中心高**，数字被**压低 0.63 虚拟像素**
+> （4 倍界面缩放下约 2.5 物理像素）。`baseline_in_rect_ink()` 改用
+> **`TextMetrics.visual_bounds()`**（字形**矢量轮廓**的并集，取不到轮廓才退回纹理盒）
+> 居中 —— 那才是"看起来的中心"，10 像素的消耗圆里误差为 **0.00**。
+
 > ⚠ `snap` 参数（缺省 `true`）：要不要把坐标落到**整虚拟像素**。会动的文字（伤害数字
-> 往上飘）必须传 `false`，否则每步取整会"一顿一顿"（第 19 轮实测）。
+> 往上飘）必须传 `false`，否则每步取整会"一顿一顿"（第 19 轮实测）。**圆里的静止数字
+> 也建议传 `false`**：那里要的是"正中"，取整最多会再引入半个虚拟像素的偏移；本作用
+> 抗锯齿 + 亚像素定位画界面文字（`theme/default_font.tres` 的 `subpixel_positioning`），
+> 不取整并不会糊。
 
 ### 行距：`TextDraw.LINE_GAP`（业主报的"行间距太大"就在这里）
 
@@ -287,6 +300,9 @@
    **`core/text_draw.gd`**（见 2.4），字号 / 颜色 / 描边由调用处给，
    **行距 / 换行 / 按墨迹居中都不要在调用处自己算**。
    新写一处文字时：先按 2.3 的表找到"它属于哪一类"，再照那一类的写法抄。
+   ⚠ **"矩形内居中"有两个口径**（第 41 轮续 2）：一般文字用 `baseline_in_rect()`（行盒居中）；
+   **圆里的数字**（内容已知没有下伸部）用 `baseline_in_rect_ink()` / `draw_centered_in_ink()`
+   （轮廓墨迹居中），否则会被**行盒上下不对称的留白**压偏 —— 见 2.4 与下面第 6 条。
    ⚠ 目前**还剩 6 个引擎界面文件**在自己 `draw_string*`（都是按钮/标签的单行文字）：
    `ui/game_flow_ui.gd`、`ui/main_menu.gd`、`ui/profile_panel.gd`、`ui/speed_controls.gd`、
    `ui/shovel_button.gd`、`ui/settings_panel.gd`。它们记在

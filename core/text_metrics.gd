@@ -62,6 +62,10 @@ const CACHE_LIMIT := 512
 ## 键 = "字体实例 id|字号|文本"，值 = {"advance": float, "ink": Rect2}
 static var _cache: Dictionary = {}
 
+## 键同上，值 = `Rect2`（**字形轮廓**的并集，见 `visual_bounds()`）。
+## 单独一份缓存是因为取轮廓比"排列一次"贵，而只有极少数地方（卡牌圆里的数字）要它。
+static var _visual_cache: Dictionary = {}
+
 
 ## 一段文字**视觉上居中**时，它应当从中心往左多少像素开始画。
 ##
@@ -91,6 +95,31 @@ static func advance_width(font: Font, text: String, font_size: int) -> float:
 	return float(measure(font, text, font_size)["advance"])
 
 
+## 一段文字**真正的视觉墨迹**边界（相对基线左端点），= 各字形**矢量轮廓**的并集。
+##
+## ── 与 `measure()["ink"]` 的区别（业主第 41 轮报的 bug 的根）──────────
+##   `measure()["ink"]` 并起来的是**字形纹理盒**（`font_get_glyph_offset/size`）。
+##   纹理盒为了抗锯齿，四周各留了约 1 虚拟像素的内边距，而且**上下不对称**
+##   （实测 Burbank Big 7 号字："0" 的纹理盒 y = [-6, +2]，而真实轮廓 y = [-4.92, +0.19]）——
+##   于是**纹理盒的中心比真实墨迹中心低约 0.37 虚拟像素**，用它居中会系统性偏。
+##   轮廓是**矢量**（`font_get_glyph_contours()`），没有栅格化误差，它才是
+##   "看起来的中心"。取不到轮廓（位图字体）时退化成 `measure()["ink"]`，不会更差。
+static func visual_bounds(font: Font, text: String, font_size: int) -> Rect2:
+	if font == null or text == "":
+		return Rect2()
+	var key := "%d|%d|%s" % [font.get_instance_id(), font_size, text]
+	var cached = _visual_cache.get(key, null)
+	if cached != null:
+		return cached
+	var bounds := _outline_bounds(font, text, font_size)
+	if bounds.size.x <= 0.0 and bounds.size.y <= 0.0:
+		bounds = measure(font, text, font_size)["ink"]
+	if _visual_cache.size() >= CACHE_LIMIT:
+		_visual_cache.clear()
+	_visual_cache[key] = bounds
+	return bounds
+
+
 ## 测量结果（带缓存）：`{"advance": float, "ink": Rect2}`。
 ##
 ## `ink` 是**相对绘制原点（基线左端）**的墨迹包围盒；全为空白时是空 Rect2。
@@ -111,6 +140,7 @@ static func measure(font: Font, text: String, font_size: int) -> Dictionary:
 ## 清空缓存（字体链换了以后调用；自测也用它保证每次都是从零算一次）。
 static func clear_cache() -> void:
 	_cache.clear()
+	_visual_cache.clear()
 
 
 ## 真正的测量：向 TextServer 要一次排版结果，把每个字形的围绕盒并起来。
@@ -149,3 +179,53 @@ static func _shape(font: Font, text: String, font_size: int) -> Dictionary:
 	if left != INF:
 		ink = Rect2(left, top, right - left, bottom - top)
 	return {"advance": pen, "ink": ink}
+
+
+## 真正的**轮廓**测量：排版一次，把每个字形的矢量轮廓并起来（见 `visual_bounds()`）。
+##
+## 与 `_shape()` 的差别只有一处：围绕盒换成 `font_get_glyph_contours()` 给出的轮廓点。
+## 轮廓点已经是**相对字形原点（含左边距）**、并且以**基线为 y = 0、向上为负**，
+## 因此加上 `origin`（笔位置 + 字形 offset）就是相对基线左端点的坐标，与 `_shape()` 同一坐标系。
+static func _outline_bounds(font: Font, text: String, font_size: int) -> Rect2:
+	var ts := TextServerManager.get_primary_interface()
+	if ts == null:
+		return Rect2()
+	var shaped := ts.create_shaped_text()
+	ts.shaped_text_add_string(shaped, text, font.get_rids(), font_size)
+	var pen := 0.0
+	var left := INF
+	var right := -INF
+	var top := INF
+	var bottom := -INF
+	for entry in ts.shaped_text_get_glyphs(shaped):
+		var glyph: Dictionary = entry
+		var rid: RID = glyph.get("font_rid", RID())
+		var index := int(glyph.get("index", 0))
+		var glyph_size := int(glyph.get("font_size", font_size))
+		var origin: Vector2 = Vector2(pen, 0.0) + Vector2(glyph.get("offset", Vector2.ZERO))
+		for contour in _glyph_contours(ts, rid, glyph_size, index):
+			for point in contour["points"]:
+				var p: Vector3 = point
+				left = minf(left, origin.x + p.x)
+				right = maxf(right, origin.x + p.x)
+				top = minf(top, origin.y + p.y)
+				bottom = maxf(bottom, origin.y + p.y)
+		pen += float(glyph.get("advance", 0.0))
+	ts.free_rid(shaped)
+	if left == INF:
+		return Rect2()
+	return Rect2(left, top, right - left, bottom - top)
+
+
+## 向 TextServer 要一个字形轮廓的**轮廓清单**（统一成 Array[Dictionary]）。
+##
+## `font_get_glyph_contours()` 在 4.x 里返回 `Array[Dictionary]`（每个字典一条轮廓，
+## 键 `points` 是 `PackedVector3Array`）。这里两种形态都接，免得随引擎小版本变动而炸。
+static func _glyph_contours(ts: TextServer, rid: RID, glyph_size: int,
+		index: int) -> Array:
+	var raw = ts.font_get_glyph_contours(rid, glyph_size, index)
+	if raw is Dictionary:
+		return [raw]
+	if raw is Array:
+		return raw
+	return []

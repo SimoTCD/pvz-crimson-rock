@@ -1216,14 +1216,74 @@ func _report_hit(report: Dictionary) -> void:
 	damaged.emit(self, report, damage_number_origin())
 
 
-## 伤害数字出现的世界坐标（身体上缘略往上；第 28 轮带上占位图形的偏移）
+## 伤害数字出现的世界坐标。
+##
+## ── 为什么不能只看"自己这一株"（第 44 轮修的真 bug）──────────────
+##   业主：*"植物受到伤害时有时不会正确的显示伤害数字，不知道是不是被遮挡的缘故"*。
+##
+##   旧写法 = `position + body_offset + (0, −体型高/2 − 4)`，也就是"**自己**图形的上缘
+##   再往上 4 像素"（第 28 轮为了南瓜头才带上 `body_offset`）。对绝大多数植物
+##   （体型 28×28、居中）没问题，但**外壳植物（南瓜头）**的 `body_size = (28, 8)` +
+##   `body_offset = (0, 12)`（贴格子下沿）算出来正好是**格子中心** —— 而这一格的
+##   中心被三种文字占着：
+##     ① 同格里面那株植物的**名字**（占位图形把名字居中在图形中心）；
+##     ② 南瓜头自己的**名字**（居中在它那条短条上）；
+##     ③ 这一格的**血条文字**（血条由最先被啃的那一株从 `label_foot_offset_y()`
+##        也就是南瓜头的**上缘**往上叠，见 `ui/creature_health_labels.gd`）。
+##   实测（离屏渲染探针：1920×1080 / 屏幕 4 倍 / 默认调试视图开着）：
+##   外壳挨咬时那条 `-50` 与"豌豆射手"、"3250/4000"、"250/300" 叠成一团，
+##   看上去就是"植物挨打时数字没显示出来 / 被挡住了"。
+##   ⚠ 僵尸那边没这个毛病：僵尸体型 28×48，数字落在 28 像素以上（格子之外）；
+##     普通植物落在 18 像素以上，也都躲得开这一格的文字。
+##
+##   修法：数字放在**这一格全部图形与全部文字之上** ——
+##   取 `min(同格每个植物图形的上缘, 这一格血条那一叠的顶)`，再往上 4 像素。
+##   单株普通植物的结果与旧写法**逐像素相同**（格中心 −18），因此不影响既有观感。
 func damage_number_origin() -> Vector2:
-	var half := 14.0
-	var offset := Vector2.ZERO
-	if data != null:
-		half = data.box_size().y * 0.5
-		offset = data.body_offset
-	return position + offset + Vector2(0.0, -half - 4.0)
+	var top := _shape_top_y()
+	var stack := cell_plant_stack()
+	for plant in stack:
+		if plant == null or not is_instance_valid(plant) or plant == self:
+			continue
+		if plant.has_method("_shape_top_y"):
+			top = minf(top, plant._shape_top_y())
+	var labels_top := _health_stack_top_y(stack)
+	return position + Vector2(0.0, minf(top, labels_top) - 4.0)
+
+
+## **这一株占位图形的上缘**（相对实体中心；负 = 在中心上方）。
+##
+## 单独抽出来是因为 `damage_number_origin()` 要问**同格每一株**的这个值
+## （外壳只占格子下半截，只看自己会把数字算到格子中心去）。
+func _shape_top_y() -> float:
+	return body_offset().y - box_size().y * 0.5
+
+
+## **这一格里"当前/上限"那一叠文字的顶**（相对实体中心）。
+##
+## 排版规则在 `ui/creature_health_labels.gd`（唯一实现）：基线 = 脚部，
+## 每行从基线往上排。这里只**读它的常量**算同一件事，不另写一套排版：
+##   * 行数 = 这一格有几株活着的、有数据的植物（> 1 时由最先被啃的那一株一次画完，
+##     与 `health_label_entries()` 的判据一致）；
+##   * 每行占位 ≈ `NAME_LIFT_WHEN_HEALTH_VISIBLE` —— 那个常量就是从
+##     "每行 `font.get_height(4) + 1` + 一点空隙"推出来的（见它的注释），
+##     用它偏保守（算出来的顶比实际略高），正是我们要的方向。
+func _health_stack_top_y(stack: Array) -> float:
+	var entries := 1
+	var foot := label_foot_offset_y()
+	if stack.size() > 1:
+		entries = 0
+		for plant in stack:
+			if plant != null and is_instance_valid(plant) and plant.data != null:
+				entries += 1
+		entries = maxi(1, entries)
+		var first = stack[0]
+		if first != null and is_instance_valid(first) \
+				and first.has_method("label_foot_offset_y"):
+			# 同格多株时血条由**最先被啃的那一株**统一画（见 health_label_entries()）
+			foot = first.label_foot_offset_y()
+	return foot - HealthLabels.BOTTOM_GAP \
+		- HealthLabels.NAME_LIFT_WHEN_HEALTH_VISIBLE * float(entries)
 
 
 ## 生命值文字要用的数据（`ui/creature_health_label_node.gd` 读它）。

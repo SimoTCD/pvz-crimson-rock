@@ -642,6 +642,16 @@ func register_external_plant(plant) -> void:
 	if not plant.died.is_connected(_on_plant_died):
 		plant.died.connect(_on_plant_died)
 	_plants.append(plant)
+	# ⚠ **第 44 轮补上的第二条接线**（真 bug）：这里以前只连了 `died`，**没有发 `planted`**
+	#   —— 而"新植物的 `damaged` 要接到伤害数字上"正是 `Battle` 接 `planted` 做的
+	#   （见 `Battle._on_plant_planted()`）。于是**绕过种植规则直接生成**的植物
+	#   （`--stage-demo` / `--bite-demo` / `--new-plants-demo` / `--lob-demo` 全是这条路）
+	#   **挨打时一个伤害数字都不跳**，而同一场演示里的僵尸（走 `spawned`）数字一切正常
+	#   —— 与业主报的"植物受到伤害时**有时**不会正确的显示伤害数字"完全一致。
+	#   补发 `planted` 之后，本函数才真的做到它注释里承诺的
+	#   "与 `planting.plant()` 成功后的结果状态一致"。
+	#   （`planted` 目前唯一的接收方是 `Battle`，它只做"接 `damaged`"这一件事。）
+	planted.emit(plant, plant.data)
 
 
 ## 植物层的引用（临时调试用：`--stage-demo` 要往同一个层里加植物）。

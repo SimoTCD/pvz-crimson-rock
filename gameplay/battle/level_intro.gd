@@ -1,50 +1,45 @@
 extends Node2D
 
-## **关卡开始之前的流程**（第 42 轮新增）—— 业主第 42 轮那一整段演出。
+## **关卡开始之前的流程**（第 42 轮新增；**第 42 轮续改了开场运镜**）。
 ##
-## ── 业主的规格（原文要点）────────────────────────────────────
-##   *"关卡开始之前的流程的预期是还原原版植物大战僵尸2的方式。镜头先给到草坪的中间
-##   偏左一点的位置（展示玩家的房子和战斗场地，目前也就是草坪），同时屏幕下方出现文字
-##   （白色字体，黑色描边，字体样式：`STYLE_BURBANK_BIG`）（文字是什么由地图类型决定
-##   ……lawn 的文字采用默认值，默认值是：`%s 的房子`，文字中间接受一个字符串变量，
-##   该变量即是玩家的名字），然后镜头平滑地平移到右侧（为此，先不让遮盖出怪区域的
-##   迷雾区出场，使这关会出现的僵尸可见，按需扩展右侧的迷雾区域），展示这关会出什么
-##   僵尸……（鼠标悬停到一个僵尸上期间，或者单击某个僵尸，就可以在这个僵尸身旁或
-##   身下合适的、不溢出屏幕外的位置显示一个小框，标题是这个僵尸的名称[bold字重]，
-##   下面正文则是这个僵尸的简介[常规字重]，并且给出一个跳转到图鉴的按钮……）
-##   同时下面显示的文字（`%s 的房子`）平滑地淡出消失，然后展示卡片选择界面。"*
+## ── 业主第 42 轮续对开场的规格（原文）────────────────────────
+##   *"开场演出更改：镜头先就在比正常的位置略微偏左一点的位置并停留，
+##   然后移动到很右边以便展示当前关卡会出的僵尸并停留，然后略微左移，
+##   选卡界面滑入。"*
 ##
-## ── 它把这一整套拆成**四个阶段**（时间轴在那几个常量里）────────
+## ── 因此现在是**三段运镜 + 滑入**（时间轴在下面那几个常量里）──────
 ##
 ##   | 阶段 | 镜头 | 屏幕上有什么 |
 ##   |---|---|---|
-##   | `PHASE_INTRO`  | 从"草坪左侧（看得见房子）"平滑移到"靠近出怪区那一侧" | 底部那句"XX 的房子"淡入并停留 |
-##   | `PHASE_LINEUP` | 停在出怪区那一侧 | 僵尸名单已经站好，那句话淡出；悬停 / 单击僵尸弹简介框 |
-##   | `PHASE_SELECT` | 停住（= 正式开始游戏时的机位） | 选卡界面（`ui/seed_select_panel.gd`）+ 暂停按钮 |
-##   | `PHASE_DONE`   | 交还给战斗层 | 无（READY / SET / PLANT! 由战斗层接管） |
+##   | ① `PHASE_INTRO`  | **停在"正常机位略微偏左"** | 底部那句"XX 的房子"淡入 |
+##   | ② `PHASE_LINEUP` | **移到很右边**（让这一关会出的僵尸整个进画面）并停留 | 台词淡出，僵尸淡入 |
+##   | ③ `PHASE_SELECT` | **略微左移**（回到正式机位附近） | 选卡界面从右边**滑入**，右侧一段正好罩住僵尸那一列 |
+##   | ④ `PHASE_DONE`   | 交还战斗层（正式机位 = 庭院中心） | 无（READY/SET/PLANT! 由战斗层接管） |
 ##
-##   ⚠ **演出期间玩法是冻结的**（`Battle._tick_cs()` 在 `is_active()` 为 true 时直接返回）：
-##     阳光不增长、波次不推进、僵尸不动 —— 因为屏幕右边那排"预告用"的僵尸
-##     只是**静态占位图形**（不是 `Zombie` 实体，见下），它们本来也不会动。
+##   ⚠ **玩法在整段期间完全冻结**：`Battle._tick_cs()` 在 `is_active()` 为 true 时直接返回
+##     （阳光不涨、波次不动、僵尸不走）。屏幕右侧那排"预告用"的僵尸只是
+##     `gameplay/placeholder_visual.gd` 的**静态占位图形**（不是 `Zombie` 实体）。
 ##
-## ── 为什么僵尸用"静态占位图形"而不是真的生成僵尸 ──────────────
-##   真 `Zombie` 实体一进场景就会去问网格、找小推车、按 `move_speed` 往左走，
-##   还要接上 `died` / `reached_house` 等一整套玩法信号。而这里要的只是
-##   "把这几只长什么样**展示**给玩家看"，因此用 `gameplay/placeholder_visual.gd`
-##   摆几块**不动**的图形（真正的僵尸由波次系统在游戏开始之后生成）。
-##   好处有三条：不会污染 `ZombieManager` 的名单、不会被植物打死、不需要额外开关。
+## ── 僵尸名单的两处展示（业主："开场演出里就在右侧展示一遍，选卡界面的右侧区域
+##    继续展示同一批"）──────────────────────────────────────────
+##   ① **开场**：`_lineup_layer` 里的静态占位图形（**世界坐标**，随镜头一起动）；
+##   ② **选卡界面**：`ui/seed_select_panel.gd` 的右侧那一段自己画（**屏幕坐标**），
+##      并且它自己处理"悬停 / 按住看名字与简介"。
+##   两处用的是同一份名单（`LevelData.resolved_zombie_roster()`）。
 ##
-## ── 迷雾（业主："先不让遮盖出怪区域的迷雾区出场"）─────────────
-##   本工程**从来没有画过迷雾**（`Battle.fog_layer` 至今是空容器，
-##   见 `core/game_constants.gd` 的 `FOG_WIDTH` 注释），因此这一条**天然满足**：
-##   演出期间右边的出怪区本来就是敞开的。将来真的做了迷雾时，
-##   要做的只有一件事 —— **演出期间把 `Battle.fog_layer` 藏起来**，其余一行都不用改。
+## ── 暂停按钮：**全程只有一个**（第 42 轮续）────────────────────
+##   业主：*"选卡界面的暂停按钮不工作，并且游戏内的暂停按钮依然可以在选卡界面被看到。
+##   因为选卡界面的功能和外观预期都和游戏中的暂停按钮（按 ESC）一样，为此请全程使用
+##   同一个在界面右上角的暂停按钮。"*
+##
+##   因此本类**不再自己画暂停按钮**：右上角那一个由 `ui/speed_controls.gd` 统一负责
+##   （`set_compact(true)` = 只显示暂停，`ui/speed_controls.gd` 本来就在最上层、
+##   选卡界面盖不住它）。本类只负责"演出期间藏掉别的界面"，**不动它**。
 ##
 ## ── 建立顺序（⚠ 一个必须遵守的约束）─────────────────────────
 ##   `Battle._build_nodes()` 里"建到一半"时战斗界面还不全（卡槽、阳光 HUD 都在它后面），
 ##   而本类要**藏**那些界面。因此本类**不用 `_ready()`**：
-##   由 Battle 在 `_build_nodes()` **全部结束之后**显式调 `start()`。
-##   （`add_child()` 会立刻触发 `_ready()`，因此不能靠它做这件事。）
+##   由 Battle 在 `_build_nodes()` **全部结束之后**显式调 `start()`，再调 `finish_setup()`。
 ##
 ## 实现约定：不使用 class_name，一律通过
 ##   const LevelIntro = preload("res://gameplay/battle/level_intro.gd")
@@ -82,26 +77,35 @@ const PHASE_DONE := 4
 # ⭐ 时间轴（业主想改"演出多快"就改这一段；单位一律厘秒）
 # ---------------------------------------------------------------------------
 #
-#           0                 TEXT_FADE_IN_CS      PAN_CS        +HOLD_CS      +FADE_OUT
-#           |<--- 镜头平移（PAN_CS）---------------------------------->|
-#   文字：                     |<-- 淡入 -->|<---- 停留 ---->|<-- 淡出 -->|
-#   僵尸：                                                   |<-- 淡入 -->|
+#   0        60              180        240       300
+#   |  停留  |<-- 移到很右 -->|  停留   |<-- 略左移 + 滑入 -->|
+#   台词：  |<-- 淡入 -->|<------ 淡出 ------>|
+#   僵尸：                 |<-- 淡入 -->|（一直可见）
+#   面板：                                        |<-- 滑入 -->|
 #
-# 平移 220 厘秒（2.2 秒）是"看得出在移动、又不用等"的量级；
-# 业主的原话是"镜头平滑地平移到右侧"，没有给具体时长。
+# 业主这一轮给的三个动作各自都要"停一下"，因此把停留拆成两段。
 
-## 镜头从"房子那一侧"移到"靠近出怪区那一侧"要多久
-const PAN_CS := 220
-## 移到位之后先停多久（这段时间里文字还在，玩家先看一眼草坪）
-const HOLD_CS := 60
-## 文字淡出多久（业主："显示的文字平滑地淡出消失"）
+## 开场那一段"略微偏左"停留多久（给台词淡入留时间）
+const INTRO_HOLD_CS := 60
+## 从"略微偏左"移到"很右边"用多久
+const PAN_RIGHT_CS := 120
+## 到很右边之后停留多久（这段时间里玩家看这一关会出的僵尸）
+const LINEUP_HOLD_CS := 60
+## 从"很右边"略微左移 + 选卡界面滑入用多久
+const PAN_LEFT_CS := 60
+## 台词淡出用多久
 const TEXT_FADE_OUT_CS := 40
-## 名单淡入多久（淡入期间就已经可以悬停查看）
-const LINEUP_FADE_IN_CS := 40
-## 文字从第几厘秒开始淡入（镜头一动起来就开始）
-const TEXT_FADE_IN_CS := 24
-## 选卡阶段"镜头从出怪区那一侧回到正式机位"的**每步进度**（约 33 步 = 0.33 秒）
-const LAWN_PAN_STEP := 0.03
+## 台词从开场起多久开始淡入
+const TEXT_FADE_IN_CS := 20
+## 僵尸名单从"开始右移"之后多久开始淡入
+const LINEUP_FADE_IN_CS := 30
+
+## 开场机位相对"正式机位"的横向偏移（负数 = 偏左）
+##
+## 业主："镜头先就在比正常的位置略微偏左一点的位置并停留"。
+const INTRO_OFFSET_X := -16.0
+## "很右边"那个机位**至少**要比正式机位右移这么多（否则三段运镜会退化成"一段都不动"）
+const MIN_LINEUP_OFFSET_X := 90.0
 
 ## 镜头平移的缓动曲线（3t² − 2t³：平滑起步 + 平滑收尾；改成 `t` 就是匀速）
 static func _ease(t: float) -> float:
@@ -109,53 +113,73 @@ static func _ease(t: float) -> float:
 	return x * x * (3.0 - 2.0 * x)
 
 
+## **整段演出播完需要多少厘秒**
+static func total_cs() -> int:
+	return INTRO_HOLD_CS + PAN_RIGHT_CS + LINEUP_HOLD_CS + PAN_LEFT_CS
+
+
 ## 时间轴换算的**唯一**算式（纯静态，自测可以直接喂数字断言）。
 ##
-## 返回 `{"phase": 阶段, "pan_t": 0~1, "text_alpha": 0~1, "lineup_alpha": 0~1}`。
+## 返回：
+##   `phase`        当前阶段（`PHASE_INTRO` / `PHASE_LINEUP` / `PHASE_SELECT`）
+##   `camera_t`     镜头在整条路径上的进度（0 = 略微偏左，1 = 很右边，2 = 略微左移的终点）
+##   `text_alpha`   底部台词的透明度
+##   `lineup_alpha` 僵尸名单的透明度
+##   `slide`        选卡界面的滑入进度（1 = 完全在屏幕右边缘之外，0 = 就位）
 static func timeline_at(cs: int) -> Dictionary:
-	var pan_t := 0.0
-	if cs >= PAN_CS:
-		pan_t = 1.0
-	elif cs > 0:
-		pan_t = float(cs) / float(PAN_CS)
-	var text_alpha := 0.0
-	if cs >= TEXT_FADE_IN_CS:
-		text_alpha = clampf(float(cs - TEXT_FADE_IN_CS) / float(maxi(1, TEXT_FADE_IN_CS)),
-			0.0, 1.0)
-	var fade_start := PAN_CS + HOLD_CS
-	if cs >= fade_start:
-		text_alpha = 1.0 - clampf(float(cs - fade_start) / float(TEXT_FADE_OUT_CS), 0.0, 1.0)
+	var t := float(maxi(0, cs))
+	var intro_end := float(INTRO_HOLD_CS)
+	var right_end := intro_end + float(PAN_RIGHT_CS)
+	var lineup_end := right_end + float(LINEUP_HOLD_CS)
+	var total := lineup_end + float(PAN_LEFT_CS)
+	# ── 镜头 ──────────────────────────────────────────────
+	var camera_t := 0.0
+	if t <= intro_end:
+		camera_t = 0.0
+	elif t < right_end:
+		camera_t = (t - intro_end) / float(maxi(1, PAN_RIGHT_CS))
+	elif t <= lineup_end:
+		camera_t = 1.0
+	else:
+		camera_t = 1.0 + clampf((t - lineup_end) / float(maxi(1, PAN_LEFT_CS)), 0.0, 1.0)
+	# ── 台词 ──────────────────────────────────────────────
+	var text_alpha := clampf(t / float(maxi(1, TEXT_FADE_IN_CS)), 0.0, 1.0)
+	if t > intro_end:
+		text_alpha = 1.0 - clampf((t - intro_end) / float(TEXT_FADE_OUT_CS), 0.0, 1.0)
+	# ── 僵尸名单 ──────────────────────────────────────────
 	var lineup_alpha := 0.0
-	if cs >= fade_start:
-		lineup_alpha = clampf(float(cs - fade_start) / float(LINEUP_FADE_IN_CS), 0.0, 1.0)
+	if t > intro_end:
+		lineup_alpha = clampf((t - intro_end - float(LINEUP_FADE_IN_CS))
+			/ float(LINEUP_FADE_IN_CS), 0.0, 1.0)
+	# ── 选卡界面滑入 ──────────────────────────────────────
+	var slide := 1.0
+	if t > lineup_end:
+		slide = 1.0 - clampf((t - lineup_end) / float(maxi(1, PAN_LEFT_CS)), 0.0, 1.0)
+	# ── 阶段 ──────────────────────────────────────────────
 	var phase := PHASE_INTRO
-	if cs >= fade_start + LINEUP_FADE_IN_CS:
+	if t > intro_end:
 		phase = PHASE_LINEUP
-	return {"phase": phase, "pan_t": pan_t, "text_alpha": text_alpha,
-		"lineup_alpha": lineup_alpha}
-
-
-## 整段演出播完需要多少厘秒（`_finish_intro()` 与自测用它）
-static func total_cs() -> int:
-	return PAN_CS + HOLD_CS + TEXT_FADE_OUT_CS + LINEUP_FADE_IN_CS
+	if t >= total:
+		phase = PHASE_SELECT
+		camera_t = 2.0
+		slide = 0.0
+		lineup_alpha = 1.0
+		text_alpha = 0.0
+	return {"phase": phase, "camera_t": camera_t, "text_alpha": text_alpha,
+		"lineup_alpha": lineup_alpha, "slide": slide}
 
 # ---------------------------------------------------------------------------
 # 僵尸名单的站位（"看上去均匀的随机"）
 # ---------------------------------------------------------------------------
 #
-# ── 业主的规格（原文）────────────────────────────────────────
-#   *"（僵尸在右边的站位是看上去均匀的随机——注意是看上去均匀的随机，
-#   而不是完全的随机——这是为了让僵尸之间尽可能不互相遮挡，为此你自行确定一个
-#   可能合适的僵尸被生成时互相的间距的算法及其数值）"*
+# ── 业主的规格（第 42 轮原文）────────────────────────────────
+#   *"僵尸在右边的站位是看上去均匀的随机——注意是看上去均匀的随机，而不是完全的随机——
+#   这是为了让僵尸之间尽可能不互相遮挡，为此你自行确定一个可能合适的僵尸被生成时互相的
+#   间距的算法及其数值。"*
 #
-# ── 做法：**先按网格均匀铺开，再用确定性伪随机洗牌打乱"谁站在哪个格子"** ──
-#   1. 每列的水平间距 ≥ 最宽的身宽 + `COLUMN_MIN_GAP`（因此**不会互相遮挡**）；
-#   2. 纵向的格子中心就是"草坪的那几行 + 上下各借 `EXTRA_ROWS_EACH_SIDE` 行"；
-#   3. 把"列 × 行"的格子按固定顺序列出，用**固定种子**洗牌决定谁站哪个格子
-#      —— 于是"间距有保证，而谁站哪看起来是随机的"。
-#
-#   ⚠ 用固定种子（`LAYOUT_SEED`）而不是 `randi()`：同一个关卡每次进都长一样，
-#     自测也才能断言。业主的"随机"要求的是**观感**，不是不可复现。
+#   做法：先按网格均匀铺开（列间距 >= 身宽 + 空隙、纵向 = 草坪那几行 + 上下各借一行），
+#   再用**固定种子**的 Fisher–Yates 洗牌决定"谁站哪个格子"。
+#   于是间距有保证（不互相遮挡），而分布看起来是随机的、且每次进关都一样（自测可断言）。
 
 ## 站位洗牌的固定种子（改它就是改"看起来的随机分布"）
 const LAYOUT_SEED := 20261015
@@ -163,28 +187,20 @@ const LAYOUT_SEED := 20261015
 const COLUMN_MIN_GAP := 4.0
 ## 最多放几列（再多就往屏幕外去了，宁可让它们往纵向排）
 const MAX_COLUMNS := 3
-## 纵向借用：把名单往草坪上下各扩这么多行（0 = 只在草坪那几行里排）
+## 纵向借用：把名单往草坪上下各扩这么多行
 const EXTRA_ROWS_EACH_SIDE := 1
 
-## 简介框：宽 / 内边距 / 标题与正文的字号 / 按钮高度
-const INFO_WIDTH := 132.0
-const INFO_PADDING := 5.0
-const INFO_TITLE_FONT := 7
-const INFO_BODY_FONT := 6
-const INFO_BUTTON_HEIGHT := 13.0
-const INFO_BUTTON_FONT := 6
-## 简介框与僵尸之间留的空隙（先试着放下面，放不下就放上面 / 右边 / 左边）
-const INFO_OFFSET := 8.0
-## 底部那句地图台词的边距与字号
+## 底部台词的字号与距屏幕下边缘的距离
 const INTRO_TEXT_BOTTOM := 18.0
 const INTRO_TEXT_FONT := 14
+## 地图名字（"草坪"）画在台词上方一点，字号小一号
+const MAP_NAME_FONT := 7
 
 
 ## **名单里第 `index` 只该站在哪**（纯静态算式：不碰任何节点，自测可直接断言）。
 ##
 ## 参数：
-##   * `area`    —— 允许站人的矩形（**世界坐标**）。本类用的是
-##                  "草坪上下各借一行的外扩矩形"（见 `_lineup_area()`）；
+##   * `area`    —— 允许站人的矩形（**世界坐标**，本类用的是"草坪上下各借一行的外扩矩形"）；
 ##   * `centers` —— 纵向可用的那些行的中心 y（**从上到下**）；
 ##   * `x_left` / `x_right` —— 横向可用范围（世界坐标）；
 ##   * `sizes`   —— 每只的碰撞箱尺寸（`ZombieData.box_size()`）。
@@ -212,7 +228,7 @@ static func slot_positions(area: Rect2, centers: Array, x_left: float, x_right: 
 			usable.append(y)
 	if usable.is_empty():
 		usable.append(area.get_center().y)
-	# 3) 列的实际 x：在 `[x_left, x_right]` 里**均匀铺开**（列少时不会挤在一角）
+	# 3) 列的实际 x：在 `[x_left, x_right]` 里**均匀铺开**
 	var xs: Array = []
 	if columns <= 1:
 		xs.append(x_left + widest * 0.5)
@@ -252,31 +268,21 @@ var _saved_visible: Array = []
 
 ## 舞台层：僵尸名单的静态占位图形（**世界坐标**）
 var _lineup_layer: Node2D = null
-## 界面层：底部那句台词 + 简介框 + 图鉴占位提示（**屏幕坐标**）
+## 界面层：底部那句台词 + 图鉴占位提示（**屏幕坐标**）
 var _text_layer: Control = null
-var _box_layer: Control = null
 var _hint_layer: Control = null
-## 选卡界面（屏幕坐标）
+## 选卡界面（屏幕坐标；入场时从右边滑入）
 var _panel = null
-## 演出期间那个"暂停"按钮（业主：查看草坪时它要留着）
-var _pause_button: Control = null
 
 var _started: bool = false
 var _phase: int = PHASE_NONE
 var _elapsed_cs: int = 0
-## 暂停中（暂停期间时间轴不推进，但玩家可以看简介框 / 点图鉴按钮）
+## 暂停中（暂停期间时间轴不推进，但玩家可以看名单 / 点图鉴）
 var _paused: bool = false
-## "查看草坪"的过渡进度：0 = 出怪区那一侧，1 = 正式机位
-var _lawn_t: float = 0.0
 var _codex_hint := FadingMessage.new()
 
 ## 名单里每一只的：节点 / 数据 / 中心点 / 尺寸
 var _lineup: Array = []
-## 鼠标悬停 / 单击钉住的那一只（下标；-1 = 没有）
-var _hover_index: int = -1
-var _pinned_index: int = -1
-## 简介框里"跳转到图鉴"那个按钮的矩形（屏幕坐标；空 = 没显示）
-var _codex_button_rect := Rect2()
 
 
 # ---------------------------------------------------------------------------
@@ -284,9 +290,6 @@ var _codex_button_rect := Rect2()
 # ---------------------------------------------------------------------------
 
 ## 由 `gameplay/battle/battle.gd` 在 `add_child()` **之前**调用。
-##
-## `camera` 是战斗场景那台 `Camera2D`（本类直接改它的 `position`，
-## 这样"正式开始之后镜头在哪"与"演出结束时镜头在哪"天然是同一个值）。
 func setup(battle, level: Resource, grid_manager, camera: Camera2D, screen_ui_layer,
 		player_name: String, slots: Dictionary) -> void:
 	_battle = battle
@@ -309,7 +312,7 @@ func start() -> void:
 	_hide_combat_ui()
 	# 先摆到"演出开始"的机位，避免第一帧闪一下正式机位
 	if _camera != null:
-		_camera.position = house_position()
+		_camera.position = intro_position()
 		_camera.make_current()
 	_phase = PHASE_INTRO
 	_elapsed_cs = 0
@@ -318,21 +321,18 @@ func start() -> void:
 	if DisplayServer.get_name() == "headless" and not _arg_present("--wait-intro"):
 		_finish_intro()
 	else:
-		_apply_camera(0.0)
-		_set_lineup_alpha(0.0)
-		_set_text_alpha(0.0)
+		_apply_timeline(timeline_at(0))
 
 
 func _build_screen_layers() -> void:
-	# ⚠ 三层都是 `MOUSE_FILTER_IGNORE`：本类自己处理鼠标（在 `_unhandled_input()` 里），
-	#   这样"简介框上的图鉴按钮"与"名单上的悬停"不会互相抢事件
-	#   （简介框会画在僵尸旁边，两者天然重叠）。
+	# 台词与提示都是 `MOUSE_FILTER_IGNORE`：鼠标交给选卡界面与战斗层，
+	# 本类自己不处理输入（开场期间"点屏幕跳过"由 Battle 转发，见 `skip()`）。
 	_text_layer = _make_layer("LevelIntroText")
 	_text_layer.draw.connect(_draw_intro_text)
-	_box_layer = _make_layer("LevelIntroBox")
-	_box_layer.draw.connect(_draw_info_box)
 	_hint_layer = _make_layer("LevelIntroHint")
 	_hint_layer.draw.connect(_draw_hint)
+	# ⚠ 选卡界面必须**晚于**上面两层加入：它要盖住台词与提示
+	_build_panel()
 
 
 func _make_layer(node_name: String) -> Control:
@@ -356,14 +356,7 @@ func _build_lineup() -> void:
 	add_child(_lineup_layer)
 	if _level == null or _grid_manager == null:
 		return
-	# 名单 -> "逐只"的列表（`count` = 这一种展示几个）
-	var entries: Array = []
-	for item in _level.resolved_zombie_roster():
-		var zombie: Resource = item.get("zombie")
-		if zombie == null:
-			continue
-		for _i in maxi(1, int(item.get("count", 1))):
-			entries.append(zombie)
+	var entries := lineup_entries()
 	if entries.is_empty():
 		return
 	var sizes: Array = []
@@ -386,8 +379,24 @@ func _build_lineup() -> void:
 			"size": data.box_size()})
 
 
+## 这一关会出的僵尸名单 -> "逐只"的列表（`count` = 这一种展示几个）
+##
+## 展开规则只有这一份实现：开场舞台与选卡界面右段都用它，因此两处**永远同一批**。
+func lineup_entries() -> Array:
+	var entries: Array = []
+	if _level == null:
+		return entries
+	for item in _level.resolved_zombie_roster():
+		var zombie: Resource = item.get("zombie")
+		if zombie == null:
+			continue
+		for _i in maxi(1, int(item.get("count", 1))):
+			entries.append(zombie)
+	return entries
+
+
 # ---------------------------------------------------------------------------
-# 几何（全是纯函数，自测可以直接算）
+# 几何（与镜头无关的量都是纯函数，自测可以直接算）
 # ---------------------------------------------------------------------------
 
 ## 网格（草坪）的像素矩形
@@ -397,27 +406,39 @@ func lawn_rect() -> Rect2:
 	return Rect2(_grid_manager.grid.origin, _grid_manager.grid.pixel_size())
 
 
-## 庭院外框（含房屋、小推车通道与右侧出怪区）—— 与摄像机"正式机位"用的是同一个定义
+## 庭院外框（含房屋、小推车通道与右侧出怪区）
 func yard_rect() -> Rect2:
 	return GameConstants.yard_rect_for(lawn_rect())
 
 
-## **正式开始游戏时的机位**（= 庭院中心；`Battle._apply_layout()` 也是这么算的）
+## **正式开始游戏时的机位**（= 庭院中心）
 func gameplay_position() -> Vector2:
 	return yard_rect().get_center()
 
 
-## **演出一开始给房子那个机位**。
+## **开场机位**：业主"镜头先就在比正常的位置略微偏左一点的位置并停留"。
 ##
-## 业主："镜头先给到草坪的中间偏左一点的位置（展示玩家的房子和战斗场地）"。
-## 房子在庭院最左边那条（`GameConstants.HOUSE_VISIBLE_WIDTH` 宽，还要往左出血），
-## 因此取"房屋可见部分的中心再往右偏一点"：房子完整地出现在画面左侧、
-## 草坪占住画面中部与右侧。
-func house_position() -> Vector2:
-	var lawn := lawn_rect()
-	var house_center_x := lawn.position.x - float(GameConstants.MOWER_LANE_WIDTH) \
-		- float(GameConstants.HOUSE_VISIBLE_WIDTH) * 0.5
-	return Vector2(house_center_x + 14.0, gameplay_position().y)
+## "正常的位置" = 正式机位（庭院中心）。业主现在**不再要求**开场就看见房子，
+## 因此这里只是把正式机位往左挪一点点。
+func intro_position() -> Vector2:
+	var base := gameplay_position()
+	return Vector2(base.x + INTRO_OFFSET_X, base.y)
+
+
+## **选卡阶段的机位**：让右侧那一段（屏幕右边 30%）落在**草坪右边缘之外**。
+##
+## 于是选卡界面的右段正好罩住"会出僵尸的那一带"，而左 70% 完整露出草坪。
+## 它比"很右边"那个机位更靠左 —— 这正是业主说的"然后略微左移"。
+func select_position() -> Vector2:
+	var base := gameplay_position()
+	if get_viewport() == null:
+		# 拿不到视口时（自测里直接实例化）退回"略微偏左一点点"
+		return Vector2(base.x - 8.0, base.y)
+	var visible := get_viewport().get_visible_rect()
+	# 选卡界面右段的左边界（比例住在 `ui/seed_select_panel.gd`，这里只取那个数）
+	var right_section_start := visible.size.x * (1.0 - SeedSelectPanel.RATIO_RIGHT)
+	var wanted := lawn_rect().end.x + 4.0 - right_section_start
+	return Vector2(wanted, base.y)
 
 
 ## 名单允许站人的纵向范围：草坪上下各借 `EXTRA_ROWS_EACH_SIDE` 行
@@ -443,45 +464,44 @@ func _row_centers() -> Array:
 	return result
 
 
-## 名单的横向可用范围：**草坪右边缘之外**（小推车通道与草坪本身要让给玩法）。
-## 让开半格是为了"僵尸的前缘不会压到草坪上刚种下的植物"。
+## 名单的横向可用范围：**草坪右边缘之外**（草坪本身要让给玩法）
 func _lineup_x_left() -> float:
 	return lawn_rect().end.x + float(GameConstants.CELL_SIZE) * 0.5
 
 
-## 名单的横向右边界：**可见虚拟范围的右边缘**（再远就出屏了）。
+## 名单的横向右边界：以**正式机位**为基准算，**不读当前镜头**
 ##
-## ⚠ 这里刻意**不读** `_camera.position`：`lineup_position()` 要从这个右边界算镜头该在哪，
-##   而镜头位置又决定了可见范围 —— 那是一个**反馈环**（第 42 轮实测：镜头被自己越拽越左，
-##   最后名单被挤到草坪里、还跑出了屏幕）。因此一律以"正式机位"为基准算。
+## ⚠ 第 42 轮踩过的坑：这里原来读 `_camera.position`，而 `lineup_position()` 又要从
+##   这个边界算镜头 —— 一个**反馈环**，镜头被自己越拽越左，最后名单被挤进草坪、
+##   还跑出屏幕。凡是布局算式，输入只许是**与镜头无关**的量。
 func _lineup_x_right() -> float:
 	if get_viewport() == null:
 		return _lineup_x_left() + float(GameConstants.FOG_WIDTH)
 	var visible := get_viewport().get_visible_rect()
-	return maxf(_lineup_x_left() + 8.0, gameplay_position().x + visible.size.x * 0.5 - 4.0)
+	return maxf(_lineup_x_left() + 8.0,
+		gameplay_position().x + visible.size.x * 0.5 - 4.0)
 
 
-## **"靠近出怪区那一侧"的机位**：让整个名单都落在屏幕里。
+## **"很右边"的机位**：让整个名单都落在屏幕里（业主："移动到很右边以便展示
+## 当前关卡会出的僵尸并停留"）。
 ##
-## 算式（纯几何，与当前镜头无关）：名单的可用范围是
-## `[草坪右缘 + 半格, 画面右缘]`，把它的**中心**对准画面正中；再夹取，保证
-##   ① 不比"正式机位"更靠左（否则草坪会被推出画面）；
-##   ② 不比"正式机位"多走半个可见宽度以上（否则房子与小推车全没了）。
+## ⚠ 它必须**严格大于**正式机位（否则"移动到很右边"这一整段就没有位移了）。
+##   因此夹取的**下限**取"正式机位 + 一点点"，而不是"正式机位"本身 ——
+##   第 42 轮续自测当场抓到过：夹取到 base 之后三段运镜退化成"一段都不动"。
 func lineup_position() -> Vector2:
 	var base := gameplay_position()
 	if get_viewport() == null:
-		return base
+		return Vector2(base.x + MIN_LINEUP_OFFSET_X, base.y)
 	var visible := get_viewport().get_visible_rect().size
 	var span := maxf(0.0, _lineup_x_right() - _lineup_x_left())
-	# 名单里最宽的那只（决定右边要留多少）
 	var widest := 1.0
 	for item in _lineup:
 		widest = maxf(widest, float((item["size"] as Vector2).x))
-	# 希望：名单整体（含最右边那一只的一半身宽）居中在画面里
 	var lineup_center := _lineup_x_left() + span * 0.5
 	var wanted_x := lineup_center - visible.x * 0.5 + widest * 0.5 + 6.0
-	var min_x := base.x
-	var max_x: float = base.x + maxf(24.0, visible.x * 0.5 - float(GameConstants.FOG_WIDTH))
+	var min_x := base.x + MIN_LINEUP_OFFSET_X
+	var max_x: float = maxf(min_x + 1.0,
+		base.x + maxf(24.0, visible.x * 0.5 - float(GameConstants.FOG_WIDTH)))
 	var x := clampf(wanted_x, min_x, max_x)
 	# 纵向：名单整体超过可见范围时居中（否则维持正式机位的 y）
 	var rows := _row_centers()
@@ -492,7 +512,6 @@ func lineup_position() -> Vector2:
 		var needed: float = (bottom - top) + widest
 		if needed > visible.y - 12.0:
 			return Vector2(x, (top + bottom) * 0.5)
-		# 最低那一只不能跑到画面下边缘之外（也不让最高的跑出上边缘）
 		var lowest: float = bottom + widest * 0.5
 		var over: float = lowest - (base.y + visible.y * 0.5 - 4.0)
 		if over > 0.0:
@@ -504,55 +523,23 @@ func lineup_position() -> Vector2:
 	return Vector2(x, wanted_y)
 
 
-## 名单的第 `index` 只现在该在屏幕上的哪个位置（**屏幕 / 虚拟画布坐标**）
-func _screen_center_of(item: Dictionary) -> Vector2:
-	var center: Vector2 = item["center"]
-	if _camera == null or get_viewport() == null:
-		return center
-	var visible := get_viewport().get_visible_rect()
-	return center - _camera.position + (visible.position + visible.size * 0.5)
+## **镜头在整条路径上的位置**（`camera_t`：0 = 略微偏左，1 = 很右边，2 = 略微左移的终点）
+##
+## 三段各自带缓动：`0 -> 1` 与 `1 -> 2` 各用自己的进度，因此每一段都是"平滑起步 + 平滑收尾"。
+func camera_position_for(camera_t: float) -> Vector2:
+	var t := clampf(camera_t, 0.0, 2.0)
+	if t <= 1.0:
+		return intro_position().lerp(lineup_position(), _ease(t))
+	return lineup_position().lerp(select_position(), _ease(t - 1.0))
 
 
-# ---------------------------------------------------------------------------
-# 每个物理步：推进时间轴与镜头
-# ---------------------------------------------------------------------------
-
-func _physics_process(_delta: float) -> void:
-	if not _started or _phase == PHASE_DONE:
-		set_physics_process(false)
-		return
-	if _paused:
-		return
-	if _phase == PHASE_SELECT:
-		_drive_camera()
-		return
-	_elapsed_cs += 1
-	var state := timeline_at(_elapsed_cs)
-	_phase = int(state["phase"])
-	_apply_camera(float(state["pan_t"]))
+func _apply_timeline(state: Dictionary) -> void:
+	if _camera != null:
+		_camera.position = camera_position_for(float(state["camera_t"]))
 	_set_lineup_alpha(float(state["lineup_alpha"]))
 	_set_text_alpha(float(state["text_alpha"]))
-	if _phase == PHASE_LINEUP:
-		_enter_select()
-
-
-## 演出阶段：`t` = 0 在房子那一侧，1 在出怪区那一侧（带缓动）
-func _apply_camera(t: float) -> void:
-	if _camera == null:
-		return
-	_camera.position = house_position().lerp(lineup_position(), _ease(t))
-
-
-## 选卡阶段：镜头在"出怪区那一侧"与"正式机位"之间**平滑**过渡。
-##
-## 业主第 42 轮的要求是"再点一次，镜头回到之前的位置" —— 因此这里不是瞬移，
-## 而是每物理步走一小格（按**固定步长**而不是"每步走剩余距离的百分之几"：
-## 后者永远到不了终点，而且实测会让镜头在几百帧里缓慢漂移）。
-func _drive_camera() -> void:
-	if _camera == null:
-		return
-	_lawn_t = move_toward(_lawn_t, 1.0, LAWN_PAN_STEP)
-	_camera.position = lineup_position().lerp(gameplay_position(), _ease(_lawn_t))
+	if _panel != null:
+		_panel.set_slide(float(state["slide"]))
 
 
 func _set_text_alpha(value: float) -> void:
@@ -569,51 +556,70 @@ func _set_lineup_alpha(value: float) -> void:
 
 
 # ---------------------------------------------------------------------------
-# 阶段切换
+# 每个物理步：推进时间轴
 # ---------------------------------------------------------------------------
 
-## 演出播完了 -> 进选卡阶段
-func _enter_select() -> void:
-	# ⚠ 先把僵尸简介框收掉：它属于"名单阶段"，进选卡界面之后还挂在屏幕上
-	#   就会压住卡牌（第 42 轮的离屏渲染探针当场抓到过）。
-	_clear_info_box()
-	if _phase == PHASE_SELECT:
+func _physics_process(_delta: float) -> void:
+	if not _started or _phase == PHASE_DONE:
+		set_physics_process(false)
 		return
-	_phase = PHASE_SELECT
-	_set_text_alpha(0.0)
-	_set_lineup_alpha(1.0)
-	_lawn_t = 0.0
-	_apply_camera(1.0)
-	_build_panel()
-	if _panel != null:
-		_panel.apply_last_choice(_initial_choice())
-		_panel.set_alpha(1.0)
-	_build_pause_button()
-	_drive_camera()
+	if _paused:
+		return
+	_elapsed_cs += 1
+	var state := timeline_at(_elapsed_cs)
+	_phase = int(state["phase"])
+	_apply_timeline(state)
+	if _phase == PHASE_SELECT:
+		_finish_intro()
 
 
-## 收掉僵尸简介框（钉住的与悬停的一起清，并让画布重画一次）
-func _clear_info_box() -> void:
-	_pinned_index = -1
-	_hover_index = -1
-	_codex_button_rect = Rect2()
-	if _box_layer != null:
-		_box_layer.queue_redraw()
+## 跳过整段演出（无头 / 玩家点击屏幕）-> 直接进选卡阶段
+func skip() -> void:
+	_finish_intro()
 
 
-## 跳过整段演出（无头 / 玩家点击屏幕）
 func _finish_intro() -> void:
 	_elapsed_cs = total_cs()
-	_set_text_alpha(0.0)
-	_set_lineup_alpha(1.0)
-	_enter_select()
+	_phase = PHASE_SELECT
+	_apply_timeline(timeline_at(total_cs()))
+	if _camera != null:
+		_camera.position = select_position()
+	# 面板就位、可交互
+	if _panel != null:
+		_panel.set_slide(0.0)
+
+
+# ---------------------------------------------------------------------------
+# 选卡界面
+# ---------------------------------------------------------------------------
+
+func _build_panel() -> void:
+	if _screen_ui == null or _level == null:
+		return
+	# ⚠ 顺序：`setup()` 必须在 `add_child()` 之前（它会按类型分组、算"要不要玩家挑"）
+	_panel = SeedSelectPanel.new()
+	_panel.name = "SeedSelectPanel"
+	_panel.setup(_screen_ui, _level.available_plants, _slots, _level.banned_plants,
+		_lineup_data())
+	_panel.action_requested.connect(_on_panel_action)
+	_panel.set_slide(1.0)
+	# ⚠ 最后接 `lineup_confirmed`：它的回调会把本类拆掉，接早了会在建完之后立刻触发
+	_screen_ui.add_child(_panel)
+	_panel.lineup_confirmed.connect(_on_lineup_confirmed)
+
+
+## 给选卡界面右段用的名单（`[{"zombie":..,"count":N}]`，与开场舞台同一份）
+func _lineup_data() -> Array:
+	if _level == null:
+		return []
+	return _level.resolved_zombie_roster()
 
 
 ## 这一局开局的选卡：按"上一次的选卡"或"留空"决定（业主第 42 轮的规则）。
 ##
 ## ── 规则（唯一实现；`ui/seed_select_panel.gd` 不认识存档）────────
 ##   1. 设置里关掉了"自动重复上一次的选卡" -> **留空**（业主："那么系统每次都留空"）；
-##   2. 否则读玩家档案里的上次选卡（**只取 id**），由面板按"这一关有没有这株植物"过滤；
+##   2. 否则读玩家档案里的上次选卡（**只取 id**），由面板过滤"这一关有没有 / 禁没禁用"；
 ##   3. 面板的"重选上次"按钮走的是同一个入口，因此两条路的结果必然一致。
 func _initial_choice() -> Dictionary:
 	var profile = _profile()
@@ -622,7 +628,6 @@ func _initial_choice() -> Dictionary:
 	return _last_choice_of(profile)
 
 
-## 玩家档案里存的"上一次选卡"（两个分组各一份 id 名单）
 func _last_choice_of(profile) -> Dictionary:
 	return {
 		SeedSelectPanel.TAB_PLANTS: profile.last_seed_ids(
@@ -638,82 +643,27 @@ func _profile():
 	return null
 
 
-func _build_panel() -> void:
-	if _screen_ui == null or _level == null:
-		return
-	# ⚠ 顺序：`setup()` 必须在 `add_child()` 之前（它会按类型分组、算"要不要玩家挑"）
-	_panel = SeedSelectPanel.new()
-	_panel.name = "SeedSelectPanel"
-	_panel.setup(_screen_ui, _level.available_plants, _slots)
-	_panel.action_requested.connect(_on_panel_action)
-	# ⚠ 最后接 `lineup_confirmed`：它的回调会把本类拆掉，接早了会在建完之后立刻触发
-	_screen_ui.add_child(_panel)
-	_panel.lineup_confirmed.connect(_on_lineup_confirmed)
-
-
-## 演出期间那个"暂停"按钮（业主："整个画面的所有按钮（暂停按钮和查看草坪按钮除外）
-## 全部也暂时消失"）。
-##
-## ⚠ 它画在**选卡面板让出来的那块矩形**上（`header_button_rects()["pause"]`），
-##   因此两个按钮不会叠在一起；而"查看草坪"时选卡面板整个收起来，
-##   这个按钮仍然留着（正是业主的要求）。
-func _build_pause_button() -> void:
-	if _screen_ui == null:
-		return
-	_pause_button = Control.new()
-	_pause_button.name = "IntroHeaderButtons"
-	_pause_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pause_button.z_index = 25
-	_pause_button.draw.connect(_draw_header_buttons)
-	_screen_ui.add_child(_pause_button)
-
-
-## 标题栏那两个"演出期间也要留着"的按钮：暂停 + 查看草坪。
-##
-## 位置取自选卡面板（`header_button_rects()` / `lawn_button_rect()`），
-## 因此面板收起来（查看草坪）之后，玩家仍然点得到"查看草坪"把它叫回来。
-func _draw_header_buttons() -> void:
-	if _pause_button == null or _panel == null:
-		return
-	var font := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
-	if font == null:
-		return
-	var k := ScreenUiLayer.scale_of(_screen_ui)
-	var rects: Dictionary = _panel.header_button_rects()
-	var pause_rect: Rect2 = rects["pause"]
-	# 面板收起时，"查看草坪"那个按钮要挪到暂停按钮左边一点（否则它跟着面板一起消失）
-	var lawn_rect: Rect2 = _panel.lawn_button_rect()
-	if _panel.is_collapsed():
-		lawn_rect = Rect2(Vector2(pause_rect.position.x - 4.0 * k - lawn_rect.size.x,
-			pause_rect.position.y), lawn_rect.size)
-	for entry in [[pause_rect, "ui.seedselect.pause"], [lawn_rect, "ui.seedselect.lawn"]]:
-		var rect: Rect2 = entry[0]
-		_pause_button.draw_rect(rect, Color(0.03, 0.05, 0.03, 1.0), true)
-		_pause_button.draw_rect(rect.grow(-1.0 * k), Color(0.24, 0.27, 0.31, 1.0), true)
-		TextDraw.draw_centered_in(_pause_button, font, tr(String(entry[1])), rect,
-			_font_size(SeedSelectPanel.TAB_FONT_SIZE), Color(1, 1, 1, 1))
-
-
 # ---------------------------------------------------------------------------
 # 玩法冻结与战斗界面的隐藏 / 恢复
 # ---------------------------------------------------------------------------
 
 ## **演出期间玩法完全冻结**（`Battle` 每个物理步问一次它）。
 ##
-## ⚠ 这也是"阳光不会在演出期间偷偷涨"、"波次不会在选卡时开打"的唯一闸门 ——
+## ⚠ 这是"阳光不会在演出期间偷偷涨"、"波次不会在选卡时开打"的唯一闸门 ——
 ##   挂在**唯一**的推进入口（`Battle._tick_cs()`）上，因此不可能有哪条路径绕过去。
 func is_active() -> bool:
 	return _phase != PHASE_DONE
 
 
-## 演出期间该显示哪些战斗界面（业主列的"全部暂时消失"）。
+## 演出 / 选卡期间该显示哪些战斗界面（业主列的"全部暂时消失"）。
 ##
-## ⚠ 只藏"玩法 HUD"：**游戏流程界面（暂停 / 失败 / 通关）不藏** ——
-##   藏了就没法暂停了；右上角那三个按钮里也只留暂停（见 `SpeedControls.set_compact()`）。
+## ⚠ **暂停按钮不动**（第 42 轮续：全程共用界面右上角那一个）：
+##   本类只调 `SpeedControls.set_compact(true)` 收起"慢动作 / 加速"两个，
+##   暂停那一个照旧在最上层、随时可点。
 ##
 ## ⚠ **`debug_overlay` 不在这里藏**：调试叠层是 `Battle._build_nodes()` 的**最后一个**
 ##   节点（在本类 `start()` 之后才建），那时 `_battle.debug_overlay` 还是 null。
-##   它由 `finish_setup()` 负责 —— 这是"建立顺序"这条约束的又一个具体后果。
+##   它由 `finish_setup()` 负责。
 func _hide_combat_ui() -> void:
 	_saved_visible.clear()
 	if _battle == null:
@@ -725,8 +675,6 @@ func _hide_combat_ui() -> void:
 			continue
 		_saved_visible.append({"node": node, "visible": (node as CanvasItem).visible})
 		(node as CanvasItem).visible = false
-	# 右上角：演出期间只留"暂停"（业主："整个画面的所有按钮（暂停按钮和查看草坪按钮除外）
-	# 全部也暂时消失"）
 	if _battle.speed_controls != null \
 			and _battle.speed_controls.has_method("set_compact"):
 		_battle.speed_controls.set_compact(true)
@@ -738,8 +686,6 @@ func _hide_combat_ui() -> void:
 ## **`Battle._build_nodes()` 全部结束之后**再由 Battle 调一次（见文件头的"建立顺序"）。
 ##
 ## 到这一刻，`Battle` 上的引用才是齐的 —— 主要是**调试叠层**（它是最后建的那个节点）。
-## 它也要藏：右下角那一大片读数属于"调试用品"，玩家不该在开场看到它，
-## 而且它会整个盖住僵尸名单与简介框（第 42 轮的离屏渲染探针里看得非常清楚）。
 func finish_setup() -> void:
 	if not _started or _battle == null:
 		return
@@ -769,9 +715,6 @@ func _has_visible_property(node) -> bool:
 
 
 ## 演出结束 -> 把藏起来的界面原样恢复
-##
-## ⚠ 恢复时**同样不能**用 `is CanvasItem` 判（调试叠层是 `CanvasLayer`，
-##   见 `finish_setup()`）：直接写 `visible` 属性，两种节点都对。
 func _restore_combat_ui() -> void:
 	for entry in _saved_visible:
 		var node = entry["node"]
@@ -784,115 +727,7 @@ func _restore_combat_ui() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 鼠标：悬停 / 单击僵尸、简介框上的图鉴按钮、点屏幕跳过演出、暂停按钮
-# ---------------------------------------------------------------------------
-
-func _unhandled_input(event: InputEvent) -> void:
-	if not _started or _phase == PHASE_DONE:
-		return
-	# 暂停 / 失败 / 通关界面开着时**一切都不接**（包括"点屏幕跳过演出"）
-	if _battle != null and _battle.game_flow_ui != null and _battle.game_flow_ui.is_blocking():
-		return
-	if event is InputEventMouseMotion:
-		if _phase == PHASE_LINEUP:
-			_update_hover((event as InputEventMouseMotion).position)
-		return
-	if not (event is InputEventMouseButton):
-		return
-	var mouse := event as InputEventMouseButton
-	if mouse.button_index != MOUSE_BUTTON_LEFT or not mouse.pressed:
-		return
-	var point := mouse.position
-	# 1) 演出期间点屏幕任意位置 = 跳过整段演出（与 READY/SET/PLANT 的跳过同一套习惯）
-	if _phase == PHASE_INTRO:
-		_finish_intro()
-		return
-	# 2) 简介框上的"跳转到图鉴"（它在最上层，优先判）
-	if _pinned_index >= 0 and _codex_button_rect.has_point(point):
-		_request_codex()
-		return
-	# 3) 常驻的"暂停 / 查看草坪"按钮
-	if _header_button_at(point) != &"":
-		match _header_button_at(point):
-			SeedSelectPanel.ACTION_PAUSE:
-				if _battle != null and _battle.has_method("toggle_pause"):
-					_battle.toggle_pause()
-			SeedSelectPanel.ACTION_VIEW_LAWN:
-				_toggle_lawn_view()
-		return
-	# 4) 名单上的僵尸：单击 = 钉住 / 取消钉住它的简介框
-	if _phase == PHASE_LINEUP:
-		var index := _zombie_at(point)
-		if index >= 0:
-			_pinned_index = -1 if _pinned_index == index else index
-			_hover_index = index
-			queue_redraw()
-			return
-		if _pinned_index >= 0:
-			# 点在空处：收掉钉住的框（与"点不合法位置取消选中"同一套习惯）
-			_pinned_index = -1
-			queue_redraw()
-
-
-## 点在了哪个常驻按钮上（`&""` = 都不是）
-func _header_button_at(point: Vector2) -> StringName:
-	if _pause_button == null or _panel == null:
-		return &""
-	if _pause_button_rect().has_point(point):
-		return SeedSelectPanel.ACTION_PAUSE
-	if _lawn_toggle_rect().has_point(point):
-		return SeedSelectPanel.ACTION_VIEW_LAWN
-	return &""
-
-
-func _pause_button_rect() -> Rect2:
-	if _panel == null:
-		return Rect2()
-	var rects: Dictionary = _panel.header_button_rects()
-	return rects["pause"]
-
-
-func _lawn_toggle_rect() -> Rect2:
-	if _panel == null:
-		return Rect2()
-	var k := ScreenUiLayer.scale_of(_screen_ui)
-	var rect: Rect2 = _panel.lawn_button_rect()
-	if _panel.is_collapsed():
-		var pause := _pause_button_rect()
-		return Rect2(Vector2(pause.position.x - 4.0 * k - rect.size.x, pause.position.y),
-			rect.size)
-	return rect
-
-
-## 鼠标停在哪一只僵尸上（没有则 -1）。只用**碰撞箱**判，不用字形。
-func _zombie_at(screen_point: Vector2) -> int:
-	for index in _lineup.size():
-		var item: Dictionary = _lineup[index]
-		var center := _screen_center_of(item)
-		var size: Vector2 = item["size"]
-		if Rect2(center - size * 0.5, size).grow(3.0).has_point(screen_point):
-			return index
-	return -1
-
-
-func _update_hover(screen_point: Vector2) -> void:
-	var index := _zombie_at(screen_point)
-	if index == _hover_index:
-		return
-	_hover_index = index
-	if _box_layer != null:
-		_box_layer.queue_redraw()
-
-
-## 现在该显示哪一只的简介框（钉住的优先，其次是悬停的；都没有则 -1）
-func info_index() -> int:
-	if _pinned_index >= 0:
-		return _pinned_index
-	return _hover_index
-
-
-# ---------------------------------------------------------------------------
-# 绘制：底部台词 / 简介框 / 图鉴占位提示
+# 绘制：底部台词 / 图鉴占位提示
 # ---------------------------------------------------------------------------
 
 func _font_size(base: int) -> int:
@@ -914,9 +749,18 @@ func _draw_intro_text() -> void:
 			visible.end.y - (INTRO_TEXT_BOTTOM + float(font_size)) * k),
 		Vector2(visible.size.x - 16.0 * k, float(font_size) * 2.0 * k))
 	# 业主："白色字体，黑色描边，字体样式：STYLE_BURBANK_BIG"
-	#     -> 样式走 `of_style`，白字黑描边走这里的两个颜色参数。
 	TextDraw.draw_centered_in(_text_layer, font, text, rect, font_size,
 		Color(1, 1, 1, 1), maxi(1, int(round(2.0 * k))), Color(0, 0, 0, 1))
+	# 台词上方一小行地图名（"草坪"）—— 由地图类型决定
+	var map_font := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
+	if map_font == null:
+		return
+	var name_rect := Rect2(
+		Vector2(visible.position.x + 8.0 * k, rect.position.y - 11.0 * k),
+		Vector2(visible.size.x - 16.0 * k, 10.0 * k))
+	TextDraw.draw_centered_in(_text_layer, map_font, tr(MapTypes.name_key(_level.map_type)),
+		name_rect, _font_size(MAP_NAME_FONT), Color(0.92, 0.94, 0.90, 1),
+		maxi(1, int(round(k))), Color(0, 0, 0, 1))
 
 
 ## 底部那句台词（**文字是什么由地图类型决定**；`%s` = 玩家的名字）。
@@ -930,86 +774,8 @@ func _intro_text() -> String:
 	var template := tr(key)
 	if template == key:
 		template = tr(MapTypes.FALLBACK_INTRO_KEY)
-	# 玩家名字为空时不要出现" 的房子"这种半截文案
 	var name_text := _player_name if _player_name != "" else tr("ui.menu.no_profile")
 	return template % name_text
-
-
-func _draw_info_box() -> void:
-	if _box_layer == null:
-		return
-	_codex_button_rect = Rect2()
-	var index := info_index()
-	if index < 0 or index >= _lineup.size():
-		return
-	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
-	var font_regular := Fonts.regular()
-	if font_bold == null or font_regular == null:
-		return
-	var item: Dictionary = _lineup[index]
-	var data: Resource = item["data"]
-	var k := ScreenUiLayer.scale_of(_screen_ui)
-	var title_size := _font_size(INFO_TITLE_FONT)
-	var body_size := _font_size(INFO_BODY_FONT)
-	var width := INFO_WIDTH * k
-	var padding := INFO_PADDING * k
-	var title_height := float(TextDraw.line_advance(title_size))
-	var body_lines := _wrap(str(data.resolved_description()), font_regular, body_size,
-		width - padding * 2.0)
-	var body_height := float(TextDraw.line_advance(body_size)) * float(body_lines.size())
-	var height := padding * 2.0 + title_height + 3.0 * k + body_height \
-		+ INFO_BUTTON_HEIGHT * k + 3.0 * k
-	var rect := _info_rect(item, Vector2(width, height), k)
-	# 底板 + 描边
-	_box_layer.draw_rect(rect, Color(0.03, 0.05, 0.03, 0.98), true)
-	_box_layer.draw_rect(rect.grow(-1.0 * k), Color(0.11, 0.14, 0.17, 0.98), true)
-	# 标题（僵尸名，**粗体** —— 业主："标题是这个僵尸的名称[bold字重]"）
-	var title_rect := Rect2(rect.position + Vector2(padding, padding),
-		Vector2(width - padding * 2.0, title_height))
-	TextDraw.draw_centered_in(_box_layer, font_bold, tr(data.name_key), title_rect,
-		title_size, Color(1, 1, 1, 1))
-	# 正文（简介，**常规字重**）
-	var y := title_rect.end.y + 3.0 * k
-	var advance := float(TextDraw.line_advance(body_size))
-	for line in body_lines:
-		TextDraw.draw(_box_layer, font_regular, line,
-			Vector2(rect.position.x + padding, roundf(y)), body_size,
-			Color(0.86, 0.89, 0.87, 1), 0, Color(0, 0, 0, 0))
-		y += advance
-	# "跳转到图鉴"按钮
-	var button := Rect2(
-		Vector2(rect.position.x + padding, rect.end.y - padding - INFO_BUTTON_HEIGHT * k),
-		Vector2(width - padding * 2.0, INFO_BUTTON_HEIGHT * k))
-	_codex_button_rect = button
-	_box_layer.draw_rect(button, Color(0.03, 0.05, 0.03, 1), true)
-	_box_layer.draw_rect(button.grow(-1.0 * k), Color(0.24, 0.42, 0.62, 1), true)
-	TextDraw.draw_centered_in(_box_layer, font_bold, tr("ui.seedselect.codex"), button,
-		_font_size(INFO_BUTTON_FONT), Color(1, 1, 1, 1))
-
-
-## 简介框的位置：**僵尸身旁或身下**，而且**绝不溢出屏幕**
-## （业主："在这个僵尸身旁或身下合适的、不溢出屏幕外的位置显示一个小框"）。
-##
-## 尝试顺序：下方 -> 上方 -> 右侧 -> 左侧；四个方向都放不下时夹进屏幕内。
-func _info_rect(item: Dictionary, size: Vector2, k: float) -> Rect2:
-	var visible := get_viewport().get_visible_rect()
-	var center := _screen_center_of(item)
-	var body: Vector2 = item["size"]
-	var offset := INFO_OFFSET * k
-	var candidates: Array = [
-		Vector2(center.x - size.x * 0.5, center.y + body.y * 0.5 + offset),
-		Vector2(center.x - size.x * 0.5, center.y - body.y * 0.5 - offset - size.y),
-		Vector2(center.x + body.x * 0.5 + offset, center.y - size.y * 0.5),
-		Vector2(center.x - body.x * 0.5 - offset - size.x, center.y - size.y * 0.5),
-	]
-	for candidate in candidates:
-		var rect := Rect2(candidate, size)
-		if visible.encloses(rect):
-			return rect
-	var fallback: Vector2 = candidates[0]
-	return Rect2(Vector2(
-		clampf(fallback.x, visible.position.x + 2.0, visible.end.x - size.x - 2.0),
-		clampf(fallback.y, visible.position.y + 2.0, visible.end.y - size.y - 2.0)), size)
 
 
 func _draw_hint() -> void:
@@ -1031,28 +797,6 @@ func _draw_hint() -> void:
 		fill, maxi(1, int(round(2.0 * k))), outline)
 
 
-## 按宽度逐字折行（与 `ui/main_menu.gd` / `ui/seed_select_panel.gd` 同一套做法）
-func _wrap(text: String, font: Font, font_size: int, max_width: float) -> Array[String]:
-	var lines: Array[String] = []
-	for paragraph in TextEscapes.lines(text):
-		if paragraph == "":
-			continue
-		var line := ""
-		for index in paragraph.length():
-			var ch := paragraph.substr(index, 1)
-			var candidate := line + ch
-			var width: float = font.get_string_size(
-				candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			if line != "" and width > max_width:
-				lines.append(line)
-				line = ch
-			else:
-				line = candidate
-		if line != "":
-			lines.append(line)
-	return lines
-
-
 # ---------------------------------------------------------------------------
 # 选卡界面发来的消息
 # ---------------------------------------------------------------------------
@@ -1063,9 +807,6 @@ func _on_panel_action(action: StringName) -> void:
 			_toggle_lawn_view()
 		SeedSelectPanel.ACTION_CODEX:
 			_request_codex()
-		SeedSelectPanel.ACTION_PAUSE:
-			if _battle != null and _battle.has_method("toggle_pause"):
-				_battle.toggle_pause()
 		&"last_choice":
 			_apply_last_choice()
 		_:
@@ -1081,13 +822,11 @@ func _apply_last_choice() -> void:
 
 
 ## **查看草坪**：点一次收起整个选卡界面、镜头移到"正式开始游戏时的机位"；
-## 再点一次复原（业主第 42 轮的原话，见文件头）。
+## 再点一次复原（业主第 42 轮的原话，见设计文档 11.13.5）。
 func _toggle_lawn_view() -> void:
 	if _panel == null:
 		return
 	_panel.set_collapsed(not _panel.is_collapsed())
-	if _pause_button != null:
-		_pause_button.queue_redraw()
 
 
 func _on_lineup_confirmed(plants: Array, special_plants: Array) -> void:
@@ -1144,37 +883,45 @@ func _process(delta: float) -> void:
 
 ## 演出结束：把本类建的那些界面节点收掉（战斗界面由 `_restore_combat_ui()` 恢复）
 func _teardown_ui() -> void:
-	for node in [_text_layer, _box_layer, _hint_layer, _pause_button, _panel,
-			_lineup_layer]:
+	for node in [_text_layer, _hint_layer, _panel, _lineup_layer]:
 		if node != null and is_instance_valid(node):
 			node.queue_free()
 	_text_layer = null
-	_box_layer = null
 	_hint_layer = null
-	_pause_button = null
 	_panel = null
 	_lineup_layer = null
 	_lineup.clear()
-	_hover_index = -1
-	_pinned_index = -1
 
 
 ## 由战斗层在暂停 / 恢复时调用（暂停期间时间轴不推进）
+##
+## ⚠ 第 42 轮续：暂停时**选卡界面也要让位**（业主报的"暂停设置界面里的任意组件
+##   都无法被点击"就是它盖在上面）。`visible = false` + `mouse_filter` 一起收，
+##   恢复时再放回来。
 func set_paused(value: bool) -> void:
+	if _paused == value:
+		return
 	_paused = value
+	if _panel != null and is_instance_valid(_panel):
+		_panel.visible = not value and not _panel.is_collapsed()
+		_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if value \
+			else Control.MOUSE_FILTER_STOP
+		if value:
+			_panel.queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 调试
+# ---------------------------------------------------------------------------
+
+## **现在是不是"等玩家选卡"**（自测与调用方用）
+func is_selecting() -> bool:
+	return _phase == PHASE_SELECT
 
 
 ## 选卡界面（自测用；没有则 null）
 func panel():
 	return _panel
-
-
-## **现在是不是"等玩家选卡"**（自测与调用方用）。
-##
-## ⚠ 它是 `Battle.prebattle_active()` 之外**另一件事**：那个回答"演出还在不在"，
-##   这个回答"选卡界面是不是正等着玩家"（`PHASE_SELECT`）。
-func is_selecting() -> bool:
-	return _phase == PHASE_SELECT
 
 
 ## 名单里有几只（自测用）
@@ -1197,8 +944,8 @@ func phase_name() -> String:
 
 
 func describe() -> String:
-	return "level intro phase=%s elapsed=%d lineup=%d hover=%d pinned=%d panel=%s" % [
-		phase_name(), _elapsed_cs, _lineup.size(), _hover_index, _pinned_index,
+	return "level intro phase=%s elapsed=%d lineup=%d panel=%s" % [
+		phase_name(), _elapsed_cs, _lineup.size(),
 		"none" if _panel == null else "built"]
 
 

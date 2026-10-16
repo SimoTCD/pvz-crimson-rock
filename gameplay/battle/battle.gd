@@ -122,6 +122,23 @@ var level_intro = null
 ## 玩家在选卡界面确认的名单（等 `ready_set_plant` 播完才用它记账，见 `begin_after_lineup()`）
 var _pending_lineup: Dictionary = {}
 
+## **开场演出里那批"站在迷雾区"的僵尸**（第 43 轮续）。
+##
+## 业主的规格（原文）：*"第二段中本关会出的僵尸……应当展示在迷雾区域内（期间迷雾区域
+## 暂无迷雾），并且应当在开场动画之前就已经被生成到场上，等到正式开始游戏、迷雾出现、
+## 玩家看不到这些僵尸后再被瞬间直接移除。"*
+##
+## 因此它们**不是占位图形**，而是真的 `Zombie` 实体（由 `spawn_lineup_zombie()`
+## 生成、由 `dismiss_lineup_zombies()` 在正式开始游戏的那一刻瞬间收掉）。
+## 演出期间玩法是冻结的（`_tick_cs()` 第一行），所以它们站在那里一动不动。
+var _lineup_zombies: Array = []
+
+## **迷雾区现在显不显示**（第 43 轮续）。
+##
+## 演出与选卡期间业主明确要求"迷雾区域暂无迷雾"（否则那批僵尸看不见），
+## 正式开始游戏时迷雾出现 —— 那一刻也正是把它们瞬间收掉的时刻。
+var fog_shown: bool = true
+
 ## 本关的网格尺寸（**尺寸**，不是地格坐标）。由关卡数据解析而来，见 _setup_level()。
 var lawn_rows: int = GameConstants.LAWN_ROWS_DEFAULT
 var lawn_cols: int = GameConstants.LAWN_COLS_DEFAULT
@@ -222,6 +239,13 @@ func _ready() -> void:
 	_setup_plant_food()
 	_build_nodes()
 	_apply_layout()
+	# ⚠ **开场演出的名单要等网格配置好**（第 43 轮续）：`_build_nodes()` 结束时网格还是
+	#   0 行 0 列（`_apply_layout()` 才配行列与原点），而名单的站位（迷雾区那一条）
+	#   完全建立在"草坪矩形"上。见 `LevelIntro.on_layout_ready()` —— 那里记着
+	#   第 42 轮续因此踩到的真 bug（名单被摆到世界坐标左上角 = 业主看到的"草坪上方"）。
+	if level_intro != null and is_instance_valid(level_intro) \
+			and level_intro.has_method("on_layout_ready"):
+		level_intro.on_layout_ready()
 	get_viewport().size_changed.connect(_apply_layout)
 
 	# 临时调试：命令行参数触发的动作必须放在 _apply_layout() **之后**
@@ -676,6 +700,12 @@ func _seed_card_accounts(planting_data: Array, special_data: Array) -> void:
 ##      因此"先接信号、再加节点"，而账单必须在信号之后才算，
 ##      否则 `seed_use_limits()` 会用掉次数（樱桃炸弹会变成"开局就用完了"）。
 func begin_after_lineup(plants: Array, special_plants: Array) -> void:
+	# 0. **正式开始游戏**：迷雾出现 + 把开场那批"站在迷雾区"的僵尸瞬间收掉
+	#    （第 43 轮续）。顺序有意：先让迷雾出现，再收僵尸 —— 业主的原话是
+	#    "等到正式开始游戏、迷雾出现、玩家看不到这些僵尸后再被瞬间直接移除"。
+	#    ⚠ 必须在下面任何一件事**之前**：此刻 `prebattle_active()` 已经是 false，
+	#      把它们留在场上会让它们参与小推车 / 波次 / 子弹的判定。
+	dismiss_lineup_zombies()
 	_pending_lineup = {"plants": plants, "special_plants": special_plants}
 	if seed_pack != null:
 		seed_pack.set_carried(plants)
@@ -717,6 +747,77 @@ func skip_lineup_and_start(plants: Array, special_plants: Array) -> void:
 func prebattle_active() -> bool:
 	return level_intro != null and is_instance_valid(level_intro) \
 		and level_intro.is_active()
+
+
+# ---------------------------------------------------------------------------
+# 开场演出里的那批僵尸与迷雾（第 43 轮续）
+# ---------------------------------------------------------------------------
+
+## **在迷雾区里生成一只"开场名单"僵尸**（由 `gameplay/battle/level_intro.gd` 调）。
+##
+## `x` 是**中心 x**（世界坐标）—— 由演出层按"迷雾区那一条"算好传进来，
+## 因此"站哪"这件事不会在本层再写一遍。
+##
+## ⚠ 走的是**同一个** `ZombieManager.spawn()`（与波次出怪完全同一条路），
+##   因此它们是真的 `Zombie` 实体：有碰撞箱、有防具、有占位图形。
+func spawn_lineup_zombie(data: Resource, row: int, x: float):
+	if zombie_manager == null:
+		return null
+	var zombie = zombie_manager.spawn(data, row, x)
+	if zombie != null and is_instance_valid(zombie):
+		_lineup_zombies.append(zombie)
+	return zombie
+
+
+## **正式开始游戏：迷雾出现，并把开场那批僵尸瞬间收掉**（业主第 43 轮续）。
+##
+## 返回收掉的只数（调试与自测用）。
+func dismiss_lineup_zombies() -> int:
+	set_fog_shown(true)
+	var count := 0
+	for zombie in _lineup_zombies:
+		if zombie_manager != null and zombie_manager.has_method("remove_instantly"):
+			zombie_manager.remove_instantly(zombie)
+			count += 1
+		elif is_instance_valid(zombie):
+			zombie.queue_free()
+			count += 1
+	_lineup_zombies.clear()
+	return count
+
+
+## **迷雾区显不显示**（第 43 轮续）。
+##
+## ⚠ 迷雾本身还没实现（`fog_layer` 是留给它的空容器，见 `_build_nodes()` 的
+##   "SECTION: 出怪 / 迷雾层"），因此这个开关现在只切 `fog_layer.visible` ——
+##   将来往那一层里放迷雾图形时**不需要改任何调用方**。
+func set_fog_shown(value: bool) -> void:
+	fog_shown = value
+	if fog_layer != null and is_instance_valid(fog_layer):
+		fog_layer.visible = value
+
+
+## **本关开局时玩家拥有的资源数**（第 43 轮续；选卡界面左上角显示它）。
+##
+## `group` 用 `PlantTypes.ORDINARY` / `PlantTypes.SPECIAL`：常规那一页显示**阳光**、
+## 奇兵那一页显示**叶绿素**（业主："屏幕左上角（植物卡槽上方）那块留白的位置应当
+## 可以看到本关开局时玩家拥有的阳光数（如果当前在常规植物页面……）或叶绿素数"）。
+##
+## ⚠ 演出与选卡期间玩法是冻结的，因此"现在的数量"就是"开局的数量"。
+func seed_resource_count(group: StringName) -> int:
+	if group == PlantTypes.SPECIAL:
+		return plant_food_bank.count if plant_food_bank != null else 0
+	return sun_energy.sun if sun_energy != null else 0
+
+
+## **开场演出期间的一次屏幕点击**（第 43 轮续）：转交给演出层（它管着"预览战场"
+## 那个与暂停按钮并排的按钮）。返回是否吃掉了这次点击。
+func _intro_screen_click(position: Vector2) -> bool:
+	if level_intro == null or not is_instance_valid(level_intro):
+		return false
+	if not level_intro.has_method("handle_screen_click"):
+		return false
+	return level_intro.handle_screen_click(position)
 
 
 ## 本局的玩家档案（`core/player_profile.gd` 的 `PlayerProfile`；没有则 null）。
@@ -1282,23 +1383,33 @@ func _input(event: InputEvent) -> void:
 
 	# ── **第 42 轮**：关卡开始之前的流程期间的鼠标 ────────────────
 	#
-	# 那段期间屏幕上的一切都由两样东西处理：
+	# 那段期间屏幕上的一切都由三样东西处理：
 	#   · **选卡界面**（`ui/seed_select_panel.gd`，它是 `MOUSE_FILTER_STOP` 的
 	#     `Control`，自己收得到点击）；
 	#   · **右上角那一个暂停按钮**（`ui/speed_controls.gd`，由上面的
-	#     `_handle_ui_input()` 处理）。
-	# 因此这里**只在"开场演出还没进选卡界面"时**接一次点击 = 跳过演出；
+	#     `_handle_ui_input()` 处理）；
+	#   · **"预览战场"按钮**（第 43 轮续：它与暂停按钮并排，住在 `level_intro` 里，
+	#     因为它管的是"关卡开始之前的流程"，见 `_intro_screen_click()`）。
+	# 因此这里只在"开场演出还没进选卡界面"时接一次点击 = 跳过演出；
 	# 其余一律不碰（否则会把"点草坪"那套逻辑套到演出上）。
 	if prebattle_active():
 		if event is InputEventMouseButton:
 			var intro_click := event as InputEventMouseButton
-			if intro_click.pressed and intro_click.button_index == MOUSE_BUTTON_LEFT \
-					and level_intro != null and level_intro.has_method("is_selecting") \
-					and not level_intro.is_selecting():
-				level_intro.skip()
-				var intro_viewport := get_viewport()
-				if intro_viewport != null:
-					intro_viewport.set_input_as_handled()
+			if intro_click.pressed and intro_click.button_index == MOUSE_BUTTON_LEFT:
+				# ① 先问"预览战场"那个按钮（它只在选卡阶段可见，因此"跳过演出"
+				#    永远不会被它截胡）
+				if _intro_screen_click(intro_click.position):
+					var button_viewport := get_viewport()
+					if button_viewport != null:
+						button_viewport.set_input_as_handled()
+					return
+				# ② 演出期间点屏幕任意位置 = 跳过演出
+				if level_intro != null and level_intro.has_method("is_selecting") \
+						and not level_intro.is_selecting():
+					level_intro.skip()
+					var intro_viewport := get_viewport()
+					if intro_viewport != null:
+						intro_viewport.set_input_as_handled()
 		return
 
 	if not (event is InputEventMouseButton):

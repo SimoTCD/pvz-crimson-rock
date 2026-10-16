@@ -159,6 +159,20 @@ func _first_visible_index() -> int:
 	return 2 if compact else 0
 
 
+## **暂停那一个按钮的矩形**（屏幕/虚拟画布坐标）。
+##
+## ── 为什么要有这个入口（第 43 轮续）────────────────────────────
+##   业主：*"预览战场按钮被丢掉了。请在暂停按钮左侧加上预览战场按钮。"*
+##   那个按钮**不属于本类**（它管的是"关卡开始之前的流程"，见
+##   `gameplay/battle/level_intro.gd`），但它必须**贴着暂停按钮左边**，
+##   而"暂停按钮在哪"这件事只有本类知道。因此这里只回答"它在哪"，
+##   位置算式仍然只有一份（`_layout()`）。
+func pause_rect() -> Rect2:
+	if _rects.size() < 3:
+		return Rect2()
+	return _rects[2]
+
+
 ## 窗口比例变化后重新贴右边缘
 func refresh_layout() -> void:
 	_layout()

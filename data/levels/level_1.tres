@@ -13,6 +13,7 @@
 [ext_resource type="Resource" path="res://data/plants/threepeater.tres" id="109_card"]
 [ext_resource type="Resource" path="res://data/plants/pumpkin.tres" id="110_card"]
 [ext_resource type="Resource" path="res://data/plants/cherrybomb.tres" id="111_card"]
+[ext_resource type="Resource" path="res://data/plants/tallnut.tres" id="112_card"]
 [ext_resource type="Resource" path="res://data/zombies/zombie.tres" id="201_zombie"]
 [ext_resource type="Resource" path="res://data/zombies/coneheadzombie.tres" id="203_coneheadzombie"]
 
@@ -82,6 +83,33 @@ script = ExtResource("1_level_data")
 id = &"level_1"
 name_key = "name.level.level_1"
 design_note = "首个关卡。只写本关真正关心的字段，其余全部走关卡字段表的缺省值（见 2.9）：初始阳光用缺省（4.7 第 3 条）、速率用缺省 +4/厘秒、随机种子用固定缺省（4.7 第 4 条）、难度用缺省 normal（难度系数 0.5，8.2）。地图类型缺省为 lawn（第 42 轮起 lawn_rows / lawn_cols **不再显式写出**：0 = 用地图类型给的行列数，草坪就是 5 行 9 列，见 core/map_types.gd）。available_plants 列的是本关**可用**的 10 个植物：repeater 只能通过融合获得（12.1），因此不在名单里；玩家实际能带几张由卡槽数量决定（初始 5 个，见 11.4），**现在能带的就是前 5 张**（冰冻生菜 / 卷心菜投手 / 土豆地雷 / 坚果墙 / 向日葵）—— 第 27/28 轮新增的星星果、三线射手、南瓜头**都追加在末尾**（第 6~8 张），因此要用卡槽玩到它们需要把它们的顺序往前调（检查器里可以直接拖动数组元素），或者用调试入口 -- --new-plants-demo / -- --pumpkin-demo 直接把它们摆到草坪上。第 22 轮把卷心菜投手加入本关（业主新增的植物，需要有地方能种出来）。第 29 轮（路线图 E1~E3）填上了 waves：10 波、第 10 波是旗帜波、只有两种僵尸（普通 / 路障），所有时间参数与难度系数都用关卡字段表的缺省值（业主第 29 轮给定的那一套）。zombie_roster 是**纯展示**用的「本关会出哪些僵尸」名单 —— 它不定义实际出怪（业主明确）。⚠ 第 34 轮：available_plants 追加了 cherrybomb（樱桃炸弹，本作第一株**奇兵植物**）。从第 34 轮起卡槽分成两列，而 available_plants 这一份名单**同时**是两列的来源：Battle 按植物类型把它过滤成「普通植物卡槽（左侧）」与「奇兵植物卡槽（右侧）」，**融合植物（双发射手）两列都不会出现**。因此这里列的是「本关能用到哪些植物」，而「它进哪一个卡槽」由植物自己的 plant_type 决定。"
-available_plants = Array[Resource]([ExtResource("101_card"), ExtResource("102_card"), ExtResource("103_card"), ExtResource("104_card"), ExtResource("105_card"), ExtResource("106_card"), ExtResource("107_card"), ExtResource("108_card"), ExtResource("109_card"), ExtResource("110_card"), ExtResource("111_card")])
-waves = Array[Resource]([SubResource("WaveData_w1"), SubResource("WaveData_w2"), SubResource("WaveData_w3"), SubResource("WaveData_w4"), SubResource("WaveData_w5"), SubResource("WaveData_w6"), SubResource("WaveData_w7"), SubResource("WaveData_w8"), SubResource("WaveData_w9"), SubResource("WaveData_w10")])
-zombie_roster = Array[Resource]([ExtResource("201_zombie"), ExtResource("203_coneheadzombie")])
+available_plants = Array[Resource]([
+    ExtResource("101_card"), 
+    ExtResource("102_card"), 
+    ExtResource("103_card"), 
+    ExtResource("104_card"), 
+    ExtResource("105_card"), 
+    ExtResource("106_card"), 
+    ExtResource("107_card"), 
+    ExtResource("108_card"), 
+    ExtResource("109_card"), 
+    ExtResource("110_card"), 
+    ExtResource("111_card"), 
+    ExtResource("112_card")
+])
+waves = Array[Resource]([
+    SubResource("WaveData_w1"), 
+    SubResource("WaveData_w2"), 
+    SubResource("WaveData_w3"), 
+    SubResource("WaveData_w4"), 
+    SubResource("WaveData_w5"), 
+    SubResource("WaveData_w6"), 
+    SubResource("WaveData_w7"), 
+    SubResource("WaveData_w8"), 
+    SubResource("WaveData_w9"), 
+    SubResource("WaveData_w10")
+])
+zombie_roster = Array[Resource]([
+    ExtResource("201_zombie"), 
+    ExtResource("203_coneheadzombie")
+])

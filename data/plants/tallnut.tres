@@ -1,0 +1,15 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+
+[resource]
+script = ExtResource("1_plant_data")
+plant_type = &"fusional"
+sun_cost = 5
+cooldown_cs = &"slow"
+cooldown_initial_progress = 0.5
+health = 8000
+id = &"tallnut"
+name_key = "name.plant.tallnut"
+design_note = ""
+description_key = "desc.plant.tallnut"

@@ -115,7 +115,23 @@ const FAMILIES := {
 		# ⚠ 业主第 41 轮："目前所有语言里的这个字体样式是相同的字体家族"
 		#   -> 用 `"*"` 表达"所有语言共用"。将来某个语言要换（例如繁体中文换
 		#      HarmonyOS Sans TC），在同一个字典里加一个该语言自己的键即可。
-		"*": [
+		"zh_CN": [
+			"Burbank Big Regular",  # 本机 = Burbank Big Regular Light
+			"Burbank Big",          # 本机 = Burbank Big Wide（业主指定）
+			"Burbank Small",        # 本机 = Burbank Small Medium
+			"Roboto Slab",          # ↓ 一路回滚到基础字体（业主指定）
+			"Roboto",
+			"HarmonyOS Sans SC",    # 中文（鸿蒙黑体，可变字重）
+			"Noto Sans SC",         # 中文兜底（Android / Linux 常见）
+			"Noto Sans S Chinese",  # 同上的另一种家族名
+			"Microsoft YaHei UI",   # Windows 中文兜底
+			"PingFang SC",          # macOS 中文兜底
+			"Hiragino Sans GB",     # macOS 中文兜底（旧名）
+			"Segoe UI",             # Windows 西文兜底
+			"Arial",
+			"sans-serif",
+		],
+		"en_US": [
 			"Burbank Big Regular",  # 本机 = Burbank Big Regular Light
 			"Burbank Big",          # 本机 = Burbank Big Wide（业主指定）
 			"Burbank Small",        # 本机 = Burbank Small Medium

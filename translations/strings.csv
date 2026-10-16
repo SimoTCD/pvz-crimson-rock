@@ -57,6 +57,7 @@ name.plant.repeater,双发射手,Repeater
 name.plant.snowpea,寒冰射手,Snow Pea
 name.plant.starfruit,星星果,Starfruit
 name.plant.sunflower,向日葵,Sunflower
+name.plant.tallnut,高坚果,Tall-Nut
 name.plant.threepeater,三线射手,Threepeater
 name.plant.wallnut,坚果墙,Wall-Nut
 name.zombie.coneheadzombie,路障僵尸,Conehead Zombie
@@ -205,6 +206,7 @@ ui.description.none,暂无简介,No description yet
 desc.plant.peashooter,用豌豆把僵尸打成筛子，本作最经典的远程植物。,Pummels the undead with peas — the classic ranged plant.
 desc.plant.sunflower,每隔一段时间产出 1 点阳光，是整条经济链的起点。,Produces extra sun at regular intervals — the root of your economy.
 desc.plant.wallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
+desc.plant.tallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
 desc.plant.potatomine,埋进土里要等一会儿才准备好，准备好之后谁踩到谁没命。,Needs time to arm — then anything that steps on it is gone.
 desc.plant.iceberglettuce,被啃掉或者被踩到时，把周围的僵尸冻住。,Freezes nearby zombies when it is eaten or triggered.
 desc.plant.snowpea,打出的豌豆会让僵尸变冷，走得慢、咬得也慢。,Its peas chill zombies — they walk and bite much slower.

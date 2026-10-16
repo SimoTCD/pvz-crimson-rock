@@ -608,3 +608,80 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | 开场那一屏的僵尸名单是空的 | 这一关的波次里没有任何 `unlock_zombies`（或全被 `lock_zombies` 去掉了），于是"读解锁推导"推不出东西。见第 4 节的 `zombie_lineup` |
 | 开场台词显示了 `ui.level_intro.xxx` 这种原始键名 | 那个地图类型的开场文字键没写进 `strings.csv`（`core/map_types.gd` 的 `INTRO_TEXT_KEYS`） |
 | 关卡里的草坪变成了 0 行 / 僵尸随机到奇怪的行 | 直接读了 `lawn_rows` / `lawn_cols`（第 42 轮起它们的缺省值是 `0` = 用地图类型）。要读 `resolved_lawn_rows()` / `resolved_lawn_cols()` |
+
+## 9. ★ 第 44 轮起：加内容只要三步（**不用再动关卡文件**）
+
+第 44 轮把"这一关有哪些植物 / 僵尸"从**关卡文件**里搬到了**目录**里。因此：
+
+### 9.1 加一株植物
+
+1. **写一个文件**：`data/plants/<id>.tres`（`extends` 用 `core/data/plant_data.gd`）。
+   只写你想覆写的字段（其余走 `core/data/plant_data.gd` 的缺省值）。
+2. **登记显示顺序**：把 `<id>` 写进 `data/content_order.tres` 的 `plant_order`
+   （**位置就是它出现在卡网格 / 图鉴里的位置**）。⚠ 忘了登记不会消失 ——
+   它会被追加到末尾，而 `-- --verify` 会报一条**警告**提醒你。
+3. **补翻译**：`translations/strings.csv` 加 `name.plant.<id>` 与 `desc.plant.<id>`，
+   然后**必须**跑 `--headless --import`（否则屏幕上显示的是键名本身）。
+
+**就这三步。** 关卡文件一个字都不用改：所有关卡默认就能用全部在册植物
+（只要玩家解锁了、且它不是融合植物）。要给某一关**禁用**它，就在那一关写
+`banned_plants = ["<id>"]`。
+
+⚠ 两道老闸门仍然在，而且仍然是最容易踩的：
+
+* `plant_type` 写 `fusional`（融合植物）-> 它**不会进任何卡槽**（设计如此）；
+* `sun_cost` 与 `plant_food_cost` 都是 0 -> `is_valid_for_planting()` 判为无效，
+  游戏里会说"植物数据无效"、永远种不下去。
+
+**建议顺手做的第四步**：给它加标签（`tags = Array[StringName]([&"attacker", &"pea"])`）。
+标签不参与任何游戏规则，但图鉴筛选之类将来要用；用未预定义的标签 `--verify` 只警告。
+
+### 9.2 加一只僵尸
+
+1. `data/zombies/<id>.tres`；
+2. 登记进 `data/content_order.tres` 的 `zombie_order`（决定它出现在"本关会出的僵尸"
+   预览与将来图鉴里的位置）；
+3. `translations/strings.csv` 加 `name.zombie.<id>` / `desc.zombie.<id>` + `--import`；
+4. **要用它，就在某一关的波次里解锁它**：关卡文件的 `waves` 里写
+   `unlock_zombies = [&"<id>"]`（第 44 轮起可以直接写 **id 字符串**，
+   不需要再写 `ExtResource`）；不想让它出现在某一关就写 `banned_zombies = ["<id>"]`。
+
+### 9.3 加一个关卡
+
+1. `data/levels/level_<N>.tres`：**最少只要 `id` + `name_key` + `waves`**。
+   ⚠ 不再需要 `available_plants`（留空 = 全部在册植物）、不再需要 `zombie_roster`
+   （已删除，开场名单由波次推导）。
+2. 把这个关卡加进 `data/campaigns/adventure.tres` 的 `levels`。
+3. `strings.csv` 加 `name.level.level_<N>` + `--import`。
+
+### 9.4 id 引用速查（第 44 轮起 `.tres` 里推荐这么写）
+
+```
+banned_plants = ["wallnut", "cherrybomb"]          # 元素写 id 字符串
+banned_zombies = ["bucketheadzombie"]              # 同上（僵尸）
+unlock_zombies = [&"zombie"]                       # 波次里解锁
+unlock_zombies = [{"zombie_id": &"coneheadzombie", "difficulties": ["normal", "hard"]}]
+zombie_lineup = [{"zombie_id": &"zombie", "count": 5}]   # 开场展示名单
+```
+
+**两种写法都认**（id 字符串 / `ExtResource` 资源引用），因此旧文件不必改；
+但新文件写 id 可以让关卡 `.tres` 里**只剩下它自己的两个 ext_resource**。
+
+### 9.5 顺序 / 标签 / 解锁分别定义在哪
+
+| 你想改的东西 | 改哪里 |
+|---|---|
+| 植物在卡网格与图鉴里的**顺序** | `data/content_order.tres` 的 `plant_order`（一行一个 id） |
+| 僵尸在出怪预览与图鉴里的**顺序** | 同文件的 `zombie_order` |
+| **这一段代码/顺序逻辑**在哪 | `core/content_registry.gd`（扫描 + 按顺序表重排） |
+| **预定义标签的清单** | `core/tags.gd` 的 `ALL`（以及 `ROLE_TAGS` / `CATEGORY_TAGS`） |
+| 植物的**标签** | 那一株自己的 `.tres`（`tags = ...`） |
+| **玩家解锁了什么** | `core/player_profile.gd` 的 `unlocked_plants`（空 = 全部已解锁） |
+| 某一关**能带哪些 / 出哪些** | 那一关的 `banned_plants` / `banned_zombies`（以及显式名单 `available_plants`） |
+
+### 9.6 本轮新增的事故速查两行
+
+| 现象 | 原因 / 怎么修 |
+|---|---|
+| 新加的植物在界面上显示 `name.plant.xxx` 这种键名 | `strings.csv` 改了但**没跑 `--headless --import`**（编译后的 `.translation` 还是旧的） |
+| 新加的内容排在列表最后（不是你想要的位置） | 忘了把它写进 `data/content_order.tres`；`-- --verify` 会报警告（不会拦） |

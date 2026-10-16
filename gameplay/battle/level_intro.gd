@@ -78,6 +78,8 @@ const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const FadingMessage = preload("res://core/fading_message.gd")
 ## 选卡界面（第 42 轮）
 const SeedSelectPanel = preload("res://ui/seed_select_panel.gd")
+## **内容注册表**（第 44 轮）：关卡里那些"写 id 的名单"（禁用植物 / 禁用僵尸）靠它解析
+const ContentRegistry = preload("res://core/content_registry.gd")
 
 # ---------------------------------------------------------------------------
 # 阶段
@@ -125,25 +127,43 @@ const LINEUP_FADE_IN_CS := 30
 ##
 ## 业主："镜头先就在比正常的位置略微偏左一点的位置并停留"。
 const INTRO_OFFSET_X := -16.0
-## "很右边"那个机位**至少**要比正式机位右移这么多（否则三段运镜会退化成"一段都不动"）
-const MIN_LINEUP_OFFSET_X := 90.0
 
-## **"很右边"那个机位把迷雾区放在屏幕宽度的这个位置**（0.62 = 中心偏右）。
+## **"展示机位"相对正式机位往右挪多少**（像素）。
 ##
-## ── 为什么以"迷雾区"为基准（第 43 轮续）──────────────────────
-##   业主这一轮把名单的站位改到了迷雾区里，因此"要展示什么"这件事有了**唯一的**
-##   几何基准：那一整条迷雾区（草坪右边缘之外、宽 `GameConstants.FOG_WIDTH`）。
-##   机位由它反推，而不是由"名单占了多宽"反推 —— 于是名单有几只都不影响运镜。
-const LINEUP_STRIP_SCREEN_RATIO := 0.62
+## ── ⚠⚠ 第 44 轮的重大修订：机位**不许把草坪挤出屏幕** ─────────────
+##   业主第 44 轮：*"我希望在进入关卡时，场景应当和实际开始游戏后的放大倍率是一样的：
+##   正式游戏时场景是多大，展示和预览场景时场景就应该也是多大。"*
+##   他随后在选项里明确了现象：**"开场/选卡时草坪被裁切，看起来像被放大"**。
+##
+##   根因：第 42 轮续那个"移到很右边"的机位是"让迷雾区落在屏幕宽度 62% 处"
+##   （旧常量 `LINEUP_STRIP_SCREEN_RATIO = 0.62`），在 480×270 的画布上算出来
+##   比正式机位**右移约 200 像素** —— 整整 416 像素宽的庭院因此有半座被推出屏幕。
+##   屏幕上看到的"一格 32 像素"没变，但**能看到的内容**只有一半，
+##   于是观感就是"被放大了"。
+##
+##   现在所有演出机位都被夹进 `camera_x_bounds()`（= 整座庭院都能看见的范围），
+##   因此屏幕上草坪的可见范围与正式游戏**逐像素相同**，而"三段运镜"仍然存在：
+##   偏左 16 -> 偏右 24 -> 回中间偏右一点（幅度小、不裁切）。
+##   ⚠ 如果窗口窄到"庭院刚好占满屏幕"，这个夹取会让三段**一动不动** ——
+##     那是业主选定的取舍（"不裁切"优先于"运镜幅度"）。
+const LINEUP_SHIFT_X := 24.0
 
 ## 第三段"略微左移"的幅度（像素）。
 ##
 ## ⚠ 第 43 轮续：业主 *"第三段，镜头只应当略微往左平移一点点，目前往左的幅度过大"*。
-##   第 42 轮续的 `select_position()` 是"让屏幕右边 20% 正好落在草坪右边缘之外"，
-##   在那个画布尺寸下算出来是 **4**（正式机位是 240）—— 也就是三段里的最后一段
-##   **左移了 326 像素**，玩家看到的是"镜头一路滑回中间"。现在改成
-##   "很右边那个机位再往左挪 24 像素"。
+##   第 42 轮续的 `select_position()` 曾算出"左移 326 像素"，现在它是
+##   "展示机位再往左挪 24 像素"（并同样经过 `camera_x_bounds()` 的夹取）。
 const SELECT_PULLBACK_X := 24.0
+
+## **选卡界面滑入 / 滑出用多少厘秒**。
+##
+## ⚠ **必须与入场时最后一段的时长一致**（业主第 44 轮：*"选择植物界面会按照和入场
+##   完全镜像的顺序和相同的速度退场；停止预览时，一切以和入场一样的顺序和速度回来"*）。
+##   入场那一段就是 `PAN_LEFT_CS`（时间轴里"略左移 + 错峰滑入"合用的那一段），
+##   因此这里直接引用它 —— 于是"两边的速度一致"是**同一个常量**保证的，
+##   而不是两处正好写了同一个数。
+const PANEL_SLIDE_CS := PAN_LEFT_CS
+
 
 ## 开场那批僵尸离迷雾区左右边界的空隙（像素）
 const LINEUP_MARGIN_X := 2.0
@@ -343,6 +363,18 @@ var _elapsed_cs: int = 0
 var _paused: bool = false
 ## "预览战场"的镜头平移进度（0 = 选卡机位，1 = 正式开始游戏时的机位）
 var _lawn_pan: float = 0.0
+## **选卡界面正在滑出（+1）/ 滑回（-1）/ 没在动（0）**（第 44 轮新增）。
+##
+## 业主：*"预览战场时或开始游戏时，选择植物界面会按照和入场完全镜像的顺序和相同的速度
+## 退场；停止预览时，一切以和入场一样的顺序和速度回来。"*
+## 因此"收起 / 放回"不再是一次性的 `visible = false`，而是**每厘秒推一格**的动画：
+## 本变量就是方向，进度存在面板自己的 `slide()` 里。
+var _panel_slide_step: float = 0.0
+## **"开始游戏"在等面板滑出动画跑完**（第 44 轮）：非空 = 有一局在等着开打。
+##
+## 形状：`{"plants": Array, "special_plants": Array, "skipped": bool}` —— 与
+## `_start_with()` 的三个参数一一对应。
+var _pending_start: Dictionary = {}
 var _codex_hint := FadingMessage.new()
 
 ## 名单里每一只的：节点 / 数据 / 中心点 / 尺寸
@@ -524,24 +556,20 @@ func gameplay_position() -> Vector2:
 
 ## **开场机位**：业主"镜头先就在比正常的位置略微偏左一点的位置并停留"。
 ##
-## "正常的位置" = 正式机位（庭院中心）。业主现在**不再要求**开场就看见房子，
-## 因此这里只是把正式机位往左挪一点点。
+## "正常的位置" = 正式机位（庭院中心）。第 44 轮起它还会被 `_clamp_camera_x()` 夹一次
+## （保证整座庭院都在屏幕里，见 `LINEUP_SHIFT_X` 那一大段说明）。
 func intro_position() -> Vector2:
 	var base := gameplay_position()
-	return Vector2(base.x + INTRO_OFFSET_X, base.y)
+	return Vector2(_clamp_camera_x(base.x + INTRO_OFFSET_X), base.y)
 
 
 ## **选卡阶段的机位**：业主第 43 轮续 *"第三段，镜头只应当略微往左平移一点点"*。
 ##
-## 它就是"很右边"那个机位**再往左挪 `SELECT_PULLBACK_X` 像素**（24 像素 = 屏宽的 5%）。
-##
-## ⚠⚠ 第 42 轮续的写法是"让屏幕右边 20% 正好落在草坪右边缘之外"，在那个画布尺寸下
-##    算出来是 **4**（正式机位是 240）—— 于是三段里的最后一段**左移了 326 像素**，
-##    业主看到的是"镜头一路滑回中间"，而这一轮他明确说"往左的幅度过大"。
-##    现在改成"相对上一段的小位移"，幅度这件事就只有**一个常量**说了算。
+## 它就是"展示机位"**再往左挪 `SELECT_PULLBACK_X` 像素**（24 像素 = 屏宽的 5%），
+## 再夹进 `camera_x_bounds()`。
 func select_position() -> Vector2:
 	var line := lineup_position()
-	return Vector2(line.x - SELECT_PULLBACK_X, line.y)
+	return Vector2(_clamp_camera_x(line.x - SELECT_PULLBACK_X), line.y)
 
 
 ## 名单允许站人的纵向范围 = **草坪自己**（第 43 轮续起不再往上下借行）
@@ -589,23 +617,40 @@ func _lineup_x_right() -> float:
 		lawn_rect().end.x + float(GameConstants.FOG_WIDTH) - LINEUP_MARGIN_X)
 
 
-## **"很右边"的机位**：让**迷雾区那一条**落在屏幕宽度 `LINEUP_STRIP_SCREEN_RATIO` 处
-## （业主："移动到很右边以便展示当前关卡会出的僵尸并停留"）。
+## **"展示机位"**：正式机位往右 `LINEUP_SHIFT_X`，并夹进 `camera_x_bounds()`。
 ##
-## ⚠ 它必须**严格大于**正式机位（否则"移动到很右边"这一整段就没有位移了）。
-##   因此夹取的**下限**取"正式机位 + `MIN_LINEUP_OFFSET_X`"，而不是"正式机位"本身 ——
-##   第 42 轮续自测当场抓到过：夹取到 base 之后三段运镜退化成"一段都不动"。
+## ⚠ 第 44 轮：业主 *"正式游戏时场景是多大，展示和预览场景时场景就应该也是多大"*。
+##   因此这里**不再**由"迷雾区落在屏幕的哪个比例"反推机位（那会算出一次 200 像素的
+##   右移、把半个庭院推出屏幕）。现在它只是"略微往右挪一点"，而**能不能挪**由
+##   `_clamp_camera_x()` 说了算 —— 于是"整座庭院始终可见"这条不变量由**一个函数**保证。
 func lineup_position() -> Vector2:
 	var base := gameplay_position()
-	if get_viewport() == null:
-		return Vector2(base.x + MIN_LINEUP_OFFSET_X, base.y)
-	var visible := get_viewport().get_visible_rect().size
-	var strip_center_x := lawn_rect().end.x + float(GameConstants.FOG_WIDTH) * 0.5
-	var wanted_x := strip_center_x - visible.x * (LINEUP_STRIP_SCREEN_RATIO - 0.5)
-	var min_x := base.x + MIN_LINEUP_OFFSET_X
-	var max_x: float = maxf(min_x + 1.0, base.x + maxf(24.0,
-		visible.x * 0.5 - float(GameConstants.FOG_WIDTH)))
-	return Vector2(clampf(wanted_x, min_x, max_x), base.y)
+	return Vector2(_clamp_camera_x(base.x + LINEUP_SHIFT_X), base.y)
+
+
+## **横向机位的允许范围**：整座庭院（黄框，含房屋、草坪与右侧迷雾区）都还在屏幕里的
+## 那一段 x。返回 `Vector2(min_x, max_x)`。
+##
+## ⚠ 这是第 44 轮修"开场时草坪被裁切、看起来像被放大"的**唯一落点**：
+##   所有演出机位（`intro_position()` / `lineup_position()` / `select_position()`）
+##   都要经过它，因此不可能再有哪一段把庭院推出屏幕。
+##
+## ⚠ 拿不到视口（自测里单独实例化）时返回"只能停在庭院中心"—— 宁可不动，也不裁切。
+func camera_x_bounds() -> Vector2:
+	var yard := yard_rect()
+	var center := yard.get_center().x
+	var viewport := get_viewport()
+	if viewport == null:
+		return Vector2(center, center)
+	var visible := viewport.get_visible_rect().size
+	var slack := maxf(0.0, (visible.x - yard.size.x) * 0.5)
+	return Vector2(center - slack, center + slack)
+
+
+## 把一个机位 x 夹进"整座庭院都看得见"的范围（见 `camera_x_bounds()`）
+func _clamp_camera_x(x: float) -> float:
+	var limits := camera_x_bounds()
+	return clampf(x, limits.x, limits.y)
 
 
 ## **镜头在整条路径上的位置**（`camera_t`：0 = 略微偏左，1 = 很右边，2 = 略微左移的终点）
@@ -625,6 +670,16 @@ func _apply_timeline(state: Dictionary) -> void:
 	_set_text_alpha(float(state["text_alpha"]))
 	if _panel != null:
 		_panel.set_slide(float(state["slide"]))
+
+
+## **只更新镜头**（选卡阶段用）。
+##
+## ⚠ 第 44 轮为什么需要它：选卡阶段的面板滑动由 `_step_panel_slide()` 单独驱动
+##   （方向存在 `_panel_slide_step` 里），而 `timeline_at(total_cs())["slide"]` 恒为 0 ——
+##   调 `_apply_timeline()` 会**每一帧把面板动画重置回"就位"**，退场动画因此一步都走不动。
+func _apply_camera(state: Dictionary) -> void:
+	if _camera != null:
+		_camera.position = _camera_position(state)
 
 
 ## **这一步镜头该在哪**（= 时间轴给的机位，再叠上"预览战场"那一次平移）。
@@ -663,11 +718,16 @@ func _physics_process(_delta: float) -> void:
 	if _paused:
 		return
 	# ── 演出已经结束（选卡阶段）──────────────────────────────────
-	# 时间轴不再推进；这一步只用来推进"预览战场"那一次镜头平移（业主第 42 轮：
-	# "镜头平移到和正式开始游戏时一样的位置……再点一次，镜头回到之前的位置"）。
+	# 时间轴不再推进；这一步用来推进两件"每厘秒走一点"的事：
+	#   ① **选卡界面的滑出 / 滑回**（第 44 轮，业主："用滑入滑出的动画来对抗生硬切换"）；
+	#   ② "预览战场"那一次镜头平移（业主第 42 轮："镜头平移到和正式开始游戏时一样的位置"）。
 	if _phase == PHASE_SELECT:
+		var moved: bool = _step_panel_slide()
 		if _step_lawn_pan():
-			_apply_timeline(timeline_at(total_cs()))
+			moved = true
+		if moved:
+			# ⚠ 只更新镜头：面板的滑动进度**不能**被时间轴覆盖（见 `_apply_camera()`）
+			_apply_camera(timeline_at(total_cs()))
 		return
 	if _phase == PHASE_DONE:
 		set_physics_process(false)
@@ -710,10 +770,36 @@ func _finish_intro() -> void:
 ## ⚠ 第 43 轮续才发现：这条规则第 42 轮**写好了却没接上**（`needs_selection()` 与
 ##   `Battle.skip_lineup_and_start()` 都是**无人调用**的死代码），于是"两组都装得下"
 ##   的关卡照样会弹选卡界面。第 1 关有 11 株常规植物（> 5 槽），所以一直没暴露。
+##
+## ⚠ 第 44 轮：名单改从 `LevelData.available_plant_list()` 取（**留空 = 全部在册植物**），
+##   因此"这一关要挑卡吗"的答案也会跟着变（第 1 关现在有 25 株常规植物）。
 func needs_selection() -> bool:
 	if _level == null:
 		return false
-	return SeedSelectPanel.needs_selection(_level.available_plants, _slots)
+	return SeedSelectPanel.needs_selection(available_plants(), _slots)
+
+
+## **本关可用的植物**（第 44 轮：**唯一**来源是 `LevelData.available_plant_list()`）。
+##
+## 它由"在册内容 ∧ 玩家已解锁 ∧ 不是融合植物"算出来，并被本关的 `banned_plants` 影响
+## **只到"能不能带"那一层**（被禁用的仍然看得见、只是置灰）。
+## 把玩家档案传进去是这一条链的唯一入口：解锁状态住在档案里（见 PlayerProfile）。
+func available_plants() -> Array:
+	if _level == null or not _level.has_method("available_plant_list"):
+		return _level.available_plants if _level != null else []
+	return _level.available_plant_list(_profile())
+
+
+## **本关禁用的植物，解析成资源**。
+##
+## ⚠ 第 44 轮：`.tres` 里现在写的是**植物 id**（业主："让 tres 文件不要承担一次次地导入
+##   ext_resource 这种重复性工作"），而选卡界面按**资源身份**判断"这张卡被禁用了吗"。
+##   因此在这里解析一次：界面拿到的永远是资源，`.tres` 里永远是 id ——
+##   两种写法各自出现在它该出现的地方。
+func banned_plants() -> Array:
+	if _level == null:
+		return []
+	return ContentRegistry.resolve_plants(_level.banned_plants, "banned_plants")
 
 
 ## **不需要挑卡时的自动开打**：名单 = 全部可携带的植物（业主："直接继续"）。
@@ -726,26 +812,70 @@ func needs_selection() -> bool:
 func _auto_start() -> void:
 	if _battle == null:
 		return
-	var auto := SeedSelectPanel.auto_lineup(_level.available_plants,
-		_level.banned_plants)
+	var auto := SeedSelectPanel.auto_lineup(available_plants(), banned_plants())
 	_start_with(auto[SeedSelectPanel.TAB_PLANTS], auto[SeedSelectPanel.TAB_SPECIAL],
 		true)
 
 
 ## **"预览战场"的镜头平移**：每厘秒走 `LAWN_PAN_STEP`，返回这一步镜头有没有动。
 ##
-## 目标由面板的"收起来了没有"决定（`SeedSelectPanel.set_collapsed()` 是唯一状态）：
-## 收起来 = 看战场（正式机位）、放回来 = 选卡机位。
+## 目标由面板的状态决定：**正在收起或已经收起** = 看战场（正式机位）、否则 = 选卡机位。
+## ⚠ 第 44 轮起"正在收起"也算（`_panel_slide_step > 0`）：否则镜头要等面板动画播完才动，
+##   两件事会一前一后地发生，而业主的规格是"点一次（预览战场），镜头平移过去"。
+##   ⚠ 反过来"正在**滑回来**"（`_panel_slide_step < 0`）时必须**立刻**算作"没收起"，
+##     因此判据是"方向 > 0，或者（没在动 且 已经收起来）"——
+##     不能只写 `is_collapsed()`（它在滑回来的第一步还是 true，见 `set_slide()` 的说明）。
 func _step_lawn_pan() -> bool:
 	if _camera == null or _panel == null:
 		return false
-	var target := 1.0 if _panel.is_collapsed() else 0.0
+	var going_out: bool = _panel_slide_step > 0.0 \
+		or (_panel_slide_step == 0.0 and _panel.is_collapsed())
+	var target := 1.0 if going_out else 0.0
 	if is_equal_approx(_lawn_pan, target):
 		return false
 	if _lawn_pan < target:
 		_lawn_pan = minf(target, _lawn_pan + LAWN_PAN_STEP)
 	else:
 		_lawn_pan = maxf(target, _lawn_pan - LAWN_PAN_STEP)
+	return true
+
+
+## **推进选卡界面的滑出 / 滑回动画**（第 44 轮）。返回这一步面板有没有动。
+##
+## ── 业主的规格 ──────────────────────────────────────────────
+##   *"预览战场时，选择植物界面会突然消失，停止预览后会突然回来。请用滑入滑出的动画来
+##   对抗生硬切换的突兀感。具体来说，预期为：预览战场时或开始游戏时，选择植物界面会按照
+##   和入场完全镜像的顺序和相同的速度退场；停止预览时，一切以和入场一样的顺序和速度回来。"*
+##
+## ── 因此 ────────────────────────────────────────────────────
+##   * **速度**：`1 / PANEL_SLIDE_CS` 每厘秒 —— 而 `PANEL_SLIDE_CS` 就是入场最后一段的
+##     `PAN_LEFT_CS`，"两边一样快"是同一个常量保证的；
+##   * **顺序**：退场就是把 `_panel.set_slide()` 往回推 —— 入场的窗口是
+##     左 [0, 0.44] / 中 [0.28, 0.72] / 右 [0.56, 1.0]，因此进度从 1 走回 0 时
+##     **右段先滑出去、左段最后**，正好是镜像（见 `SeedSelectPanel.layout()` 的说明：
+##     我第一版加了 `reversed` 开关，结果把镜像变成了同序，已被自测 + 截图删掉）；
+##   * **落定**：滑到 1 才 `set_collapsed(true)`（那时才真的 `visible = false`）、
+##     滑到 0 才 `set_collapsed(false)`；"开始游戏"那条路在**滑到 1 之后**才开打。
+func _step_panel_slide() -> bool:
+	if _panel == null or is_equal_approx(_panel_slide_step, 0.0):
+		return false
+	var step := 1.0 / float(maxi(1, PANEL_SLIDE_CS))
+	var next := clampf(_panel.slide() + _panel_slide_step * step, 0.0, 1.0)
+	_panel.set_slide(next)
+	if next >= 1.0 and _panel_slide_step > 0.0:
+		_panel_slide_step = 0.0
+		_panel.set_collapsed(true)
+		if not _pending_start.is_empty():
+			var pending: Dictionary = _pending_start
+			_pending_start = {}
+			# ⚠ 递归进 `_start_with()`：这时面板已经收起，它会走"立刻开打"那一支
+			_start_with(pending["plants"], pending["special_plants"],
+				bool(pending["skipped"]))
+	elif next <= 0.0 and _panel_slide_step < 0.0:
+		_panel_slide_step = 0.0
+		_panel.set_collapsed(false)
+	if _button_layer != null and is_instance_valid(_button_layer):
+		_button_layer.queue_redraw()
 	return true
 
 
@@ -765,7 +895,7 @@ func _build_panel() -> void:
 	# ⚠ 顺序：`setup()` 必须在 `add_child()` 之前（它会按类型分组、算"要不要玩家挑"）
 	_panel = SeedSelectPanel.new()
 	_panel.name = "SeedSelectPanel"
-	_panel.setup(_screen_ui, _level.available_plants, _slots, _level.banned_plants,
+	_panel.setup(_screen_ui, available_plants(), _slots, banned_plants(),
 		_lineup_data(), _starting_resources())
 	_panel.action_requested.connect(_on_panel_action)
 	_panel.set_slide(1.0)
@@ -1008,12 +1138,26 @@ func _apply_last_choice() -> void:
 ## **预览战场**：点一次收起整个选卡界面（镜头平移到"正式开始游戏时的机位"，
 ## 完整展示战场）；再点一次复原（业主第 42 轮的原话，见设计文档 11.13.5）。
 ##
-## ⚠ 镜头**不在这里**直接赋值：它由 `_step_lawn_pan()` 每厘秒推进一点（业主要的是
-##   "平移"，不是"瞬移"），而本函数只改"收起来了没有"这一个状态。
+## ⚠ 第 44 轮起它**只是"开始一段动画"**：方向交给 `_panel_slide_step`，
+##   面板每厘秒滑一格、滑完才真的 `visible = false`（业主："用滑入滑出的动画来对抗
+##   生硬切换的突兀感"）。
 func _toggle_lawn_view() -> void:
-	if _panel == null:
+	if _panel == null or not is_instance_valid(_panel):
 		return
-	_panel.set_collapsed(not _panel.is_collapsed())
+	if not _pending_start.is_empty():
+		# 已经在"开始游戏"的退场动画里了：这一下的意义是"我改主意了"——不处理。
+		return
+	# ⚠ 判据看的是**方向**而不只是"收起来了没有"：动画进行中再点一次就是"掉头"
+	#   （业主的规格只说了"点一次收起、再点一次回来"，而"动画中途再点"落到哪一边
+	#   必须有个确定的答案 —— 这里取"掉头"，与所有切换按钮的直觉一致）。
+	var going_out: bool
+	if _panel_slide_step > 0.0:
+		going_out = false
+	elif _panel_slide_step < 0.0:
+		going_out = true
+	else:
+		going_out = not _panel.is_collapsed()
+	_panel_slide_step = 1.0 if going_out else -1.0
 	if _button_layer != null:
 		_button_layer.queue_redraw()
 
@@ -1028,9 +1172,19 @@ func _toggle_lawn_view() -> void:
 # （否则玩家收起面板就回不去了，见 11.13.5）。位置由 `SpeedControls.pause_rect()`
 # 给（"暂停按钮在哪"只有那个类知道），因此两个按钮永远并排。
 
-## 这个按钮现在该不该在屏幕上（只在"等玩家选卡"且没暂停时）
+## 这个按钮现在该不该**画在屏幕上**（只在"等玩家选卡"这一段）。
+##
+## ⚠ **第 44 轮改了语义**：以前它还会在暂停时消失（`and not _paused`），而业主这一轮
+##   说 *"暂停游戏时……不应消失，只是设置菜单之外的画面变暗，且无法被点击"* ——
+##   那个按钮也是"设置菜单之外的画面"的一部分，因此它照旧画着（被暂停界面的全屏遮罩
+##   压暗），只是**点不动**（见 `preview_button_clickable()`）。
 func preview_button_visible() -> bool:
-	return _phase == PHASE_SELECT and not _paused
+	return _phase == PHASE_SELECT
+
+
+## 这个按钮现在**能不能被点**（暂停中、或已经在"开始游戏"的退场动画里 = 不能）
+func preview_button_clickable() -> bool:
+	return preview_button_visible() and not _paused and _pending_start.is_empty()
 
 
 ## "预览战场"按钮的矩形（**屏幕/虚拟画布坐标**，紧贴暂停按钮左边）
@@ -1053,7 +1207,7 @@ func preview_button_rect() -> Rect2:
 ## **屏幕级的点击**（由 `Battle` 在演出期间的鼠标那一支转发进来）：
 ## 返回是否吃掉了这次点击。
 func handle_screen_click(position: Vector2) -> bool:
-	if not preview_button_visible():
+	if not preview_button_clickable():
 		return false
 	if not preview_button_rect().has_point(position):
 		return false
@@ -1102,10 +1256,30 @@ func _on_lineup_confirmed(plants: Array, special_plants: Array) -> void:
 ##
 ## `skipped` = 这一次**没有**给玩家看过选卡界面（系统自动全带那条路）。
 ##
+## ── 第 44 轮：先播"滑出去"的动画，滑完才开打 ───────────────────
+##   业主：*"预览战场时**或开始游戏时**，选择植物界面会按照和入场完全镜像的顺序和相同的
+##   速度退场。"* 因此这里若面板还在屏幕上，就把这次开打**记在 `_pending_start` 里**、
+##   让面板按镜像顺序滑下去，滑完由 `_step_panel_slide()` 再调回来（那时 `is_collapsed()`
+##   已经是 true，于是走下面"立刻开打"那一支）。
+##
+##   于是业主在第 42 轮续定的"演出期间玩法完全冻结"也自然成立：`_phase` 仍然是
+##   `PHASE_SELECT`，`is_active()` 为 true，直到面板真的滑走。
+##
 ## 顺序有意：先交还镜头与界面，再让战斗层开场 —— 而且 `_phase = PHASE_DONE` 必须在
-## `begin_after_lineup()` **之前**（那一刻 `prebattle_active()` 就要变成 false，
-## 见 `Battle.begin_after_lineup()` 里"先收掉名单僵尸"那一段）。
+## `begin_after_lineup()` **之前**（那一刻 `prebattle_active()` 就要变成 false）。
 func _start_with(plants: Array, special_plants: Array, skipped: bool) -> void:
+	if _phase == PHASE_DONE:
+		return
+	if _panel != null and is_instance_valid(_panel) and not _panel.is_collapsed():
+		_pending_start = {"plants": plants, "special_plants": special_plants,
+			"skipped": skipped}
+		_panel_slide_step = 1.0
+		return
+	_start_now(plants, special_plants, skipped)
+
+
+## 真正把这一局开起来（面板已经滑走 / 本来就没有面板）
+func _start_now(plants: Array, special_plants: Array, skipped: bool) -> void:
 	if _phase == PHASE_DONE:
 		return
 	_phase = PHASE_DONE
@@ -1174,26 +1348,35 @@ func _teardown_ui() -> void:
 	_lineup.clear()
 
 
-## 由战斗层在暂停 / 恢复时调用（暂停期间时间轴不推进）
+## 由战斗层在暂停 / 恢复时调用（暂停期间时间轴不推进）。
 ##
-## ⚠ 第 42 轮续：暂停时**选卡界面也要让位**（业主报的"暂停设置界面里的任意组件
-##   都无法被点击"就是它盖在上面）。`visible = false` + `mouse_filter` 一起收，
-##   恢复时再放回来。
+## ── ⚠ 第 44 轮：暂停时**什么都不藏**（业主的规格已经变了）──────────
+##   第 42 轮续业主报的是"暂停设置界面里的任意组件都无法被点击"，那一轮的修法是
+##   "把选卡界面与预览按钮一起藏掉"。第 44 轮他明确改了要求：
+##   *"暂停游戏时，选择植物界面会直接消失。预期为不应消失，只是设置菜单之外的画面变暗，
+##   且无法被点击。"*
 ##
-## ⚠ 第 43 轮续：暂停时**"预览战场"按钮也一起收起来**（暂停那一屏里只有设置面板，
-##   点它也没有意义）；恢复时按"是不是选卡阶段"自动回来。
+##   因此现在只做两件事：
+##     ① 把鼠标事件放掉（面板自己 `set_paused()` 把 `mouse_filter` 设成 IGNORE，
+##        预览按钮的可点判据里也带着 `not _paused`）；
+##     ② 不碰 `visible` —— "变暗"由暂停界面自己的全屏遮罩负责
+##        （`ui/game_flow_ui.gd` 的 `COLOR_SCRIM`，`z_index = 100` 盖在选卡界面之上）。
+##
+##   ⚠ **恢复时也不许无条件把 `visible` 打开**：面板可能正处在"收起看战场"的状态
+##     （`is_collapsed()`），那时它本来就该是隐藏的。
 func set_paused(value: bool) -> void:
 	if _paused == value:
 		return
 	_paused = value
 	if _panel != null and is_instance_valid(_panel):
-		_panel.visible = not value and not _panel.is_collapsed()
-		_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if value \
-			else Control.MOUSE_FILTER_STOP
-		if value:
-			_panel.queue_redraw()
+		if _panel.has_method("set_paused"):
+			_panel.set_paused(value)
+		else:
+			# 兜底（老接口）：至少别让它吃掉点击
+			_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if value \
+				else Control.MOUSE_FILTER_STOP
 	if _button_layer != null and is_instance_valid(_button_layer):
-		_button_layer.visible = not value
+		_button_layer.visible = true
 		_button_layer.queue_redraw()
 
 
@@ -1214,6 +1397,14 @@ func panel():
 ## 名单里有几只（自测用）
 func lineup_count() -> int:
 	return _lineup.size()
+
+
+## **演出已经播了多少厘秒**（自测 / 离屏探针用；1 物理步 = 1 厘秒）。
+##
+## 探针要"停在时间轴的某一段上截一张图"，而固定等 N 帧会受节点建立顺序影响，
+## 因此读数由本函数给。
+func elapsed_cs() -> int:
+	return _elapsed_cs
 
 
 ## 名单里每一只的节点（自测用：确认它们是**真 `Zombie` 实体**、站在迷雾区里）

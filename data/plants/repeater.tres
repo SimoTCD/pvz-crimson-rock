@@ -5,6 +5,7 @@
 
 [resource]
 script = ExtResource("1_plant_data")
+tags = Array[StringName]([&"attacker", &"pea"])
 plant_type = &"fusional"
 sun_cost = 6
 cooldown_cs = &"fast"

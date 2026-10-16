@@ -60,11 +60,23 @@ const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 const PlantTypes = preload("res://core/plant_types.gd")
 ## **地图类型**的清单（第 42 轮）：关卡的行列数与开场文字都由它给缺省值
 const MapTypes = preload("res://core/map_types.gd")
+## **内容注册表**（第 44 轮）：`data/plants` / `data/zombies` 的在册内容与显示顺序
+const ContentRegistry = preload("res://core/content_registry.gd")
+## **显示顺序表**（第 44 轮）：改「三线射手排在星星果前面」就改那个文件
+const ContentOrder = preload("res://core/data/content_order.gd")
+## **标签**的清单（第 44 轮）：预定义标签、自定义标签的判定
+const Tags = preload("res://core/tags.gd")
 
 ## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
 const STRINGS_CSV := "res://translations/strings.csv"
 
 var _problems: Array[String] = []
+## **警告**（第 44 轮新增）：打印出来但**不影响退出码**的提醒。
+##
+## 业主第 44 轮：*「也允许自定义标签（使用未被预定义的标签时只提出警告，不阻碍游戏
+## 进行）」* —— 于是本工程第一次有了「不是问题的问题」。它们照样打印（否则写了自定义
+## 标签的人永远不知道有这么一份预定义清单），但不让 `--verify` 失败。
+var _warnings: Array[String] = []
 var _checks_run: int = 0
 
 
@@ -111,6 +123,8 @@ func _run_all() -> void:
 	for armor in armors:
 		_check_armor(armor, translations)
 	_check_bullet_ids(bullets)
+	# 第 44 轮新增：内容注册表（在册 / 显示顺序 / 扫描问题）
+	_check_content_registry()
 	_check_levels(plants)
 	_check_campaigns()
 	_check_translations(translations)
@@ -308,6 +322,7 @@ func _load_translation_keys() -> Dictionary:
 
 func _check_plant(plant: Resource, translations: Dictionary) -> void:
 	var where := "植物 %s" % _id_of(plant)
+	_check_tags(plant, where, true)
 	# ⚠ 第 34 轮：判据从 `cost > 0` 改成了 `is_valid_for_planting()`。
 	#   原因是樱桃炸弹**不花阳光、只花叶绿素**（sun_cost = 0 是合法的），
 	#   而"两种资源一个都不花"仍然是数据错误。
@@ -645,6 +660,7 @@ func _check_bullet_ids(bullets: Array) -> void:
 
 func _check_zombie(zombie: Resource, armors: Array, translations: Dictionary) -> void:
 	var where := "僵尸 %s" % _id_of(zombie)
+	_check_tags(zombie, where, false)
 	if zombie.health <= 0:
 		_problem("%s：health = %d" % [where, zombie.health])
 	if zombie.name_key == "":
@@ -951,8 +967,14 @@ func _check_levels(plants: Array) -> void:
 		if level == null:
 			# 加载失败已经由 `_check_all_resources_load()` 用"根因 / 波及"报过了（第 35 轮）
 			continue
-		if level.available_plants.is_empty():
-			_problem("%s：available_plants 是空的（卡槽里一张卡都没有）" % path)
+		# ⚠ 第 44 轮：**留空是正常的**（业主：「不必每一个关卡 tres 文件里都需要把所有
+		#   可用的植物都声明、注册 / 导入一遍，最后还要再写一遍 available_plants」）。
+		#   留空 = 本关可用全部在册植物（过滤融合植物与未解锁的），因此这里改查
+		#   **真正解析出来的名单**：空名单才是问题（卡槽里一张卡都没有）。
+		if level.available_plant_list().is_empty():
+			_problem("%s：这一关一株可携带的植物都没有" % path
+				+ "（available_plants 留空 = 全部在册植物；若它也是空的，说明"
+				+ " data/plants 是空的，或者能带的植物全被 banned_plants 禁了）")
 		for plant in level.available_plants:
 			if plant == null:
 				_problem("%s：available_plants 里有一项是 null" % path)
@@ -1041,8 +1063,13 @@ func _check_level_intro(level: Resource, path: String, zombie_ids: Dictionary) -
 			var problem := WaveData.check_spawn_entry(level.zombie_lineup[index])
 			if problem != "":
 				_problem("%s：zombie_lineup 第 %d 项：%s" % [path, index + 1, problem])
-			var zombie: Resource = level.zombie_lineup[index].get("zombie")
-			if zombie != null and not zombie_ids.has(String(_id_of(zombie))):
+			# ⚠ 第 44 轮：`zombie_id` / 字符串 id 两种写法都认（解析走唯一入口
+			#   `WaveData.spawn_entry_zombie()`），因此这里只判「解不出来」。
+			var zombie: Resource = WaveData.spawn_entry_zombie(level.zombie_lineup[index])
+			if zombie == null:
+				_problem("%s：zombie_lineup 第 %d 项里的僵尸认不出来"
+					% [path, index + 1] + "（写 id 字符串或 ZombieData 资源都行）")
+			elif not zombie_ids.has(String(_id_of(zombie))):
 				_problem("%s：zombie_lineup 第 %d 项引用的僵尸「%s」不在 data/zombies 里"
 					% [path, index + 1, String(_id_of(zombie))])
 	var lineup: Array = level.resolved_zombie_roster()
@@ -1055,17 +1082,35 @@ func _check_level_intro(level: Resource, path: String, zombie_ids: Dictionary) -
 	# （禁用一个"这一关本来就看不到"的植物是没有意义的，多半是复制粘贴写错了）。
 	# ⚠ 它**不算**"这一关有几种植物"的减法：被禁用的植物在选卡界面上照旧看得见
 	#   （置灰 + 锁图标），只是不能被带进卡槽。
+	# ── ⚠ 第 44 轮：两种写法都认（id 字符串 / 资源引用）─────────────────
+	#   业主：「让 tres 文件不要承担一次次地导入 ext_resource 这种重复性工作」，
+	#   因此新数据一律写 id；而「这个 id 对不对」只有注册表知道。
+	#   ⚠ 第 42 轮续那条「禁用的植物必须也在 available_plants 里」**只在显式名单时成立**：
+	#     留空时名单是「全部在册植物」，那时任何一株都能被禁用。
 	for entry in level.banned_plants:
 		if entry == null:
 			_problem("%s：banned_plants 里有一项是 null" % path)
 			continue
-		var id_text := String(_id_of(entry))
-		if not _plant_ids().has(id_text):
-			_problem("%s：banned_plants 引用的植物「%s」不在 data/plants 里" % [path, id_text])
+		var id_text := String(entry) if (entry is StringName or entry is String) \
+			else String(_id_of(entry))
+		if id_text == "" or ContentRegistry.plant_by_id(id_text) == null:
+			_problem("%s：banned_plants 里的「%s」不在 data/plants 里"
+				% [path, str(entry)] + "（写 id 字符串或资源引用都行，但必须是在册植物）")
 			continue
-		if not _contains_resource(level.available_plants, entry):
+		if not level.available_plants.is_empty() \
+				and not _contains_resource(level.available_plants, entry):
 			_problem("%s：banned_plants 里的「%s」不在这一关的 available_plants 里"
 				% [path, id_text] + "（禁用一个这一关本来就看不到的植物没有意义）")
+	# ── 禁止出场的僵尸（第 44 轮新增，与植物对称）─────────────────
+	for entry in level.banned_zombies:
+		if entry == null:
+			_problem("%s：banned_zombies 里有一项是 null" % path)
+			continue
+		var zombie_id := String(entry) if (entry is StringName or entry is String) \
+			else String(_id_of(entry))
+		if zombie_id == "" or not zombie_ids.has(zombie_id):
+			_problem("%s：banned_zombies 里的「%s」不在 data/zombies 里"
+				% [path, str(entry)] + "（写 id 字符串或资源引用都行，但必须是在册僵尸）")
 
 
 ## `data/plants` 里所有植物的 id -> 资源（`banned_plants` 的引用检查用它）
@@ -1171,13 +1216,10 @@ func _check_level_waves(level: Resource, path: String, zombie_ids: Dictionary) -
 			_problem("%s：spawn_budget_factors「%s」< 0（预算不能是负数）"
 				% [path, str(key)])
 
-	# ── 展示名单（纯展示，但引用的僵尸必须存在）─────────────────
-	for zombie in level.zombie_roster:
-		if zombie == null:
-			_problem("%s：zombie_roster 里有一项是 null" % path)
-		elif not zombie_ids.has(String(_id_of(zombie))):
-			_problem("%s：zombie_roster 引用的僵尸「%s」不在 data/zombies 里"
-				% [path, String(_id_of(zombie))])
+	# ── ⚠ 第 44 轮：`zombie_roster` 字段已**删除** ────────────────
+	#   业主：「僵尸同理，最好不要还需要再写一遍 zombie_roster。」
+	#   那份「纯展示」名单现在由波次的解锁累积推导，因此它不可能与真实出怪对不上。
+	#   这条检查因此没有对象了（开场名单的形状由 `_check_level_intro()` 查）。
 
 	# 没有波次表 = 这一关打不起来（玩家永远等不到敌人）
 	if waves.is_empty():
@@ -1289,11 +1331,15 @@ func _check_difficulty_array(value, where: String, field: String) -> bool:
 	return true
 
 
-## **解锁 / 锁定列表的自检**（第 29 轮新增）。
+## **解锁 / 锁定列表的自检**（第 29 轮新增；第 44 轮起支持 id 字符串）。
 ##
-## 两种写法都要认（见 `WaveData.unlock_zombies` 的字段说明）：
-##   ① 裸 `ZombieData`：对所有难度生效；
-##   ② 字典 `{"zombie": .., "difficulties": ["normal", "hard"]}`：只对名单里的难度生效。
+## 三种写法都要认（见 `WaveData.unlock_zombies` 的字段说明）：
+##   ① 裸 `ZombieData` 或**裸 id 字符串**（`&"zombie"`）：对所有难度生效；
+##   ② 字典 `{"zombie": .., "difficulties": ["normal", "hard"]}`：只对名单里的难度生效
+##      —— 键也可以写成 `zombie_id`（第 44 轮新增的推荐写法）。
+##
+## ⚠ 解析一律走 `WaveData.spawn_entry_zombie()`（**唯一**入口），因此"数据里能写什么"
+##   与运行时认什么是同一个答案。
 func _check_unlock_list(list: Array, where: String, field: String,
 		zombie_ids: Dictionary) -> void:
 	var seen := {}
@@ -1304,14 +1350,14 @@ func _check_unlock_list(list: Array, where: String, field: String,
 		if entry == null:
 			_problem("%s 的 %s 第 %d 项是 null" % [where, field, index + 1])
 			continue
-		if entry is Resource:
-			zombie = entry
-		elif entry is Dictionary:
+		if entry is Dictionary:
 			var item: Dictionary = entry
-			zombie = item.get("zombie")
+			zombie = WaveData.spawn_entry_zombie(item)
 			difficulties = item.get("difficulties")
 			if zombie == null:
-				_problem("%s 的 %s 第 %d 项缺少 zombie" % [where, field, index + 1])
+				_problem("%s 的 %s 第 %d 项缺少 zombie / zombie_id（或它们认不出来）"
+					% [where, field, index + 1]
+					+ "—— 写 id 字符串（&\"zombie\"）或 ZombieData 资源都行")
 				continue
 			if difficulties != null:
 				if not (difficulties is Array or difficulties is PackedStringArray):
@@ -1328,9 +1374,12 @@ func _check_unlock_list(list: Array, where: String, field: String,
 						_problem("%s 的 %s 第 %d 项的 difficulties 里有未知难度「%s」"
 							% [where, field, index + 1, str(token)])
 		else:
-			_problem("%s 的 %s 第 %d 项既不是僵尸资源也不是字典（实际是 %s）"
-				% [where, field, index + 1, type_string(typeof(entry))])
-			continue
+			# 简单写法：僵尸资源**或**僵尸 id 字符串（第 44 轮新增）
+			zombie = WaveData.spawn_entry_zombie(entry)
+			if zombie == null:
+				_problem("%s 的 %s 第 %d 项既不是僵尸资源 / id 字符串，也不是字典（实际是 %s）"
+					% [where, field, index + 1, type_string(typeof(entry))])
+				continue
 		var id_text := String(_id_of(zombie))
 		if not zombie_ids.has(id_text):
 			_problem("%s 的 %s 引用的僵尸「%s」不在 data/zombies 里"
@@ -1856,6 +1905,97 @@ func _has_own_families(style: StringName, locale: String) -> bool:
 	return false
 
 
+
+# ---------------------------------------------------------------------------
+# 内容注册表 / 显示顺序 / 标签（第 44 轮新增）
+# ---------------------------------------------------------------------------
+
+## **内容注册表自检**：在册内容、显示顺序表、以及扫描过程中攒下的问题。
+##
+## ── 为什么必须查（这一轮最容易踩的三件事）─────────────────────
+##   1. `data/content_order.tres` 里写了一个**不存在**的 id（多半是拼错）—— 它会被
+##      静默忽略，而「顺序没变」这件事在屏幕上看不出来；
+##   2. 在册内容**没有登记**在顺序表里 —— 它会被追加到末尾（不会消失），但设计者的
+##      顺序意图落空了。这是**警告**（业主的文化是「能跑就先跑」）；
+##   3. 注册表自己的扫描问题（目录不存在 / 某个 `.tres` 加载失败 / 名单里认不出的项）。
+func _check_content_registry() -> void:
+	_checks_run += 1
+	for message in ContentRegistry.scan_problems():
+		_problem("内容注册表：%s" % message)
+	var planted := {}
+	for plant in ContentRegistry.plants():
+		planted[String(_id_of(plant))] = true
+	var zombied := {}
+	for zombie in ContentRegistry.zombies():
+		zombied[String(_id_of(zombie))] = true
+	if planted.is_empty():
+		_problem("内容注册表：data/plants 里一株植物都没有（选卡界面会是空的）")
+	if zombied.is_empty():
+		_problem("内容注册表：data/zombies 里一只僵尸都没有（这一关不会有敌人）")
+	_check_order_list(ContentOrder.plant_ids_in_order(), planted, "plant_order", "植物")
+	_check_order_list(ContentOrder.zombie_ids_in_order(), zombied, "zombie_order", "僵尸")
+	_check_order_duplicates(ContentOrder.plant_ids_in_order(), "plant_order")
+	_check_order_duplicates(ContentOrder.zombie_ids_in_order(), "zombie_order")
+
+
+## 顺序表里每一项都必须在册；在册内容最好都登记过
+func _check_order_list(order: Array, registered: Dictionary, list_name: String,
+		what: String) -> void:
+	var seen := {}
+	for entry in order:
+		var id_text := String(entry)
+		if not registered.has(id_text):
+			_problem("%s：%s 里的「%s」不在 data/%s 里（拼错了？）"
+				% [ContentOrder.DEFAULT_PATH, list_name, id_text,
+					"plants" if what == "植物" else "zombies"])
+		seen[id_text] = true
+	var missing: Array = []
+	for id_text in registered.keys():
+		if not seen.has(id_text):
+			missing.append(id_text)
+	missing.sort()
+	if not missing.is_empty():
+		_warn("%s：%s 有 %d 项没有登记（会被追加到显示顺序的末尾）：%s"
+			% [ContentOrder.DEFAULT_PATH, list_name, missing.size(),
+				", ".join(PackedStringArray(missing))])
+
+
+## 顺序表里的重复项（同一个 id 写两遍时，第二处完全不生效）
+func _check_order_duplicates(order: Array, list_name: String) -> void:
+	var seen := {}
+	for entry in order:
+		var id_text := String(entry)
+		if seen.has(id_text):
+			_problem("%s：%s 里的「%s」写了不止一次（后一处不会生效）"
+				% [ContentOrder.DEFAULT_PATH, list_name, id_text])
+		seen[id_text] = true
+
+
+## **标签自检**（第 44 轮）：重复元素 = 问题；未预定义的自定义标签 = **警告**。
+##
+## 业主的规格：*「标签是一个不允许重复元素的无序集合」*、
+## *「也允许自定义标签（使用未被预定义的标签时只提出警告，不阻碍游戏进行）」*。
+## 因此这两条的严重程度**不一样**，本函数把它们分开报。
+##
+## `plant` 为 true 时还会提醒「植物分工标签不该出现在僵尸身上」（同样是警告：
+## 标签不参与任何游戏规则，写错了只是分类信息不准）。
+func _check_tags(entity: Resource, where: String, plant: bool) -> void:
+	if Tags.has_duplicates(entity.tags):
+		_problem("%s：tags 里有重复元素（标签是无序集合）：%s"
+			% [where, Tags.describe(entity.tags)])
+	var unknown := Tags.unknown(entity.tags)
+	if not unknown.is_empty():
+		_warn("%s：用了未预定义的标签 %s（允许，但建议先加进 core/tags.gd 的 ALL）"
+			% [where, Tags.describe(unknown)])
+	if not plant:
+		var roles: Array[StringName] = []
+		for token in entity.tag_tokens():
+			if Tags.ROLE_TAGS.has(token):
+				roles.append(token)
+		if not roles.is_empty():
+			_warn("%s：僵尸身上出现了「植物分工」标签 %s（那五个标签是植物的分工）"
+				% [where, Tags.describe(roles)])
+
 # ---------------------------------------------------------------------------
 # 报告
 # ---------------------------------------------------------------------------
@@ -1864,15 +2004,32 @@ func _problem(message: String) -> void:
 	_problems.append(message)
 
 
+## 记一条**警告**（不影响退出码；见 `_warnings` 的说明）
+func _warn(message: String) -> void:
+	_warnings.append(message)
+
+
 func _report() -> int:
+	_report_warnings()
 	if _problems.is_empty():
-		print("[verify] OK —— %d 项检查全部通过（数据与接线）" % _checks_run)
+		print("[verify] OK —— %d 项检查全部通过（数据与接线）%s"
+			% [_checks_run, "" if _warnings.is_empty() else "，另有 %d 条警告"
+				% _warnings.size()])
 		return 0
 	print("[verify] 发现 %d 个问题（跑了 %d 项检查）：" % [_problems.size(), _checks_run])
 	for i in _problems.size():
 		print("  %2d) %s" % [i + 1, _problems[i]])
 	print("[verify] 数据自检失败。")
 	return _problems.size()
+
+
+## 打印所有警告（排在问题之前：警告往往是问题的前兆）
+func _report_warnings() -> void:
+	if _warnings.is_empty():
+		return
+	print("[verify] %d 条警告（不阻碍运行，但建议处理）：" % _warnings.size())
+	for i in _warnings.size():
+		print("  w%d) %s" % [i + 1, _warnings[i]])
 
 
 func _id_of(res: Resource) -> String:

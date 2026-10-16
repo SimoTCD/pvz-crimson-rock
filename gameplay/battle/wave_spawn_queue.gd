@@ -112,7 +112,11 @@ static func build(level: Resource, wave_index: int, unlocked: Array, rng) -> Dic
 	var difficulty = level.active_difficulty()
 	# 解锁 / 锁定**先于出怪**处理（业主规则第 4 条要用到"本波解锁之后"的集合）
 	# ⚠ 解锁/锁定**可以按难度生效**（第 29 轮新增），因此必须把难度一路传下去。
-	var unlocked_now: Array = accumulate_unlocks(waves, wave_index, unlocked, difficulty)
+	# ⚠ 第 44 轮：还要把"本关禁用的僵尸"传进去 —— 被禁用的僵尸不进"已解锁集合"，
+	#   于是它既不会被抽中，也不会出现在开场预告名单里（那份名单用的是同一个函数）。
+	var unlocked_now: Array = accumulate_unlocks(waves, wave_index, unlocked, difficulty,
+		_banned_ids(level))
+
 	result["unlocked_after"] = unlocked_now
 	result["unlimited"] = bool(level.unlimited_spawning)
 	var unlimited: bool = result["unlimited"]
@@ -197,16 +201,23 @@ static func build(level: Resource, wave_index: int, unlocked: Array, rng) -> Dic
 ## 顺序：先解锁、后锁定（同一波里两者都写了时，锁定优先 —— 这符合
 ## 业主"这一波分别会解锁或锁定哪些种类"的措辞：锁定是"这一波不要它"）。
 ## 结果按 `id` 去重并保持"首次解锁的顺序"，便于调试读数稳定可复现。
+##
+## `banned_ids`（第 44 轮新增）= **本关禁用的僵尸 id**（`LevelData.banned_zombies`）：
+## 它们**永远不会进这个集合**，因此"本关会出哪些僵尸"这件事只有这一个答案 ——
+## 开场预告名单与真实出怪都用它，两处不可能对不上。
 static func accumulate_unlocks(waves: Array, wave_index: int, starting: Array,
-		difficulty = null) -> Array:
+		difficulty = null, banned_ids: Array = []) -> Array:
 	# ⚠ `difficulty` 缺省 null = 用 `Difficulty.NORMAL`（"只想看一眼结果"的调用方，
 	#   例如 `--verify` 的干跑）。关卡运行时一律显式传 `level.difficulty`。
 	if difficulty == null:
 		difficulty = Difficulty.NORMAL
+	var banned := {}
+	for entry in banned_ids:
+		banned[String(entry)] = true
 	var unlocked: Array = []
 	var seen := {}
 	for zombie in starting:
-		if zombie != null:
+		if zombie != null and not banned.has(String(zombie.id)):
 			_add_unique(unlocked, seen, zombie)
 	var last: int = mini(wave_index, waves.size() - 1)
 	for index in range(0, last + 1):
@@ -216,6 +227,8 @@ static func accumulate_unlocks(waves: Array, wave_index: int, starting: Array,
 		# 两种写法（裸资源 / 带难度标签的字典）都由 `resolve_difficulty_list()` 归一，
 		# 并且只返回"在这个难度下生效"的那些。
 		for zombie in WaveData.resolve_difficulty_list(wave.unlock_zombies, difficulty):
+			if banned.has(String(zombie.id)):
+				continue
 			_add_unique(unlocked, seen, zombie)
 		for zombie in WaveData.resolve_difficulty_list(wave.lock_zombies, difficulty):
 			var id_text := String(zombie.id)
@@ -223,6 +236,23 @@ static func accumulate_unlocks(waves: Array, wave_index: int, starting: Array,
 				seen.erase(id_text)
 				unlocked = unlocked.filter(func(item): return String(item.id) != id_text)
 	return unlocked
+
+
+## 本关禁用的僵尸 id（关卡没有那个方法时返回空 —— 自测里的替身关卡就是这样）
+static func _banned_ids(level: Resource) -> Array:
+	if level == null or not level.has_method("banned_zombie_ids"):
+		return []
+	return level.banned_zombie_ids()
+
+
+## 这一只被本关禁用了吗（第 44 轮）：**连"额外的固定出怪"与旗帜僵尸也要拦**，
+## 否则"禁用"这件事就会有一条绕过路径（例如某一关禁用了旗帜僵尸，
+## 而它的旗帜波仍然按缺省规则免费出一只）。
+static func _is_banned(level: Resource, data: Resource) -> bool:
+	if level == null or data == null or not level.has_method("is_zombie_banned"):
+		return false
+	return bool(level.is_zombie_banned(data))
+
 
 
 # ---------------------------------------------------------------------------
@@ -265,8 +295,15 @@ static func _append_entries(queue: Array, entries: Array, level: Resource,
 			push_error("[wave] 固定出怪条目非法，已跳过：%s" % problem)
 			continue
 		var item: Dictionary = entry
-		var data: Resource = item.get("zombie")
+		var data: Resource = WaveData.spawn_entry_zombie(item)
+		if data == null:
+			push_error("[wave] 固定出怪条目里的僵尸认不出来，已跳过：%s" % str(item))
+			continue
+		if _is_banned(level, data):
+			# 第 44 轮：被本关禁用的僵尸**任何路径都不出场**（见 `_is_banned()`）
+			continue
 		var count := int(item.get("count", 1))
+
 		for _i in count:
 			var row := _resolve_row(level, int(item.get("row", WaveData.RANDOM_ROW)), rng)
 			if row < 0:

@@ -29,6 +29,11 @@ const Difficulty = preload("res://core/difficulty.gd")
 const Rounding = preload("res://core/rounding.gd")
 ## 玩家设置（第 31 轮）："玩家在进关前选的全局难度"是他的设置，不是关卡数据
 const GameSettings = preload("res://core/game_settings.gd")
+## **内容注册表**（第 44 轮）：`data/plants` / `data/zombies` 里的在册内容与显示顺序
+## 都由它回答。关卡里那些"写 id 字符串"的字段（禁用名单、开场名单）靠它解析成资源。
+const ContentRegistry = preload("res://core/content_registry.gd")
+## 植物类型（第 44 轮）：`available_plant_list()` 要用它排除"不能被携带"的融合植物
+const PlantTypes = preload("res://core/plant_types.gd")
 
 
 # ---------------------------------------------------------------------------
@@ -122,14 +127,24 @@ func intro_text_key() -> String:
 
 ## 本关**可用**的植物卡（元素是 PlantData）。
 ##
-## 注意区分两件事：
-##   1. 这里列的是"本关能用哪些植物"（长度不限）；
-##   2. 玩家**实际携带**几张由**卡槽数量**决定（初始 5 个，见
-##      `GameConstants.CARD_SLOTS_DEFAULT`；将来可由升级增加），
-##      具体怎么挑（卡牌选择界面）仍属未定事项 14.4 第 29 项。
+## ── ⚠ **第 44 轮：语义变成"可选的白名单覆盖"**（业主的规格）────────
+##   业主：*"关卡应当仅能显式设置「本关禁用哪些植物」，而不必每一个关卡 tres 文件里
+##   都需要把所有可用的植物都声明、注册 / 导入一遍，最后还要再写一遍 available_plants。
+##   ……原则上，所有关卡都能直接使用所有的植物，只要玩家已经解锁了这个植物且这个植物
+##   不是融合植物且没有在本关中被禁用。"*
+##
+##   于是：
+##     · **留空（缺省，绝大多数关卡的样子）= 本关可用全部植物** —— 判据是
+##       "在册（`res://data/plants/` 里有它）∧ 玩家已解锁 ∧ 不是融合植物"，
+##       再由 `banned_plants` 减掉本关禁用的那些；
+##     · **非空 = 显式白名单**（旧关卡文件照旧正确）：这一关只提供名单里的这些植物。
+##       想"这一关只能带 3 株"又懒得把其余全列进禁用名单时，用它。
+##
+##   ⚠ 唯一读取入口是 `available_plant_list()` —— 界面与调试入口都不要直接读本字段，
+##     否则"留空 = 全部"这条规则会被抄成不同的样子。
 @export var available_plants: Array[Resource] = []
 
-## **本关禁止玩家携带的植物**（第 42 轮续新增；元素是 `PlantData`）。
+## **本关禁止玩家携带的植物**（第 42 轮续新增；元素是 `PlantData` 或**植物 id**）。
 ##
 ## 业主第 42 轮续的规格：*"关卡可以显式禁止玩家将某些植物携带入本关，
 ## 缺省为不禁用任何植物。被当前关卡禁用的植物置灰且有一个锁定图标，
@@ -137,32 +152,153 @@ func intro_text_key() -> String:
 ## 名字、简介、从图鉴中查看按钮等等，但简介下面加一行红字提示玩家：
 ## 当前关卡不能使用 %s。"*
 ##
+## ── ⚠ **第 44 轮起推荐写 id 字符串**（业主："让 tres 文件不要承担一次次地导入
+##    ext_resource 这种重复性工作"）────────────────────────────
+##      `banned_plants = ["wallnut", "cherrybomb"]`
+##    两种写法都认（`core/content_registry.gd::resolve_plant()`）：
+##      · **id 字符串**（推荐）—— 一份关卡文件里只剩两个 ext_resource（它自己的脚本）；
+##      · **资源引用**（第 42~43 轮的写法）—— 照旧正确，不必改。
+##
 ## ⚠ 它与"未解锁"是**两件事**，因此两者用完全不同的表达：
-##   · **未解锁** = 它根本不在 `available_plants` 里 —— 玩家看不到这张卡；
-##   · **被这一关禁用** = 它在 `available_plants` 里（玩家解锁了、图鉴里查得到），
-##     只是**这一关不许带** —— 卡片置灰 + 锁图标 + 一行红字说明。
+##   · **未解锁** = 玩家档案里没有它 —— 玩家根本看不到这张卡；
+##   · **被这一关禁用** = 玩家解锁了、图鉴里查得到，只是**这一关不许带**
+##     —— 卡片置灰 + 锁图标 + 一行红字说明。
 ##
 ## ⚠ 留空 = 不禁用任何植物（缺省，也是绝大多数关卡的样子）。
-@export var banned_plants: Array[Resource] = []
+@export var banned_plants: Array = []
+
+## **本关禁止出现的僵尸**（第 44 轮新增；元素是 `ZombieData` 或**僵尸 id**）。
+##
+## 业主第 44 轮：*"僵尸同理，最好不要还需要再写一遍 zombie_roster"* —— 于是与植物
+## 对称：**在册的僵尸默认都可以出现在任何一关**，关卡只写"本关不要谁"：
+##
+##     banned_zombies = ["bucketheadzombie", "imp", "skateboardimp"]
+##
+## 判据（全部在 `resolved_zombie_roster()` 与 `spawnable_zombies()` 的唯一实现里）：
+##   * **开场预告名单**（选卡界面右侧、开场迷雾区里那批）不包含被禁用的僵尸；
+##   * **实际出怪**也不包含它们 —— 即使某一波写了解锁它（`WaveSpawnQueue` 在
+##     "已解锁集合"上再过一遍这张禁用名单，见那里的 `banned_ids` 参数）。
+##
+## ⚠ 留空 = 不禁用任何僵尸。
+@export var banned_zombies: Array = []
 
 
 ## 这一关禁用携带这一株吗（**唯一**读取入口：选卡界面与 `--verify` 都调它）。
 ##
-## 判据用**资源本身**（不是 id）：`available_plants` 与 `banned_plants` 引用的是
-## 同一批 `PlantData` 资源实例（`load()` 会命中同一份缓存），因此 `==` 是可靠的。
-func is_plant_banned(plant: Resource) -> bool:
-	if plant == null or banned_plants.is_empty():
+## `plant` 可以是 `PlantData` 资源，也可以是 id 字符串 —— 判据一律走 **id**
+## （第 44 轮改）：资源引用与 id 指向同一株时必须得到同一个答案，
+## 而"按资源身份比较"在两种写法混用时就不再成立了。
+func is_plant_banned(plant) -> bool:
+	var id_text := _id_token(plant)
+	if id_text == "":
 		return false
 	for entry in banned_plants:
-		if entry == plant:
+		if _id_token(entry) == id_text:
 			return true
 	return false
+
+
+## 被本关禁用的植物 id 名单（`--verify` 与调试读数用）
+func banned_plant_ids() -> Array[String]:
+	var result: Array[String] = []
+	for entry in banned_plants:
+		var id_text := _id_token(entry)
+		if id_text != "" and not result.has(id_text):
+			result.append(id_text)
+	return result
+
+
+## 这一关禁用这一只僵尸吗（见 `banned_zombies`）
+func is_zombie_banned(zombie) -> bool:
+	var id_text := _id_token(zombie)
+	if id_text == "":
+		return false
+	for entry in banned_zombies:
+		if _id_token(entry) == id_text:
+			return true
+	return false
+
+
+## 被本关禁用的僵尸 id 名单（`WaveSpawnQueue` 与 `--verify` 用）
+func banned_zombie_ids() -> Array[String]:
+	var result: Array[String] = []
+	for entry in banned_zombies:
+		var id_text := _id_token(entry)
+		if id_text != "" and not result.has(id_text):
+			result.append(id_text)
+	return result
+
+
+## **把"资源或 id 字符串"归一成 id 字符串**（认不出的返回空串）。
+##
+## ⚠ 认不出时**不报错也不猜**：`--verify` 会把"名单里有认不出的项"报成问题
+##   （见 `tools/verify_data.gd`），运行时则按"这一项没写"处理 ——
+##   本工程的老规矩：不能因为一条脏数据就让整关卡住。
+func _id_token(value) -> String:
+	if value == null:
+		return ""
+	if value is StringName or value is String:
+		return String(value)
+	if value is Resource:
+		return String(value.id) if "id" in value else ""
+	return ""
+
+
+## **本关真正可用的植物**（**唯一**读取入口：选卡界面、调试入口、`--verify` 都调它）。
+##
+## ── 两种取值（见 `available_plants` 的说明）───────────────────
+##   1. 写了 `available_plants` -> 就用它（**保持 .tres 里的顺序**，旧关卡行为不变）；
+##   2. 留空 -> **全部在册植物**，按**显示顺序**（`data/content_order.tres`），
+##      过滤掉"不能被携带"的融合植物与"玩家还没解锁"的植物。
+##
+## ⚠ **被本关禁用的植物仍然在这个名单里**（它们要显示成置灰 + 锁图标，还能看简介）。
+##   "能不能带"由 `is_plant_banned()` 单独回答 —— 与第 42 轮续的语义完全一致。
+##
+## ⚠ `profile` 留空 = **全部视为已解锁**（无头自测 / 调试演示走这条路）。
+##   运行时由 `gameplay/battle/level_intro.gd` 把玩家档案传进来。
+func available_plant_list(profile = null) -> Array:
+	var result: Array = []
+	if not available_plants.is_empty():
+		result = ContentRegistry.resolve_plants(available_plants, "available_plants")
+		return result
+	for plant in ContentRegistry.plants():
+		if plant == null:
+			continue
+		if not PlantTypes.is_carriable(plant.plant_type):
+			continue
+		if not _is_plant_unlocked(plant, profile):
+			continue
+		result.append(plant)
+	return result
+
+
+## 玩家解锁了这一株吗（**唯一**判据）。
+##
+## ⚠ 第 44 轮之前本工程**没有**"植物解锁"这个概念（`available_plants` 同时承担了
+##   "这一关有哪些植物"与"玩家解锁了什么"两件事）。第 44 轮把它拆开：
+##   "解锁"住在玩家档案里（`PlayerProfile.is_plant_unlocked()`），
+##   而"这一关有哪些"由本文件回答。**档案里没有任何解锁记录 = 全部已解锁**
+##   （缺省值），因此这一拆分不会让任何玩家少掉一株植物。
+func _is_plant_unlocked(plant: Resource, profile) -> bool:
+	if profile == null:
+		return true
+	if not profile.has_method("is_plant_unlocked"):
+		return true
+	return bool(profile.is_plant_unlocked(plant.id))
+
 
 ## 波次表。设计文档 8.5：波次的基础时间参数有全局默认值，关卡可覆写。
 ## 元素是 `WaveData`（`core/data/wave_data.gd`，路线图 E1 定义）。
 ##
 ## 这一关有几波、每波分别是普通波还是旗帜波、每波出什么，全在这张表里。
+##
+## ⚠ 第 44 轮业主明确**保留**这个字段（我在开工前问过他，他选的是
+##   "保留现状：每个关卡自己写 waves"）—— 因此"新关卡不用写 waves"这件事**不做**：
+##   每关仍然自己写这张表（它表达的是这一关的**节奏设计**，不是重复登记）。
+##   第 44 轮省掉的是 `available_plants`（可留空）与 `zombie_roster`（已删除），
+##   以及那些"为了引用植物 / 僵尸而写的一串 ExtResource"（改成写 id 字符串）。
 @export var waves: Array[Resource] = []
+
 
 
 # ---------------------------------------------------------------------------
@@ -171,37 +307,40 @@ func is_plant_banned(plant: Resource) -> bool:
 ##
 ## ⚠ **它不定义本关实际会出什么**（业主第 29 轮明确："这个东西只是给玩家看的，
 ##   它本身不定义本关卡实际上出哪些僵尸"）。实际出怪完全由 `waves` 里
-##   每一波的解锁 / 锁定与预算决定。
+##   每一波的解锁 / 锁定与预算决定（再减去 `banned_zombies`）。
 ##
-## 它服务的是"开始游戏之前"的关卡介绍（**第 42 轮做了**：见
-## `gameplay/battle/level_intro.gd`），因此**允许为空**
-## （为空 = "自动读这一关会解锁的所有僵尸"，见 `resolved_zombie_roster()`），
-## 也允许列得比实际更宽泛。
-@export var zombie_roster: Array[Resource] = []
+## ── ⚠ 第 44 轮：**`zombie_roster` 字段已删除** ────────────────
+##   业主第 44 轮：*"僵尸同理，最好不要还需要再写一遍 zombie_roster。"*
+##   第 29~43 轮那份"纯展示"名单之所以存在，是因为当时没有"在册内容"这个概念；
+##   现在名单**推导得出来**：这一关会解锁的所有僵尸（按显示顺序，每种一只），
+##   减去本关禁用的那些。要改"展示哪些、各展示几只"就写 `zombie_lineup`。
+##
+##   删掉它同时消掉了一类静默事故：`zombie_roster` 与 `waves` 不一致时
+##   屏幕上会预告一批根本不会出的僵尸，而没有任何报错。
 
-## **开场要展示的僵尸名单**：每项 `{"zombie": ZombieData, "count": 数量}`。
+## **开场要展示的僵尸名单**：每项 `{"zombie": 僵尸, "count": 数量}`。
 ##
-## 业主第 42 轮的规格：*"关卡可以显式设置：展示哪些僵尸，每种僵尸展示几个。
-## 如果关卡不显示设置，缺省值是直接读取这个关卡会解锁的所有僵尸的种类，
-## 每种僵尸展示一个。"*
+## ── ⚠ 第 44 轮起推荐写 id 字符串（推荐写法，不需要 ExtResource）──
+##   ```
+##   zombie_lineup = [
+##       {"zombie_id": &"zombie", "count": 5},
+##       {"zombie_id": &"coneheadzombie", "count": 2},
+##   ]
+##   ```
+##   四种写法都认（`_normalize_lineup()` / `core/content_registry.gd`）：
+##     · `{"zombie": <ZombieData 资源>, "count": 3}` —— 第 42 轮的写法，照旧正确；
+##     · `{"zombie": &"zombie", "count": 3}`      —— 同一个键里直接写 id；
+##     · `{"zombie_id": &"zombie", "count": 3}`   —— 显式说"这是一个 id"（推荐）；
+##     · `{"spawns": [...]}` 不适用（那是 `WaveData` 的固定出怪写法）。
+##   `count` **缺省 1**。
 ##
-## ── 两种写法 ────────────────────────────────────────────────
-##   1. **紧凑写法**（推荐，与波次的固定出怪同一套写法）：
-##      `[{"zombie": ExtResource("201_zombie"), "count": 3}]`
-##      —— `count` **缺省 1**。
-##   2. **逐项写法**：`[{"zombie": ...}, {"zombie": ...}]` —— 一种一只。
-##
-## ⚠ 留空 = **自动推导**（这一关会解锁的僵尸各一只），不是"这一关不做预告"。
+## ⚠ 留空 = **自动推导**（这一关会解锁的僵尸各一只，减去被禁用的），不是"这一关不做预告"。
 ##   要表达"什么都不展示"请写 `zombie_lineup_overridden = true` + 留空本字段
 ##   （与 `WaveData.extra_spawns_overridden` 同一套约定：`@export` 分不清
 ##   "没写"与"写了空数组"）。
 @export var zombie_lineup: Array[Dictionary] = []
 
 ## 是否**显式**指定了 `zombie_lineup`（true = 就用它，即使它是空的）。
-##
-## ⚠ 这也是**兼容开关**：第 29~41 轮那份"纯展示"的名单叫 `zombie_roster`，
-##   本字段为 false 时，`resolved_zombie_roster()` 会先看 `zombie_roster`
-##   （业主第 29 轮那种"显式列几个"的写法照旧生效），再看波次推导。
 @export var zombie_lineup_overridden: bool = false
 
 
@@ -210,56 +349,79 @@ func is_plant_banned(plant: Resource) -> bool:
 ## 返回 `Array[Dictionary]`，每项 `{"zombie": ZombieData, "count": >= 1}`，
 ## 顺序 = 展示顺序（同一行内从左到右）。
 ##
-## ── 取值优先级 ──────────────────────────────────────────────
-##   1. `zombie_lineup_overridden` 为 true -> 用 `zombie_lineup`（空就是真的不展示）；
-##   2. `zombie_lineup` 非空 -> 用它；
-##   3. `zombie_roster` 非空 -> 用它（第 29 轮那份"纯展示"名单，每种一只）；
-##   4. 都没有 -> **读这一关会解锁的所有僵尸**（业主第 42 轮的缺省规则），
-##      按"首次解锁的顺序"排列，每种一只。
+## ── 取值优先级（第 44 轮简化成两条）─────────────────────────
+##   1. `zombie_lineup_overridden` 为 true，或 `zombie_lineup` 非空 -> 用 `zombie_lineup`
+##      （两种写法都认；空就是真的不展示）；
+##   2. 都没有 -> **读这一关会解锁的所有僵尸**（业主第 42 轮的缺省规则），
+##      按**显示顺序**（`data/content_order.tres`）排列，每种一只，
+##      并减去 `banned_zombies`。
 ##
-## ⚠ 第 4 条的推导**复用出怪队列的唯一实现** `WaveSpawnQueue.accumulate_unlocks()`
-##   （先解锁、后锁定，按 `id` 去重、保持首次解锁顺序），因此
-##   "开场预告的名单"与"真的会出的怪"在**同一个难度**下不可能对不上。
-##   难度取 `active_difficulty()` —— 与出怪、预算、使用次数读的是同一档
-##   （第 32 轮："难度在关卡开始的那一刻锁定"）。
+## ⚠ 第 2 条的推导**复用出怪队列的唯一实现** `WaveSpawnQueue.accumulate_unlocks()`
+##   （先解锁、后锁定，按 `id` 去重），因此"开场预告的名单"与"真的会出的怪"在
+##   **同一个难度**下不可能对不上（再叠上同一张禁用名单）。
 func resolved_zombie_roster() -> Array[Dictionary]:
-	if zombie_lineup_overridden:
+	if zombie_lineup_overridden or not zombie_lineup.is_empty():
 		return _normalize_lineup(zombie_lineup)
-	if not zombie_lineup.is_empty():
-		return _normalize_lineup(zombie_lineup)
-	if not zombie_roster.is_empty():
-		var from_roster: Array[Dictionary] = []
-		for zombie in zombie_roster:
-			if zombie != null:
-				from_roster.append({"zombie": zombie, "count": 1})
-		return from_roster
-	# 缺省规则：这一关会解锁的所有僵尸，每种一只
 	var result: Array[Dictionary] = []
 	for zombie in unlocked_zombies():
 		result.append({"zombie": zombie, "count": 1})
 	return result
 
 
-## **这一关在各个难度下会解锁的全部僵尸**（顺序 = 首次解锁顺序，按 `id` 去重）。
+## **这一关在各个难度下会解锁的全部僵尸**（顺序 = **显示顺序**，按 `id` 去重）。
 ##
-## 用的就是出怪队列的累积规则（先解锁后锁定），因此它与"实际会出什么"一致。
+## 用的就是出怪队列的累积规则（先解锁后锁定），因此它与"实际会出什么"一致；
+## 再减掉 `banned_zombies`（业主："僵尸同理，关卡只写不要谁"）。
 func unlocked_zombies(difficulty = null) -> Array:
 	var active = active_difficulty() if difficulty == null else difficulty
-	return WaveSpawnQueue.accumulate_unlocks(waves, waves.size() - 1, [], active)
+	var unlocked := WaveSpawnQueue.accumulate_unlocks(waves, waves.size() - 1, [],
+		active, banned_zombie_ids())
+	return _in_display_order(unlocked)
+
+
+## **这一关可能出现的僵尸**（在册 ∧ 没被本关禁用；按显示顺序）。
+##
+## 与 `unlocked_zombies()` 的区别：本函数**不看波次**，只回答"这一关允许谁出场"。
+## 调试生成器（手动摆一只出来看）用它当菜单。
+func spawnable_zombies() -> Array:
+	var result: Array = []
+	for zombie in ContentRegistry.zombies():
+		if zombie != null and not is_zombie_banned(zombie):
+			result.append(zombie)
+	return result
+
+
+## 把一组僵尸按**显示顺序**（`data/content_order.tres`）排好。
+##
+## ⚠ 注册表里的顺序就是显示顺序，因此这里只需要"按注册表里的下标排序"；
+##   不在册的（理论上不会有）排到最后，按 id 字典序。
+func _in_display_order(zombies: Array) -> Array:
+	var ranked: Array = []
+	for zombie in zombies:
+		if zombie != null:
+			ranked.append(zombie)
+	ranked.sort_custom(func(a, b):
+		return ContentRegistry.zombie_index(a.id) < ContentRegistry.zombie_index(b.id))
+	return ranked
 
 
 ## 把 `zombie_lineup` 归一成"每项都有 `zombie` 与 `count >= 1`"的形状，
-## 并跳过坏数据（没有 `zombie` 的项）。
+## 并跳过坏数据（认不出的僵尸 / 没有 `count` 之外的坏项）。
 ##
 ## ⚠ 归一放在这里而不是界面里：开场演出只想知道"画哪几只、各画几个"，
 ##   数据脏了不该让屏幕上出现一个空框（`--verify` 会报，但运行时也不能崩）。
+##
+## ⚠ 第 44 轮起支持 id 写法（`zombie_id` / `zombie` 里直接写字符串），
+##   解析一律走 `ContentRegistry.resolve_zombie()`（**唯一**入口）。
 static func _normalize_lineup(entries: Array) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for entry in entries:
 		if not (entry is Dictionary):
 			continue
 		var item: Dictionary = entry
-		var zombie: Resource = item.get("zombie")
+		var zombie := ContentRegistry.resolve_zombie(item.get("zombie"))
+		if zombie == null:
+			zombie = ContentRegistry.resolve_zombie(item.get("zombie_id"))
 		if zombie == null:
 			continue
 		var count := 1
@@ -268,6 +430,7 @@ static func _normalize_lineup(entries: Array) -> Array[Dictionary]:
 			count = maxi(1, int(raw))
 		result.append({"zombie": zombie, "count": count})
 	return result
+
 
 
 # ---------------------------------------------------------------------------

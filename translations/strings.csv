@@ -1,4 +1,4 @@
-﻿keys,zh_CN,en_US
+keys,zh_CN,en_US
 name.armor.cone,路障,Cone
 name.bullet.cabbage,卷心菜,Cabbage
 name.bullet.ice_pea,冰豌豆,Snow Pea
@@ -164,6 +164,21 @@ name.condition.plant_food,叶绿素时间,Plant Food
 name.condition.unshovelable,无法被铲除,Unshovelable
 name.condition.uncrushable,无法被碾压,Uncrushable
 name.plant.cherrybomb,樱桃炸弹,Cherry Bomb
+name.plant.chomper,[T] 大嘴花,[T] Chomper
+name.plant.puffshroom,[T] 小喷菇,[T] Puff-shroom
+name.plant.sunshroom,[T] 阳光菇,[T] Sun-shroom
+name.plant.fumeshroom,[T] 大喷菇,[T] Fume-shroom
+name.plant.gravebuster,[T] 墓碑吞噬者,[T] Grave Buster
+name.plant.hypnoshroom,[T] 催眠菇,[T] Hypno-shroom
+name.plant.scaredyshroom,[T] 胆小菇,[T] Scaredy-shroom
+name.plant.iceshroom,[T] 寒冰菇,[T] Ice-shroom
+name.plant.doomshroom,[T] 毁灭菇,[T] Doom-shroom
+name.plant.lilypad,[T] 莲叶,[T] Lily Pad
+name.plant.squash,[T] 窝瓜,[T] Squash
+name.plant.tanglekelp,[T] 缠绕海草,[T] Tangle Kelp
+name.plant.spikeweed,[T] 地刺,[T] Spikeweed
+name.plant.torchwood,[T] 火炬树桩,[T] Torchwood
+name.plant.lightningreed,[T] 闪电芦苇,[T] Lightning Reed
 ui.plant_type.ordinary,普通植物,Ordinary
 ui.plant_type.fusional,融合植物,Fusion
 ui.plant_type.special,奇兵植物,Special
@@ -204,7 +219,7 @@ ui.map_type.lawn,草坪,Lawn
 ui.level_intro.house,%s 的房子,%s's House
 ui.description.none,暂无简介,No description yet
 desc.plant.peashooter,直线发射豌豆，攻击前方的僵尸。勇往“直”前！,Pummels the undead with peas — the classic ranged plant.
-desc.plant.sunflower,每隔一段时间产出 1 点阳光，是整条经济链的起点。,Produces extra sun at regular intervals — the root of your economy.
+desc.plant.sunflower,为你生产额外的阳光。笑容永远灿烂！,Produces extra sun at regular intervals — the root of your economy.
 desc.plant.wallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
 desc.plant.tallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
 desc.plant.potatomine,埋进土里要等一会儿才准备好，准备好之后谁踩到谁没命。,Needs time to arm — then anything that steps on it is gone.
@@ -216,12 +231,27 @@ desc.plant.starfruit,朝五个方向各打出一颗星星，四面八方都是�
 desc.plant.threepeater,同时打三条横行的僵尸，一人守三路。,Covers three lanes at once — one plant holds three rows.
 desc.plant.pumpkin,罩住同一格里的另一株植物，替它挨啃。,Shells another plant in the same tile and takes the bites.
 desc.plant.cherrybomb,种下立刻点燃引信，把附近的一切炸成碎片。,Lights its fuse the moment it is planted — everything nearby goes up.
+desc.plant.chomper,一口吞掉整只僵尸——目前只是占位：功能尚未实现。,Swallows a zombie whole — placeholder only: not implemented yet.
+desc.plant.puffshroom,个头小、射程短的蘑菇——目前只是占位：功能尚未实现。,A tiny short-range mushroom — placeholder only: not implemented yet.
+desc.plant.sunshroom,会慢慢长大的阳光蘑菇——目前只是占位：功能尚未实现。,Grows into a bigger sun producer — placeholder only: not implemented yet.
+desc.plant.fumeshroom,喷出的孢子能穿过铁丝网门——目前只是占位：功能尚未实现。,Its spores pierce screen doors — placeholder only: not implemented yet.
+desc.plant.gravebuster,用来吃掉墓碑——目前只是占位：功能尚未实现。,Eats gravestones — placeholder only: not implemented yet.
+desc.plant.hypnoshroom,被吃掉的僵尸会替你作战——目前只是占位：功能尚未实现。,Zombies that eat it fight for you — placeholder only: not implemented yet.
+desc.plant.scaredyshroom,僵尸靠近就会缩起来——目前只是占位：功能尚未实现。,Hides when zombies come close — placeholder only: not implemented yet.
+desc.plant.iceshroom,冻住全场僵尸——目前只是占位：功能尚未实现。,Freezes every zombie on screen — placeholder only: not implemented yet.
+desc.plant.doomshroom,炸出一大片焦土——目前只是占位：功能尚未实现。,Leaves a smoking crater — placeholder only: not implemented yet.
+desc.plant.lilypad,让别的植物种在水上——目前只是占位：功能尚未实现。,Lets other plants grow on water — placeholder only: not implemented yet.
+desc.plant.squash,压扁靠得太近的僵尸——目前只是占位：功能尚未实现。,Squashes the nearest zombie — placeholder only: not implemented yet.
+desc.plant.tanglekelp,把水里的僵尸拖下去——目前只是占位：功能尚未实现。,Drags zombies under water — placeholder only: not implemented yet.
+desc.plant.spikeweed,踩上去就会一直掉血——目前只是占位：功能尚未实现。,Hurts anything that walks over it — placeholder only: not implemented yet.
+desc.plant.torchwood,把穿过去的豌豆点燃——目前只是占位：功能尚未实现。,Sets passing peas on fire — placeholder only: not implemented yet.
+desc.plant.lightningreed,朝附近的僵尸放电——目前只是占位：功能尚未实现。,Zaps nearby zombies — placeholder only: not implemented yet.
 desc.zombie.zombie,最普通的僵尸，只会一直往前走，然后啃你的植物。,The ordinary walking dead — it just keeps coming and chews your plants.
 desc.zombie.coneheadzombie,头上扣了一个路障，比普通僵尸耐打得多。,Wears a traffic cone — much harder to put down than a plain zombie.
 desc.zombie.flagzombie,举着旗子走在最前面，它一出现就意味着一大波僵尸。,Carries the flag at the head of the horde — its arrival means a big wave.
 ui.seedselect.title,选择你的植物卡,Choose Your Seeds
 ui.seedselect.tab.plants,常规植物,Plants
-ui.seedselect.tab.special,奇兵植物,Elite Plants
+ui.seedselect.tab.special,奇兵植物,Special Plants
 ui.seedselect.slots,%d / %d,%d / %d
 ui.seedselect.hint,点卡片把它加进来，再点一次拿掉,Click a card to add it — click again to remove it
 ui.seedselect.last,重选上次,Last Choice
@@ -234,7 +264,7 @@ ui.seedselect.need_plant,至少带一株常规植物才能开始,Take at least o
 ui.seedselect.full,%s 的卡槽已经满了,%s's slots are full
 ui.seedselect.empty,上一次的选卡在这一关一株都用不上,None of your last picks are available here
 ui.seedselect.auto_all,已解锁的植物不超过卡槽数，全部自动带上,Everything unlocked fits in your slots — all brought along
-ui.seedselect.no_special,本关没有奇兵植物,No elite plants in this level
+ui.seedselect.no_special,本关没有奇兵植物,No special plants in this level
 ui.codex.not_ready,图鉴功能还没做，敬请期待,The almanac is not built yet — coming soon
 ui.settings.repeat_seed_selection,自动重复上次的选卡,Repeat last seed choice
 ui.seedselect.slot_hint,点一下卡槽可以把它拿掉,Click a slot to remove that plant

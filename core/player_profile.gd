@@ -57,7 +57,6 @@ var runs: Array = []
 ## 关卡选择 / 进度显示要问的最常见问题，不该每次去遍历全部进度。
 var cleared_levels: Dictionary = {}
 ## **上一次在选卡界面里选了什么**（第 42 轮新增，业主明确要求"这个可以存储在玩家进度里"）。
-##
 ## 形状：`{"plants": ["sunflower", "peashooter", ...], "special_plants": ["cherrybomb"]}`
 ## —— 存的是**植物资源的 `id`**（`StringName` 转成 `String`，JSON 只认字符串），
 ## 因为存 `res://...` 路径会把"数据文件搬家"变成"存档失效"。
@@ -66,6 +65,61 @@ var cleared_levels: Dictionary = {}
 ##   （与 `settings` 并列）；"要不要自动重复它"那个开关才是设置
 ##   （`GameSettings.repeat_last_seed_selection`）。
 var last_seed_selection: Dictionary = {}
+
+## **玩家解锁了哪些植物**（第 44 轮新增；`植物 id` -> true）。
+##
+## ── 为什么第 44 轮才需要它 ──────────────────────────────────
+##   业主第 44 轮：*"原则上，所有关卡都能直接使用所有的植物，**只要玩家已经解锁了
+##   这个植物**且这个植物不是融合植物且没有在本关中被禁用。"*
+##
+##   而在这之前，"玩家解锁了什么"这件事**没有出处** —— 它是靠每个关卡的
+##   `available_plants` 间接表达的（那一关列了谁，玩家就能带谁）。第 44 轮把两者拆开：
+##     · **解锁**（本字段）：玩家进度的一部分，住在玩家档案里、跟着存档走；
+##     · **这一关有哪些**（`LevelData.available_plant_list()`）：由"在册内容 +
+##       本字段 + 本关禁用名单"算出来。
+##
+## ── ⚠ 空字典 = **全部已解锁**（缺省，也是目前唯一会出现的状态）────
+##   目前游戏里**还没有**任何"解锁植物"的入口（升级 / 商店 / 关卡奖励都还没做），
+##   因此缺省必须是"全都解锁"，否则这一拆分会让所有玩家突然少掉植物。
+##   将来做解锁时只需要往这里写 id：`{"peashooter": true}`（一旦非空，
+##   判据就变成"名单里有没有它"）。
+var unlocked_plants: Dictionary = {}
+
+
+## **玩家解锁了这一株吗**（**唯一**判据；`LevelData._is_plant_unlocked()` 调它）。
+##
+## 空字典 = 全部已解锁（见字段说明）。
+func is_plant_unlocked(plant_id) -> bool:
+	if unlocked_plants.is_empty():
+		return true
+	return bool(unlocked_plants.get(String(plant_id), false))
+
+
+## 解锁 / 锁定一株植物（`unlocked_plants` 非空之后才开始按名单判定）。
+##
+## ⚠ 从"空（= 全部解锁）"变成"非空"的那一次**会静默锁掉其余所有植物** ——
+##   这是将来做解锁系统时必须显式处理的迁移（先 `unlock_all_plants()` 铺一遍），
+##   因此这里把这个陷阱写在注释里，而不是让调用方自己踩。
+func set_plant_unlocked(plant_id, value: bool) -> void:
+	var id_text := String(plant_id)
+	if id_text == "":
+		return
+	if value:
+		unlocked_plants[id_text] = true
+	else:
+		unlocked_plants.erase(id_text)
+
+
+## 把"全部已解锁"这个缺省表达出来（清空名单）
+func unlock_all_plants() -> void:
+	unlocked_plants.clear()
+
+
+## 调试读数：解锁名单（空 = 全部）
+func unlocked_plant_ids() -> Array:
+	var result: Array = unlocked_plants.keys()
+	result.sort()
+	return result
 
 
 # ---------------------------------------------------------------------------
@@ -85,6 +139,7 @@ static func create(profile_name := ""):
 	profile.runs = []
 	profile.cleared_levels = {}
 	profile.last_seed_selection = {}
+	profile.unlocked_plants = {}
 	return profile
 
 
@@ -119,6 +174,12 @@ static func from_dict(data: Dictionary):
 			if bool(raw_cleared[key]):
 				profile.cleared_levels[String(key)] = true
 	profile.last_seed_selection = normalize_seed_selection(data.get("last_seed_selection", {}))
+	profile.unlocked_plants = {}
+	var raw_unlocked = data.get("unlocked_plants", {})
+	if raw_unlocked is Dictionary:
+		for key in raw_unlocked.keys():
+			if bool(raw_unlocked[key]):
+				profile.unlocked_plants[String(key)] = true
 	return profile
 
 
@@ -137,6 +198,7 @@ func to_dict() -> Dictionary:
 		"runs": clean_runs,
 		"cleared_levels": cleared_levels,
 		"last_seed_selection": normalize_seed_selection(last_seed_selection),
+		"unlocked_plants": unlocked_plants,
 	}
 
 

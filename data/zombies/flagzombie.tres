@@ -4,6 +4,7 @@
 
 [resource]
 script = ExtResource("1_zombie_data")
+tags = Array[StringName]([&"browncollar"])
 move_speed_px_per_cs = 0.1
 id = &"flagzombie"
 name_key = "name.zombie.flagzombie"

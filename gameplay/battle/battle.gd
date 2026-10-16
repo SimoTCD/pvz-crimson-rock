@@ -67,6 +67,8 @@ const PlantTypes = preload("res://core/plant_types.gd")
 const LevelIntro = preload("res://gameplay/battle/level_intro.gd")
 ## 选卡界面（第 42 轮）：`auto_lineup()` / 分组的键名从这里取（**同一份实现**）
 const SeedSelectPanel = preload("res://ui/seed_select_panel.gd")
+## **内容注册表**（第 44 轮）：关卡里的禁用名单写的是 id，这里解析成资源给界面
+const ContentRegistry = preload("res://core/content_registry.gd")
 
 ## **玩家请求重玩本关**（第 32 轮新增）。
 ##
@@ -264,13 +266,18 @@ func _ready() -> void:
 		debug_zombie_spawner.auto_spawn_if_requested()
 
 
-## 调试演示（`--demo-plant`）用的"自动卡组"（第 42 轮，见 `_ready()` 的说明）
+## 调试演示（`--demo-plant`）用的"自动卡组"（第 42 轮，见 `_ready()` 的说明）。
+##
+## ⚠ 第 44 轮：名单改从 `LevelData.available_plant_list()` 取（**留空 = 全部在册植物**），
+##   禁用名单（写在 `.tres` 里的是 id）在这一层解析成资源 —— 与
+##   `level_intro.gd::banned_plants()` 完全同一套做法。
 func _seed_demo_lineup_if_requested() -> void:
 	if not _flag_present("--demo-plant"):
 		return
 	var auto := SeedSelectPanel.auto_lineup(
-		level.available_plants if level != null else [],
-		level.banned_plants if level != null else [])
+		level.available_plant_list() if level != null else [],
+		ContentRegistry.resolve_plants(level.banned_plants, "banned_plants") \
+			if level != null else [])
 	var plants: Array = auto.get(SeedSelectPanel.TAB_PLANTS, [])
 	var specials: Array = auto.get(SeedSelectPanel.TAB_SPECIAL, [])
 	plants = plants.slice(0, GameConstants.CARD_SLOTS_DEFAULT)

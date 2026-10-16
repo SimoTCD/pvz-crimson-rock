@@ -1306,3 +1306,81 @@ E1~E3 已完成（波次数据 / 出怪队列 / 推进判定 / 出怪生成）�
 "`.tres` 里禁止裸引号（用 `「」`）"、"`Dictionary.get()` 要显式标类型"这五条——
 并说明你打算怎么开始 **E 阶段剩下的 E4**，然后再动手。）
 
+
+## 9. 第 44 轮（2026-10-16）的补充教训与下一步
+
+### 4.47 ★★ PowerShell 的文本管道会毁掉 UTF-8 源文件（第 44 轮）
+
+`(Get-Content x.gd -Raw) -replace 'a','b' | Set-Content x.gd` 把
+`core/content_registry.gd` 里 **136 个汉字全部写成了 `?`**，Godot 读文件时报
+`Unicode parsing error: Byte 3f is not a correct continuation byte`，
+而**读文件也失败了**（`read` 工具直接拒绝：invalid UTF-8）。
+
+**结论：批量修改工程源文件一律用 Python（显式 `encoding='utf-8'` / `newline=''`）
+或逐个用编辑工具；不要用 PowerShell 的文本管道改 `.gd` / `.tres` / `.csv` / `.md`。**
+（PowerShell 仍然适合"跑命令、看状态、拼路径"。）
+
+### 4.48 ★★ 静态函数里不能调 `tr()`，成员变量不能与函数同名（第 44 轮）
+
+两个都是**解析错误**，而且都会顺着依赖链把**整个战斗场景**拖下水：
+
+* `core/tags.gd` 第一版在 `static func display_name()` 里写了 `tr(key)` ——
+  `Cannot call non-static function "tr()" from the static function`。
+  静态函数里要翻译得走 `TranslationServer.translate(key)`。
+* `core/data/content_order.gd` 里 `@export var plant_order` 与
+  `static func plant_order()` **同名** —— 同样是解析错误。改名成
+  `plant_ids_in_order()` / `zombie_ids_in_order()`。
+
+⚠ 症状是"启动时一堆 `Compile Error: Failed to compile depended scripts`"，
+而根因往往只在**一个**文件里。`--check-only --script res://<那个文件>` 能直接指出行号。
+
+### 4.49 ★★ "镜像动画"不需要第二个参数（第 44 轮）
+
+业主：*"预览战场时或开始游戏时，选择植物界面会按照和入场完全镜像的顺序和相同的速度退场"*。
+
+我第一版给 `SeedSelectPanel.layout()` 加了一个 `reversed` 开关，把段号倒过来传 ——
+结果**镜像变成了同序**（左段先退场）。正确做法是：**把同一个进度往回走**。
+入场的窗口是 左 `[0, 0.44]`、中 `[0.28, 0.72]`、右 `[0.56, 1.0]`，于是进度从 1 走到 0 时
+右段自然先退场、左段最后，而且每段窗口长度相同（速度相同）。
+
+⚠ **自测当时没抓到它**：那条断言只问了"右段比左段更靠下"，而"更靠下"在两种映射下都能
+成立（一个问的是"谁在退场"，另一个问的是"谁先退场"）。是**离屏截图**一眼看出来的。
+教训：涉及"顺序"的断言必须写**明确的相对关系 + 数值量级**（例如"右段的位移 > 20 像素且
+左段的位移 ≈ 0"），不能只断言"谁更大"。
+
+### 4.50 ★ 内容的三层：在册 / 顺序 / 可用（第 44 轮）
+
+* **在册** = `data/plants`、`data/zombies` 目录（`core/content_registry.gd` 扫描）；
+* **顺序** = `data/content_order.tres`（唯一的显示顺序，卡网格 / 出怪预览 / 将来的图鉴共用）；
+* **可用** = `LevelData.available_plant_list()`（在册 ∧ 已解锁 ∧ 非融合），
+  关卡只写"禁用谁"（`banned_plants` / `banned_zombies`，写 **id 字符串**）。
+
+因此第 44 轮起：**加一株植物 = 写一个 `.tres` + 在顺序表里加一行 + 补两条翻译**，
+关卡文件一个字都不用动。详见 **ADDING_CONTENT.md 第 9 节**。
+
+### 第 44 轮交付状态
+
+| 项 | 状态 |
+|---|---|
+| 内容注册表 / 显示顺序 / 标签 / 解锁 / 15 株 [T] 占位植物 | ✅ 完成（`--verify` 19 项通过；自测 346 项断言 0 失败） |
+| 选卡界面：滚动（滚轮 + 拖曳 + 遮罩 + 滚动条）/ 查看图鉴移预览块右下 / 开始游戏移右段底部 / 三处名字用 burbank | ✅ 完成（离屏截图逐张看过） |
+| 点中间卡片不再取消携带 | ✅ 完成（`toggle_plant()` 已删除；只有"清空"与"点左侧已携带的卡槽"能取消） |
+| 暂停时选卡界面不消失（只变暗 + 不可点） | ✅ 完成（截图 07 可见：面板仍在，被暂停遮罩压暗） |
+| 预览战场 / 开始游戏的退场动画（镜像 + 同速） | ✅ 完成（90 厘秒；截图 06 可见右段先走） |
+| 演出机位不裁切草坪（"场景一样大"） | ✅ 完成（`camera_x_bounds()`；截图 04 可见整座庭院） |
+| 文字换行：不在单词内断行 + 避头尾 | ✅ 完成（`core/text_draw.gd`，57 项专项断言 0 失败 + 本轮 6 项冒烟） |
+| 英文 `elite` -> `special` | ✅ 完成（`ui.seedselect.tab.special` / `no_special` 两条译文） |
+| 植物伤害数字有时不显示 | ⏳ 见下一节（本轮正在单独排查，结论另附） |
+
+### 下一步（接手的人从这里开始）
+
+1. **迷雾本体**还没做（`fog_layer` 是空容器，只有调试视图把那一带涂成深紫）——
+   第 43/44 轮的"开场名单僵尸在迷雾区里、正式开始游戏时被瞬间收掉"这条链已经就位，
+   往 `fog_layer` 里放图形即可，不需要改任何调用方。
+2. **图鉴**：业主第 44 轮明确"内容的显示顺序也决定着将来图鉴里植物和僵尸被展示的顺序"——
+   现在那份顺序在 `data/content_order.tres`，图鉴直接用 `ContentRegistry.plants()`
+   / `zombies()` 就是对的顺序。
+3. **解锁系统**：`PlayerProfile.unlocked_plants` 的接口已经就位（空 = 全部已解锁）。
+   ⚠ 从"空"变成"非空"的那一次会静默锁掉其余所有植物，因此第一次做解锁时应当先
+   `unlock_all_plants()` 再逐个写（见该字段的注释）。
+4. 老话题：植物的悬停简介（`SHOW_PLANT_INFO = false`）、E4 的胜负与存档收尾。

@@ -49,6 +49,9 @@ extends Resource
 
 ## 难度清单（第 29 轮）："按难度取值 / 按难度生效"的统一实现
 const Difficulty = preload("res://core/difficulty.gd")
+## **内容注册表**（第 44 轮）：`unlock_zombies` / `lock_zombies` / 固定出怪里的僵尸
+## 既可以写资源引用，也可以写 id 字符串，解析一律走它（**唯一**入口）。
+const ContentRegistry = preload("res://core/content_registry.gd")
 
 # ---------------------------------------------------------------------------
 # 身份
@@ -126,6 +129,13 @@ func budget_for(difficulty) -> int:
 ##   在 `.tres` 里会变成一大串类型标注，而且同一个僵尸要在三个子数组里各写一遍 ——
 ##   改一次"把某个僵尸提到第 3 波"要动三处。因此改成上面②那种"每条自带难度标签"，
 ##   加一个难度、改一条规则的代价都是**一行**。
+## ── ⚠ 第 44 轮起**推荐写僵尸 id 字符串**（业主："让 tres 文件不要承担一次次地导入
+##    ext_resource 这种重复性工作"）──────────────────────────────
+##   上面两种写法里的"僵尸"都可以写成**三种东西**（`spawn_entry_zombie()` 解析）：
+##     · `ExtResource("203_coneheadzombie")` —— 资源引用（第 29~43 轮的写法，照旧正确）；
+##     · `&"coneheadzombie"`                  —— id 字符串（推荐）；
+##     · `{"zombie_id": &"coneheadzombie", "difficulties": [...]}` —— 显式说这是 id。
+##   于是新写的关卡文件里**只需要两个 ext_resource**：`level_data.gd` 与 `wave_data.gd`。
 @export var unlock_zombies: Array = []
 ## 这一波**锁定**（从已解锁集合里移除）哪些僵尸。写法与 `unlock_zombies` **完全相同**。
 @export var lock_zombies: Array = []
@@ -133,26 +143,55 @@ func budget_for(difficulty) -> int:
 
 ## 把 `unlock_zombies` / `lock_zombies` 解析成"在 `difficulty` 下生效的僵尸列表"。
 ##
-## 两种写法都认（见字段说明），并且**跳过坏数据**（没有 `zombie` 的字典、
-## 或者 `difficulties` 里不含当前难度）。返回 `Array`（元素是 `ZombieData`）。
+## ── 三种写法都认（第 44 轮起）───────────────────────────────
+##   1. **裸 id 字符串 / StringName**：`&"zombie"`（推荐 —— 不需要 ExtResource）；
+##   2. **裸资源**：`ExtResource("201_zombie")`（第 29~43 轮的写法，照旧正确）；
+##   3. **带难度标签的字典**：`{"zombie": 上面两种之一, "difficulties": ["normal"]}`
+##      —— 也可以写成 `{"zombie_id": &"zombie", ...}`。
+##
+## 并且**跳过坏数据**（认不出的僵尸、`difficulties` 里不含当前难度）。
+## 返回 `Array`（元素是 `ZombieData`）。
+##
+## ⚠ 解析一律走 `ContentRegistry.resolve_zombie()`：它是"资源 / id 两种写法"的
+##   **唯一**出口，因此"某一处只认资源、另一处只认 id"这种分叉在结构上不可能出现。
 static func resolve_difficulty_list(entries: Array, difficulty) -> Array:
 	var result: Array = []
 	for entry in entries:
 		if entry == null:
 			continue
-		if entry is Resource:
-			# 简单写法：对所有难度都生效
-			result.append(entry)
-			continue
 		if entry is Dictionary:
 			var item: Dictionary = entry
-			var zombie: Resource = item.get("zombie")
+			var zombie := spawn_entry_zombie(item)
 			if zombie == null:
 				continue
 			if not Difficulty.includes(item.get("difficulties"), difficulty):
 				continue
 			result.append(zombie)
+			continue
+		# 简单写法：对所有难度都生效（资源引用或 id 字符串）
+		var resolved := ContentRegistry.resolve_zombie(entry)
+		if resolved != null:
+			result.append(resolved)
 	return result
+
+
+## **从一条"解锁 / 固定出怪"条目里取出僵尸数据**（**唯一**实现）。
+##
+## 认的键（按优先级）：
+##   `zombie`     —— 资源引用**或** id 字符串（第 29~43 轮的键名）；
+##   `zombie_id`  —— 显式 id 字符串（第 44 轮新增，推荐：一眼看出这里写的是 id）。
+##
+## 认不出来时返回 `null`（调用方决定"跳过并报告"还是"报一条问题"）。
+static func spawn_entry_zombie(entry) -> Resource:
+	if not (entry is Dictionary):
+		return ContentRegistry.resolve_zombie(entry)
+	var item: Dictionary = entry
+	if item.has("zombie"):
+		var resolved := ContentRegistry.resolve_zombie(item.get("zombie"))
+		if resolved != null:
+			return resolved
+	return ContentRegistry.resolve_zombie(item.get("zombie_id"))
+
 
 
 # ---------------------------------------------------------------------------
@@ -225,7 +264,8 @@ const RANDOM_ROW := -1
 ## 检查一条固定出怪条目。返回**问题描述**（`""` = 没发现问题）。
 ##
 ## 判据（尽量宽松、只拦真错）：
-##   1. 必须是 Dictionary，且必须有 `zombie`（`ZombieData` 资源）；
+##   1. 必须是 Dictionary，且 `zombie` / `zombie_id` 能解析出一只在册僵尸
+##      （资源引用与 id 字符串都认，见 `spawn_entry_zombie()`）；
 ##   2. `count` 若写了必须是 >= 1 的整数；
 ##   3. `row` 若写了必须是 >= -1 的整数（-1 = 随机行）。
 ##
@@ -236,8 +276,11 @@ static func check_spawn_entry(entry) -> String:
 	if not (entry is Dictionary):
 		return "固定出怪条目必须是字典，实际是 %s" % str(entry)
 	var item: Dictionary = entry
-	if not item.has("zombie") or item.get("zombie") == null:
-		return "固定出怪条目缺少 zombie：%s" % str(item)
+	if spawn_entry_zombie(item) == null:
+		if not item.has("zombie") and not item.has("zombie_id"):
+			return "固定出怪条目缺少 zombie / zombie_id：%s" % str(item)
+		return ("固定出怪条目里的僵尸认不出来（既不是 ZombieData 资源，也不在 data/zombies 里）：%s"
+			% str(item))
 	if item.has("count"):
 		var raw_count = item.get("count")
 		if not (raw_count is int or raw_count is float) or int(raw_count) < 1:
@@ -247,6 +290,7 @@ static func check_spawn_entry(entry) -> String:
 		if not (raw_row is int or raw_row is float) or int(raw_row) < RANDOM_ROW:
 			return "固定出怪条目的 row 必须是 >= -1 的整数（-1 = 随机行），实际是 %s" % str(raw_row)
 	return ""
+
 
 
 ## 这一波的固定出怪列表里所有问题的描述（`--verify` 用）

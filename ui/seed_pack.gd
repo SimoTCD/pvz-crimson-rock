@@ -647,11 +647,17 @@ func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void
 	draw_rect(inner, base_color, true)
 
 	# 2) 植物名：放在左上那块区域（右下角要留给消耗圆、右上角要留给次数）
+	#
+	# ⚠ 第 44 轮：业主 *"植物卡槽内的植物的名字……都使用 burbank 样式"* ——
+	#   因此名字改用 `burbank_big` + 粗体（与右下角那个消耗数字**同一个记号**，
+	#   换字体只改 `core/fonts.gd`）。其余文字（剩余次数 / 冷却秒数）仍然是常规字体。
 	var sun_radius := SUN_RADIUS * k
 	var sun_margin := SUN_MARGIN * k
 	var name_rect := Rect2(rect.position + Vector2(3.0 * k, 2.0 * k),
 		Vector2(rect.size.x - 3.0 * k - (sun_radius * 2.0 + sun_margin), rect.size.y - 4.0 * k))
-	TextDraw.draw_centered_in(self, regular, tr(data.name_key), name_rect, _fs(NAME_FONT_SIZE), NAME_COLOR)
+	var name_font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	TextDraw.draw_centered_in(self, name_font if name_font != null else regular,
+		tr(data.name_key), name_rect, _fs(NAME_FONT_SIZE), NAME_COLOR)
 
 	# 3) 右下角的消耗圆 + 粗体数字
 	#

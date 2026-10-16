@@ -1,0 +1,13 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+
+[resource]
+script = ExtResource("1_plant_data")
+sun_cost = 4
+cooldown_cs = &"slow"
+tags = Array[StringName]([&"supporter", &"mushroom"])
+id = &"hypnoshroom"
+name_key = "name.plant.hypnoshroom"
+design_note = "⚠ 第 44 轮新增的**测试用占位植物**（业主规格：『他们暂时都只是用于测试用的无实际功能的植物实例，所以在给玩家看的植物名称前面都先加上 [T]（表示 Test），并且实际功能先不做』）。因此：① 显示的植物名前面带 [T]（写在国际化文件的值里，见 translations/strings.csv —— 这样中英文两种语言都带前缀）；② **没有任何行为**（`behaviors` 留空、`attack_form` 缺省 none、没有 `on_death_effects`），种下去之后什么都不做；③ 它的用途是**测试选卡界面的滚动条**（业主第 44 轮新增了『已解锁植物多于卡槽时，卡网格要能滚动』这条要求，而第 44 轮之前全工程只有 13 株植物，一屏放得下）。⚠ 数值（阳光消耗 / 冷却）都只是占位，不是设计值。"
+description_key = "desc.plant.hypnoshroom"

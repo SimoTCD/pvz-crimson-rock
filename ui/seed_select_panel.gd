@@ -1,62 +1,61 @@
 extends Control
 
-## **选卡界面（choose your seeds）**（第 42 轮新增；**第 42 轮续改成 PvZ2 的三段式**；
-## **第 43 轮续改了十几处细节**）。
+## **选卡界面（choose your seeds）**（第 42 轮新增；第 42 轮续改成 PvZ2 的三段式；
+## 第 43 轮续改了十几处细节；**第 44 轮加了滚动 + 挪了两个按钮 + 退场动画**）。
 ##
 ## ── 业主第 42 轮续的规格（原文要点）──────────────────────────
 ##   *"选卡界面应当更还原原版植物大战僵尸2的设计：把屏幕划分成左、中、右三个部分
-##   （比例暂定为 15:65:30）。左侧：用于直接展示卡槽现在的状况。这个卡槽就是实际进入
-##   游戏之后的卡槽，且现在应当也可以交互——预期为，玩家可以直接点击卡槽来取消选择
-##   卡槽中的一个植物（后面的植物向前顺延）。中间：植物卡界面只占据界面的中间部分，
-##   中间部分的上面 10% 留空；10%~40% 的区域用来展示玩家最后一次选中的植物
-##   （如果玩家不曾选中任何植物，那么缺省值为向日葵）的预览块、名字、简介，
-##   以及在图鉴中查看按钮等等；40%~100% 的区域用来展示玩家当前拥有的（已解锁的）
-##   常规植物……被当前关卡禁用的植物置灰且有一个锁定图标，但仍然可以交互，
-##   点击时不能被携带进入卡槽，但照常能看到这个植物的预览块、名字、简介、
-##   从图鉴中查看按钮等等，但简介下面加一行红字提示玩家：「当前关卡不能使用 %s」。
-##   右侧：用于展示当前关卡会出的僵尸……鼠标悬停或按住僵尸期间可以查看僵尸的名字和简介。"*
-##
-##   *"如果玩家没有解锁任何奇兵植物，那么奇兵植物标签页被隐藏；否则奇兵植物标签页
-##   总是可查看并选取。"*
+##   （比例暂定为 15:65:30）。左侧：用于直接展示卡槽现在的状况……中间：上面 10% 留空；
+##   10%~40% 用来展示玩家最后一次选中的植物……40%~100% 用来展示玩家当前拥有的常规植物……
+##   被当前关卡禁用的植物置灰且有一个锁定图标，但仍然可以交互……右侧：用于展示当前关卡
+##   会出的僵尸……鼠标悬停或按住僵尸期间可以查看僵尸的名字和简介。"*
+##   *"如果玩家没有解锁任何奇兵植物，那么奇兵植物标签页被隐藏……"*
 ##   *"现在请始终禁用悬停/按住期间展示简介面板。"*（针对**植物卡**，见 `SHOW_PLANT_INFO`）
-##   *"选卡界面的暂停按钮不工作……请全程使用同一个在界面右上角的暂停按钮。"*
-##   （本界面因此**不画暂停按钮**，那个按钮由 `gameplay/battle/battle.gd` 的
-##   `ui/speed_controls.gd` 统一画，见那里的 `set_compact()`）
 ##
-## ── 第 43 轮续的六条修订（业主原文）──────────────────────────
-##   1. *"奇兵植物的卡槽列表应当和常规植物一样位于左侧，玩家在常规植物和奇兵植物
-##      页面之间互相切换时，左侧的卡槽随之在常规植物和奇兵植物的卡槽之间切换。
-##      同时，屏幕左上角（植物卡槽上方）那块留白的位置应当可以看到本关开局时玩家拥有
-##      的阳光数（如果当前在常规植物页面，左侧是常规植物卡槽）或叶绿素数。"*
-##      -> 左侧只画**当前页签**那一叠卡槽；上方那块留白画资源数（阳光 / 叶绿素）。
-##   2. *"在选卡界面中的僵尸的悬停提示框应当位于这个僵尸的左方，而非下方。"*
-##      -> `zombie_info_rect()`
-##   3. *"提示框中僵尸的名字和简介之间的间隔太小。"*
-##      -> `ZOMBIE_INFO_TITLE_GAP`
-##   4. *"选卡界面的'本关会出的僵尸'列表距离屏幕最上端应当留空（大约10%），
-##      以免和暂停按钮互相遮挡。"* -> `ZOMBIE_BLOCK_TOP_RATIO`
-##   5. *"预览战场按钮被丢掉了。请在暂停按钮左侧加上预览战场按钮。"*
-##      -> **本界面不再画它**（它搬到"暂停按钮左边"，由 `level_intro.gd` 画：
-##         面板收起来之后那个按钮还要留在屏幕上，见设计文档 11.13.5）。
-##   6. *"植物预览块预期为显示玩家的最后一次操作（任何操作）选中的植物（只有在刚刚
-##      进入关卡的时候才会默认显示向日葵），无论玩家是把一个植物携带进了卡槽，
-##      还是取消携带，还是点击一个植物但它被发现在本关中不可用，等等。"*
-##      -> `note_operation()` 是**唯一**入口，每一次"玩家碰了某一株"都走它。
+## ── 第 44 轮的八条修订（业主原文 → 落点）──────────────────────
+##   1. *"点击植物卡时……当玩家点击屏幕中间待选择的一种植物卡时，它不会因此被取消携带，
+##      但是上面的预览块依然应会正常展示刚刚被选择的植物。玩家应当只能通过清空全部按钮
+##      或在左侧的已经被携带的植物卡列表中点击一个已经被携带的植物卡来取消携带一个植物。"*
+##      -> `_gui_input()` 的"点卡片"那一支只调 `add_plant()`；`toggle_plant()` 已**删除**。
+##   2. *"【查看图鉴】按钮太长、占地面积太大，应当移动到预览块的右下角，以便留出更多的
+##      空间来展示植物的预览图以及植物的简介。"*
+##      -> `codex_button_rect()`：预览块右下角，宽 `CODEX_BUTTON_WIDTH`；中间那一段的
+##         顶部留白比例因此降成 **0**（`MIDDLE_TOP_BLANK_RATIO`），整块留给预览块。
+##   3. *"开始游戏按钮也太长，应当移到右侧出怪预览（"本关会出的僵尸"）的部分的
+##      内部的下方区域。"* -> `start_rect()` = 右段底部（僵尸列表之下）。
+##   4. *"如果玩家已解锁的植物数量太多，或者本关会出的僵尸种类太多，以至于屏幕无法完全
+##      显示，那么应当启用滚动条……同时支持鼠标滚轮和按住拖曳。用上下边缘处的一小条
+##      半透明遮罩（如果当前已经滚动到顶部/底部，则上边缘/下边缘的半透明遮罩不显示）
+##      和滚动条组件作为视觉提示。"*
+##      -> 两个**独立的可滚动子控件** `_card_area` / `_zombie_area`
+##         （`clip_contents = true` 负责裁剪）+ 滚轮 / 拖曳 + 遮罩 + 滚动条。
+##   5. *"植物卡槽内的植物的名字，预览块内的标题（植物名字），预览出怪（"本关会出的
+##      僵尸"）内僵尸的标题（名字）都使用 burbank 样式。"* -> `_name_font()`。
+##   6. *"暂停游戏时，选择植物界面会直接消失。预期为不应消失，只是设置菜单之外的画面
+##      变暗，且无法被点击。"* -> `set_paused()`（由 `level_intro.gd` 转发）：不再 `visible
+##      = false`，只把鼠标事件放掉；"变暗"由暂停界面自己的全屏遮罩负责（z_index 100）。
+##   7. *"预览战场时或开始游戏时，选择植物界面会按照和入场完全镜像的顺序和相同的速度
+##      退场；停止预览时，一切以和入场一样的顺序和速度回来。"*
+##      -> `sections()` 把 `_reversed` 喂给 `layout(..., reversed)`：退场时右 -> 中 -> 左，
+##         入场时左 -> 中 -> 右，速度同为 `level_intro.gd` 的 `PAN_LEFT_CS`。
+##   8. （植物名单的来源）第 44 轮起由 `LevelData.available_plant_list()` 给：
+##      **留空 = 全部在册植物**，因此这一屏现在经常有 20 张以上的卡 —— 滚动条不是
+##      可选项而是必需品。
 ##
 ## ── 三段式的坐标（`layout()` 是**纯静态算式**，自测直接喂一个矩形断言）──────
 ##   ```
 ##   ┌──────────┬───────────────────────────────────────┬──────────────┐
 ##   │ 左侧 15% │ 中间 65%                              │ 右侧 20%     │
-##   │ ┌──────┐ │  ┌─────────────────────────────────┐  │              │
-##   │ │☀ 3   │ │  │ 上 10% 留空（查看图鉴）         │  │ （留空 10%） │
-##   │ ├──────┤ │  ├─────────────────────────────────┤  │ 本关会出的   │
-##   │ │常规  │ │  │ 10%~40% 预览块（名字 / 空框 /   │  │ 僵尸（悬停 / │
-##   │ │卡槽  │ │  │          简介 / 查看图鉴）      │  │ 按住看名字   │
-##   │ │5 个  │ │  ├─────────────────────────────────┤  │ 与简介；浮层 │
-##   │ │（点  │ │  │ 40%~100% 已解锁的植物卡网格     │  │ 在**左方**） │
-##   │ │一下  │ │  │（页签 + 重选上次 / 清空 / 开始）│  │              │
-##   │ │取消）│ │  └─────────────────────────────────┘  │              │
-##   │ └──────┘ │                                       │              │
+##   │ ┌──────┐ │ ┌─────────────────────────────────┐   │ （留空 10%） │
+##   │ │☀ 3   │ │ │ 页签行（常规 / 奇兵 / 重选 / 清空）│  │ ┌──────────┐ │
+##   │ ├──────┤ │ ├─────────────────────────────────┤   │ │小标题     │ │
+##   │ │常规  │ │ │ 预览块：名字 / 空框 / 简介      │   │ ├──────────┤ │
+##   │ │卡槽  │ │ │            （查看图鉴在右下角） │   │ │僵尸列表   │ │
+##   │ │5 个  │ │ ├─────────────────────────────────┤   │ │（可滚动） │ │
+##   │ │（点  │ │ │ 植物卡网格（可滚动）             │   │ ├──────────┤ │
+##   │ │一下  │ │ │                                 │   │ │开始游戏   │ │
+##   │ │取消）│ │ │                                 │   │ └──────────┘ │
+##   │ └──────┘ │ └─────────────────────────────────┘   │              │
 ##   └──────────┴───────────────────────────────────────┴──────────────┘
 ##   ```
 ##   ⚠ 左侧那一叠卡槽**跟着页签走**（常规 5 槽 / 奇兵 3 槽），因此切页签时左边的
@@ -71,16 +70,14 @@ extends Control
 ## 引用。
 
 const Fonts = preload("res://core/fonts.gd")
-## **文字打印的唯一实现**（第 41 轮）：本界面每一行字都走它
+## **文字打印的唯一实现**（第 41 轮）：本界面每一行字都走它（含换行的避头尾规则）
 const TextDraw = preload("res://core/text_draw.gd")
-const TextEscapes = preload("res://core/text_escapes.gd")
 ## GUI 缩放的唯一入口（第 39/42 轮：几何量写设计像素，绘制时乘倍率）
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 ## **会自己消失的提示**（第 41 轮）：本界面的"图鉴还没做"等原因共用它
 const FadingMessage = preload("res://core/fading_message.gd")
 ## 植物类型的唯一清单：卡牌底色与"进哪一组"都在它里面
 const PlantTypes = preload("res://core/plant_types.gd")
-const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 
 # ---------------------------------------------------------------------------
 # 信号与动作
@@ -91,11 +88,6 @@ const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 signal lineup_confirmed(plants: Array, special_plants: Array)
 ## 玩家点了某个"外围动作"（查看图鉴）——本界面管不了它们，
 ## 由 `gameplay/battle/level_intro.gd` 接手。
-##
-## ⚠ **没有"暂停"**：第 42 轮续起全程共用界面右上角那一个暂停按钮
-##   （`ui/speed_controls.gd` 的 `set_compact()`），本界面不画也不管。
-## ⚠ **也没有"预览战场"**（第 43 轮续）：它搬到暂停按钮左边、由 `level_intro.gd` 画
-##   —— 那里才是"面板收起来之后还要留在屏幕上"的那个位置（见设计文档 11.13.5）。
 signal action_requested(action: StringName)
 
 const ACTION_CODEX := &"codex"
@@ -108,18 +100,26 @@ const TAB_KEYS := {
 	TAB_SPECIAL: "ui.seedselect.tab.special",
 }
 
+## **名字用的字体样式**（业主第 44 轮：*"植物卡槽内的植物的名字，预览块内的标题
+## （植物名字），预览出怪内僵尸的标题（名字）都使用 burbank 样式。"*）
+##
+## ⚠ 样式只回答"用哪些字体家族"，字重与字号仍在调用处 —— 与卡牌上那个
+##   阳光 / 叶绿素数字（`ui/seed_pack.gd` 的第 41 轮做法）**完全一致**，
+##   这样"哪些字用 burbank"只有一个记号，将来换字体只改 `core/fonts.gd`。
+const NAME_STYLE := Fonts.STYLE_BURBANK_BIG
+## 名字用的字重
+const NAME_WEIGHT := Fonts.WEIGHT_BOLD
+
 # ---------------------------------------------------------------------------
 # ⭐ 一个开关：植物卡的"悬停 / 按住显示简介面板"
 # ---------------------------------------------------------------------------
 ##
 ## 业主第 42 轮续：*"现在请始终禁用悬停/按住期间展示简介面板。"*
 ##
-## 做成一个常量而不是把代码删掉，是因为他明确说了这是**现在**的界面逻辑调整
-## （原话："现在我打算修改选卡界面的界面逻辑，所以现在请始终禁用……"）——
+## 做成一个常量而不是把代码删掉，是因为他明确说了这是**现在**的界面逻辑调整 ——
 ## 留着它，将来想恢复只需要把这一行改成 `true`。
 ##
-## ⚠ 注意它只管**植物卡**：右侧僵尸的悬停 / 按住简介是业主新要求的功能，
-##   由 `gameplay/battle/level_intro.gd` 的 `SHOW_ZOMBIE_INFO` 控制。
+## ⚠ 注意它只管**植物卡**：右侧僵尸的悬停 / 按住简介是业主要求的功能（见 `info_zombie_index()`）。
 const SHOW_PLANT_INFO := false
 
 # ---------------------------------------------------------------------------
@@ -133,32 +133,38 @@ const SHOW_PLANT_INFO := false
 #   于是三段加起来比屏幕还宽 **48 像素**、右段整块跑到屏幕外 ——
 #   自测里那条"三段之和 + 两条缝 = 屏宽"当场把它抓了出来。
 #
-#   要调整时**务必让三个数加起来正好等于 1.0**（自测里有一条断言专门查它）。
+#   要调整时**务必让三个数加起来正好等于 1.0**（`-- --verify` 有一条专门查它）。
 
 const RATIO_LEFT := 0.15
 const RATIO_MIDDLE := 0.65
 ## 右段 = 100% − 15% − 65%（业主口中的 "30" 是与中间那一段相比的写法）
 const RATIO_RIGHT := 0.20
-## 中间那一段里"上面留空"的比例（业主："中间部分的上面 10% 留空"）
-const MIDDLE_TOP_BLANK_RATIO := 0.10
-## 中间那一段里"预览块"占的比例（业主："10%~40% 的区域用来展示……预览块"）
-const MIDDLE_PREVIEW_RATIO := 0.30
+## 中间那一段里"上面留空"的比例。
+##
+## ⚠ **第 44 轮从 0.10 改成 0.0**：那块留白当年只放一个"查看图鉴"按钮，而业主第 44 轮
+##   要求把它挪到预览块的右下角（*"以便留出更多的空间来展示植物的预览图以及植物的简介"*）
+##   —— 于是留白没有必要了，整块（0%~40%）都归预览块。
+const MIDDLE_TOP_BLANK_RATIO := 0.0
+## 中间那一段里"预览块"占的比例（业主第 42 轮："10%~40% 的区域用来展示……预览块"；
+## 第 44 轮顶部留白归零之后是 0%~40%）
+const MIDDLE_PREVIEW_RATIO := 0.40
 ## 三段之间留一点缝，免得两块的描边贴在一起
 const SECTION_GAP := 2.0
 
 # ---------------------------------------------------------------------------
-# 三段**错峰**滑入（第 43 轮续）
+# 三段**错峰**滑入 / 滑出（第 43 轮续；第 44 轮加了镜像退出）
 # ---------------------------------------------------------------------------
 #
-# 业主：*"所有的选卡组件应当从屏幕下方从左到右先后错峰同时向上滑入屏幕（左侧的阳光数
-# 和植物卡槽先滑入，不等它完全滑入，极短延迟后让中间的选卡部分滑入，极短延迟后让
-# 右边的出怪展示部分滑入），而不是像现在这样从右向左同时滑入。"*
+# 业主第 43 轮续：*"所有的选卡组件应当从屏幕下方从左到右先后错峰同时向上滑入屏幕"*；
+# 第 44 轮：*"预览战场时或开始游戏时，选择植物界面会按照和入场完全镜像的顺序和相同的
+# 速度退场；停止预览时，一切以和入场一样的顺序和速度回来。"*
 #
 # 于是：三段各自**从屏幕下方**升上来，起步时间依次推后 `SLIDE_STEP`，
 # 每段自己用 `SLIDE_SPAN` 走完 —— 因此 `2 * SLIDE_STEP + SLIDE_SPAN` 必须正好是 1.0
 # （`-- --verify` 有一条检查专门盯它，与"三段比例之和"同一个道理）。
+# **退场就是同一套算式、段序反过来**（见 `layout()` 的 `reversed` 参数）。
 
-## 相邻两段之间的起步延迟（占整段滑入的比例；0.28 ≈ 0.25 秒）
+## 相邻两段之间的起步延迟（占整段滑动的比例；0.28 ≈ 0.25 秒）
 const SLIDE_STEP := 0.28
 ## 每一段自己滑完用掉的比例
 const SLIDE_SPAN := 0.44
@@ -172,30 +178,25 @@ const SLOT_SIZE := Vector2(52.0, 26.0)
 const SLOT_GAP := 3.0
 ## 卡槽区距左边缘 / 距上边缘
 const SLOT_MARGIN_X := 5.0
-const SLOT_TOP := 32.0
 ## 两列卡槽之间的小标题高度
 const SLOT_LABEL_HEIGHT := 11.0
 ## 卡槽区里"左侧那段的上方留白"占左段高度的比例（= 资源数那一块的高度）
-##
-## 业主第 43 轮续："屏幕左上角（植物卡槽上方）那块留白的位置应当可以看到本关开局时
-## 玩家拥有的阳光数……或叶绿素数。" 因此这块留白**有内容**，不再是空的。
 const SLOT_BLOCK_TOP_RATIO := 0.14
 ## 植物卡网格
 const GRID_COLS := 4
 const GRID_GAP := 4.0
 ## 网格里一张卡的尺寸（比卡槽里的大一点，便于看名字）
 const CARD_SIZE := Vector2(70.0, 30.0)
-## 顶部那一行（页签 + 重选上次 / 清空）与底部那一行（开始游戏）
+## 顶部那一行（页签 + 重选上次 / 清空）
 const TAB_HEIGHT := 18.0
+## 底部那一行（开始游戏）的高度（现在它在**右段**底部）
 const ACTION_HEIGHT := 20.0
-const ACTION_GAP := 4.0
-## 预览块（在中间那一段的 10%~40% 里）
+## 预览块（在中间那一段的 0%~40% 里）
 const PREVIEW_PADDING := 5.0
 const PREVIEW_ART_HEIGHT_RATIO := 0.46
 ## 右侧僵尸区：一只僵尸占多高 / 名字与简介框
 const ZOMBIE_ROW_HEIGHT := 34.0
-## 右侧僵尸区**距屏幕顶端的留白比例**（业主第 43 轮续："大约 10%"，
-## 免得和右上角的暂停按钮互相遮挡）。整块（小标题 + 条目）都在它之下。
+## 右侧僵尸区**距屏幕顶端的留白比例**（业主第 43 轮续："大约 10%"，免得和暂停按钮遮挡）
 const ZOMBIE_BLOCK_TOP_RATIO := 0.10
 ## 小标题那一行的高度
 const ZOMBIE_HEADER_HEIGHT := 13.0
@@ -203,9 +204,24 @@ const ZOMBIE_BOX_PADDING := 4.0
 const ZOMBIE_INFO_GAP := 6.0
 ## 名字与简介之间的间隔（业主第 43 轮续："间隔太小"）
 const ZOMBIE_INFO_TITLE_GAP := 7.0
+## "查看图鉴"按钮（第 44 轮起在**预览块的右下角**）的高度与宽度
 const INFO_BUTTON_HEIGHT := 13.0
+const CODEX_BUTTON_WIDTH := 54.0
 ## 左上角那个资源图标（阳光 / 叶绿素）的半径
 const RESOURCE_ICON_RADIUS := 7.5
+
+## ── 滚动（第 44 轮新增）────────────────────────────────────
+## 滚动条：宽度 / 距视口右边缘的空隙 / 滑块的**最小**高度
+const SCROLLBAR_WIDTH := 3.0
+const SCROLLBAR_MARGIN := 1.0
+const SCROLLBAR_MIN_THUMB := 8.0
+## 上下边缘那条半透明遮罩的高度与颜色
+const SCROLL_MASK_HEIGHT := 7.0
+const SCROLL_MASK_COLOR := Color(0.05, 0.06, 0.08, 0.72)
+## 一次滚轮的步长（设计像素）
+const SCROLL_WHEEL_STEP := 26.0
+## 按住拖曳时，位移超过这个数（设计像素）才算"拖曳"而不是"点击"
+const SCROLL_DRAG_THRESHOLD := 3.0
 
 ## 字号
 const TITLE_FONT_SIZE := 8
@@ -222,10 +238,8 @@ const SLOT_FONT_SIZE := 6
 # ---------------------------------------------------------------------------
 
 const COLOR_SCRIM := Color(0, 0, 0, 0.55)
-const COLOR_PANEL := Color(0.13, 0.16, 0.20, 0.98)
 const COLOR_PANEL_BORDER := Color(0.04, 0.05, 0.04, 1.0)
 const COLOR_SECTION := Color(0.11, 0.14, 0.17, 0.98)
-const COLOR_SECTION_EDGE := Color(0.20, 0.42, 0.20, 1.0)
 const COLOR_TAB_ACTIVE := Color(0.36, 0.66, 0.30, 1.0)
 const COLOR_TAB_IDLE := Color(0.18, 0.26, 0.20, 1.0)
 const COLOR_TEXT := Color(1, 1, 1, 1)
@@ -243,11 +257,8 @@ const COLOR_WARN := Color(1.0, 0.32, 0.26, 1.0)
 const COLOR_ART_FRAME := Color(0.30, 0.36, 0.34, 1.0)
 const COLOR_ART_FILL := Color(0.20, 0.24, 0.23, 1.0)
 const COLOR_START := Color(0.24, 0.62, 0.26, 1.0)
-const COLOR_START_HOVER := Color(0.32, 0.76, 0.34, 1.0)
 const COLOR_START_DISABLED := Color(0.26, 0.28, 0.26, 1.0)
 const COLOR_BUTTON := Color(0.24, 0.27, 0.31, 1.0)
-const COLOR_BUTTON_HOVER := Color(0.34, 0.38, 0.43, 1.0)
-const COLOR_BUTTON_DISABLED := Color(0.18, 0.19, 0.21, 1.0)
 const COLOR_SLOT_EMPTY := Color(0.17, 0.20, 0.19, 0.85)
 const COLOR_ZOMBIE_ROW := Color(0.15, 0.13, 0.18, 0.92)
 const COLOR_ZOMBIE_ROW_HOVER := Color(0.22, 0.19, 0.26, 0.95)
@@ -256,7 +267,6 @@ const SUN_COLOR := Color("#f5d21a")
 ## ⚠ 与 `ui/seed_pack.gd` 的 `PLANT_FOOD_COST_COLOR` **必须是同一个值**
 const PLANT_FOOD_COST_COLOR := Color("#8b2fd6")
 const COST_COLOR_OK := Color(0, 0, 0)
-const COST_COLOR_POOR := Color("#c62828")
 const COST_COLOR_PLANT_FOOD := Color(1, 1, 1)
 const SUN_RADIUS := 5.0
 const SUN_MARGIN := 3.0
@@ -265,20 +275,25 @@ const SUN_MARGIN := 3.0
 const DEFAULT_PREVIEW_ID := &"sunflower"
 const DEFAULT_PREVIEW_PATH := "res://data/plants/sunflower.tres"
 
+## 拖动中的两种目标（`_drag_kind` / `_scroll_kind_at()` 的取值）
+const SCROLL_NONE := &""
+const SCROLL_PLANTS := &"plants"
+const SCROLL_ZOMBIES := &"zombies"
+
 
 # ---------------------------------------------------------------------------
 # 状态
 # ---------------------------------------------------------------------------
 
 var _screen_ui = null
-## 本关**可用**的植物（顺序 = 关卡里 `available_plants` 的顺序）
+## 本关**可用**的植物（顺序 = 调用方给的顺序；第 44 轮起由
+## `LevelData.available_plant_list()` 给：**留空 = 全部在册植物**）
 var _available: Array = []
 ## 本关**禁用携带**的植物（`LevelData.banned_plants`；元素是植物数据）
 var _banned: Array = []
 ## 本关会出的僵尸名单（`[{"zombie": Resource, "count": N}]`，由调用方注入）
 var _zombies: Array = []
-## **本关开局时玩家拥有的资源数**（第 43 轮续）：`{TAB_PLANTS: 阳光, TAB_SPECIAL: 叶绿素}`
-## —— 由调用方注入（本界面不认识阳光系统），画在左段上方那块留白里。
+## **本关开局时玩家拥有的资源数**：`{TAB_PLANTS: 阳光, TAB_SPECIAL: 叶绿素}`
 var _resources: Dictionary = {}
 ## 玩家**已经选中的**两组（元素是植物数据，顺序 = 加进来的顺序）
 var _chosen_plants: Array = []
@@ -299,12 +314,37 @@ var _press_zombie: int = -1
 var _pressing: bool = false
 ## 提示（"至少带一株常规植物"之类），走 `core/fading_message.gd` 的统一寿命
 var _toast := FadingMessage.new()
-## 整块界面的**滑入进度**：1 = 完全在屏幕右边缘外面，0 = 就位
+## 整块界面的**滑入进度**：1 = 三段都在屏幕下方（完全没进来），0 = 就位
 var _slide: float = 0.0
-## 面板当前"收起来了"（查看草坪）：不画、不吃鼠标
+## 面板当前"收起来了"（完全在屏幕外）：不画、不吃鼠标。
+## ⚠ 第 44 轮起它**只表示动画已经结束**，由 `level_intro.gd` 在动画跑完时设 —— 
+##   中间过程由 `set_slide()` 表达（业主："用滑入滑出的动画来对抗生硬切换的突兀感"）。
 var _collapsed: bool = false
 ## 一个"缺省预览"的兜底资源（向日葵；加载不到就为 null）
 var _default_preview: Resource = null
+
+## ── 滚动状态（第 44 轮）──────────────────────────────────────
+## 两个可滚动区域的偏移（**像素**，0 = 顶部；已夹在 [0, 最大值] 内）
+var _scroll_plants: float = 0.0
+var _scroll_zombies: float = 0.0
+## 正在拖曳的是哪一个区域（`SCROLL_*`）；空 = 没有在拖
+var _drag_kind: StringName = SCROLL_NONE
+var _drag_origin_y: float = 0.0
+var _drag_scroll: float = 0.0
+## 这一次按压有没有变成"拖曳"（决定了松开时算不算一次点击）
+var _dragged: bool = false
+
+## ── 三个"自己会裁剪 / 盖在最上面"的子控件（第 44 轮）──────────
+##
+## ⚠ **必须用子控件来裁剪**：`Control.clip_contents = true` 才能把"滚出视口的那半张卡"
+##   真的裁掉。手绘是做不到这一点的（`draw_set_transform` 不能裁），而"只画完全可见的
+##   那几行"会让半张卡压在页签行上。
+##
+## 三个的顺序有意义（子节点按加入顺序绘制）：`_card_area` -> `_zombie_area` -> `_overlay`
+##   —— 浮层（僵尸简介 / 提示条）必须在两个滚动区**之上**，否则它会被卡网格盖住。
+var _card_area: Control = null
+var _zombie_area: Control = null
+var _overlay: Control = null
 
 
 # ---------------------------------------------------------------------------
@@ -313,11 +353,11 @@ var _default_preview: Resource = null
 
 ## 由 `gameplay/battle/level_intro.gd` 在 `add_child()` **之前**调用。
 ##
-## `available` 是本关可用的植物（关卡数据里的那一份，**不要**在这里过滤，
-## 本类会按类型自己分组）；`slots` 是字典 `{TAB_PLANTS: 5, TAB_SPECIAL: 3}`；
-## `banned` 是本关禁用携带的植物（可以不传）；
-## `zombies` 是本关会出的僵尸名单（`[{"zombie":..,"count":N}]`，可以不传）；
-## `resources` 是两组各自"开局时玩家拥有的资源数"（第 43 轮续，可以不传）。
+## `available` 是本关可用的植物（第 44 轮起 = `LevelData.available_plant_list()` 的结果，
+## **不要**在这里过滤，本类会按类型自己分组）；`slots` 是字典
+## `{TAB_PLANTS: 5, TAB_SPECIAL: 3}`；`banned` 是本关禁用携带的植物；
+## `zombies` 是本关会出的僵尸名单（`[{"zombie":..,"count":N}]`）；
+## `resources` 是两组各自"开局时玩家拥有的资源数"。
 func setup(screen_ui_layer, available: Array, slots: Dictionary,
 		banned: Array = [], zombies: Array = [], resources: Dictionary = {}) -> void:
 	_screen_ui = screen_ui_layer
@@ -339,6 +379,7 @@ func setup(screen_ui_layer, available: Array, slots: Dictionary,
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_scroll_areas()
 	# 有奇兵植物就默认停在常规页；没有就停在奇兵页（那时常规页也没东西可选）
 	_tab = TAB_PLANTS if has_tab(TAB_PLANTS) else TAB_SPECIAL
 	_layout()
@@ -349,31 +390,59 @@ func _ready() -> void:
 		get_viewport().size_changed.connect(_layout)
 
 
+## 建三个子控件（见 `_card_area` 的说明：裁剪只能靠 `clip_contents`）
+func _build_scroll_areas() -> void:
+	_card_area = _make_area("CardScrollArea", true)
+	_card_area.draw.connect(_draw_cards)
+	_zombie_area = _make_area("ZombieScrollArea", true)
+	_zombie_area.draw.connect(_draw_zombies)
+	# 浮层**不裁剪**（僵尸简介要伸到中间的段落上去），并且放在最后 = 画在最上面
+	_overlay = _make_area("SeedSelectOverlay", false)
+	_overlay.draw.connect(_draw_overlay)
+
+
+func _make_area(node_name: String, clip: bool) -> Control:
+	var control := Control.new()
+	control.name = node_name
+	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	control.clip_contents = clip
+	control.z_index = 0
+	add_child(control)
+	return control
+
+
 ## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）
 func on_gui_scale_changed() -> void:
 	_layout()
-	queue_redraw()
+	_refresh()
 
 
 # ---------------------------------------------------------------------------
 # ⭐ 三段式的**唯一**几何算式（纯静态，自测直接喂一个矩形断言）
 # ---------------------------------------------------------------------------
 
-## 把屏幕切成左 / 中 / 右三段，并算出中间那一段里的四个纵向分区。
+## 把屏幕切成左 / 中 / 右三段，并算出中间那一段里的三个纵向分区。
 ##
-## `progress` = 三段错峰滑入的进度（0 = 三段都还在屏幕下方，1 = 全部就位）。
+## `progress` = 三段错峰滑动的进度（0 = 三段都还在屏幕下方，1 = 全部就位）。
+##
+## ⚠⚠ **镜像退场是"把 progress 往回走"天然得到的，不需要第二个参数**（第 44 轮自测 +
+##    离屏截图抓到的一次真错）：入场的窗口是
+##      左段 [0.00, 0.44]、中段 [0.28, 0.72]、右段 [0.56, 1.00]，
+##    于是让 progress 从 1 走回 0 时，**右段先在 [1.00, 0.56] 里滑出去**、中段其次、
+##    左段最后 —— 正好是入场的镜像，而且每段的窗口长度相同 = 速度相同。
+##    我第一版额外加了一个 `reversed` 开关把段号倒过来传，结果**镜像变成了同序**
+##    （左段先退场），而且"退场顺序"这件事有了两个出处。删掉它。
 ##
 ## 返回：
-##   `left` / `middle` / `right` —— 三段各自的矩形（**屏幕坐标**，**已含滑入偏移**）
-##   `middle_blank`  —— 中间那一段"上面 10% 留空"的那一块
-##   `middle_preview`—— 10%~40%：预览块
-##   `middle_grid`   —— 40%~100%：植物卡网格（含顶部页签行与底部动作行）
+##   `left` / `middle` / `right` —— 三段各自的矩形（**屏幕坐标**，**已含滑动偏移**）
+##   `middle_blank`  —— 中间那一段顶部留白（第 44 轮起高度为 0，保留键是为了兼容）
+##   `middle_preview`—— 预览块
+##   `middle_grid`   —— 植物卡网格（含顶部页签行）
 ##
 ## ⚠ 比例只在这一处；`SECTION_GAP` 从两段之间扣掉（描边不贴在一起）。
 ##
-## ⚠⚠ **滑入偏移必须在这里加**（第 42 轮续的教训）：绘制与命中判定都走本函数，
-##    因此"看到的"与"点得到的"永远一致。第 42 轮续的探针实测过反面教材 ——
-##    偏移只在绘制里减，`set_slide(0.5)` 之后屏幕上已经移了 240 像素、命中判定还停在原地。
+## ⚠⚠ **滑动偏移必须在这里加**（第 42 轮续的教训）：绘制与命中判定都走本函数，
+##    因此"看到的"与"点得到的"永远一致。
 static func layout(bounds: Rect2, scale: float, progress: float = 1.0) -> Dictionary:
 	var k := maxf(0.01, scale)
 	var gap := SECTION_GAP * k
@@ -383,7 +452,6 @@ static func layout(bounds: Rect2, scale: float, progress: float = 1.0) -> Dictio
 	var left_w := bounds.size.x * RATIO_LEFT - gap * 0.5
 	var middle_w := bounds.size.x * RATIO_MIDDLE - gap
 	var right_w := bounds.size.x * RATIO_RIGHT - gap * 0.5
-	# 三段**各自**从屏幕下方滑上来（左 -> 中 -> 右，依次推后 `SLIDE_STEP`）
 	var height := bounds.size.y
 	var left := Rect2(Vector2(bounds.position.x,
 		bounds.position.y + section_slide_offset(progress, 0, height)),
@@ -410,10 +478,13 @@ static func layout(bounds: Rect2, scale: float, progress: float = 1.0) -> Dictio
 
 ## **第 `index` 段（0 左 / 1 中 / 2 右）现在应当向下偏移多少像素**（纯静态，可断言）。
 ##
-## `progress` = 整段滑入的进度（0 = 刚开始，1 = 全部就位）；`height` = 屏幕高。
+## `progress` = 整段滑动的进度（0 = 刚开始，1 = 全部就位）；`height` = 屏幕高。
 ##
 ## 三段**依次起步**（错峰 `SLIDE_STEP`）、每段自己用 `SLIDE_SPAN` 走完，并且各自
 ## **缓出**（起步快、收尾稳住）—— 业主："从屏幕下方从左到右先后错峰同时向上滑入屏幕"。
+##
+## ⚠ 退场复用同一个函数：调用方把"段号"反过来传（见 `layout()` 的 `order`），
+##   于是"同一套算式、同一个速度、镜像的顺序"从结构上成立，不会出现两套时长。
 static func section_slide_offset(progress: float, index: int, height: float) -> float:
 	var start := float(maxi(0, index)) * SLIDE_STEP
 	var local := clampf((clampf(progress, 0.0, 1.0) - start)
@@ -430,17 +501,21 @@ func _fs(base: int) -> int:
 	return base if _screen_ui == null else _screen_ui.font_size(base)
 
 
-## 现在的三段矩形（**含错峰滑入的偏移**）。
+## **名字用的字体**（业主第 44 轮指定 burbank 样式；见 `NAME_STYLE`）
+func _name_font() -> Font:
+	return Fonts.of_style(NAME_STYLE, NAME_WEIGHT)
+
+
+## 现在的三段矩形（**含错峰滑动偏移**）。
 ##
-## ⚠ **必须带上滑入偏移**：绘制与命中判定都走这一个入口，否则"滑入过程中看到的"与
+## ⚠ **必须带上滑动偏移**：绘制与命中判定都走这一个入口，否则"滑动过程中看到的"与
 ##   "点得到的"会差一个偏移量（第 42 轮续的探针实测：`set_slide(0.5)` 之后
 ##   `sections()` 还停在 73，而屏幕上的东西已经移了 240 像素）。
-##   修法就是"把进度喂给唯一的几何算式 `layout()`"。
 func sections() -> Dictionary:
 	return layout(visible_bounds(), _k(), 1.0 - _slide)
 
 
-## 本界面覆盖的矩形：**整屏**（滑入时三段是从屏幕下方升上来的）
+## 本界面覆盖的矩形：**整屏**（滑动时三段是从屏幕下方升上来的）
 func visible_bounds() -> Rect2:
 	var rect := get_viewport().get_visible_rect()
 	if rect.size.x <= 0.0:
@@ -461,7 +536,7 @@ func group_size(group: StringName) -> int:
 	return count
 
 
-## 这一组**能带**的植物（= 已解锁且没被这一关禁用）
+## 这一组**能带**的植物（= 没被这一关禁用）
 func carriable_of(group: StringName) -> Array:
 	var result: Array = []
 	for plant in group_plants(group):
@@ -470,7 +545,11 @@ func carriable_of(group: StringName) -> Array:
 	return result
 
 
-## 这一组里所有可选的植物（顺序 = 关卡顺序；**含被禁用的**）
+## 这一组里所有可选的植物（顺序 = 调用方给的顺序；**含被禁用的**）
+##
+## ⚠ 第 44 轮起这个顺序就是**显示顺序**：调用方给的是
+##   `LevelData.available_plant_list()` 的结果，而它按 `data/content_order.tres` 排。
+##   本类**不重新排序**（"顺序在哪里定义"的答案必须是唯一一处）。
 func group_plants(group: StringName) -> Array:
 	var result: Array = []
 	for plant in _available:
@@ -492,12 +571,9 @@ func is_banned(plant: Resource) -> bool:
 ## **这一页要不要显示**（业主第 42 轮续："如果玩家没有解锁任何奇兵植物，
 ## 那么奇兵植物标签页被隐藏；否则奇兵植物标签页总是可查看并选取"）。
 ##
-## 也就是：**判据只看"这一组有没有植物"**，与卡槽数、与"能不能带"都无关 ——
-## 一株奇兵植物都没有时页签才隐藏。
+## 也就是：**判据只看"这一组有没有植物"**，与卡槽数、与"能不能带"都无关。
 func has_tab(group: StringName) -> bool:
-	if group == TAB_PLANTS:
-		return group_size(TAB_PLANTS) > 0
-	return group_size(TAB_SPECIAL) > 0
+	return group_size(group) > 0
 
 
 ## **这一关需要玩家自己挑卡吗**（两组都不需要 -> 调用方直接跳过选卡阶段）。
@@ -505,7 +581,7 @@ func has_tab(group: StringName) -> bool:
 ## 业主第 42 轮续：*"当且仅当常规植物的数量和奇兵植物的数量都小于等于对应的卡槽数的
 ## 情况下，才会跳过选卡、直接进入游戏。"*
 ##
-## ⚠ 数量取**已解锁**的（`available_plants` 里属于该组的个数）：
+## ⚠ 数量取"这一关可用的"（第 44 轮起 = 全部在册植物里过滤后的那批）：
 ##   被这一关禁用的植物**仍然算进数量**（玩家看得见它们，也就需要自己挑），
 ##   而"能不能带进卡槽"是另一件事（点它们不生效，见 `add_plant()`）。
 static func needs_selection(available: Array, slots: Dictionary) -> bool:
@@ -517,16 +593,17 @@ static func needs_selection(available: Array, slots: Dictionary) -> bool:
 		if plant == null:
 			continue
 		var group: StringName = PlantTypes.slot_group(plant.plant_type)
-		if group == &"ordinary":
+		if group == TAB_PLANTS:
 			plants += 1
-		elif group == &"special":
+		elif group == TAB_SPECIAL:
 			specials += 1
-	return plants > int(slots.get(&"ordinary", 0)) or specials > int(slots.get(&"special", 0))
+	return plants > int(slots.get(TAB_PLANTS, 0)) \
+		or specials > int(slots.get(TAB_SPECIAL, 0))
 
 
 ## **不需要玩家挑时，系统自动全带**（业主："而是默认自动全都带上"）。
 ##
-## 返回两组植物数据（顺序 = 关卡里的顺序；**跳过被禁用的**，因为"全带"必须是带得进去的）。
+## 返回两组植物数据（顺序 = 传进来的顺序；**跳过被禁用的**，因为"全带"必须是带得进去的）。
 static func auto_lineup(available: Array, banned: Array = []) -> Dictionary:
 	var plants: Array = []
 	var specials: Array = []
@@ -536,9 +613,9 @@ static func auto_lineup(available: Array, banned: Array = []) -> Dictionary:
 		if _is_in(plant, banned):
 			continue
 		var group: StringName = PlantTypes.slot_group(plant.plant_type)
-		if group == &"ordinary":
+		if group == TAB_PLANTS:
 			plants.append(plant)
-		elif group == &"special":
+		elif group == TAB_SPECIAL:
 			specials.append(plant)
 	return {TAB_PLANTS: plants, TAB_SPECIAL: specials}
 
@@ -588,6 +665,7 @@ func add_plant(group: StringName, plant: Resource, silent := false) -> bool:
 	note_operation(plant)
 	if not silent:
 		_toast.clear()
+	_refresh()
 	return true
 
 
@@ -601,13 +679,18 @@ func add_plant(group: StringName, plant: Resource, silent := false) -> bool:
 ## 预览块就换成它。于是"点了一株这一关禁用的植物"也会更新预览块 ——
 ## 那正是业主点名的情况。
 ##
+## ⚠ 第 44 轮：**点中间网格里的卡片永远只是"带着它"或"什么都不发生"**
+##   （业主："当玩家点击屏幕中间待选择的一种植物卡时，它不会因此被取消携带，
+##   但是上面的预览块依然应会正常展示刚刚被选择的植物"）。取消携带只有两条路：
+##   `clear_all()`（清空按钮）与点左侧**已经携带**的卡槽（`remove_at()`）。
+##
 ## ⚠ 只有"进入关卡时"才回到缺省向日葵（`setup()` 里的初值），此后预览块
 ##   只会被玩家的操作改写（清空 / 重选上次也不重置它）。
 func note_operation(plant: Resource) -> void:
 	if plant == null or _preview == plant:
 		return
 	_preview = plant
-	queue_redraw()
+	_refresh()
 
 
 ## 把一株从这一组拿掉（不在里面时什么都不做）。
@@ -620,24 +703,16 @@ func remove_plant(group: StringName, plant: Resource) -> bool:
 
 ## 按**卡槽下标**取消选择（左侧卡槽点击走它；越界返回 false）。
 ##
-## ⚠ 预览块**不在这里**改（第 43 轮续）：业主的规则是"预览块跟着**玩家最后一次操作**
-##   走"，而"取消携带"这一下要显示的正是**被拿掉的那一株**（不是"剩下的第一株"）。
-##   因此由调用方（`_gui_input()`）在动手之前 `note_operation()`。
+## ⚠ 预览块**不在这里**改：业主的规则是"预览块跟着**玩家最后一次操作**走"，
+##   而"取消携带"这一下要显示的正是**被拿掉的那一株**（不是"剩下的第一株"）。
+##   因此由调用方（`_click()`）在动手之前 `note_operation()`。
 func remove_at(group: StringName, index: int) -> bool:
 	var list := chosen_of(group)
 	if index < 0 or index >= list.size():
 		return false
 	list.remove_at(index)
-	queue_redraw()
+	_refresh()
 	return true
-
-
-## 点一张卡：已经选中的拿掉，没选中的加进来（被禁用的永远加不进去）
-func toggle_plant(group: StringName, plant: Resource) -> void:
-	if contains(group, plant):
-		remove_plant(group, plant)
-	else:
-		add_plant(group, plant)
 
 
 ## **一键清空**（两组一起清；业主那句"清空当前的选择"没有分组含义）
@@ -645,7 +720,7 @@ func clear_all() -> void:
 	_chosen_plants.clear()
 	_chosen_specials.clear()
 	_toast.clear()
-	queue_redraw()
+	_refresh()
 
 
 ## **一键重选上次的选择**（`ids` = 玩家档案里存的两组植物 id）。
@@ -654,7 +729,7 @@ func clear_all() -> void:
 ## （业主的规格是"关掉自动重复就每次都留空"，而"留空"不是失败）；
 ## 只有"有历史、但这一关一株都用不上"才提示（`ui.seedselect.empty`）。
 ##
-## ⚠ 顺序**按关卡顺序**（不是按存档顺序）；**被这一关禁用的会跳过**（带不进去）。
+## ⚠ 顺序**按调用方给的顺序**（不是按存档顺序）；**被这一关禁用的会跳过**（带不进去）。
 func apply_last_choice(ids: Dictionary) -> bool:
 	clear_all()
 	var wanted: Dictionary = {}
@@ -673,7 +748,7 @@ func apply_last_choice(ids: Dictionary) -> bool:
 				restored = true
 	if not restored:
 		_show_toast(tr("ui.seedselect.empty"))
-	queue_redraw()
+	_refresh()
 	return restored
 
 
@@ -691,7 +766,7 @@ func can_start() -> bool:
 	return not _chosen_plants.is_empty()
 
 
-## 常规那一组需要玩家自己挑吗（= 已解锁的常规植物多于卡槽数）
+## 常规那一组需要玩家自己挑吗（= 本关可用的常规植物多于卡槽数）
 func _needs_plants() -> bool:
 	return group_size(TAB_PLANTS) > _slots_plants
 
@@ -700,10 +775,10 @@ func _needs_plants() -> bool:
 # 布局（三段式的具体控件矩形）
 # ---------------------------------------------------------------------------
 
-## **左侧卡槽那一叠的起点 y** —— 只有**当前页签**那一叠（第 43 轮续）。
+## **左侧卡槽那一叠的起点 y** —— 只有**当前页签**那一叠。
 ##
-## 业主：*"奇兵植物的卡槽列表应当和常规植物一样位于左侧，玩家在常规植物和奇兵植物
-## 页面之间互相切换时，左侧的卡槽随之在常规植物和奇兵植物的卡槽之间切换。"*
+## 业主第 43 轮续：*"奇兵植物的卡槽列表应当和常规植物一样位于左侧，玩家在常规植物和
+## 奇兵植物页面之间互相切换时，左侧的卡槽随之在常规植物和奇兵植物的卡槽之间切换。"*
 ##
 ## 因此起点的算式里**没有"组"这个变量**：两叠用的是同一个位置，同一时刻只画一叠。
 func slot_block_origin() -> Vector2:
@@ -720,7 +795,7 @@ func resource_block_rect() -> Rect2:
 	return Rect2(left.position, Vector2(left.size.x, left.size.y * SLOT_BLOCK_TOP_RATIO))
 
 
-## 左侧卡槽里第 `index` 个槽的矩形（**含滑入偏移**）
+## 左侧卡槽里第 `index` 个槽的矩形（**含滑动偏移**）
 func slot_rect(index: int) -> Rect2:
 	var k := _k()
 	var origin := slot_block_origin()
@@ -738,26 +813,46 @@ func slot_label_rect() -> Rect2:
 		SLOT_LABEL_HEIGHT * k))
 
 
-## 当前页签里显示出来的那些植物（网格里的顺序）
+## 当前页签里显示出来的那些植物（网格里的顺序 = 显示顺序）
 func visible_plants() -> Array:
-	var all := group_plants(_tab)
-	return all
+	return group_plants(_tab)
 
 
-## 第 `index` 张卡的矩形（**含滑入偏移**）
-func card_rect(index: int) -> Rect2:
+## 植物卡网格的**可滚动视口**（页签行之下到中间那一段的底部）
+func card_view_rect() -> Rect2:
 	var k := _k()
 	var grid: Rect2 = sections()["middle_grid"]
+	var top := grid.position.y + (TAB_HEIGHT + 2.0) * k
+	return Rect2(Vector2(grid.position.x + 4.0 * k, roundf(top)),
+		Vector2(maxf(1.0, grid.size.x - 8.0 * k),
+			maxf(1.0, grid.end.y - top - 3.0 * k)))
+
+
+## 全部卡片铺开有多高（`GRID_COLS` 列，行距 = 卡高 + 间距）
+func card_content_height() -> float:
+	var k := _k()
+	var rows := int(ceil(float(visible_plants().size()) / float(GRID_COLS)))
+	return float(rows) * (CARD_SIZE.y + GRID_GAP) * k
+
+
+## 植物卡网格能滚动多少（像素；0 = 一屏放得下）
+func max_scroll_plants() -> float:
+	return maxf(0.0, card_content_height() - card_view_rect().size.y)
+
+
+## 第 `index` 张卡的矩形（**含滑动偏移与滚动偏移**；命中判定也用它）
+func card_rect(index: int) -> Rect2:
+	var k := _k()
+	var view := card_view_rect()
 	var card := CARD_SIZE * k
 	var gap := GRID_GAP * k
-	var top := grid.position.y + TAB_HEIGHT * k + 3.0 * k
 	var column := index % GRID_COLS
 	var row := index / GRID_COLS
-	var x := grid.position.x + 4.0 * k + float(column) * (card.x + gap)
-	return Rect2(Vector2(roundf(x), roundf(top + float(row) * (card.y + gap))), card)
+	return Rect2(Vector2(roundf(view.position.x + float(column) * (card.x + gap)),
+		roundf(view.position.y + float(row) * (card.y + gap) - _scroll_plants)), card)
 
 
-## 顶部那一行：四个页签位（只有"有植物的组"才画出来）+ 重选上次 / 清空
+## 顶部那一行：两个页签位（只有"有植物的组"才画出来）+ 重选上次 / 清空
 func tab_rects() -> Dictionary:
 	var k := _k()
 	var grid: Rect2 = sections()["middle_grid"]
@@ -781,62 +876,81 @@ func tab_rects() -> Dictionary:
 	return result
 
 
-## 底部那一行：开始游戏（贴中间那一段的右下角）
+## **"开始游戏"按钮**（第 44 轮搬到**右段**底部 —— 业主：*"开始游戏按钮也太长，应当移到
+## 右侧出怪预览（"本关会出的僵尸"）的部分的内部的下方区域。"*）
 func start_rect() -> Rect2:
 	var k := _k()
-	var grid: Rect2 = sections()["middle_grid"]
-	var width := 110.0 * k
+	var right: Rect2 = sections()["right"]
 	var height := ACTION_HEIGHT * k
-	return Rect2(Vector2(roundf(grid.end.x - 4.0 * k - width),
-		roundf(grid.end.y - 4.0 * k - height)), Vector2(width, height))
+	return Rect2(Vector2(roundf(right.position.x + 4.0 * k),
+		roundf(right.end.y - 4.0 * k - height)),
+		Vector2(maxf(1.0, right.size.x - 8.0 * k), height))
 
 
-## **中间那一段右上角那片留白里的按钮**（现在只有"查看图鉴"）。
-##
-## ⚠ **暂停按钮不在这里**：全程共用界面右上角那一个（`ui/speed_controls.gd`）。
-## ⚠ **"预览战场"也不在这里**（第 43 轮续）：业主 *"预览战场按钮被丢掉了。请在暂停按钮
-##   左侧加上预览战场按钮。"* —— 它搬到暂停按钮左边、由 `level_intro.gd` 画。
-##   理由是可点的时机：面板**收起来之后**那个按钮还必须留在屏幕上（否则玩家回不去），
-##   而画在这里的按钮会跟着面板一起消失（见设计文档 11.13.5）。
-func header_button_rects() -> Dictionary:
+## **"查看图鉴"按钮**（第 44 轮搬到**预览块的右下角** —— 业主：*"【查看图鉴】按钮太长、
+## 占地面积太大，应当移动到预览块的右下角，以便留出更多的空间来展示植物的预览图以及
+## 植物的简介。"*）
+func codex_button_rect() -> Rect2:
 	var k := _k()
-	var blank: Rect2 = sections()["middle_blank"]
-	var height := TAB_HEIGHT * k
-	var y := roundf(blank.position.y + (blank.size.y - height) * 0.5)
-	var codex_w := 62.0 * k
-	var codex := Rect2(Vector2(roundf(blank.end.x - 4.0 * k - codex_w), y),
-		Vector2(codex_w, height))
-	return {"codex": codex}
+	var preview := preview_rect()
+	var height := INFO_BUTTON_HEIGHT * k
+	var width := CODEX_BUTTON_WIDTH * k
+	return Rect2(Vector2(roundf(preview.end.x - 3.0 * k - width),
+		roundf(preview.end.y - 3.0 * k - height)), Vector2(width, height))
 
 
-## 预览块（中间那一段的 10%~40%）
+## 兼容旧名字（第 42 轮的"中间那一段顶部留白里的一排按钮"现在只剩"查看图鉴"一个）
+func header_button_rects() -> Dictionary:
+	return {"codex": codex_button_rect()}
+
+
+## 预览块（中间那一段的 0%~40%，第 44 轮起顶部留白归零）
 func preview_rect() -> Rect2:
 	var block: Rect2 = sections()["middle_preview"]
 	var k := _k()
 	return block.grow(-PREVIEW_PADDING * k)
 
 
-## **右侧整块（小标题 + 条目）的起点 y**：距屏幕顶端留空 `ZOMBIE_BLOCK_TOP_RATIO`。
+## **右侧整块（小标题 + 列表 + 开始游戏）的矩形**。
 ##
 ## 业主第 43 轮续：*"选卡界面的'本关会出的僵尸'列表距离屏幕最上端应当留空（大约10%），
-## 以免和暂停按钮互相遮挡。"*
+## 以免和暂停按钮互相遮挡。"* 第 44 轮起底部还要留给"开始游戏"按钮。
 func zombie_block_rect() -> Rect2:
 	var right: Rect2 = sections()["right"]
 	var k := _k()
 	var top := right.position.y + right.size.y * ZOMBIE_BLOCK_TOP_RATIO
+	var bottom := right.end.y - 4.0 * k - ACTION_HEIGHT * k - 3.0 * k
 	return Rect2(Vector2(right.position.x, top),
-		Vector2(right.size.x, right.size.y - right.size.y * ZOMBIE_BLOCK_TOP_RATIO))
+		Vector2(right.size.x, maxf(1.0, bottom - top)))
 
 
-## 右侧僵尸区里第 `index` 只的矩形（在小标题之下）
-func zombie_rect(index: int) -> Rect2:
+## 右侧僵尸列表的**可滚动视口**（小标题之下）
+func zombie_view_rect() -> Rect2:
+	var k := _k()
 	var block := zombie_block_rect()
+	var top := block.position.y + ZOMBIE_HEADER_HEIGHT * k
+	return Rect2(Vector2(block.position.x + 4.0 * k, roundf(top)),
+		Vector2(maxf(1.0, block.size.x - 8.0 * k),
+			maxf(1.0, block.end.y - top)))
+
+
+## 右侧僵尸区里第 `index` 只的矩形（**含滚动偏移**）
+func zombie_rect(index: int) -> Rect2:
+	var view := zombie_view_rect()
 	var k := _k()
 	var step := ZOMBIE_ROW_HEIGHT * k
 	return Rect2(
-		Vector2(block.position.x + 4.0 * k, roundf(block.position.y
-			+ ZOMBIE_HEADER_HEIGHT * k + float(index) * step)),
-		Vector2(block.size.x - 8.0 * k, step - 3.0 * k))
+		Vector2(view.position.x, roundf(view.position.y + float(index) * step
+			- _scroll_zombies)),
+		Vector2(view.size.x, step - 3.0 * k))
+
+
+## 僵尸列表能滚动多少（像素）
+func max_scroll_zombies() -> float:
+	var k := _k()
+	var view := zombie_view_rect()
+	var content := float(_zombies.size()) * ZOMBIE_ROW_HEIGHT * k
+	return maxf(0.0, content - view.size.y)
 
 
 ## 右侧僵尸的"名字 + 简介"浮层矩形：放在那一只的**左方**。
@@ -845,7 +959,7 @@ func zombie_rect(index: int) -> Rect2:
 ## 第 43 轮续：*"在选卡界面中的僵尸的悬停提示框应当位于这个僵尸的左方，而非下方。"*
 ##
 ## 因此左方是**首选**位置（右段贴着屏幕右边，左边永远有地方）；纵向以那一只为中心，
-## 最后整块夹进屏幕里 —— 浮层画在所有条目之上（见 `_draw_zombies()` 的两趟画法）。
+## 最后整块夹进屏幕里。
 func zombie_info_rect(index: int, size: Vector2) -> Rect2:
 	var k := _k()
 	var row := zombie_rect(index)
@@ -860,30 +974,76 @@ func zombie_info_rect(index: int, size: Vector2) -> Rect2:
 			maxf(bounds.position.y, bounds.end.y - size.y))), size)
 
 
+## 重排：本控件铺满整屏 + 三个子控件摆到各自的矩形上。
+##
+## ⚠ 子控件的 `position` 来自 `sections()`（因此**跟着滑动偏移一起动**）——
+##   这正是"滑动过程中看到的与点得到的永远一致"要求的那条。
 func _layout() -> void:
 	if get_viewport() == null:
 		return
 	var rect := get_viewport().get_visible_rect()
 	position = rect.position
 	size = rect.size
+	_place_areas()
+	_refresh()
+
+
+func _place_areas() -> void:
+	if _card_area != null:
+		var view := card_view_rect()
+		_card_area.position = view.position
+		_card_area.size = view.size
+	if _zombie_area != null:
+		var view := zombie_view_rect()
+		_zombie_area.position = view.position
+		_zombie_area.size = view.size
+	if _overlay != null:
+		_overlay.position = Vector2.ZERO
+		_overlay.size = size
+
+
+## **请求重画**（第 44 轮：本界面有 4 个 `CanvasItem`，因此"重画"必须是这一个函数）
+##
+## ⚠ 不要在这里漏掉子控件：卡网格与僵尸列表画在**子控件**上（它们负责裁剪），
+##   只 `queue_redraw()` 父控件的话滚动、选中、悬停都不会立刻反映出来。
+func _refresh() -> void:
 	queue_redraw()
+	for area in [_card_area, _zombie_area, _overlay]:
+		if area != null and is_instance_valid(area):
+			area.queue_redraw()
 
 
 # ---------------------------------------------------------------------------
-# 滑入（开场演出的最后一段）
+# 滑动（入场的最后一段 + 第 44 轮的镜像退场）
 # ---------------------------------------------------------------------------
 
-## 滑入进度：1 = 三段都还在**屏幕下方**（完全没进来），0 = 就位。
+## 滑动进度：1 = 三段都还在**屏幕下方**（完全没进来），0 = 就位。
 ##
 ## 业主第 43 轮续：*"所有的选卡组件应当从屏幕下方从左到右先后错峰同时向上滑入屏幕。"*
-## 因此这里只是"整段进度"这**一个**数，三段各自的位置由
-## `layout(..., progress)` -> `section_slide_offset()` 算 —— 错峰只写在一处。
+## 第 44 轮：*"预览战场时或开始游戏时，选择植物界面会按照和入场完全镜像的顺序和相同的
+## 速度退场；停止预览时，一切以和入场一样的顺序和速度回来。"*
+##
+## 因此这里只是"整段进度"这**一个**数：三段各自的位置（以及退场时的镜像顺序）由
+## `layout(..., progress, reversed)` -> `section_slide_offset()` 算 —— 只有一处。
+##
+## ⚠ 进度变了要**重排子控件**（它们的位置来自同一个算式），因此这里调 `_place_areas()`
+##   而不是只 `queue_redraw()`。
+##
+## ⚠⚠ `_collapsed` **不在这里清掉**（第 44 轮自测抓到的 W 形 bug）：它表示"动画已经跑完、
+##    完全在屏幕外"，而不是"正在滑动"。以前这里顺手 `_collapsed = false`，于是**滑回来的
+##    第一步**就让 `is_collapsed()` 变成 false —— 调用方（`level_intro` 的动画循环）会以为
+##    面板已经回来了，实际上它还在屏幕下方（进度 0.99）。
 func set_slide(value: float) -> void:
 	var clamped := clampf(value, 0.0, 1.0)
 	if is_equal_approx(clamped, _slide):
 		return
 	_slide = clamped
-	queue_redraw()
+	# 滑回来的第一步要重新露出来（`_collapsed` 仍为 true，直到动画真的走完）
+	if _collapsed and clamped < 1.0:
+		visible = true
+		mouse_filter = Control.MOUSE_FILTER_STOP
+	_place_areas()
+	_refresh()
 
 
 func slide() -> float:
@@ -892,12 +1052,52 @@ func slide() -> float:
 
 ## **全屏遮罩现在的不透明度**（0 = 完全不遮，也就是"和正式游戏一样的亮度"）。
 ##
-## ⚠ 它**必须**跟着滑入进度走 —— 这就是第 43 轮续修掉的"开场时画面莫名其妙变暗"：
+## ⚠ 它**必须**跟着滑动进度走 —— 这就是第 43 轮续修掉的"开场时画面莫名其妙变暗"：
 ##   选卡界面在开场演出期间就**已经在场景里了**（只是三段都滑在屏幕下方），
 ##   而第 42 轮续那一版**每一帧**都照画满屏 55% 黑，于是业主看到的正是
 ##   *"开场时，画面因未知原因而变暗了。预期为不应变暗，和实际游戏时亮度相同。"*
 func scrim_alpha() -> float:
 	return COLOR_SCRIM.a * clampf(1.0 - _slide, 0.0, 1.0)
+
+
+# ---------------------------------------------------------------------------
+# 滚动（第 44 轮）
+# ---------------------------------------------------------------------------
+
+## 某个点落在哪个可滚动区域里（`SCROLL_*`；都不在返回 `SCROLL_NONE`）
+func _scroll_kind_at(point: Vector2) -> StringName:
+	if card_view_rect().has_point(point):
+		return SCROLL_PLANTS
+	if zombie_view_rect().has_point(point):
+		return SCROLL_ZOMBIES
+	return SCROLL_NONE
+
+
+func _scroll_value(kind: StringName) -> float:
+	return _scroll_zombies if kind == SCROLL_ZOMBIES else _scroll_plants
+
+
+## 设置某个区域的滚动偏移（**自动夹到 [0, 最大值]**，并重画）
+func set_scroll(kind: StringName, value: float) -> void:
+	if kind == SCROLL_PLANTS:
+		_scroll_plants = clampf(value, 0.0, max_scroll_plants())
+	elif kind == SCROLL_ZOMBIES:
+		_scroll_zombies = clampf(value, 0.0, max_scroll_zombies())
+	else:
+		return
+	_refresh()
+
+
+## 滚轮：`notches` 为正 = 往下滚。只对"鼠标底下那个区域"生效。返回是否吃掉了事件。
+##
+## ⚠ 两个区域**各自**滚自己（业主："使玩家可以滚动可选择的植物 / 本关要出的僵尸"）——
+##   不共享一个偏移，因为两边的内容长度完全无关。
+func _apply_wheel(point: Vector2, notches: float) -> bool:
+	var kind := _scroll_kind_at(point)
+	if kind == SCROLL_NONE:
+		return false
+	set_scroll(kind, _scroll_value(kind) + notches * SCROLL_WHEEL_STEP * _k())
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -913,6 +1113,10 @@ func _plant_at(point: Vector2) -> Resource:
 
 
 func _card_index_at(point: Vector2) -> int:
+	# ⚠ 必须**先判在不在视口里**：滚动之后卡片矩形会跑到视口外（例如滚到页签行上面），
+	#   不判就会"点在一个看不见的卡上"。
+	if not card_view_rect().has_point(point):
+		return -1
 	var list := visible_plants()
 	for index in list.size():
 		if card_rect(index).has_point(point):
@@ -932,48 +1136,94 @@ func _slot_at(point: Vector2) -> Dictionary:
 
 
 func _zombie_at(point: Vector2) -> int:
+	if not zombie_view_rect().has_point(point):
+		return -1
 	for index in _zombies.size():
 		if zombie_rect(index).has_point(point):
 			return index
 	return -1
 
 
+## **一次鼠标移动**：要么在拖曳滚动，要么更新悬停高亮。
+func _motion(point: Vector2) -> void:
+	if _drag_kind != SCROLL_NONE:
+		var delta := point.y - _drag_origin_y
+		if absf(delta) > SCROLL_DRAG_THRESHOLD * _k():
+			_dragged = true
+		if _dragged:
+			# 按住往上拖 = 内容往上走 = 滚动值增加（与触屏一致）
+			set_scroll(_drag_kind, _drag_scroll - delta)
+			return
+	var index := _card_index_at(point)
+	var zombie := _zombie_at(point)
+	if index != _hover_index or zombie != _hover_zombie:
+		_hover_index = index
+		_hover_zombie = zombie
+		# ⚠ 植物卡的"悬停显示简介面板"被业主**明确关掉了**（见 `SHOW_PLANT_INFO`）：
+		#   悬停只改高亮，不改预览块。僵尸的悬停是**要求的功能**，照常显示。
+		_refresh()
+
+
 func _gui_input(event: InputEvent) -> void:
 	if _collapsed:
 		return
-	var point := Vector2.ZERO
 	if event is InputEventMouseMotion:
-		point = (event as InputEventMouseMotion).position
-		var index := _card_index_at(point)
-		var zombie := _zombie_at(point)
-		if index != _hover_index or zombie != _hover_zombie:
-			_hover_index = index
-			_hover_zombie = zombie
-			# ⚠ 植物卡的"悬停显示简介面板"被业主**明确关掉了**（见 `SHOW_PLANT_INFO`）：
-			#   悬停只改高亮，不改预览块。僵尸的悬停是**要求的功能**，照常显示。
-			queue_redraw()
+		_motion((event as InputEventMouseMotion).position)
 		return
 	if not (event is InputEventMouseButton):
 		return
 	var mouse := event as InputEventMouseButton
-	point = mouse.position
 	# ── 右键：清空"按住看简介"的状态（与游戏里"右键取消选中"同一套习惯）──
 	if mouse.button_index == MOUSE_BUTTON_RIGHT:
 		_pressing = false
 		_press_zombie = -1
-		queue_redraw()
+		_refresh()
 		accept_event()
+		return
+	# ── 滚轮（第 44 轮）：两个可滚动区域各自响应 ──
+	if mouse.button_index == MOUSE_BUTTON_WHEEL_UP or mouse.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		if not mouse.pressed:
+			return
+		var notches := -1.0 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+		if _apply_wheel(mouse.position, notches):
+			accept_event()
 		return
 	if mouse.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if not mouse.pressed:
-		# 松开：结束"按住看僵尸简介"
-		if _pressing:
-			_pressing = false
-			_press_zombie = -1
-			queue_redraw()
+	if mouse.pressed:
+		# 按下：可能是一次点击，也可能变成一次拖曳（第 44 轮："按住拖曳"滚动）
+		_dragged = false
+		_drag_kind = _scroll_kind_at(mouse.position)
+		_drag_origin_y = mouse.position.y
+		_drag_scroll = _scroll_value(_drag_kind)
+		# 按住僵尸看名字与简介（触屏长按也是这一条路）
+		var zombie := _zombie_at(mouse.position)
+		if zombie >= 0:
+			_pressing = true
+			_press_zombie = zombie
+			_refresh()
+		accept_event()
 		return
-	# 1) 左侧卡槽：点一下取消选择（后面的顺延）
+	# ── 松开 ──
+	if _pressing:
+		_pressing = false
+		_press_zombie = -1
+		_refresh()
+	var was_drag := _dragged
+	_drag_kind = SCROLL_NONE
+	_dragged = false
+	if not was_drag:
+		_click(mouse.position)
+	accept_event()
+
+
+## **一次点击**（在第 44 轮起是"松开且没有拖曳"才算）。
+##
+## 顺序有意：左边卡槽 -> 页签 -> 重选上次 / 清空 -> 查看图鉴 -> 开始游戏 -> 中间卡片。
+## 前四个都在自己那一块里，互相不重叠；"中间卡片"放最后是因为它是唯一会有
+## "点空白处什么都不做"的一项。
+func _click(point: Vector2) -> void:
+	# 1) 左侧卡槽：点一下取消选择（后面的顺延）—— 这是**两条**取消携带的路之一
 	var slot := _slot_at(point)
 	if not slot.is_empty():
 		var group: StringName = slot["group"]
@@ -983,53 +1233,39 @@ func _gui_input(event: InputEvent) -> void:
 		if index >= 0 and index < list.size():
 			note_operation(list[index])
 		remove_at(group, index)
-		accept_event()
 		return
 	# 2) 顶部那一行：页签 + 重选上次 / 清空
 	var tabs := tab_rects()
 	for group in [TAB_PLANTS, TAB_SPECIAL]:
 		if has_tab(group) and (tabs[group] as Rect2).has_point(point):
 			_set_tab(group)
-			accept_event()
 			return
 	if (tabs[&"last"] as Rect2).has_point(point):
 		action_requested.emit(&"last_choice")
-		accept_event()
 		return
 	if (tabs[&"clear"] as Rect2).has_point(point):
 		clear_all()
-		accept_event()
 		return
-	# 3) 中间留白里的"查看图鉴"（"预览战场"不在这里，见 `header_button_rects()`）
-	var header := header_button_rects()
-	if header["codex"].has_point(point):
+	# 3) 预览块右下角的"查看图鉴"
+	if codex_button_rect().has_point(point):
 		action_requested.emit(ACTION_CODEX)
-		accept_event()
 		return
-	# 4) 底部"开始游戏"
+	# 4) 右段底部的"开始游戏"
 	if start_rect().has_point(point):
 		_confirm()
-		accept_event()
 		return
-	# 5) 右侧僵尸：**按住期间**看名字与简介（触屏长按也是这一条路）
-	var zombie := _zombie_at(point)
-	if zombie >= 0:
-		_pressing = true
-		_press_zombie = zombie
-		queue_redraw()
-		accept_event()
-		return
-	# 6) 植物卡：预览块先换成它，再加进 / 拿出卡槽
+	# 5) 植物卡：预览块先换成它，再**只尝试携带**（第 44 轮：点卡片不再取消携带）
 	#
-	# ⚠ 顺序有意（第 43 轮续）：`note_operation()` 在 `toggle_plant()` **之前**，
-	#   因此"点了一株带不进去的植物（被禁用 / 卡槽满了）"也会更新预览块 ——
-	#   业主：*"无论玩家是把一个植物携带进了卡槽，还是取消携带，还是点击一个植物
-	#   但它被发现在本关中不可用，等等。"*
+	# ⚠ 顺序有意：`note_operation()` 在 `add_plant()` **之前**，因此"点了一株带不进去的
+	#   植物（被禁用 / 卡槽满了）"也会更新预览块 —— 业主：*"无论玩家是把一个植物携带进了
+	#   卡槽，还是取消携带，还是点击一个植物但它被发现在本关中不可用，等等。"*
+	#   ⚠ 第 44 轮的规格：*"当玩家点击屏幕中间待选择的一种植物卡时，它不会因此被取消携带……
+	#   玩家应当只能通过清空全部按钮或在左侧的已经被携带的植物卡列表中点击一个已经被
+	#   携带的植物卡来取消携带一个植物。"*
 	var plant := _plant_at(point)
 	if plant != null:
 		note_operation(plant)
-		toggle_plant(_tab, plant)
-		accept_event()
+		add_plant(_tab, plant)
 		return
 
 
@@ -1038,7 +1274,10 @@ func _set_tab(group: StringName) -> void:
 		return
 	_tab = group
 	_hover_index = -1
-	queue_redraw()
+	# 换页签之后内容长度变了，滚动偏移要重新夹一次（否则会停在一个越界的值上）
+	_scroll_plants = clampf(_scroll_plants, 0.0, max_scroll_plants())
+	_place_areas()
+	_refresh()
 
 
 ## 玩家点了"开始游戏"。不满足条件时**只提示、不发信号**（静默无效是最糟的交互）。
@@ -1069,7 +1308,9 @@ func info_zombie_index() -> int:
 ## 把整块界面收起来（业主："点一次，暂时收起选卡面板……整个画面的所有按钮
 ## （暂停按钮和查看草坪按钮除外）全部也暂时消失"）。
 ##
-## ⚠ 收起时 `mouse_filter` 也要放到 `IGNORE`：否则它会继续吃掉战场上的点击。
+## ⚠ 第 44 轮起**由动画驱动**：`level_intro.gd` 先把 `set_reversed(true)` +
+##   每厘秒推 `set_slide()` 把它滑下去，滑完之后才调本函数"落定"。
+##   因此本函数只管"最终状态"，不再承担"立刻就消失"（那正是业主抱怨的生硬切换）。
 func set_collapsed(value: bool) -> void:
 	if _collapsed == value:
 		return
@@ -1080,11 +1321,38 @@ func set_collapsed(value: bool) -> void:
 		_pressing = false
 		_press_zombie = -1
 		_hover_zombie = -1
-	queue_redraw()
+		_drag_kind = SCROLL_NONE
+		_dragged = false
+	_refresh()
 
 
 func is_collapsed() -> bool:
 	return _collapsed
+
+
+## 暂停时的处理（第 44 轮；由 `level_intro.gd` 转发）。
+##
+## 业主：*"暂停游戏时，选择植物界面会直接消失。预期为不应消失，只是设置菜单之外的画面
+## 变暗，且无法被点击。"*
+##
+## 因此：**不再** `visible = false`（那正是"直接消失"），只把鼠标事件放掉 ——
+## "变暗"由暂停界面自己的全屏遮罩负责（`ui/game_flow_ui.gd` 的 `COLOR_SCRIM`，
+## 它的 `z_index = 100` 盖在选卡界面之上）。
+##
+## ⚠ 恢复时**不能无条件**把 `visible` 打开：面板可能正处在"收起来看战场"的状态
+##   （`is_collapsed()`），那时它本来就该是隐藏的。
+func set_paused(value: bool) -> void:
+	if _collapsed:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return
+	visible = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE if value else Control.MOUSE_FILTER_STOP
+	if value:
+		_pressing = false
+		_press_zombie = -1
+		_drag_kind = SCROLL_NONE
+		_dragged = false
+	_refresh()
 
 
 ## 弹出一条提示（`level_intro.gd` 也可以用它，例如"图鉴还没做"）
@@ -1099,7 +1367,7 @@ func show_toast(text: String) -> void:
 func _show_toast(text: String) -> void:
 	_toast.show(text)
 	set_process(true)
-	queue_redraw()
+	_refresh()
 
 
 ## 当前提示文本（空 = 没有提示）。调试读数与自测用它。
@@ -1113,7 +1381,7 @@ func _process(delta: float) -> void:
 		return
 	# 提示的寿命走**界面自己的真实时间**（厘秒），见 `core/fading_message.gd`
 	_toast.age(delta * 100.0)
-	queue_redraw()
+	_refresh()
 
 
 # ---------------------------------------------------------------------------
@@ -1121,53 +1389,48 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------------------
 #
 # ⚠ 所有几何量都是**设计像素 × GUI 缩放**；所有文字都走 `core/text_draw.gd`。
-# ⚠ 三段是"先算矩形、再按矩形画"，而矩形**已经含错峰滑入的偏移**（`sections()` 里加的）。
+# ⚠ 三段是"先算矩形、再按矩形画"，而矩形**已经含错峰滑动偏移**（`sections()` 里加的）。
+#
+# ⚠⚠ 第 44 轮把绘制拆成**四个 `CanvasItem`**（本控件 + 三个子控件）：
+#   * 本控件的 `_draw()`：遮罩 + 三段底板 + 左段 + 页签行 + 预览块 + 开始游戏（不裁剪的东西）；
+#   * `_card_area`：植物卡网格（**裁剪**，因为要滚动）；
+#   * `_zombie_area`：僵尸列表（**裁剪**，同上）；
+#   * `_overlay`：僵尸简介浮层 + 提示条（**画在最上面**，不裁剪 —— 浮层要伸到中间那段上）。
 
 func _draw() -> void:
 	if _collapsed:
 		return
 	var k := _k()
-	# ⚠ 三段的矩形**已经含滑入偏移**（见 `sections()`），这里不要再减一次 ——
-	#   第 42 轮续的探针抓到过"两次偏移互相抵消、滑入看不出效果"。
-	var parts := sections()
 	# 1) 全屏遮罩（挡住草坪上的点击）
 	#
-	# ⚠⚠ **它必须跟着滑入一起淡入**（第 43 轮续修的真 bug）。第 42 轮续那一版
+	# ⚠⚠ **它必须跟着滑动一起淡入**（第 43 轮续修的真 bug）：第 42 轮续那一版
 	#   在**每一帧**都画满屏 55% 黑，而选卡界面在开场演出期间就已经在场景里了
 	#   （只是滑到屏幕外）—— 于是业主看到的是"开场时画面因未知原因变暗了，
 	#   预期为不应变暗，和实际游戏时亮度相同"。
-	#   现在遮罩的不透明度 = 滑入进度，于是演出期间屏幕亮度**与正式游戏完全一样**。
-	var scrim := _fade(COLOR_SCRIM)
+	var scrim := COLOR_SCRIM
 	scrim.a = scrim_alpha()
 	if scrim.a > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), scrim, true)
 	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
 	var font_regular := Fonts.regular()
 	# 2) 三段底板
+	var parts := sections()
 	for key in ["left", "middle", "right"]:
 		var rect: Rect2 = parts[key]
-		draw_rect(rect, _fade(COLOR_PANEL_BORDER), true)
-		draw_rect(rect.grow(-1.0 * k), _fade(COLOR_SECTION), true)
+		draw_rect(rect, COLOR_PANEL_BORDER, true)
+		draw_rect(rect.grow(-1.0 * k), COLOR_SECTION, true)
 	# 3) 左：资源数（卡槽上方那块留白）+ 卡槽现状（可点取消）
 	_draw_resource_block(font_bold)
-	_draw_slots(font_bold, font_regular)
-	# 4) 中：页签行 -> 预览块 -> 植物卡网格 -> 开始游戏
+	_draw_slots(font_regular)
+	# 4) 中：页签行 + 预览块（查看图鉴在它的右下角）
 	_draw_tabs(font_bold)
-	_draw_plant_block(preview_rect(), _preview, font_bold, font_regular, true)
-	_draw_grid(font_regular)
+	_draw_plant_block(preview_rect(), _preview, _name_font(), font_regular, true)
+	# 5) 右：小标题 + 开始游戏（僵尸列表由 `_zombie_area` 画）
+	_draw_zombie_header(font_bold)
 	_draw_start(font_bold)
-	# 5) 右：本关会出的僵尸（悬停 / 按住看名字与简介）
-	_draw_zombies(font_bold, font_regular)
-	# 6) 提示（画在最上层）
-	_draw_toast(font_bold)
-
-
-## 把颜色按"整块界面的不透明度"淡化。
-##
-## ⚠ 本界面**没有** `_alpha` 这种整体淡入（第 42 轮续起改成**滑入**），
-##   因此这里只做一层转发，便于将来要加淡入时只改一处。
-func _fade(color: Color) -> Color:
-	return color
+	# 6) 三个子控件的位置**可能刚刚随滑动变了**：这里同步一次
+	#    （自测里直接 `set_slide()` 之后没有别的时机重排）
+	_place_areas()
 
 
 # ---------------------------------------------------------------------------
@@ -1185,8 +1448,7 @@ func resource_count(group: StringName) -> int:
 ## 玩家拥有的阳光数（如果当前在常规植物页面，左侧是常规植物卡槽）或叶绿素数
 ## （如果当前在奇兵植物页面，左侧是奇兵植物卡槽）。"*
 ##
-## 画法与卡牌右下角那个"消耗圆"**完全一致**（黄圆黑字 = 阳光 / 紫圆白字 = 叶绿素，
-## 颜色常量也共用），因此玩家不需要学第二套记号。
+## 画法与卡牌右下角那个"消耗圆"**完全一致**（黄圆黑字 = 阳光 / 紫圆白字 = 叶绿素）。
 func _draw_resource_block(font: Font) -> void:
 	if font == null:
 		return
@@ -1196,10 +1458,8 @@ func _draw_resource_block(font: Font) -> void:
 	var radius := RESOURCE_ICON_RADIUS * k
 	var center := Vector2(rect.position.x + rect.size.x * 0.5 - 14.0 * k,
 		rect.get_center().y)
-	draw_circle(center, radius,
-		_fade(SUN_COLOR if wants_sun else PLANT_FOOD_COST_COLOR))
-	draw_arc(center, radius, 0.0, TAU, 24, _fade(COLOR_PANEL_BORDER),
-		maxf(1.0, k), true)
+	draw_circle(center, radius, SUN_COLOR if wants_sun else PLANT_FOOD_COST_COLOR)
+	draw_arc(center, radius, 0.0, TAU, 24, COLOR_PANEL_BORDER, maxf(1.0, k), true)
 	# 数量写在圆的**右边**（圆里塞得下的字太小；这一块比卡牌上的消耗圆大）
 	var text_rect := Rect2(Vector2(center.x + radius + 2.0 * k, rect.position.y),
 		Vector2(maxf(1.0, rect.end.x - center.x - radius - 3.0 * k), rect.size.y))
@@ -1208,8 +1468,7 @@ func _draw_resource_block(font: Font) -> void:
 	TextDraw.draw(self, font, tr(key) % resource_count(_tab),
 		Vector2(text_rect.position.x, roundf(text_rect.position.y
 			+ (text_rect.size.y - float(TextDraw.line_advance(_fs(LABEL_FONT_SIZE)))) * 0.5)),
-		_fs(LABEL_FONT_SIZE), _fade(COLOR_TEXT), maxi(1, int(round(k))),
-		_fade(COLOR_OUTLINE))
+		_fs(LABEL_FONT_SIZE), COLOR_TEXT, maxi(1, int(round(k))), COLOR_OUTLINE)
 
 
 # ---------------------------------------------------------------------------
@@ -1217,16 +1476,14 @@ func _draw_resource_block(font: Font) -> void:
 # ---------------------------------------------------------------------------
 
 ## 左侧那一叠卡槽：**只画当前页签那一组**（第 43 轮续）。
-##
-## 业主：*"奇兵植物的卡槽列表应当和常规植物一样位于左侧，玩家在常规植物和奇兵植物
-## 页面之间互相切换时，左侧的卡槽随之在常规植物和奇兵植物的卡槽之间切换。"*
-func _draw_slots(font_bold: Font, font_regular: Font) -> void:
+func _draw_slots(name_font: Font) -> void:
 	# 小标题："常规植物 2 / 5" / "奇兵植物 0 / 3"
+	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
 	var label_rect := slot_label_rect()
 	var label := "%s %d / %d" % [tr(String(TAB_KEYS[_tab])),
 		chosen_of(_tab).size(), slots_of(_tab)]
 	TextDraw.draw_centered_in(self, font_bold, label, label_rect,
-		_fs(LABEL_FONT_SIZE), _fade(COLOR_TEXT))
+		_fs(LABEL_FONT_SIZE), COLOR_TEXT)
 	for index in slots_of(_tab):
 		var rect := slot_rect(index)
 		var plant: Resource = null
@@ -1234,11 +1491,12 @@ func _draw_slots(font_bold: Font, font_regular: Font) -> void:
 			plant = chosen_of(_tab)[index]
 		if plant == null:
 			# 空槽：只画一个暗色空框
-			draw_rect(rect, _fade(COLOR_PANEL_BORDER), true)
-			draw_rect(rect.grow(-1.0 * _k()), _fade(COLOR_SLOT_EMPTY), true)
+			draw_rect(rect, COLOR_PANEL_BORDER, true)
+			draw_rect(rect.grow(-1.0 * _k()), COLOR_SLOT_EMPTY, true)
 			continue
-		_draw_card_face(rect, plant, font_regular, false, false)
+		_draw_card_face(rect, plant, name_font, false, false)
 	# 底部一句提示：点卡槽可以取消
+	var font_regular := Fonts.regular()
 	var left: Rect2 = sections()["left"]
 	var hint := Rect2(
 		Vector2(left.position.x + 4.0 * _k(), left.end.y - 26.0 * _k()),
@@ -1247,12 +1505,12 @@ func _draw_slots(font_bold: Font, font_regular: Font) -> void:
 			_fs(DESC_FONT_SIZE), hint.size.x):
 		TextDraw.draw(self, font_regular, line,
 			Vector2(hint.position.x, roundf(hint.position.y)), _fs(DESC_FONT_SIZE),
-			_fade(COLOR_TEXT_DIM), 0, Color(0, 0, 0, 0))
+			COLOR_TEXT_DIM, 0, Color(0, 0, 0, 0))
 		hint.position.y += float(TextDraw.line_advance(_fs(DESC_FONT_SIZE)))
 
 
 # ---------------------------------------------------------------------------
-# 中：页签 / 预览 / 网格 / 开始
+# 中：页签行 / 预览块
 # ---------------------------------------------------------------------------
 
 func _draw_tabs(font: Font) -> void:
@@ -1263,267 +1521,253 @@ func _draw_tabs(font: Font) -> void:
 		if not has_tab(group):
 			continue
 		var rect: Rect2 = rects[group]
-		draw_rect(rect, _fade(COLOR_PANEL_BORDER), true)
+		draw_rect(rect, COLOR_PANEL_BORDER, true)
 		draw_rect(rect.grow(-1.0 * _k()),
-			_fade(COLOR_TAB_ACTIVE if _tab == group else COLOR_TAB_IDLE), true)
+			COLOR_TAB_ACTIVE if _tab == group else COLOR_TAB_IDLE, true)
 		TextDraw.draw_centered_in(self, font, tr(String(TAB_KEYS[group])), rect,
-			_fs(TAB_FONT_SIZE), _fade(COLOR_TEXT))
+			_fs(TAB_FONT_SIZE), COLOR_TEXT)
 	_draw_button(rects[&"last"], tr("ui.seedselect.last"), font, true)
 	_draw_button(rects[&"clear"], tr("ui.seedselect.clear"), font, true)
 
 
-## 植物卡网格（只画当前页签那一组；**含被禁用的**，它们置灰 + 锁图标）
-func _draw_grid(font_regular: Font) -> void:
-	var list := visible_plants()
-	var chosen := chosen_of(_tab)
-	var slots := slots_of(_tab)
-	var full: bool = chosen.size() >= slots
-	for index in list.size():
-		var plant: Resource = list[index]
-		var rect := card_rect(index)
-		var selected: bool = chosen.has(plant)
-		var banned := is_banned(plant)
-		var hovered: bool = index == _hover_index
-		_draw_card_face(rect, plant, font_regular, selected, hovered)
-		# 被这一关禁用：整张卡再压一层偏灰的遮罩 + 一把小锁
-		if banned:
-			draw_rect(rect.grow(-1.0 * _k()), _fade(COLOR_BANNED_MASK), true)
-			_draw_lock(Rect2(rect.position + Vector2(rect.size.x - 12.0 * _k(),
-				2.0 * _k()), Vector2(9.0 * _k(), 11.0 * _k())))
-		elif full and not selected:
-			# 选满之后没被选中的卡压暗（"点不动了"要看得出来）
-			draw_rect(rect.grow(-1.0 * _k()), _fade(COLOR_DIMMED), true)
-
-
-## 一张"植物卡"的脸：类型底色 + 名字 + 消耗圆 + 选中 / 悬停态。
+## **一块"这一株是什么"的信息块**（预览块）。
 ##
-## 左卡槽、网格、预览块都用它，因此"卡片长什么样"只有一份实现。
-func _draw_card_face(rect: Rect2, plant: Resource, font_regular: Font,
-		selected: bool, hovered: bool) -> void:
-	if plant == null:
-		return
-	var k := _k()
-	draw_rect(rect, _fade(COLOR_PANEL_BORDER), true)
-	draw_rect(rect.grow(-1.0 * k), _fade(PlantTypes.card_color(plant.plant_type)), true)
-	var name_rect := Rect2(rect.position + Vector2(3.0 * k, 1.0 * k),
-		Vector2(rect.size.x - 6.0 * k, rect.size.y - 2.0 * k))
-	TextDraw.draw_centered_in(self, font_regular, tr(plant.name_key), name_rect,
-		_fs(SLOT_FONT_SIZE if rect.size.y < CARD_SIZE.y * k else NAME_FONT_SIZE),
-		_fade(COLOR_TEXT_DARK))
-	_draw_cost(rect, plant)
-	if selected:
-		draw_rect(rect.grow(-0.5 * k), _fade(COLOR_SELECTED), false, maxf(1.0, 2.0 * k))
-		draw_rect(Rect2(rect.position + Vector2(2.0 * k, 2.0 * k),
-			Vector2(6.0 * k, 6.0 * k)), _fade(COLOR_SELECTED), true)
-	elif hovered:
-		draw_rect(rect.grow(-0.5 * k), _fade(COLOR_TEXT), false, maxf(1.0, k))
-
-
-## 卡牌右下角的消耗圆：**阳光**黄色黑字 / **叶绿素**紫色白字
-func _draw_cost(rect: Rect2, plant: Resource) -> void:
-	var k := _k()
-	var font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
-	if font == null:
-		return
-	var radius := SUN_RADIUS * k
-	var center := rect.end - Vector2(radius + SUN_MARGIN * k, radius + SUN_MARGIN * k)
-	var wants_sun: bool = plant.has_sun_cost()
-	var needs_sun: int = plant.sun_cost if wants_sun else 0
-	draw_circle(center, radius,
-		_fade(SUN_COLOR if wants_sun else PLANT_FOOD_COST_COLOR))
-	draw_arc(center, radius, 0.0, TAU, 24, _fade(COLOR_PANEL_BORDER), maxf(1.0, k), true)
-	var amount: int = plant.sun_cost if wants_sun else plant.plant_food_cost
-	TextDraw.draw_centered_in_ink(self, font, str(amount),
-		Rect2(center - Vector2(radius, radius), Vector2(radius * 2.0, radius * 2.0)),
-		_fs(COST_FONT_SIZE),
-		_fade(COST_COLOR_OK if wants_sun else COST_COLOR_PLANT_FOOD), 0,
-		Color(0, 0, 0, 0), false)
-
-
-## 一把小锁（被这一关禁用的植物上画它）。
+## 植物名（**burbank 粗体**）+ 留给真实美术的空框 + 简介（常规字重）+
+## **右下角**的"查看图鉴"按钮（第 44 轮：业主嫌它太长、占地太大）。
 ##
-## 形状：上面一个 U 形锁梁（`draw_arc` 画半圈）+ 下面一个方锁体。占位阶段不引入美术
-## （12.6），因此用几个基本图形拼出来即可；真实美术接入后换成一个图标。
-func _draw_lock(rect: Rect2) -> void:
-	var k := _k()
-	var body_h := rect.size.y * 0.55
-	var body := Rect2(Vector2(rect.position.x, rect.end.y - body_h),
-		Vector2(rect.size.x, body_h))
-	# 锁梁：以锁体的上边缘中点为圆心，画上半圈
-	var shackle_center := Vector2(rect.get_center().x, body.position.y)
-	var radius := rect.size.x * 0.32
-	draw_arc(shackle_center, radius, PI, TAU, 12, _fade(COLOR_LOCK), maxf(1.0, 1.5 * k), true)
-	draw_rect(body, _fade(COLOR_LOCK), true)
-	# 锁孔
-	draw_rect(Rect2(Vector2(body.get_center().x - 1.0 * k, body.position.y + body_h * 0.3),
-		Vector2(2.0 * k, body_h * 0.4)), _fade(COLOR_PANEL_BORDER), true)
-
-
-## "开始游戏"按钮
-func _draw_start(font: Font) -> void:
-	if font == null:
-		return
-	var rect := start_rect()
-	var k := _k()
-	var can: bool = can_start()
-	draw_rect(rect, _fade(COLOR_PANEL_BORDER), true)
-	draw_rect(rect.grow(-1.0 * k), _fade(COLOR_START if can else COLOR_START_DISABLED), true)
-	TextDraw.draw_centered_in(self, font, tr("ui.seedselect.start"), rect,
-		_fs(TAB_FONT_SIZE), _fade(COLOR_TEXT if can else COLOR_TEXT_DIM))
-
-
-# ---------------------------------------------------------------------------
-# 一块"这一株是什么"的信息块（预览块）
-# ---------------------------------------------------------------------------
-
-## 植物名（**粗体**）+ 留给真实美术的空框 + 简介（**常规字重**）+ 查看图鉴按钮。
-##
-## 业主："展示植物名、展示植物范例图形（暂时还没有美术资源，所以空出一块地方就好）、
-## 展示植物简介、跳转到图鉴界面查看植物详述"；
 ## 被这一关禁用时"简介下面加一行红字提示玩家：当前关卡不能使用 %s"。
-func _draw_plant_block(rect: Rect2, plant: Resource, font_bold: Font,
+func _draw_plant_block(rect: Rect2, plant: Resource, name_font: Font,
 		font_regular: Font, show_button: bool) -> void:
 	if plant == null or rect.size.x <= 2.0 or rect.size.y <= 2.0:
 		return
 	var k := _k()
-	draw_rect(rect, _fade(COLOR_PANEL_BORDER), true)
-	draw_rect(rect.grow(-1.0 * k), _fade(Color(0.10, 0.13, 0.12, 1.0)), true)
+	draw_rect(rect, COLOR_PANEL_BORDER, true)
+	draw_rect(rect.grow(-1.0 * k), Color(0.10, 0.13, 0.12, 1.0), true)
 	var inner := rect.grow(-3.0 * k)
-	var button_height := INFO_BUTTON_HEIGHT * k if show_button else 0.0
-	# 1) 植物名（粗体）
+	var button := codex_button_rect()
+	var button_h := button.size.y if show_button else 0.0
+	# 1) 植物名（burbank 粗体 —— 业主第 44 轮的规格）
 	var name_rect := Rect2(inner.position, Vector2(inner.size.x, 14.0 * k))
-	TextDraw.draw_centered_in(self, font_bold, tr(plant.name_key), name_rect,
-		_fs(NAME_FONT_SIZE), _fade(COLOR_TEXT))
+	TextDraw.draw_centered_in(self, name_font, tr(plant.name_key), name_rect,
+		_fs(NAME_FONT_SIZE), COLOR_TEXT)
 	# 2) 左上角那个"范例图形"的空框（宽 34%，右边留给简介）
 	var art_width := minf(inner.size.x * 0.34, 96.0 * k)
-	var art_height := maxf(20.0 * k, minf(inner.size.y - name_rect.size.y - button_height
-		- 6.0 * k, inner.size.y * PREVIEW_ART_HEIGHT_RATIO))
+	var art_height := maxf(20.0 * k, minf(inner.size.y - name_rect.size.y - 6.0 * k,
+		inner.size.y * PREVIEW_ART_HEIGHT_RATIO))
 	var art := Rect2(Vector2(inner.position.x, name_rect.end.y + 2.0 * k),
 		Vector2(art_width, art_height))
-	draw_rect(art, _fade(COLOR_ART_FILL), true)
-	draw_rect(art, _fade(COLOR_ART_FRAME), false, maxf(1.0, k))
+	draw_rect(art, COLOR_ART_FILL, true)
+	draw_rect(art, COLOR_ART_FRAME, false, maxf(1.0, k))
 	var body: Vector2 = plant.box_size()
 	var factor: float = minf((art.size.x - 8.0 * k) / maxf(1.0, body.x),
 		(art.size.y - 8.0 * k) / maxf(1.0, body.y))
 	draw_rect(Rect2(art.get_center() - body * maxf(0.4, factor) * 0.5,
-		body * maxf(0.4, factor)), _fade(PlantTypes.card_color(plant.plant_type)), true)
+		body * maxf(0.4, factor)), PlantTypes.card_color(plant.plant_type), true)
 	# 3) 简介（常规字重，多行）—— 画在空框右边
 	if font_regular == null:
 		return
 	var text_x := art.end.x + 4.0 * k
 	var text_w := maxf(1.0, inner.end.x - text_x)
-	var desc_bottom: float = inner.end.y - button_height - (2.0 * k if show_button else 0.0)
+	# ⚠ 第 44 轮起简介的可用高度**不再扣按钮**：按钮挪到右下角，只占简介的下方一小块
+	var desc_bottom: float = inner.end.y - (button_h + 2.0 * k if show_button else 0.0)
 	var y := name_rect.end.y + 2.0 * k
 	for line in _wrap(plant.resolved_description(), font_regular, _fs(DESC_FONT_SIZE),
 			text_w):
 		if y > desc_bottom:
 			break
 		TextDraw.draw(self, font_regular, line, Vector2(text_x, roundf(y)),
-			_fs(DESC_FONT_SIZE), _fade(COLOR_TEXT_DIM), maxi(1, int(round(k))),
-			_fade(COLOR_OUTLINE))
+			_fs(DESC_FONT_SIZE), COLOR_TEXT_DIM, maxi(1, int(round(k))), COLOR_OUTLINE)
 		y += float(TextDraw.line_advance(_fs(DESC_FONT_SIZE)))
 	# 3b) 被这一关禁用：简介下面一行红字（业主指定的文案）
 	if is_banned(plant):
 		if y <= desc_bottom:
-			TextDraw.draw(self, font_bold, tr("ui.seedselect.banned_hint") % tr(plant.name_key),
-				Vector2(text_x, roundf(y)), _fs(WARN_FONT_SIZE), _fade(COLOR_WARN),
-				maxi(1, int(round(k))), _fade(COLOR_OUTLINE))
-			y += float(TextDraw.line_advance(_fs(WARN_FONT_SIZE)))
-	# 4) "查看图鉴"按钮
+			TextDraw.draw(self, font_regular,
+				tr("ui.seedselect.banned_hint") % tr(plant.name_key),
+				Vector2(text_x, roundf(y)), _fs(WARN_FONT_SIZE), COLOR_WARN,
+				maxi(1, int(round(k))), COLOR_OUTLINE)
+	# 4) "查看图鉴"按钮（预览块右下角）
 	if show_button:
-		var button := Rect2(
-			Vector2(inner.position.x, inner.end.y - button_height),
-			Vector2(inner.size.x, button_height))
-		draw_rect(button, _fade(COLOR_PANEL_BORDER), true)
-		draw_rect(button.grow(-1.0 * k), _fade(Color(0.24, 0.42, 0.62, 1.0)), true)
-		TextDraw.draw_centered_in(self, font_bold, tr("ui.seedselect.codex"), button,
-			_fs(TAB_FONT_SIZE), _fade(COLOR_TEXT))
+		_draw_button(button, tr("ui.seedselect.codex"), Fonts.of_style(
+			Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD), true, Color(0.24, 0.42, 0.62, 1.0))
 
 
 # ---------------------------------------------------------------------------
-# 右：本关会出的僵尸
+# 中：植物卡网格（`_card_area` 的绘制 —— 已被裁剪到视口里）
 # ---------------------------------------------------------------------------
 
-## 一列僵尸条目（名字 + 一个占位方块），鼠标悬停或**按住**期间在其旁边弹名字与简介。
-##
-## ⚠ **必须分两趟画**：先画完所有条目，再画那个浮层。
-##   第 42 轮续的探针抓到过：浮层"优先放在那一只下方"，而下方正是**下一条**的位置，
-##   于是在同一次循环里后画的条目把浮层盖住了 —— 屏幕上看就是"悬停没反应"
-##   （两张截图的字节数一模一样）。
-func _draw_zombies(font_bold: Font, font_regular: Font) -> void:
-	var right: Rect2 = sections()["right"]
-	if font_bold == null:
+## 网格里的卡片坐标是**全局坐标**，而 `_card_area` 的原点在视口左上角 ——
+## 因此这里统一减去视口原点，把全局矩形换成本地矩形。
+func _local(rect: Rect2, area: Control) -> Rect2:
+	return Rect2(rect.position - area.position, rect.size)
+
+
+func _draw_cards() -> void:
+	var area := _card_area
+	if area == null:
 		return
-	# 小标题画在"整块留白 10% 之下"（业主："列表距离屏幕最上端应当留空（大约10%），
-	# 以免和暂停按钮互相遮挡"）
+	var k := _k()
+	var list := visible_plants()
+	var chosen := chosen_of(_tab)
+	var slots := slots_of(_tab)
+	var full: bool = chosen.size() >= slots
+	var name_font := _name_font()
+	var font_regular := Fonts.regular()
+	var view := card_view_rect()
+	for index in list.size():
+		var global := card_rect(index)
+		if not global.intersects(view):
+			continue
+		var rect := _local(global, area)
+		var plant: Resource = list[index]
+		var selected: bool = chosen.has(plant)
+		var banned := is_banned(plant)
+		var hovered: bool = index == _hover_index
+		_draw_card_face_local(area, rect, plant, name_font, selected, hovered)
+		if banned:
+			area.draw_rect(rect.grow(-1.0 * k), COLOR_BANNED_MASK, true)
+			_draw_lock(area, Rect2(rect.position + Vector2(rect.size.x - 12.0 * k,
+				2.0 * k), Vector2(9.0 * k, 11.0 * k)))
+		elif full and not selected:
+			# 选满之后没被选中的卡压暗（"点不动了"要看得出来）
+			area.draw_rect(rect.grow(-1.0 * k), COLOR_DIMMED, true)
+	_draw_scroll_hints(area, view.size, _scroll_plants, max_scroll_plants(), list.size())
+
+
+# ---------------------------------------------------------------------------
+# 右：本关会出的僵尸（`_zombie_area` 的绘制 —— 已被裁剪到视口里）
+# ---------------------------------------------------------------------------
+
+## 小标题（画在父控件上：它不该跟着列表一起滚动）
+func _draw_zombie_header(font: Font) -> void:
+	if font == null:
+		return
 	var block := zombie_block_rect()
-	TextDraw.draw_centered_in(self, font_bold, tr("ui.seedselect.zombies"),
+	TextDraw.draw_centered_in(self, font, tr("ui.seedselect.zombies"),
 		Rect2(Vector2(block.position.x, block.position.y),
 			Vector2(block.size.x, ZOMBIE_HEADER_HEIGHT * _k())),
-		_fs(LABEL_FONT_SIZE), _fade(COLOR_TEXT))
-	var shown: int = 0
+		_fs(LABEL_FONT_SIZE), COLOR_TEXT)
+
+
+func _draw_zombies() -> void:
+	var area := _zombie_area
+	if area == null:
+		return
+	var k := _k()
+	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
+	var name_font := _name_font()
+	var view := zombie_view_rect()
+	if _zombies.is_empty():
+		TextDraw.draw_centered_in(area, font_bold, tr("ui.seedselect.no_zombies"),
+			Rect2(Vector2.ZERO, view.size), _fs(LABEL_FONT_SIZE), COLOR_TEXT_DIM)
+		return
 	var info := info_zombie_index()
-	var inner := right.grow(-2.0 * _k())
-	# 第一趟：所有条目
 	for index in _zombies.size():
 		var zombie: Resource = (_zombies[index] as Dictionary).get("zombie")
 		if zombie == null:
 			continue
-		var rect := zombie_rect(index)
-		if not inner.intersects(rect):
+		var global := zombie_rect(index)
+		if not global.intersects(view):
 			continue
-		shown += 1
+		var rect := _local(global, area)
 		var hovered: bool = index == info
-		draw_rect(rect, _fade(COLOR_PANEL_BORDER), true)
-		draw_rect(rect.grow(-1.0 * _k()),
-			_fade(COLOR_ZOMBIE_ROW_HOVER if hovered else COLOR_ZOMBIE_ROW), true)
+		area.draw_rect(rect, COLOR_PANEL_BORDER, true)
+		area.draw_rect(rect.grow(-1.0 * k),
+			COLOR_ZOMBIE_ROW_HOVER if hovered else COLOR_ZOMBIE_ROW, true)
 		# 一个"僵尸多大"的小方块（占位美术，真实资源接入后换掉）
 		var body: Vector2 = zombie.box_size()
-		var box_factor: float = minf((rect.size.y - 6.0 * _k()) / maxf(1.0, body.y), 1.4)
+		var box_factor: float = minf((rect.size.y - 6.0 * k) / maxf(1.0, body.y), 1.4)
 		var shown_size: Vector2 = body * box_factor
-		var box := Rect2(Vector2(rect.position.x + 4.0 * _k(),
+		var box := Rect2(Vector2(rect.position.x + 4.0 * k,
 			rect.get_center().y - shown_size.y * 0.5), shown_size)
-		draw_rect(box, _fade(Color(0.95, 0.25, 0.25)), true)
-		draw_rect(box, _fade(COLOR_PANEL_BORDER), false, maxf(1.0, _k()))
-		var name_rect := Rect2(Vector2(box.end.x + 4.0 * _k(), rect.position.y),
-			Vector2(maxf(1.0, rect.end.x - box.end.x - 6.0 * _k()), rect.size.y))
-		TextDraw.draw_centered_in(self, font_bold, tr(zombie.name_key), name_rect,
-			_fs(LABEL_FONT_SIZE), _fade(COLOR_TEXT))
-	if shown == 0:
-		TextDraw.draw_centered_in(self, font_bold, tr("ui.seedselect.no_zombies"),
-			Rect2(block.position, block.size), _fs(LABEL_FONT_SIZE),
-			_fade(COLOR_TEXT_DIM))
+		area.draw_rect(box, Color(0.95, 0.25, 0.25), true)
+		area.draw_rect(box, COLOR_PANEL_BORDER, false, maxf(1.0, k))
+		var name_rect := Rect2(Vector2(box.end.x + 4.0 * k, rect.position.y),
+			Vector2(maxf(1.0, rect.end.x - box.end.x - 6.0 * k), rect.size.y))
+		# 僵尸名：**burbank 粗体**（业主第 44 轮指定的三处之一）
+		TextDraw.draw_centered_in(area, name_font, tr(zombie.name_key), name_rect,
+			_fs(LABEL_FONT_SIZE), COLOR_TEXT)
+	_draw_scroll_hints(area, view.size, _scroll_zombies, max_scroll_zombies(),
+		_zombies.size())
+
+
+## **滚动提示**：上下边缘的半透明遮罩 + 右侧的滚动条（第 44 轮新增）。
+##
+## 业主：*"用上下边缘处的一小条半透明遮罩（如果当前已经滚动到顶部/底部，则上边缘/
+## 下边缘的半透明遮罩不显示）和滚动条组件作为视觉提示。"*
+##
+## ⚠ 两处（卡网格 / 僵尸列表）共用本函数：于是"什么时候该显示哪一条遮罩"
+##   只有一份判据（`scroll <= 0` / `scroll >= max_scroll`），不会一边显示一边不显示。
+func _draw_scroll_hints(area: Control, view_size: Vector2, scroll: float,
+		max_scroll: float, item_count: int) -> void:
+	if item_count <= 0:
 		return
-	# 第二趟：名字与简介浮层（画在所有条目之上）
-	if info >= 0 and info < _zombies.size():
-		_draw_zombie_info(info, font_bold, font_regular)
+	var k := _k()
+	var mask_h := SCROLL_MASK_HEIGHT * k
+	if scroll > 0.5:
+		area.draw_rect(Rect2(Vector2.ZERO, Vector2(view_size.x, mask_h)),
+			SCROLL_MASK_COLOR, true)
+	if scroll < max_scroll - 0.5:
+		area.draw_rect(Rect2(Vector2(0.0, view_size.y - mask_h),
+			Vector2(view_size.x, mask_h)), SCROLL_MASK_COLOR, true)
+	# 滚动条（内容放得下时**不画**：那时它没有信息量）
+	if max_scroll <= 0.5:
+		return
+	var bar_w := SCROLLBAR_WIDTH * k
+	var margin := SCROLLBAR_MARGIN * k
+	var track_h := maxf(1.0, view_size.y - margin * 2.0)
+	var thumb_h := maxf(SCROLLBAR_MIN_THUMB * k,
+		track_h * (view_size.y / (view_size.y + max_scroll)))
+	var t := clampf(scroll / max_scroll, 0.0, 1.0)
+	var thumb_y := margin + (track_h - thumb_h) * t
+	var x := view_size.x - bar_w - margin
+	area.draw_rect(Rect2(Vector2(x, margin), Vector2(bar_w, track_h)),
+		Color(0.0, 0.0, 0.0, 0.35), true)
+	area.draw_rect(Rect2(Vector2(x, roundf(thumb_y)),
+		Vector2(bar_w, roundf(thumb_h))), Color(0.85, 0.88, 0.86, 0.85), true)
 
 
-func _draw_zombie_info(index: int, font_bold: Font, font_regular: Font) -> void:
+# ---------------------------------------------------------------------------
+# 浮层：僵尸简介 + 提示条（`_overlay` 的绘制 —— 画在最上面、不裁剪）
+# ---------------------------------------------------------------------------
+
+func _draw_overlay() -> void:
+	_draw_zombie_info()
+	_draw_toast()
+
+
+## 僵尸名（**burbank 粗体**）+ 简介。
+##
+## ⚠ 名字与简介之间要留出业主第 43 轮续要求的间隔（`ZOMBIE_INFO_TITLE_GAP`）。
+func _draw_zombie_info() -> void:
+	if _overlay == null:
+		return
+	var index := info_zombie_index()
+	if index < 0 or index >= _zombies.size():
+		return
 	var item: Dictionary = _zombies[index]
 	var zombie: Resource = item.get("zombie")
+	var font_regular := Fonts.regular()
 	if zombie == null or font_regular == null:
 		return
 	var k := _k()
 	var width = zombie_rect(index).size.x
 	var padding := ZOMBIE_BOX_PADDING * k
 	var title_h := float(TextDraw.line_advance(_fs(LABEL_FONT_SIZE)))
-	# ⚠ 名字与简介之间要留出业主第 43 轮续要求的间隔（`ZOMBIE_INFO_TITLE_GAP`）
 	var title_gap := ZOMBIE_INFO_TITLE_GAP * k
 	var lines := _wrap(str(zombie.resolved_description()), font_regular,
 		_fs(DESC_FONT_SIZE), width - padding * 2.0)
 	var body_h := float(TextDraw.line_advance(_fs(DESC_FONT_SIZE))) * float(lines.size())
 	var size := Vector2(width, padding * 2.0 + title_h + title_gap + body_h)
 	var rect := zombie_info_rect(index, size)
-	draw_rect(rect, _fade(COLOR_PANEL_BORDER), true)
-	draw_rect(rect.grow(-1.0 * k), _fade(Color(0.09, 0.11, 0.14, 0.99)), true)
-	TextDraw.draw_centered_in(self, font_bold, tr(zombie.name_key),
+	_overlay.draw_rect(rect, COLOR_PANEL_BORDER, true)
+	_overlay.draw_rect(rect.grow(-1.0 * k), Color(0.09, 0.11, 0.14, 0.99), true)
+	TextDraw.draw_centered_in(_overlay, _name_font(), tr(zombie.name_key),
 		Rect2(rect.position + Vector2(padding, padding), Vector2(width - padding * 2.0, title_h)),
-		_fs(LABEL_FONT_SIZE), _fade(COLOR_TEXT))
+		_fs(LABEL_FONT_SIZE), COLOR_TEXT)
 	var y := rect.position.y + padding + title_h + title_gap
 	for line in lines:
-		TextDraw.draw(self, font_regular, line, Vector2(rect.position.x + padding, roundf(y)),
-			_fs(DESC_FONT_SIZE), _fade(COLOR_TEXT_DIM), 0, Color(0, 0, 0, 0))
+		TextDraw.draw(_overlay, font_regular, line, Vector2(rect.position.x + padding, roundf(y)),
+			_fs(DESC_FONT_SIZE), COLOR_TEXT_DIM, 0, Color(0, 0, 0, 0))
 		y += float(TextDraw.line_advance(_fs(DESC_FONT_SIZE)))
 
 
@@ -1531,58 +1775,134 @@ func _draw_zombie_info(index: int, font_bold: Font, font_regular: Font) -> void:
 # 通用绘制 / 文本工具
 # ---------------------------------------------------------------------------
 
-func _draw_button(rect: Rect2, label: String, font: Font, enabled: bool) -> void:
+## 一张"植物卡"的脸：类型底色 + 名字（burbank）+ 消耗圆 + 选中 / 悬停态。
+##
+## 左卡槽、网格都用它，因此"卡片长什么样"只有一份实现（宿主由 `canvas` 参数给：
+## 网格画在会被裁剪的 `_card_area` 上）。
+func _draw_card_face_local(canvas: CanvasItem, rect: Rect2, plant: Resource,
+		name_font: Font, selected: bool, hovered: bool) -> void:
+	if plant == null:
+		return
+	var k := _k()
+	canvas.draw_rect(rect, COLOR_PANEL_BORDER, true)
+	canvas.draw_rect(rect.grow(-1.0 * k), PlantTypes.card_color(plant.plant_type), true)
+	var name_rect := Rect2(rect.position + Vector2(3.0 * k, 1.0 * k),
+		Vector2(rect.size.x - 6.0 * k, rect.size.y - 2.0 * k))
+	TextDraw.draw_centered_in(canvas, name_font, tr(plant.name_key), name_rect,
+		_fs(SLOT_FONT_SIZE if rect.size.y < CARD_SIZE.y * k else NAME_FONT_SIZE),
+		COLOR_TEXT_DARK)
+	_draw_cost(canvas, rect, plant)
+	if selected:
+		canvas.draw_rect(rect.grow(-0.5 * k), COLOR_SELECTED, false, maxf(1.0, 2.0 * k))
+		canvas.draw_rect(Rect2(rect.position + Vector2(2.0 * k, 2.0 * k),
+			Vector2(6.0 * k, 6.0 * k)), COLOR_SELECTED, true)
+	elif hovered:
+		canvas.draw_rect(rect.grow(-0.5 * k), COLOR_TEXT, false, maxf(1.0, k))
+
+
+## 本控件自己画卡片时用的转发（左列卡槽）
+func _draw_card_face(rect: Rect2, plant: Resource, name_font: Font,
+		selected: bool, hovered: bool) -> void:
+	_draw_card_face_local(self, rect, plant, name_font, selected, hovered)
+
+
+## 卡牌右下角的消耗圆：**阳光**黄色黑字 / **叶绿素**紫色白字
+func _draw_cost(canvas: CanvasItem, rect: Rect2, plant: Resource) -> void:
+	var k := _k()
+	var font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	if font == null:
+		return
+	var radius := SUN_RADIUS * k
+	var center := rect.end - Vector2(radius + SUN_MARGIN * k, radius + SUN_MARGIN * k)
+	var wants_sun: bool = plant.has_sun_cost()
+	canvas.draw_circle(center, radius,
+		SUN_COLOR if wants_sun else PLANT_FOOD_COST_COLOR)
+	canvas.draw_arc(center, radius, 0.0, TAU, 24, COLOR_PANEL_BORDER, maxf(1.0, k), true)
+	var amount: int = plant.sun_cost if wants_sun else plant.plant_food_cost
+	TextDraw.draw_centered_in_ink(canvas, font, str(amount),
+		Rect2(center - Vector2(radius, radius), Vector2(radius * 2.0, radius * 2.0)),
+		_fs(COST_FONT_SIZE),
+		COST_COLOR_OK if wants_sun else COST_COLOR_PLANT_FOOD, 0,
+		Color(0, 0, 0, 0), false)
+
+
+## 一把小锁（被这一关禁用的植物上画它）。
+##
+## 形状：上面一个 U 形锁梁（`draw_arc` 画半圈）+ 下面一个方锁体。占位阶段不引入美术
+## （12.6），因此用几个基本图形拼出来即可；真实美术接入后换成一个图标。
+func _draw_lock(canvas: CanvasItem, rect: Rect2) -> void:
+	var k := _k()
+	var body_h := rect.size.y * 0.55
+	var body := Rect2(Vector2(rect.position.x, rect.end.y - body_h),
+		Vector2(rect.size.x, body_h))
+	var shackle_center := Vector2(rect.get_center().x, body.position.y)
+	var radius := rect.size.x * 0.32
+	canvas.draw_arc(shackle_center, radius, PI, TAU, 12, COLOR_LOCK, maxf(1.0, 1.5 * k), true)
+	canvas.draw_rect(body, COLOR_LOCK, true)
+	canvas.draw_rect(Rect2(Vector2(body.get_center().x - 1.0 * k, body.position.y + body_h * 0.3),
+		Vector2(2.0 * k, body_h * 0.4)), COLOR_PANEL_BORDER, true)
+
+
+## "开始游戏"按钮（第 44 轮起在**右段**底部）
+func _draw_start(font: Font) -> void:
+	if font == null:
+		return
+	var rect := start_rect()
+	var can: bool = can_start()
+	draw_rect(rect, COLOR_PANEL_BORDER, true)
+	draw_rect(rect.grow(-1.0 * _k()), COLOR_START if can else COLOR_START_DISABLED, true)
+	TextDraw.draw_centered_in(self, font, tr("ui.seedselect.start"), rect,
+		_fs(TAB_FONT_SIZE), COLOR_TEXT if can else COLOR_TEXT_DIM)
+
+
+func _draw_button(rect: Rect2, label: String, font: Font, enabled: bool,
+		hover_color: Color = Color(0, 0, 0, 0)) -> void:
 	if font == null:
 		return
 	var k := _k()
-	draw_rect(rect, _fade(COLOR_PANEL_BORDER), true)
-	draw_rect(rect.grow(-1.0 * k),
-		_fade((COLOR_BUTTON if enabled else COLOR_BUTTON_DISABLED)), true)
+	draw_rect(rect, COLOR_PANEL_BORDER, true)
+	var fill := COLOR_BUTTON if enabled else COLOR_BUTTON
+	if not hover_color.is_equal_approx(Color(0, 0, 0, 0)):
+		fill = hover_color
+	draw_rect(rect.grow(-1.0 * k), fill, true)
 	TextDraw.draw_centered_in(self, font, label, rect, _fs(TAB_FONT_SIZE),
-		_fade(COLOR_TEXT if enabled else COLOR_TEXT_DIM))
+		COLOR_TEXT if enabled else COLOR_TEXT_DIM)
 
 
-## 提示条（画在"开始游戏"的上方，水平居中于中间那一段）
-func _draw_toast(font: Font) -> void:
-	if font == null or not _toast.is_visible():
+## 提示条（画在浮层上，水平居中于中间那一段、垂直居中）
+func _draw_toast() -> void:
+	if _overlay == null or not _toast.is_visible():
+		return
+	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
+	if font_bold == null:
 		return
 	var k := _k()
 	var grid: Rect2 = sections()["middle_grid"]
-	var start := start_rect()
 	var box_height := 14.0 * k
 	var box := Rect2(
-		Vector2(grid.position.x + 4.0 * k, start.position.y - 3.0 * k - box_height),
+		Vector2(grid.position.x + 4.0 * k, grid.position.y + grid.size.y * 0.5),
 		Vector2(maxf(1.0, grid.size.x - 8.0 * k), box_height))
 	var fill := FadingMessage.COLOR_TEXT
 	fill.a *= _toast.alpha()
 	var outline := FadingMessage.COLOR_OUTLINE
 	outline.a *= _toast.alpha()
-	TextDraw.draw_centered_in(self, font, _toast.text, box, _fs(LABEL_FONT_SIZE),
+	TextDraw.draw_centered_in(_overlay, font_bold, _toast.text, box, _fs(LABEL_FONT_SIZE),
 		fill, maxi(1, int(round(2.0 * k))), outline)
 
 
-## 按宽度逐字折行（本工程的文字都很短，逐字折行够用；行距由 `TextDraw` 决定）
+## 折行：**转调 `core/text_draw.gd` 的唯一实现**（第 44 轮）。
+##
+## ⚠ 本界面以前有一份自己的逐字折行；业主第 44 轮加了"不在单词内部换行 + 避头尾"的规则
+##   之后，两份实现必然分叉（一处的规则改了、另一处没改）。因此现在只有
+##   `TextDraw.wrap_lines()` 一份，本函数只是"把 `PackedStringArray` 转成 `Array[String]`"
+##   —— 调用处（`for line in _wrap(...)`）一个字都不用改。
 func _wrap(text: String, font: Font, font_size: int, max_width: float) -> Array[String]:
 	var lines: Array[String] = []
-	for paragraph in TextEscapes.lines(text):
-		if paragraph == "":
-			continue
-		if font == null:
-			lines.append(paragraph)
-			continue
-		var line := ""
-		for index in paragraph.length():
-			var ch := paragraph.substr(index, 1)
-			var candidate := line + ch
-			var width: float = font.get_string_size(
-				candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			if line != "" and width > max_width:
-				lines.append(line)
-				line = ch
-			else:
-				line = candidate
-		if line != "":
-			lines.append(line)
+	if font == null:
+		lines.append(text)
+		return lines
+	for line in TextDraw.wrap_lines(font, text, font_size, max_width):
+		lines.append(line)
 	return lines
 
 
@@ -1590,11 +1910,34 @@ func _wrap(text: String, font: Font, font_size: int, max_width: float) -> Array[
 # 调试读数
 # ---------------------------------------------------------------------------
 
+## 卡网格现在能不能滚 / 已经滚到哪（自测与调试读数用）
+func scroll_plants() -> float:
+	return _scroll_plants
+
+
+func scroll_zombies() -> float:
+	return _scroll_zombies
+
+
+## 子控件（自测用：确认"能裁剪的那两个"存在且尺寸正确）
+func scroll_area(name: String) -> Control:
+	match name:
+		"cards":
+			return _card_area
+		"zombies":
+			return _zombie_area
+		"overlay":
+			return _overlay
+	return null
+
+
 func describe() -> String:
 	return ("seed select tab=%s plants=%d/%d special=%d/%d banned=%d zombies=%d "
-		+ "sun/leaf=%d/%d can_start=%s slide=%.2f preview=%s") % [
+		+ "sun/leaf=%d/%d can_start=%s slide=%.2f preview=%s "
+		+ "scroll=(%.0f/%.0f, %.0f/%.0f)") % [
 		String(_tab), _chosen_plants.size(), _slots_plants,
 		_chosen_specials.size(), _slots_specials, _banned.size(), _zombies.size(),
 		resource_count(TAB_PLANTS), resource_count(TAB_SPECIAL),
 		str(can_start()), _slide,
-		String(_preview.id) if _preview != null else "none"]
+		String(_preview.id) if _preview != null else "none",
+		_scroll_plants, max_scroll_plants(), _scroll_zombies, max_scroll_zombies()]

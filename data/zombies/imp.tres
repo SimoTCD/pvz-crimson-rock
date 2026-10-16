@@ -4,6 +4,7 @@
 
 [resource]
 script = ExtResource("1_zombie_data")
+tags = Array[StringName]([&"imp"])
 id = &"imp"
 name_key = "name.zombie.imp"
 health = 150

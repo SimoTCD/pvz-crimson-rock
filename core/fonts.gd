@@ -121,6 +121,9 @@ const FAMILIES := {
 			"Burbank Small",        # 本机 = Burbank Small Medium
 			"Roboto Slab",          # ↓ 一路回滚到基础字体（业主指定）
 			"Roboto",
+			"荆南波波黑",
+			"华康POP2体Std W9",
+			"阿里妈妈数黑体",
 			"HarmonyOS Sans SC",    # 中文（鸿蒙黑体，可变字重）
 			"Noto Sans SC",         # 中文兜底（Android / Linux 常见）
 			"Noto Sans S Chinese",  # 同上的另一种家族名

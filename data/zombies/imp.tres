@@ -1,0 +1,14 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/zombie_data.gd" id="1_zombie_data"]
+
+[resource]
+script = ExtResource("1_zombie_data")
+id = &"imp"
+name_key = "name.zombie.imp"
+health = 150
+size = &"small"
+move_speed_px_per_cs = 0.1
+eat_interval_cs = 33
+design_note = "第 43 轮业主规格：无防具、体型 small（碰撞箱取自体型枚举，比 medium 小一圈）、生命 150、啃食间隔 33 厘秒、其余缺省（啃食伤害仍是缺省 50 —— 业主只给了间隔）。⚠ 移动速度 0.1：业主第 43 轮**澄清**规格里的 1.0 是笔误，小鬼与滑板小鬼都走 0.1（比普通僵尸的 0.068 快，约 4.8 秒走一格）。spawn_cost 用缺省 1（业主未指定，出怪机制未定）。"
+description_key = "desc.zombie.imp"

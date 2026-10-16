@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/armor_data.gd" id="1_armor_data"]
+
+[resource]
+script = ExtResource("1_armor_data")
+id = &"bucket"
+name_key = "name.armor.bucket"
+health = 550
+defenses = {
+&"bludgeoning": 10,
+&"puncturing": 5
+}
+magnetic = true
+design_note = "第 43 轮业主规格：生命 550；减算防御 钝击 10、穿刺 5。防护方向与独立性都用缺省（防护全身 + auto -> 不独立）—— 业主：铁桶与运动头盔「与路障相同」（挡所有方向、不是独立防具，溢出伤害照旧转移给本体）。有磁性 = true（业主：有磁性的防具为铁丝网门、铁桶）。免疫走防具缺省（毒素 / 心灵并集，见 ArmorData.is_immune()）。体型用防具字段表缺省值 22x14 占位（业主未指定；该字段目前只用于校验与将来的分段外观 D7）。"

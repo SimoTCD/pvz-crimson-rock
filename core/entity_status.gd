@@ -74,10 +74,24 @@ const UNCRUSHABLE := &"uncrushable"
 ##   3. 无色底色变化、周期冻结、无法被碾压三条规则全都只判"在不在这个状态里"。
 ## 时长本身来自 `PlantData.plant_food_duration_cs`（缺省 0 = 不能被喂）。
 const PLANT_FOOD := &"plant_food"
+## **浮空**（第 43 轮新增）。
+##
+## 业主第 43 轮：*"需要一个新的状态：浮空。这个状态暂时不会有任何效果，
+## 但是之后会用来判断一些其他的东西，所以需要先创建它。"*
+##
+## ⚠ 因此它现在**没有任何效果**，这是**按业主的话有意为之**：它只是把
+##   "浮空"这条规则的位置先占住（与第 34 轮的 `uncrushable` 同一套做法）。
+##   将来判"能不能被某类攻击打到 / 能不能踩过某物"时读它即可，
+##   而挂状态的那一侧一行都不用改。
+##
+## ⚠ 与**滑板小鬼的跳跃**是两回事：跳跃期间的"不可被平射命中"由
+##   `Zombie.is_airborne()` 决定（那是跳跃状态机的一部分，不是这个状态）。
+##   将来若要把"跳跃期间"也登记成一个状态，再让 `is_airborne()` 去读它即可。
+const FLOATING := &"floating"
 
 ## 全部已知状态（校验 / 遍历 / 调试用）
 const ALL: Array[StringName] = [
-	CHILLED, FROZEN, INVULNERABLE, UNSHOVELABLE, UNCRUSHABLE, PLANT_FOOD,
+	CHILLED, FROZEN, INVULNERABLE, UNSHOVELABLE, UNCRUSHABLE, PLANT_FOOD, FLOATING,
 ]
 
 ## 英文记号（打印、`.tres` 下拉框用；**不要**显示给玩家）
@@ -88,6 +102,7 @@ const TOKENS := {
 	UNSHOVELABLE: "unshovelable",
 	UNCRUSHABLE: "uncrushable",
 	PLANT_FOOD: "plant_food",
+	FLOATING: "floating",
 }
 
 ## 玩家可见的名字走国际化键（11.1）
@@ -98,6 +113,7 @@ const NAME_KEYS := {
 	UNSHOVELABLE: "name.condition.unshovelable",
 	UNCRUSHABLE: "name.condition.uncrushable",
 	PLANT_FOOD: "name.condition.plant_food",
+	FLOATING: "name.condition.floating",
 }
 
 

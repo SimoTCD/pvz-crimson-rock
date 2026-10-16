@@ -241,3 +241,18 @@ ui.seedselect.slot_hint,点一下卡槽可以把它拿掉,Click a slot to remove
 ui.seedselect.zombies,本关会出的僵尸,Zombies in this level
 ui.seedselect.no_zombies,本关没有僵尸,No zombies here
 ui.seedselect.banned_hint,当前关卡不能使用%s,Not available in this level: %s
+name.armor.bucket,铁桶,Bucket
+name.armor.sportshelmet,运动头盔,Sports Helmet
+name.armor.screendoor,铁丝网门,Screen Door
+name.armor.newspaper,报纸,Newspaper
+name.zombie.bucketheadzombie,铁桶僵尸,Buckethead Zombie
+name.zombie.imp,小鬼僵尸,Imp
+name.zombie.skateboardimp,滑板小鬼僵尸,Skateboard Imp
+name.zombie.screendoorzombie,铁丝网门僵尸,Screen Door Zombie
+name.zombie.newspaperzombie,报纸僵尸,Newspaper Zombie
+desc.zombie.bucketheadzombie,头上扣着一只铁桶——打掉铁桶之前伤不到它的本体。,A bucket on its head——lots of punishment before you can touch the zombie itself.
+desc.zombie.imp,个子很小、走得又快的小鬼。血不多——但会很快咬穿你的植物。,Tiny and quick——low health but it chews through your plants fast.
+desc.zombie.skateboardimp,踩着滑板冲进来——碰到植物会跳过去，跳跃在空中时平射子弹打不到它。,Rolls in on a skateboard——it jumps over your plants and straight shots miss while it is airborne.
+desc.zombie.screendoorzombie,举着一扇铁丝网门——只有正面能挡住攻击，门被打爆之前正面伤不到本体。,Carries a screen door——it only guards the front and nothing reaches the zombie until the door breaks.
+desc.zombie.newspaperzombie,报纸被打掉之后会暴怒——走得更快、咬得更狠。,Destroy the newspaper and it flies into a rage——faster and bites much harder.
+name.condition.floating,浮空,Floating

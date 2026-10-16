@@ -111,6 +111,8 @@ static func describe_on_hit(value) -> String:
 ##   - 给**被命中者**一个状态：
 ##       `{"type": "status", "condition": &"chilled", "duration_cs": 600}`
 ##     冰豌豆就是这一条（命中后 6 秒寒冷）。
+##     可选键 `skip_if_armor_absorbed`（第 43 轮，缺省 false）：这一击若被
+##     **独立防具**完全吸收（本体没吃到伤害）就不上这个状态。
 ##
 ##   - 在**命中点**炸开一场爆炸（参数与 `core/effects.gd` 的
 ##     `resolve_explosion` 完全相同）：
@@ -122,7 +124,14 @@ static func describe_on_hit(value) -> String:
 
 
 ## 只挑出"给状态"的那部分效应，规范化成
-## `[{"condition": StringName, "duration_cs": int}, ...]`，供命中结算使用。
+## `[{"condition": StringName, "duration_cs": int, "skip_if_armor_absorbed": bool}, ...]`，
+## 供命中结算使用。
+##
+## ── `skip_if_armor_absorbed`（第 43 轮新增）──────────────────
+##   冰豌豆用：*"如果这一击打在**独立防具**上、本体一点伤害都没吃到，就不给本体上寒冷"*。
+##   它是**每条状态效应自己的开关**（缺省 false = 老行为），因为这是"某一发子弹的
+##   特性"而不是"状态本身的特性"。`core/effects.gd` 会先看这个开关，再问目标
+##   `hit_absorbed_by_independent_armor()`。
 func status_effects() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for entry in on_hit_effects:
@@ -131,6 +140,7 @@ func status_effects() -> Array[Dictionary]:
 		result.append({
 			"condition": entry.get("condition", &""),
 			"duration_cs": int(entry.get("duration_cs", 0)),
+			"skip_if_armor_absorbed": bool(entry.get("skip_if_armor_absorbed", false)),
 		})
 	return result
 

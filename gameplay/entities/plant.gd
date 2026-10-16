@@ -915,6 +915,16 @@ func take_eaten() -> void:
 		request_pre_cast()
 
 
+## **这一株会在空中截停滑板小鬼的跳跃吗**（第 43 轮新增）。
+##
+## 数据字段是 `PlantData.air_block`（缺省 false；目前只有高坚果是 true），
+## 规则（"跳跃被拦截 -> 它停在植物面前"）在 `gameplay/entities/zombie.gd` 的
+## 滑板跳跃状态机里，本函数只是**僵尸侧要的那个读取入口** ——
+## 僵尸用 `has_method("air_blocks_jump")` 调它，因此对"不是植物的东西"天然安全。
+func air_blocks_jump() -> bool:
+	return data != null and data.air_block
+
+
 ## 找出所有**敌方生物**（目前只有一种敌人：僵尸）。
 ##
 ## 为什么不硬编码"僵尸"：术语规范里"敌人 / 敌方生物"是相对概念，

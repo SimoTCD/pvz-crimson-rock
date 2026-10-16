@@ -1,0 +1,13 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/armor_data.gd" id="1_armor_data"]
+
+[resource]
+script = ExtResource("1_armor_data")
+id = &"sportshelmet"
+name_key = "name.armor.sportshelmet"
+health = 80
+defenses = {
+&"bludgeoning": 10
+}
+design_note = "第 43 轮业主规格：生命 80；减算防御 钝击 10。防护全身 + 独立性走缺省 auto -> 不独立 —— 业主：运动头盔「与路障相同」。无磁性（业主只给铁丝网门与铁桶磁性）、体型用缺省 22x14 占位（业主均未指定）。给滑板小鬼用，见 data/zombies/skateboardimp.tres。"

@@ -128,11 +128,22 @@ class ArmorInstance:
 	var max_health: int = 0
 	## 防具分类（`ArmorData.SLOT_*`：`helmet` / `shield` / `special`；第 28 轮起是字符串）
 	var slot: StringName = ArmorData.SLOT_HELMET
-	## 防护方向（`ArmorData.GUARD_*`：`none` / `left` / `right` / `top` / `all`）
+	## 防护方向（`ArmorData.GUARD_*`：`none` / `front` / `back` / `top` / `all`）
 	var guard_direction: StringName = ArmorData.GUARD_ALL
+	## **是否独立于僵尸**（第 43 轮）——生成时就已解析成布尔值
+	## （`ArmorData.resolve_independent()`）。独立防具独自承受本次伤害，
+	## 足以摧毁它的溢出**不会**转移给本体。见 `Zombie.take_damage()`。
+	var independent: bool = false
+	## **是否有磁性**（第 43 轮）——纯数据字段，玩法上还没有读取方（磁性植物的
+	## 吸附规则尚未实现），先随实例带上，避免将来再做一遍数据迁移。
+	var magnetic: bool = false
 
 	func is_alive() -> bool:
 		return health > 0
+
+	## 这一件防具是不是独立的（读取入口，见上面 `independent`）
+	func is_independent() -> bool:
+		return independent
 
 	## 血条文字。业主指定的格式与本体生命值一致：`当前/上限`。
 	func health_text() -> String:
@@ -221,6 +232,51 @@ var _flash_age_cs: int = -1
 var _last_status_signature: String = ""
 
 
+# ---------------------------------------------------------------------------
+# 第 43 轮新增的两个运行时状态机（滑板跳跃 / 报纸的三种模式）
+# ---------------------------------------------------------------------------
+
+## ── 滑板跳跃状态机（业主第 43 轮对滑板小鬼的规格）─────────────
+##
+## 四个状态（见文件下方 `is_airborne()` 与 `_tick_skate()` 的完整说明）：
+##   NONE    没带滑板 / 滑板已经用掉 -> 普通步行（速度 = move_speed_px_per_cs）
+##   RIDING  骑行中：速度 = `skateboard_speed_px_per_cs`，每步检查要不要起跳
+##   JUMPING 跳跃中：100 厘秒走完 36 像素，**无视平射子弹**，不啃食
+##   RECOVERY 跳跃后恢复：200 厘秒原地不动、不啃食（照常挨打）
+##
+## ⚠ "还有没有滑板"是**实例的运行时状态**，不回写 `ZombieData.has_skateboard`
+##   （数据资源被所有同类僵尸共享，运行时改它 = 改全部）。
+const SKATE_NONE := 0
+const SKATE_RIDING := 1
+const SKATE_JUMPING := 2
+const SKATE_RECOVERY := 3
+
+## 当前处于哪个滑板状态（`setup()` 按 `data.has_skateboard` 初始化）
+var _skate_state: int = SKATE_NONE
+## 当前状态已经走了多少厘秒（跳跃与恢复都用它倒数）
+var _skate_elapsed_cs: int = 0
+
+## ── 报纸的三种模式（业主第 43 轮对报纸僵尸的规格）─────────────
+##
+##   NORMAL    出场即此模式：手持报纸、按 `.tres` 里的 move / eat 数值行动
+##   CONFUSED  报纸被打掉后 200 厘秒：**不移动、不攻击**
+##   ANGRY     confused 结束后：按 `rage_*` 三个数值行动
+##
+## ⚠ 这是**僵尸自己的行为模式**，不是 `EntityStatus` 的状态（理由见
+##   `core/data/zombie_data.gd` 报纸那一节的说明）。
+const RAGE_NORMAL := 0
+const RAGE_CONFUSED := 1
+const RAGE_ANGRY := 2
+
+var _rage_mode: int = RAGE_NORMAL
+## confused 还剩多少厘秒（只有"能行动"时才倒数，于是冻结会连它一起冻住）
+var _confused_left_cs: int = 0
+
+## 上一次 `take_damage()` 是否被某件**独立防具**吸收（每次结算开头清零）。
+## 唯一读取方是冰豌豆的"不给寒冷"规则，见 `hit_absorbed_by_independent_armor()`。
+var _last_hit_absorbed_by_independent_armor: bool = false
+
+
 ## 在 `add_child()` **之前**调用：只记数据与行。
 func setup(zombie_data: Resource, row_index: int) -> void:
 	data = zombie_data
@@ -228,6 +284,15 @@ func setup(zombie_data: Resource, row_index: int) -> void:
 	max_health = data.health if data != null else 0
 	health = max_health
 	status = EntityStatus.new_status()
+	# 第 43 轮：两个运行时状态机各自回到起点
+	_skate_state = SKATE_RIDING if (data != null and data.has_skateboard) else SKATE_NONE
+	_skate_elapsed_cs = 0
+	_rage_mode = RAGE_NORMAL
+	_confused_left_cs = 0
+	_last_hit_absorbed_by_independent_armor = false
+	# 报纸被打掉这件事由自己的 `armor_destroyed` 信号驱动（防具在承伤时发它）
+	if not armor_destroyed.is_connected(_on_armor_destroyed):
+		armor_destroyed.connect(_on_armor_destroyed)
 	_build_armors()
 	_build_visual()
 
@@ -286,7 +351,17 @@ func lead_speed_px_per_cs() -> float:
 		return 0.0
 	if EntityStatus.move_speed_multiplier(status) <= 0.0:
 		return 0.0
-	return -float(data.move_speed_px_per_cs)
+	# 第 43 轮：跳跃期间按"跳跃的平均速度"预判（那是最接近它落点的线性近似）；
+	# 收势期间原地不动 -> 0。两者都与 `_current_base_move_speed()` 的 0 不同，
+	# 因此必须先分出来。
+	if _skate_state == SKATE_JUMPING:
+		var duration := _skateboard_jump_duration_cs()
+		return float(facing) * (_skateboard_jump_distance_px() / float(duration))
+	if _skate_state == SKATE_RECOVERY:
+		return 0.0
+	# 第 34 轮起用**朝向**决定符号（朝左 -> 负；朝右 -> 正）。朝左时与第 16~33 轮的
+	# `-move_speed_px_per_cs` 逐字一致。
+	return float(facing) * _current_base_move_speed()
 
 
 func health_ratio() -> float:
@@ -419,6 +494,9 @@ func alive_armors() -> Array:
 ##     ② `is_full_body()` 那一条只在范围效应里用（见 ①的第一条）。
 func take_damage(raw_damage: int, damage_type: StringName, resistance_penetration: int = 0,
 		source = null) -> int:
+	# 第 43 轮：每一击先清零"本击被独立防具完全吸收"标记（`effects.gd` 冰豌豆
+	# "不结冰"规则用），只有下面的独立防具真的挡下伤害时才重新置位。
+	_last_hit_absorbed_by_independent_armor = false
 	if not is_alive():
 		return 0
 	# 0) 无敌：伤害被直接丢弃（第 18 轮）。注意它发生在**任何**计算之前，
@@ -466,7 +544,15 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 			continue
 		var taken: int = mini(layered, armor_instance.health)
 		armor_instance.health -= taken
-		removed -= taken
+		if armor_instance.is_independent():
+			# 第 43 轮业主规则："独立防具承受本次伤害；足以摧毁它的溢出
+			# **不会**转移给僵尸本体。" 因此这里把剩余伤害直接清零并打标记
+			# （标记供冰豌豆"打在独立防具上不给本体上寒冷"用），
+			# 后续防具与本体都拿不到任何伤害。
+			removed = 0
+			_last_hit_absorbed_by_independent_armor = true
+		else:
+			removed -= taken
 		if not armor_instance.is_alive():
 			armor_destroyed.emit(self, armor_instance)
 
@@ -623,19 +709,42 @@ func set_carries_plant_food(value: bool) -> void:
 		_set_plant_food_glow(0.0)
 
 
-## 常规行为（僵尸目前有且只有一种：攻击 = 啃食）
+## 常规行为（僵尸目前有且只有两种额外玩法：滑板跳跃与报纸暴怒，其余 = 攻击/前进）
 func _tick_behavior(cs: int, grid_host, move_scale: float) -> void:
+	# 0) 报纸僵尸的"困惑"倒计时（第 43 轮）。`advance()` 已经用 `can_act()` 把
+	#    "冻结"挡在门外，因此这里的倒计时**冻结时自动暂停** —— 与"冻结暂停一切"一致。
+	if _rage_mode == RAGE_CONFUSED:
+		_confused_left_cs -= cs
+		if _confused_left_cs <= 0:
+			_enter_rage_mode(RAGE_ANGRY)
+
+	# 0b) 滑板跳跃 / 收势**独占整段行为**（业主第 43 轮：跳跃与恢复期间不攻击、
+	#     不啃食；恢复期间原地不动）。这两段走完才轮得到"啃食 / 前进"。
+	if _skate_state == SKATE_JUMPING:
+		_tick_skate_jump(cs, grid_host)
+		return
+	if _skate_state == SKATE_RECOVERY:
+		_skate_elapsed_cs += cs
+		if _skate_elapsed_cs >= _skateboard_recovery_cs():
+			_end_skate_ride()
+		return
+
 	# 1) 先看正前方有没有能啃的植物
 	var cell := _front_cell(grid_host)
 	var target = _blocking_cell_occupant(grid_host)
 	if target != _target:
 		_switch_target(target, cell)
 
+	# 1b) 还踩着滑板、前方 8 像素内有植物 -> 起跳（第 43 轮业主的规格）。
+	#     `拦空` 的植物会拦下这一跳（见 `_try_start_skate_jump()`）。
+	if _skate_state == SKATE_RIDING and _try_start_skate_jump(grid_host):
+		return
+
 	if _target != null:
 		_eat(cs)
 		return
 
-	# 2) 没有目标就向左走
+	# 2) 没有目标就往朝向那一边走
 	#
 	# ⚠ **第 32 轮修掉的一句致命早退**。原来这里写的是
 	#   `if crossed_left_edge: return` —— 那意味着僵尸**一踏进小推车区域就永远停住**。
@@ -647,9 +756,7 @@ func _tick_behavior(cs: int, grid_host, move_scale: float) -> void:
 	#   真正该停下的条件是 `crossed_house_edge`（已经进家、游戏已经结束）。
 	if crossed_house_edge:
 		return
-	var step := 0.0
-	if data != null:
-		step = float(data.move_speed_px_per_cs) * move_scale * float(cs)
+	var step := _current_base_move_speed() * move_scale * float(cs)
 	# ⚠ 第 34 轮：移动方向 = **朝向**（业主："僵尸的行走方向就是僵尸的朝向，
 	#   僵尸的移动速度也默认作用于和僵尸的朝向相同的方向"）。
 	#   朝左（缺省）时 `facing = -1`，于是这一行与第 16~33 轮的 `_x -= step` 完全等价。
@@ -659,6 +766,249 @@ func _tick_behavior(cs: int, grid_host, move_scale: float) -> void:
 	# ⚠ 房屋检查**必须与草坪检查分开**，而且不能受 `crossed_left_edge` 影响：
 	#   小推车被用掉之后，僵尸要能一路走进房屋（那时小推车区不再拦人）。
 	_check_house_edge(grid_host)
+
+
+# ---------------------------------------------------------------------------
+# 第 43 轮：滑板跳跃（滑板小鬼）与报纸暴怒（报纸僵尸）
+# ---------------------------------------------------------------------------
+
+## **当前的基础移动速度**（像素/厘秒，不含状态倍率）—— 移动步长与投掷预判都用它。
+##
+## 它把三个"改速度"的东西合成一处（业主第 43 轮）：
+##   · 报纸僵尸的**困惑**期：0（"不移动、不攻击"）；
+##   · 滑板小鬼**还踩着滑板**时：`skateboard_speed_px_per_cs`（0.133333）；
+##   · 报纸僵尸**暴怒**时：`rage_move_speed_px_per_cs`（0.125）；
+##   · 其余：数据里的 `move_speed_px_per_cs`（小鬼 / 去掉滑板后 = 0.1）。
+##
+## ⚠ 跳跃 / 收势期间返回 0：那两段的位置由 `_tick_skate_jump()` 自己按进度推进，
+##   本函数只服务于"走路"这一件事。
+## ⚠ 状态倍率（寒冷 ×0.5）**不在这里**乘：那是调用方的事
+##   （`_tick_behavior()` 乘 `move_scale`，`lead_speed_px_per_cs()` 有自己的规则）。
+func _current_base_move_speed() -> float:
+	if data == null:
+		return 0.0
+	if _rage_mode == RAGE_CONFUSED:
+		return 0.0
+	if _skate_state == SKATE_RIDING:
+		return float(data.skateboard_speed_px_per_cs)
+	if _skate_state == SKATE_JUMPING or _skate_state == SKATE_RECOVERY:
+		return 0.0
+	if _rage_mode == RAGE_ANGRY:
+		return float(data.rage_move_speed_px_per_cs)
+	return float(data.move_speed_px_per_cs)
+
+
+## **当前这一口的伤害**（业主第 43 轮：报纸僵尸暴怒后啃食伤害 50 -> 75）。
+func _current_eat_damage() -> int:
+	if data == null:
+		return 0
+	if _rage_mode == RAGE_ANGRY:
+		return int(data.rage_eat_damage)
+	return int(data.eat_damage)
+
+
+## 滑板读数的四个"安全访问器"：数据缺失时回落到业主规格里的缺省值。
+## （它们存在的意义：`ZombieData` 的缺省值已经就是规格值，这里再兜一层，
+##  于是自测里用手搓的 Resource 也能跑。）
+func _skateboard_trigger_gap_px() -> float:
+	return float(data.skateboard_trigger_gap_px) if data != null else 8.0
+
+
+func _skateboard_jump_distance_px() -> float:
+	return float(data.skateboard_jump_distance_px) if data != null else 36.0
+
+
+func _skateboard_jump_duration_cs() -> int:
+	return maxi(1, int(data.skateboard_jump_duration_cs)) if data != null else 100
+
+
+func _skateboard_recovery_cs() -> int:
+	return maxi(0, int(data.skateboard_recovery_cs)) if data != null else 200
+
+
+## **跳跃期间是否"在空中"**（第 43 轮）——平射子弹据此跳过它（见
+## `gameplay/entities/projectile.gd`）。收势（RECOVERY）**不算**：那时它在落地、
+## 照常挨打（业主："恢复期间没有碰撞箱变化"）。
+func is_airborne() -> bool:
+	return _skate_state == SKATE_JUMPING
+
+
+## **这一跳有没有成功起跳**（在 `_tick_behavior()` 里紧跟目标检测之后调用）。
+##
+## ── 业主第 43 轮对滑板小鬼的规格（本函数逐条对应）────────────
+##   1. "当它前方**8 世界像素**内出现（第一个）植物时，它会向前跳跃 36 像素"；
+##   2. "如果那一株植物有 `拦空`，则跳跃被拦截，它停在植物前面"；
+##   3. "跳跃后失去滑板"（拦截时同样失去 —— 见 `_end_skate_ride()` 的说明）；
+##   4. 起跳本身没有前摇（"no windup"），当步就进入跳跃状态（那一厘秒不动）。
+##
+## ⚠ 触发判据**不能**只看"前缘那一格有没有植物"：8 像素是"还没碰到"的距离，
+##   而"前缘那一格有植物"要等前缘**跨进**那一格才算 —— 也就是说按撞格判定时
+##   早就已经贴上了（gap <= 0），8 像素这一档永远走不到。因此探针同时看
+##   "前缘所在格"与"前缘前方 8 像素所在格"两格（见 `_plant_within_jump_gap()`）。
+##
+## 返回 true = 本步开始了一次跳跃（调用方应立刻 `return`，别再啃食/走路）。
+func _try_start_skate_jump(grid_host) -> bool:
+	var plant = _plant_within_jump_gap(grid_host)
+	if plant == null:
+		return false
+	# 拦空（例如高坚果）：跳不过去，被拦下，就地结束骑行 -> 转为普通啃食
+	if plant.has_method("air_blocks_jump") and plant.air_blocks_jump():
+		_end_skate_ride()
+		return false
+	_skate_state = SKATE_JUMPING
+	_skate_elapsed_cs = 0
+	_target = null
+	_has_bite_cell = false
+	return true
+
+
+## **前方 `skateboard_trigger_gap_px` 像素内最近的那一株植物**（没有则 null）。
+##
+## 探两格：僵尸**前缘所在格**，以及"前缘再往前 `trigger` 像素那个点"所在的格。
+## 前者覆盖"已经贴上了"（gap <= 0），后者覆盖"还差最多 8 像素"（gap ∈ [0, 8]）——
+## 这两种情况的植物恰好落在相邻的两格里，因此两格足够、不会漏。
+##
+## 同一格里多株时取 gap 最小的一株；再小也要通过 `_plant_gap_if_valid()` 的两条闸门
+## （能啃 + 在僵尸中心前方）。
+func _plant_within_jump_gap(grid_host):
+	if grid_host == null or data == null:
+		return null
+	var trigger := _skateboard_trigger_gap_px()
+	var cells: Array = []
+	var front := _front_cell(grid_host)
+	if front.x >= 0:
+		cells.append(front)
+	var probe = grid_host.grid.world_to_cell(
+		Vector2(front_x() + float(facing) * trigger, position.y))
+	if probe.x >= 0 and not cells.has(probe):
+		cells.append(probe)
+	var best = null
+	var best_gap := INF
+	for cell in cells:
+		for occupant in _occupants_in_cell(grid_host, cell):
+			var gap = _plant_gap_if_valid(occupant)
+			if gap == null:
+				continue
+			if float(gap) < best_gap:
+				best_gap = float(gap)
+				best = occupant
+	if best == null or best_gap > trigger:
+		return null
+	return best
+
+
+## 占位物如果"可啃、活着、且在僵尸前方"，返回它与僵尸前缘的距离（世界像素）；
+## 否则返回 null。判据与 `_pick_bite_target()` 完全一致（同一套闸门），
+## 只是这里不挑优先级、只算距离。
+func _plant_gap_if_valid(occupant):
+	if occupant == null or not is_instance_valid(occupant):
+		return null
+	if not occupant.has_method("take_damage"):
+		return null
+	if occupant.has_method("is_alive") and not occupant.is_alive():
+		return null
+	if not ("position" in occupant):
+		return null
+	if not _occupant_is_ahead_of_front(occupant):
+		return null
+	return _gap_to_front_plant(occupant)
+
+
+## **僵尸前缘到"前方那一株植物"最近边缘**的世界像素距离。
+##
+## 正数 = 还没碰到（越小越近）；0 = 刚好贴上；负数 = 植物的边缘已经越过僵尸前缘。
+## 判据里的 8 像素是"还没碰上、但已经很近"，因此负数同样应该起跳
+## （`_try_start_skate_jump()` 只判上界）。
+## 参照点用植物自己的 `position` 与 `box_size()`（植物的中心不一定在格心 —— 见
+## `PlantData.body_offset`），这样"宽窄不同的植物谁先被碰到"自动成立。
+func _gap_to_front_plant(plant) -> float:
+	var half := 0.0
+	if plant.has_method("box_size"):
+		half = plant.box_size().x * 0.5
+	# 植物朝向僵尸的那条边：僵尸朝左时是植物的右边缘（+half），朝右时是左边缘（-half）
+	var near_edge := float(plant.position.x) - float(facing) * half
+	return float(facing) * (near_edge - front_x())
+
+
+## **跳跃进行中**：按进度把位置往前推，走满 `skateboard_jump_duration_cs` 换到收势。
+##
+## ── 为什么按**进度**（而不是"每步一个固定速度"）────────────────
+##   业主的规格是"跳跃在 1 秒内向前移动 36 像素"。若写成固定速度
+##   `36 / 100` 像素每厘秒，则在"一物理步 > 1 厘秒"的宿主上总距离会**漂**。
+##   这里用 "距离 × 本步时间 / 总时长" 逐段累加，于是**无论步长多大，
+##   总位移恒等于 36 像素**（最后一步用 `mini(duration, ...)` 夹紧）。
+##
+## ⚠ 跳跃期间**无视所有平射子弹**是子弹侧的规则（`projectile.gd` 问 `is_airborne()`），
+##   这里不做任何拦截。
+## ⚠ 寒冷 / 状态倍率**不改变**跳跃距离与时长（业主规格没有这一条；跳跃是"跃过"
+##   而不是"走多远"，与移动速度脱钩）。
+func _tick_skate_jump(cs: int, grid_host) -> void:
+	var duration := _skateboard_jump_duration_cs()
+	var before := _skate_elapsed_cs
+	var after := mini(duration, before + cs)
+	var travelled := _skateboard_jump_distance_px() * float(after - before) / float(duration)
+	_x += float(facing) * travelled
+	_apply_position()
+	# 跳跃同样可能越过小推车区 / 房屋线：照旧走那两条检查（第 43 轮自测覆盖）
+	_check_left_edge(grid_host)
+	_check_house_edge(grid_host)
+	_skate_elapsed_cs = after
+	if _skate_elapsed_cs >= duration:
+		_skate_state = SKATE_RECOVERY
+		_skate_elapsed_cs = 0
+
+
+## **结束骑行**（起跳成功、被拦空拦下、或收势结束都会调用）。
+##
+## ⚠ 业主第 43 轮："跳跃后失去滑板"。因此**成功起跳**与**被拦空拦下**都结束骑行
+##   —— 后者业主说的是"停在植物前面"，滑板既然没跳成，也就不再骑（见
+##   `docs/GAME_DESIGN_DETAILED.md` 的推荐项）。
+## ⚠ `ZombieData.has_skateboard` 是**共享资源**，运行时绝不能改它：这里只动实例状态
+##   `_skate_state`，于是"这只僵尸的滑板用掉了"不影响同类僵尸。
+## 目标与计时器一并清空：跳过的植物不该被回头啃（配合 `_pick_bite_target()` 的
+## "只啃前方"过滤），落地后的第一口也按 `first_attack_delay_cycles` 重新等。
+func _end_skate_ride() -> void:
+	_skate_state = SKATE_NONE
+	_skate_elapsed_cs = 0
+	_target = null
+	_has_bite_cell = false
+	_eat_timer_cs = 0
+
+
+## **报纸僵尸的防具被打爆 -> 进入"困惑"**（第 43 轮）。
+##
+## 由 `setup()` 连接的 `armor_destroyed` 信号驱动（不是每帧轮询）。
+## ⚠ 只在 NORMAL 模式下生效：多次触发（带多件防具的将来）不会重置时长。
+func _on_armor_destroyed(_zombie, _armor_instance) -> void:
+	if data == null or not data.rage_on_armor_destroyed:
+		return
+	if _rage_mode != RAGE_NORMAL:
+		return
+	_enter_rage_mode(RAGE_CONFUSED)
+
+
+## **切换报纸僵尸的行为模式**（第 43 轮）。三种模式的语义见文件上方那一节。
+##
+## 进入暴怒时把啃食计时器清零（业主："进入暴怒后重新计时"不是明文，
+## 但"困惑 2 秒内不攻击"结束后若沿用困惑前的计时器，第一口会立刻咬出来，
+## 与"重新开始"的直觉不符；这里按 `first_attack_delay_cycles` 的同一套规则重置）。
+func _enter_rage_mode(mode: int) -> void:
+	_rage_mode = mode
+	if mode == RAGE_CONFUSED:
+		_confused_left_cs = maxi(0, int(data.confused_duration_cs)) if data != null else 0
+	elif mode == RAGE_ANGRY:
+		_confused_left_cs = 0
+		_eat_timer_cs = 0
+
+
+## **上一次 `take_damage()` 是否被某件独立防具完全吸收**（第 43 轮）。
+##
+## 唯一读取方是 `core/effects.gd` 的"冰豌豆不给寒冷"规则：打在独立防具上、
+## 本体一点伤害都没吃到时，**不**给本体上寒冷（业主的期望：路障僵尸的头盔 ->
+## 本体照样结冰；铁栅栏僵尸的栅栏 -> 本体不结冰）。
+## 其它目标（植物等）没有本方法，`effects.gd` 用 `has_method` 探测，因此不受影响。
+func hit_absorbed_by_independent_armor() -> bool:
+	return _last_hit_absorbed_by_independent_armor
 
 
 ## **换目标**（`target` 可能是 null = 目标消失）。
@@ -733,13 +1083,20 @@ func _first_bite_offset_cs() -> int:
 
 
 ## 当前这一口与下一口之间隔多少厘秒（含寒冷带来的 ×2；冻结走不到这里）
+##
+## 第 43 轮：报纸僵尸暴怒后用 `rage_eat_interval_cs`（50）当基数，
+## 其余情况仍是 `eat_interval_cs`。寒冷倍率照常乘在基数上（"攻击间隔 ×2"
+## 与"用哪套数值"是两件事）。
 func _current_eat_interval_cs() -> int:
 	if data == null:
 		return 1
-	var interval: int = maxi(1, data.eat_interval_cs)
+	var base: int = maxi(1, int(data.eat_interval_cs))
+	if _rage_mode == RAGE_ANGRY:
+		base = maxi(1, int(data.rage_eat_interval_cs))
+	var interval := base
 	var multiplier := EntityStatus.attack_interval_multiplier(status)
 	if is_finite(multiplier):
-		interval = maxi(1, int(round(float(data.eat_interval_cs) * multiplier)))
+		interval = maxi(1, int(round(float(base) * multiplier)))
 	return interval
 
 
@@ -781,6 +1138,11 @@ func _build_armors() -> void:
 		instance.health = armor_data.health
 		instance.slot = ArmorData.normalize_slot(armor_data.slot)
 		instance.guard_direction = ArmorData.normalize_guard(armor_data.guard_direction)
+		# 第 43 轮：独立性在生成时解析一次（auto -> 是否防护全身），
+		# 这样承伤路径上不必反复问数据资源。
+		instance.independent = ArmorData.resolve_independent(
+			armor_data.independent, armor_data.guard_direction)
+		instance.magnetic = bool(armor_data.magnetic)
 		armors.append(instance)
 
 
@@ -936,6 +1298,9 @@ func _occupants_in_cell(grid_host, cell: Vector2i) -> Array:
 ##      那株**已经死了**的植物。若不判断，僵尸会一直"啃"一具尸体而停在原地。
 ##   2. 活着的候选取**啃食优先级最高**的一株（`PlantLayers`：外壳 > 悬浮 > 主要 > 底座）。
 ##      现在每格最多一株，因此这一步是恒等变换。
+##   3. **只啃"在它前方"的**（第 43 轮新增，判据见 `_occupant_is_ahead_of_front()`）：
+##      滑板小鬼跳过的植物可能仍留在"前缘那一格"里，但已经在它**身后** —— 那种
+##      不该再啃（否则一跳过去就回头啃，等于没跳）。
 func _pick_bite_target(candidates: Array):
 	var edible: Array = []
 	for occupant in candidates:
@@ -945,6 +1310,8 @@ func _pick_bite_target(candidates: Array):
 			continue
 		if occupant.has_method("is_alive") and not occupant.is_alive():
 			continue
+		if not _occupant_is_ahead_of_front(occupant):
+			continue
 		edible.append(occupant)
 	if edible.is_empty():
 		return null
@@ -952,6 +1319,23 @@ func _pick_bite_target(candidates: Array):
 		return edible[0]
 	var ordered: Array = PlantLayers.sort_by_bite_priority(edible)
 	return ordered[0]
+
+
+## **这个占位物是不是在僵尸前方**（第 43 轮新增，判据见 `_pick_bite_target()`）。
+##
+## 参照点是**僵尸中心**（`_x`）而不是前缘（`front_x()`），这一点很关键：
+## 僵尸"前缘刚跨进某一格"时就停下开啃，而植物中心通常还在前缘**之后**约 25 像素
+## （僵尸半宽 9 + 植物半宽 16）。若用前缘当参照，那株正常的植物会被一并筛掉 ——
+## 僵尸就永远不啃了。用中心当参照则两边都对：正常啃食时植物中心在前缘前 25 像素、
+## 也在僵尸中心之前；被跳过去的植物则被甩到身后若干像素，正好被排除。
+##
+## 没有 `position` 的占位物（将来可能的非节点对象）一律**不筛**（返回 true），
+## 保持"僵尸只跟格子里的东西打交道"的解耦。
+func _occupant_is_ahead_of_front(occupant) -> bool:
+	if not ("position" in occupant):
+		return true
+	var occupant_x := float(occupant.position.x)
+	return float(facing) * (occupant_x - _x) > 0.0
 
 
 ## 啃食：每 `eat_interval_cs` 咬一口。
@@ -974,8 +1358,9 @@ func _eat(cs: int) -> void:
 		if not is_instance_valid(_target) or not _target.is_alive():
 			_target = null
 			return
-		# 啃食伤害的**类型**由僵尸数据给出（业主：僵尸的啃食伤害默认为穿刺伤害）
-		_target.take_damage(data.eat_damage, data.bite_damage_type, 0)
+		# 啃食伤害的**类型**由僵尸数据给出（业主：僵尸的啃食伤害默认为穿刺伤害）；
+		# 第 43 轮起**数值**走 `_current_eat_damage()`（暴怒后 50 -> 75）。
+		_target.take_damage(_current_eat_damage(), data.bite_damage_type, 0)
 		ate.emit(self, _target)
 		# 被啃的植物可能"反咬一口"（亡语：冰冻生菜）
 		_take_eaten_reaction(_target)

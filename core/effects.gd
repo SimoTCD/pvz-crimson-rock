@@ -442,6 +442,8 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 ##   - `{"type": "explosion", ...}`：命中点炸开一场爆炸（参数与 `resolve_explosion` 相同）；
 ## `direct_statuses` 是"直接给**被命中者**的状态"（冰豌豆的 6 秒寒冷走这条），
 ## 它与爆炸分开，因为"命中一个目标"和"范围内所有敌人"是两件事。
+## 每项来自 `BulletData.status_effects()`：`{condition, duration_cs,
+## skip_if_armor_absorbed}`（第 43 轮的开关见那里的说明）。
 ##
 ## `source`（第 34 轮新增）是这次命中的**伤害来源**（见 `core/damage.gd`）：
 ## 子弹传"平射 / 投掷 + 攻击者相对被打者的方向"，于是防具的前 / 后判定才有依据。
@@ -467,8 +469,22 @@ static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: 
 		results.append({"kind": "damage", "target": hit_target, "damage": dealt})
 
 	# 2) 直接状态：同样只作用于被命中的那一个目标
+	#
+	# 第 43 轮：每条状态效应可以带 `skip_if_armor_absorbed`（冰豌豆就是）。
+	# 判据问**被打者自己**：`hit_absorbed_by_independent_armor()` 为 true 表示
+	# 刚才那一击被它身上某件**独立防具**（例如铁栅栏 / 铁桶）完全吸收、
+	# 本体一点伤害都没吃到 —— 那时"命中"这件事对本体的状态系统不算数。
+	# 植物没有这个方法（`has_method` 探测），因此它们照旧按老规则上状态。
 	for entry in direct_statuses:
 		if hit_target == null or not hit_target.has_method("apply_status"):
+			continue
+		if bool(entry.get("skip_if_armor_absorbed", false)) \
+				and hit_target.has_method("hit_absorbed_by_independent_armor") \
+				and hit_target.hit_absorbed_by_independent_armor():
+			results.append({
+				"kind": "status_skipped", "target": hit_target,
+				"condition": entry.get("condition", &""),
+			})
 			continue
 		var condition: StringName = entry.get("condition", &"")
 		var duration := int(entry.get("duration_cs", 0))

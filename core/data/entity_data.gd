@@ -85,14 +85,48 @@ func resolved_description() -> String:
 # ---------------------------------------------------------------------------
 # 防御属性（3.3）
 # ---------------------------------------------------------------------------
+##
+## ── ⚠ 第 43 轮：**改名 + 新增一层乘算防御** ──────────────────
+##   业主第 43 轮的规格把"抗性 / 易伤"拆成了**两套完全不同的东西**：
+##
+##   1. **减算防御（flat，改名前叫抗性 / 易伤）**：
+##      旧字段 `resistances` / `vulnerabilities` 是"从每一击里**减去 / 加上**
+##      一个固定值"，这一语义**保留不变**，只把名字安全更名成
+##      `defenses`（原抗性）/ `weaknesses`（原易伤）——
+##      业主："FIRST safely rename resistance->defense and vulnerability->weakness"。
+##      `core/damage.gd` 里它们仍然按 `max(0, 原始 − 防御 + 脆弱)` 的**加减**用。
+##
+##   2. **乘算抗性 / 易伤（multiplier，第 43 轮新引入）**：
+##      `resistance_multipliers`（抗性 = **减免每一击的百分比**，缺省 0.0）
+##      与 `vulnerability_multipliers`（易伤 = **提高每一击的百分比**，缺省 0.0）。
+##      它们**乘**在减算之后的结果上，见 `core/damage.gd` 的公式。
+##
+##   ⚠ 同一伤害类型上**只有一档**乘算抗性 / 易伤生效（"多个来源只取最高的那一个"）
+##     —— 因为每种类型在字典里只有一个值，这是该存储形式的天然性质，
+##     不需要额外的取最大值逻辑。见 `core/damage.gd` 的说明。
+##
+##   ⚠ 字段名**故意不叫** `resistances` / `vulnerabilities`：那两个名字刚刚退休
+##     （见 `RETIRED_FIELD_NAMES`），复用它们会让"旧数据里残留的减算字典"
+##     与"新的乘算字典"长得一模一样，静默地把减算值当成乘算值用。
 
-## **伤害抗性**：伤害类型（见 core/damage_types.gd）-> 抗性值，降低受到的该类伤害。
-## 与"易伤"是**两个独立属性**（第 13 轮明确），两者可以同时存在、互相抵消。
-@export var resistances: Dictionary = {}
+## **减算防御**（原名"抗性"）：伤害类型 -> 从每一击里**减去**的值。缺省 0 = 不减。
+## 与 `weaknesses` 是两个独立属性（第 13 轮明确），两者可以同时存在、互相抵消。
+@export var defenses: Dictionary = {}
 
-## **易伤**：伤害类型 -> 易伤值，增加受到的该类伤害。
+## **减算脆弱**（原名"易伤"）：伤害类型 -> 加到每一击上的值。缺省 0 = 不加。
 ## 过去"负数的抗性等价于正数的易伤"的写法**已作废**（第 13 轮）。
-@export var vulnerabilities: Dictionary = {}
+@export var weaknesses: Dictionary = {}
+
+## **乘算抗性**（第 43 轮）：伤害类型 -> **减免比例**（0.5 = 受到半额伤害）。
+##
+##   缺省 **0.0** = 不减免。取值应当落在 0.0 ~ 1.0（1.0 = 完全免疫该类型）。
+##   ⚠ 它是**乘**在减算结果上的，不是"减去一个值"，见 `core/damage.gd`。
+@export var resistance_multipliers: Dictionary = {}
+
+## **乘算易伤**（第 43 轮）：伤害类型 -> **提高比例**（0.5 = 受到 150% 伤害）。
+##
+##   缺省 **0.0** = 不提高。报纸防具对穿刺写 0.5（+50%）、对火焰写 1.0（+100%）。
+@export var vulnerability_multipliers: Dictionary = {}
 
 ## **免疫**：完全防止受到这些类型的伤害（3.3：该类型的伤害直接变成 0）
 @export var immunities: Array[StringName] = []
@@ -102,12 +136,24 @@ func resolved_description() -> String:
 # 查询（伤害结算用，见 core/damage.gd）
 # ---------------------------------------------------------------------------
 
-func resistance_for(damage_type: StringName) -> int:
-	return int(resistances.get(damage_type, 0))
+## 减算防御值（原名 `resistance_for`）
+func defense_for(damage_type: StringName) -> int:
+	return int(defenses.get(damage_type, 0))
 
 
-func vulnerability_for(damage_type: StringName) -> int:
-	return int(vulnerabilities.get(damage_type, 0))
+## 减算脆弱值（原名 `vulnerability_for`）
+func weakness_for(damage_type: StringName) -> int:
+	return int(weaknesses.get(damage_type, 0))
+
+
+## **乘算抗性**（第 43 轮）：0.0 = 不减免；1.0 = 完全免伤。
+func resistance_multiplier_for(damage_type: StringName) -> float:
+	return float(resistance_multipliers.get(damage_type, 0.0))
+
+
+## **乘算易伤**（第 43 轮）：0.0 = 不提高；0.5 = 受到 150% 伤害。
+func vulnerability_multiplier_for(damage_type: StringName) -> float:
+	return float(vulnerability_multipliers.get(damage_type, 0.0))
 
 
 func is_immune(damage_type: StringName) -> bool:

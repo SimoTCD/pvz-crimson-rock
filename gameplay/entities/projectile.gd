@@ -477,6 +477,13 @@ func _first_hit_on_path(targets: Array, from: Vector2, to: Vector2):
 			continue
 		if target.has_method("is_alive") and not target.is_alive():
 			continue
+		# 第 43 轮：**跳跃中的滑板小鬼无视所有平射子弹**（业主规格）。
+		# 用 `has_method` 探测，于是植物 / 小推车等没有这个方法的对象
+		# 与第 16~42 轮逐字一致。
+		# ⚠ 只有平射走这条路：投掷（`_first_hit_swept()`）**故意不判**
+		#   （业主的规格是"平射子弹"，而投掷本来就是用来对付跳跃的）。
+		if target.has_method("is_airborne") and target.is_airborne():
+			continue
 		# 把目标按**自己的半宽/半高**向外扩张 = "子弹是一个有体积的盒子"，
 		# 这样"子弹擦着边飞过去"也算命中（与第 21 轮的横向扩张同一个思路，只是补上了纵向）
 		var padded := _target_rect(target).grow_individual(half.x, half.y, half.x, half.y)

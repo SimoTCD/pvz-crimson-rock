@@ -109,7 +109,7 @@ func _run_all() -> void:
 	for zombie in zombies:
 		_check_zombie(zombie, armors, translations)
 	for armor in armors:
-		_check_armor(armor)
+		_check_armor(armor, translations)
 	_check_bullet_ids(bullets)
 	_check_levels(plants)
 	_check_campaigns()
@@ -339,6 +339,17 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 	if not PlantLayers.is_valid(plant.plant_layer):
 		_problem("%s：plant_layer = %s 不在清单里（shell / suspended / main / base）"
 			% [where, str(plant.plant_layer)])
+	# 「拦空」（第 43 轮新增的植物字段）：缺省 false，业主指定只有高坚果为 true。
+	# 它的作用只有一个 —— 拦下滑板小鬼的跳跃（`Zombie._try_start_skate_jump()`），
+	# 因此写反了的两种症状分别是"跳过去了"与"永远跳不过去"，都不报错。
+	# ⚠ 将来若再有一株植物要拦空，记得同步下面这一行（与 free_planting 的三态同理）。
+	if not _has_property(plant, "air_block"):
+		_problem("%s：缺 air_block 字段（第 43 轮「拦空」）" % where)
+	elif bool(plant.air_block) != (plant.id == &"tallnut"):
+		_problem("%s：air_block = %s（业主第 43 轮：全项目只有高坚果为 true）"
+			% [where, str(plant.air_block)])
+	# 四份防御字典的键值体检（第 43 轮）
+	_check_damage_dicts(plant, where)
 	_check_description(plant, where, translations)
 
 	# 攻击形态 / 攻击间隔 / 子弹
@@ -592,6 +603,18 @@ func _check_bullet(bullet: Resource) -> void:
 				_problem("%s：命中效应给了未知状态「%s」" % [where, str(condition)])
 			if int(effect.get("duration_cs", 0)) <= 0:
 				_problem("%s：命中效应的状态持续时间 <= 0（等于什么都不做）" % where)
+			# 第 43 轮：状态效应多了一个可选开关（冰豌豆的"打在独立防具上不结冰"）。
+			# 同时把整条允许的键钉死 —— `.tres` 里**写错的键会被静默忽略**，
+			# 而"写了 skip_if_armor_absorbed 却不生效"就是最典型的那种静默失败。
+			var known_status_keys := ["type", "condition", "duration_cs",
+				"skip_if_armor_absorbed"]
+			for key in effect.keys():
+				if not known_status_keys.has(String(key)):
+					_problem("%s：状态效应里的键「%s」不认识（会被静默忽略）"
+						% [where, str(key)])
+			if effect.has("skip_if_armor_absorbed") \
+					and not (effect.get("skip_if_armor_absorbed") is bool):
+				_problem("%s：skip_if_armor_absorbed 必须是布尔量" % where)
 		elif effect_type == "explosion":
 			_check_explosion(effect, "%s 的命中效应" % where)
 		else:
@@ -641,7 +664,69 @@ func _check_zombie(zombie: Resource, armors: Array, translations: Dictionary) ->
 	for armor in zombie.armors:
 		if armor == null:
 			_problem("%s：armors 里有一项是 null" % where)
+	# 名字键也要有译文（第 43 轮补齐：开场僵尸框与图鉴都要显示它）
+	if zombie.name_key != "" and not translations.has(zombie.name_key):
+		_problem("%s：name_key「%s」不在 %s 里（屏幕上会直接显示这个键名）"
+			% [where, zombie.name_key, STRINGS_CSV])
+	# 移速 <= 0 = 这只僵尸原地不动（任何数据都没有这个用意；困惑/冻结是运行时状态，
+	# 不靠数据里的 0 表达），因此数据里的 0 只会是"写错了"。
+	if zombie.move_speed_px_per_cs <= 0.0:
+		_problem("%s：move_speed_px_per_cs = %s（原地不动的数据值只会是笔误）"
+			% [where, str(zombie.move_speed_px_per_cs)])
+	_check_skateboard_consistency(zombie, where)
+	_check_rage_consistency(zombie, where)
+	_check_damage_dicts(zombie, where)
 	_check_description(zombie, where, translations)
+
+
+## **滑板字段的自检**（第 43 轮）。
+##
+## 五条正向判据 + 一条反向联动：`has_skateboard = true` 时，触发距离 / 跳跃距离 /
+## 跳跃时长 / 恢复时长 / 骑行速度都必须是正数（0 会表现为"看不见的跳跃"
+## 或"原地卡住 200 厘秒"），而"不带滑板"的僵尸不需要把这五个字段清零
+## （它们是缺省值，写了也不该报错）。
+func _check_skateboard_consistency(zombie: Resource, where: String) -> void:
+	if not zombie.has_skateboard:
+		return
+	if zombie.skateboard_speed_px_per_cs <= 0.0:
+		_problem("%s：has_skateboard 但 skateboard_speed_px_per_cs = %s"
+			% [where, str(zombie.skateboard_speed_px_per_cs)])
+	if zombie.skateboard_trigger_gap_px <= 0.0:
+		_problem("%s：has_skateboard 但 skateboard_trigger_gap_px = %s（<= 0 永远不触发跳跃）"
+			% [where, str(zombie.skateboard_trigger_gap_px)])
+	if zombie.skateboard_jump_distance_px <= 0.0:
+		_problem("%s：has_skateboard 但 skateboard_jump_distance_px = %s（<= 0 等于没跳）"
+			% [where, str(zombie.skateboard_jump_distance_px)])
+	if zombie.skateboard_jump_duration_cs <= 0:
+		_problem("%s：has_skateboard 但 skateboard_jump_duration_cs = %d（除零 / 不动）"
+			% [where, zombie.skateboard_jump_duration_cs])
+	if zombie.skateboard_recovery_cs <= 0:
+		_problem("%s：has_skateboard 但 skateboard_recovery_cs = %d"
+			% [where, zombie.skateboard_recovery_cs])
+
+
+## **报纸三模式字段的自检**（第 43 轮）。
+##
+## `rage_on_armor_destroyed = true` 而它**一件防具都不带** = 这只僵尸永远不会进入
+## 困惑/暴怒（防具摧毁信号根本没有发信人），是最典型的"写了一半的数据"；
+## 其余四条是正向数值判据（0 会让"困惑不移动"与"暴怒不动"长得一模一样，
+## 出了问题根本分不清是哪一条）。
+func _check_rage_consistency(zombie: Resource, where: String) -> void:
+	if zombie.rage_on_armor_destroyed and zombie.armors.is_empty():
+		_problem("%s：rage_on_armor_destroyed = true 但没带任何防具"
+			+ "（报纸永远不会被打掉，困惑/暴怒永远不会触发）" % where)
+	if zombie.confused_duration_cs <= 0:
+		_problem("%s：confused_duration_cs = %d（<= 0 时困惑期等于不存在）"
+			% [where, zombie.confused_duration_cs])
+	if zombie.rage_move_speed_px_per_cs <= 0.0:
+		_problem("%s：rage_move_speed_px_per_cs = %s（暴怒期原地不动）"
+			% [where, str(zombie.rage_move_speed_px_per_cs)])
+	if zombie.rage_eat_damage <= 0:
+		_problem("%s：rage_eat_damage = %d（暴怒期啃不动植物）"
+			% [where, zombie.rage_eat_damage])
+	if zombie.rage_eat_interval_cs <= 0:
+		_problem("%s：rage_eat_interval_cs = %d（暴怒期两口之间的间隔）"
+			% [where, zombie.rage_eat_interval_cs])
 
 
 ## **简介字段的自检**（第 42 轮新增）。
@@ -673,19 +758,96 @@ func _has_property(entity: Resource, property_name: String) -> bool:
 	return false
 
 
-func _check_armor(armor: Resource) -> void:
+func _check_armor(armor: Resource, translations: Dictionary) -> void:
 	var where := "防具 %s" % _id_of(armor)
 	if armor.health <= 0:
 		_problem("%s：health = %d" % [where, armor.health])
 	if armor.name_key == "":
 		_problem("%s：没有 name_key" % where)
+	elif not translations.has(armor.name_key):
+		# 第 43 轮补齐：僵尸与防具也查译文（此前只有植物查）。
+		# 防具名会出现在"分段外观 / 将来的防具提示"里，缺译文 = 屏幕上直接显示键名。
+		_problem("%s：name_key「%s」不在 %s 里"
+			% [where, armor.name_key, STRINGS_CSV])
 	if not ArmorData.is_valid_slot(armor.slot):
 		_problem("%s：slot = %s 不在 helmet/shield/special 里" % [where, str(armor.slot)])
 	if not ArmorData.is_valid_guard(armor.guard_direction):
-		_problem("%s：guard_direction = %s 不在 none/left/right/top/all 里"
+		_problem("%s：guard_direction = %s 不在 none/front/back/top/all 里（或旧名 left/right）"
 			% [where, str(armor.guard_direction)])
 	if armor.box_size().x <= 0.0 or armor.box_size().y <= 0.0:
 		_problem("%s：体型非法 %s" % [where, str(armor.box_size())])
+	_check_armor_round43(armor, where)
+	_check_damage_dicts(armor, where)
+
+
+## **第 43 轮新增字段的自检**（业主规格的落地检查）。
+##
+## 逐条：
+##   ① `independent` 是三态整数之一（-1/0/1），否则下拉框里会显示成别的值；
+##   ② 缺省规则本身没错：`auto` 折算出"防护全身 -> 不独立、其余 -> 独立"；
+##   ③ `magnetic` 是布尔量（引擎一般不会让类型错，但字段被删掉会静默成 0）；
+##   ④ **每件防具都必须免疫毒素与心灵**（业主第 43 轮的默认规则 ——
+##      `ArmorData.is_immune()` 的并集实现若有回归，这一条会当场报错）。
+func _check_armor_round43(armor: Resource, where: String) -> void:
+	if not _has_property(armor, "independent"):
+		_problem("%s：缺 independent 字段（第 43 轮三态：auto/no/yes）" % where)
+		return
+	if not ArmorData.is_valid_independent(armor.independent):
+		_problem("%s：independent = %s 不是三态 auto(-1)/no(0)/yes(1)"
+			% [where, str(armor.independent)])
+	if not _has_property(armor, "magnetic"):
+		_problem("%s：缺 magnetic 字段（第 43 轮「有磁性」）" % where)
+	if not armor.is_immune(DamageTypes.POISON):
+		_problem("%s：没有免疫毒素（第 43 轮业主：所有防具默认免疫毒素与心灵）" % where)
+	if not armor.is_immune(DamageTypes.PSYCHIC):
+		_problem("%s：没有免疫心灵（第 43 轮业主：所有防具默认免疫毒素与心灵）" % where)
+
+
+## **四份防御字典的键值体检**（第 43 轮新增）。
+##
+## 这四张表的键都是伤害类型，**写错的键不会报错、只会静默不生效**（`get()` 找不到
+## 就返回 0）——正是本工程最忌讳的那类事故，因此逐键查清单：
+##   · `defenses` / `weaknesses`（减算）：键必须是 14 种之一，值必须是 >= 0 的整数；
+##   · `resistance_multipliers` / `vulnerability_multipliers`（乘算）：键同上，
+##     值必须是 >= 0 的数字（1.0 = 免伤 / 双倍伤，见 `core/damage.gd` 的公式）；
+##   · `immunities`：每一项都必须是已知伤害类型。
+func _check_damage_dicts(entity: Resource, where: String) -> void:
+	var flat_dicts := {
+		"defenses": entity.defenses,
+		"weaknesses": entity.weaknesses,
+	}
+	for dict_name in flat_dicts:
+		var table = flat_dicts[dict_name]
+		if not table is Dictionary:
+			_problem("%s：%s 不是字典" % [where, dict_name])
+			continue
+		for key in table.keys():
+			if not DamageTypes.is_known(key):
+				_problem("%s：%s 里有未知伤害类型「%s」（写错的键会静默不生效）"
+					% [where, dict_name, str(key)])
+			var value = table[key]
+			if not (value is int or value is float) or float(value) < 0.0:
+				_problem("%s：%s[%s] = %s 不是 >= 0 的数字"
+					% [where, dict_name, str(key), str(value)])
+	var mult_dicts := {
+		"resistance_multipliers": entity.resistance_multipliers,
+		"vulnerability_multipliers": entity.vulnerability_multipliers,
+	}
+	for dict_name in mult_dicts:
+		var table = mult_dicts[dict_name]
+		if not table is Dictionary:
+			_problem("%s：%s 不是字典" % [where, dict_name])
+			continue
+		for key in table.keys():
+			if not DamageTypes.is_known(key):
+				_problem("%s：%s 里有未知伤害类型「%s」" % [where, dict_name, str(key)])
+			var value = table[key]
+			if not (value is int or value is float) or float(value) < 0.0:
+				_problem("%s：%s[%s] = %s 不是 >= 0 的比例"
+					% [where, dict_name, str(key), str(value)])
+	for immunity in entity.immunities:
+		if not DamageTypes.is_known(immunity):
+			_problem("%s：immunities 里有未知伤害类型「%s」" % [where, str(immunity)])
 
 
 ## ⚠ 第 28 轮删除：分类与防护方向的判据搬到了 `ArmorData.is_valid_slot/is_valid_guard`
@@ -1565,8 +1727,15 @@ func _check_tres_quotes() -> void:
 ##   （与 4.1 的裸引号、4.18 的漏逗号同一族）。因此把旧名字钉在这里。
 ##
 ## `RETIRED_FIELD_NAMES` 是一张"旧名字 -> 新名字"的表：以后更名时往里加一行即可。
+##
+## 第 43 轮（业主："FIRST safely rename resistance->defense and vulnerability->weakness"）：
+## 两个字典改了名，语义不变（仍然是**减算**）。
+## ⚠ 不会误伤第 43 轮新引入的**乘算**字段：`resistance_multipliers` /
+##   `vulnerability_multipliers` 不以 `resistances` / `vulnerabilities` 开头。
 const RETIRED_FIELD_NAMES := {
 	"plant_food_per_wave": "plant_food_this_wave",
+	"resistances": "defenses",
+	"vulnerabilities": "weaknesses",
 }
 
 

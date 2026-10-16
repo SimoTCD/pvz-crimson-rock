@@ -10,8 +10,18 @@ extends "res://core/data/entity_data.gd"
 ##
 ## ⚠ **数值未确认**（设计文档 14.2 第 14 项：路障头盔的抗性/免疫数值）。
 ##
-## 身份与防御字段（含**抗性 / 易伤 / 免疫**，两者是独立属性）继承自
-## core/data/entity_data.gd。
+## 身份与防御字段（含**减算防御 / 减算脆弱 / 乘算抗性 / 乘算易伤 / 免疫**）
+## 继承自 core/data/entity_data.gd。
+
+## **`is_immune()` 要用的伤害类型归一化与"全防具缺省免疫毒素 / 心灵"两个记号。**
+##
+## 第 43 轮的规格：*"所有防具默认免疫毒素与心灵伤害（除非防具显式设置了伤害免疫）"*。
+## 本文件用**并集**实现它（见 `is_immune()`）：显式写的免疫项只会**追加**，
+## 永远不会把"毒素 / 心灵"这两条缺省抹掉 —— 这正是业主那句"除非"想要的效果
+## （他担心的是"写了数组就把缺省覆盖没了"）。
+##
+## ⚠ `DamageTypes` 这个常量**继承自 `core/data/entity_data.gd`**（父类已 preload），
+##   这里**不要**再声明一次 —— 同名成员会报 "already exists in parent class"。
 
 ## 防具分类（3.6：至少区分头盔与手持物/盾牌，另有特殊类）
 ##
@@ -170,6 +180,51 @@ static func is_full_body(guard) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# "这件防具是不是独立于僵尸"（第 43 轮新增）
+# ---------------------------------------------------------------------------
+##
+## 业主第 43 轮的规格：
+##   *"请为防具增加一个新的布尔值型变量「是否独立于僵尸」，缺省值为 false
+##   （对于那些并非防护全身的防具，缺省值为 true）。"
+##   *"独立于僵尸的防具会单独承受伤害，即使伤害数值超过了该防具的生命值，
+##   超出的部分也不会转移到僵尸本体上。"*
+##
+## ── 为什么是三态而不是布尔量（与 `PlantData.free_planting` 同一套做法）──
+##   业主要的是"**没有显式声明**时按是否防护全身取缺省"。而 Godot 的
+##   `@export var x: bool` **无法区分"没写"与"写了 false"**（两者读出来都是 false）。
+##   因此用一个三态整数，下拉框里就是业主需要的那三个选项：
+##
+##     `auto`（= -1，缺省）= 没声明 -> 按是否防护全身取缺省（全身 false、其余 true）
+##     `no`  （=  0）      = 显式声明"不独立"（溢出伤害照旧转移给本体）
+##     `yes` （=  1）      = 显式声明"独立"（超出部分不转移）
+##
+##   读取一律走 `is_independent()`（实例方法），**不要**直接读这个整数。
+const INDEPENDENT_AUTO := -1
+const INDEPENDENT_NO := 0
+const INDEPENDENT_YES := 1
+const INDEPENDENT_HINT := "auto,no,yes"
+
+
+static func is_valid_independent(value) -> bool:
+	if value is int or value is float:
+		var code := int(value)
+		return code == INDEPENDENT_AUTO or code == INDEPENDENT_NO or code == INDEPENDENT_YES
+	return false
+
+
+## **把"三态 + 防护方向"折成一个布尔量**（缺省判据的唯一落点）。
+##   `auto` -> **防护全身 = false、非全身 = true**（业主给的缺省）；
+##   显式 `no` / `yes` 就按写下的算。
+static func resolve_independent(value, guard) -> bool:
+	var code := int(value)
+	if code == INDEPENDENT_YES:
+		return true
+	if code == INDEPENDENT_NO:
+		return false
+	return not is_full_body(guard)
+
+
+# ---------------------------------------------------------------------------
 # 数值
 # ---------------------------------------------------------------------------
 
@@ -199,6 +254,52 @@ func box_size() -> Vector2:
 ## ⚠ 下拉框里没有 `left` / `right` 了：它们是第 28~33 轮的记号，
 ##   现在按"朝向缺省是左"折算出前 / 后（见 `GUARD_RENAMED_STRINGS`）。
 @export_custom(PROPERTY_HINT_ENUM, "none,front,back,top,all") var guard_direction: StringName = GUARD_ALL
+
+
+# ---------------------------------------------------------------------------
+# 第 43 轮新增的两个玩法字段
+# ---------------------------------------------------------------------------
+
+## **是否独立于僵尸**（第 43 轮）。三态：`auto`(缺省) / `no` / `yes`。
+##
+## 判据与理由见 `resolve_independent()`；读取请走实例方法 `is_independent()`。
+## 本作里的取值：铁桶 / 运动头盔（防护全身）走缺省 false；
+## 铁丝网门（只防前方）走缺省 -> true；报纸（只防前方）走缺省 -> true。
+@export_custom(PROPERTY_HINT_ENUM, "auto,no,yes") var independent: int = INDEPENDENT_AUTO
+
+## **是否有磁性**（第 43 轮）。缺省 false。
+##
+## 业主第 43 轮：*"请为防具增加一个新的布尔值型变量「有磁性」，缺省值为 false。
+## 有磁性的防具为：铁丝网门、铁桶。其余防具没有磁性。"*
+##
+## ⚠ 本期它**没有任何效果**（与第 34 轮的 `uncrushable` 状态同理）：它是给"磁力菇"
+##   之类将来的机制预留的位置。把它做成**字段**而不是"什么可以磁性"的硬编码列表，
+##   是为了让"哪种防具会被磁力吸走"完全由数据说了算。
+@export var magnetic: bool = false
+
+
+## **这一件防具是不是"独立于僵尸"**（见 `resolve_independent()`）。
+func is_independent() -> bool:
+	return resolve_independent(independent, guard_direction)
+
+
+## **防具的免疫**（第 43 轮重写，覆盖基类实现）。
+##
+## 业主第 43 轮：*"所有防具默认免疫毒素与心灵伤害（除非防具显式设置了伤害免疫）"*。
+##
+## ── 为什么做成"并集"而不是"覆盖"（一处必须写清的决定）────────
+##   业主那句"除非"有两种读法：① 显式写免疫就**整份替换**缺省；② 显式写免疫只是
+##   **追加**。假若取①，那么"某件防具写了「免疫火焰」"会**顺手丢掉**毒素 / 心灵免疫
+##   —— 那几乎一定是数据作者的疏漏，而症状是"这件防具突然能被毒素打"。
+##   本实现取②（并集）：`{毒素, 心灵} ∪ 显式 immunities`，
+##   于是业主的"除非"只体现为"显式项一律生效"，缺省项永不被意外抹掉。
+##
+##   ⚠ `mind`（心灵）在本工程里对应 `DamageTypes.PSYCHIC`（没有单独的 MIND 类型）。
+func is_immune(damage_type: StringName) -> bool:
+	var normalized := DamageTypes.normalize(damage_type)
+	if normalized == DamageTypes.POISON or normalized == DamageTypes.PSYCHIC:
+		return true
+	return super.is_immune(damage_type)
 
 
 # ---------------------------------------------------------------------------

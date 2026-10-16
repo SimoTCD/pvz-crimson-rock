@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/armor_data.gd" id="1_armor_data"]
+
+[resource]
+script = ExtResource("1_armor_data")
+id = &"newspaper"
+name_key = "name.armor.newspaper"
+health = 200
+guard_direction = &"front"
+vulnerability_multipliers = {
+&"puncturing": 0.5,
+&"fire": 1.0
+}
+design_note = "第 43 轮业主规格：生命 200；**乘算易伤** 穿刺 +50%（0.5）、火焰 +100%（1.0）—— 注意写的是 vulnerability_multipliers（乘算，缺省 0.0），不是旧的减算 weaknesses。只从正面保护（guard_direction = front） -> 独立性走缺省 auto -> true（非防护全身的缺省），报纸被打爆之前正面伤害不会转移到本体。无磁性（业主只给铁丝网门与铁桶磁性）。免疫走防具缺省（毒素 / 心灵并集）。体型用缺省 22x14 占位（业主未指定）。"

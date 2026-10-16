@@ -8,6 +8,9 @@ extends Node
 ##
 ## ── 启动参数（放在 `--` 之后，便于无头 / 截图验证）──────────
 ##   `-- --spawn-zombies`      立即在每行放一只僵尸
+##   `-- --spawn-zombie=ID`    在每行各放一只**指定 ID** 的僵尸（第 43 轮；见 `spawn_rows_of()`）
+##   `-- --round43-demo`       第 43 轮的验收场景：滑板跳跃 / 拦空 / 冰豌豆寒冷规则 / 报纸暴怒
+##                             （见 `_round43_demo()`，控制台会打印每一行"该看到什么"）
 ##   `-- --attack-demo`        摆好"豌豆射手 + 僵尸"的对照场景（见 `_attack_demo()`）
 ##   `-- --lob-demo`           摆好"卷心菜投手 + 远处僵尸"的投掷场景（第 22 轮，见 `_lob_demo()`）
 ##   `-- --bite-demo`          摆好"坚果墙正在被啃"的场景（第 23 轮，见 `_bite_demo()`）
@@ -56,8 +59,13 @@ func setup(grid_manager, zombie_manager, level: Resource) -> void:
 ## 由 Battle 在**网格配置完成之后**调用（与占位样例同一个理由：
 ## 网格没配好时 cell_center() 会按 origin=(0,0) 算出错位）。
 func auto_spawn_if_requested() -> void:
-	if _arg_present("--spawn-zombies"):
+	var custom_id := _spawn_zombie_id()
+	if custom_id != "":
+		spawn_rows_of(custom_id)
+	elif _arg_present("--spawn-zombies"):
 		spawn_one_per_row()
+	elif _arg_present("--round43-demo"):
+		_round43_demo()
 	elif _arg_present("--stage-demo"):
 		_stage_demo()
 	elif _arg_present("--lob-demo"):
@@ -145,6 +153,30 @@ func spawn_one_per_row() -> int:
 			spawned += 1
 	_spawned = true
 	print("[debug] spawned %d zombies (one per row: %d rows)" % [spawned, grid.rows])
+	return spawned
+
+
+## 每一行放一只**指定 ID** 的僵尸（`-- --spawn-zombie=bucketheadzombie`）。
+##
+## 与 `spawn_one_per_row()` 的唯一区别就是数据文件由命令行给出 —— 第 43 轮
+## 一次加了五只新僵尸，挨个给它们写演示入口既啰嗦又不通用。
+## 找不到 ID 时**必须 `push_error`**（第 16 轮的教训：`_load_zombie()` 失败只返回 null，
+## 若不报错，实机看起来就是"什么都没发生"，分不清是没生成还是生成错了位置）。
+func spawn_rows_of(id: String) -> int:
+	if _grid_manager == null or _zombie_manager == null:
+		return 0
+	clear()
+	var data := _load_zombie(id)
+	if data == null:
+		push_error("调试生成器：找不到僵尸数据 %s（--spawn-zombie=%s）" % [id, id])
+		return 0
+	var spawned := 0
+	var grid = _grid_manager.grid
+	for row in grid.rows:
+		if _zombie_manager.spawn(data, row) != null:
+			spawned += 1
+	_spawned = true
+	print("[debug] spawned %d x %s (one per row: %d rows)" % [spawned, id, grid.rows])
 	return spawned
 
 
@@ -667,6 +699,81 @@ func _pumpkin_demo() -> void:
 		+ "它的外观必须与 %s 完全一样（南瓜头的短条画在植物之上）" % str(cell))
 
 
+## 第 43 轮的验收场景（`-- --round43-demo`）。
+##
+## 一屏五行，每行一个"该看到什么"的判据（控制台会逐行打印）：
+##   0 行：豌豆射手 + 滑板小鬼  -> 前方 8 像素内有植物就起跳，跳 36 像素**越过**那格
+##                               （格宽只有 32，所以一定跳得过去）、滑板消失、落地蹲 2 秒
+##   1 行：高坚果 + 滑板小鬼    -> 被"拦空"拦下：**不起跳**、滑板消失，改成普通速度
+##                               走到高坚果前开始啃（高坚果 拦空 = true）
+##   2 行：寒冰射手 + 路障僵尸  -> 路障是**非独立**防具：冰豌豆打桶的伤害溢出到本体，
+##                               于是**整体**变冷染色、速度减半
+##   3 行：寒冰射手 + 铁门僵尸  -> 铁门是**独立**防具：这一发只打铁门（铁门血条掉），
+##                               本体**不变冷**（颜色不变、速度不减）
+##   4 行：豌豆射手 + 报纸僵尸  -> 报纸被打爆 -> 原地困惑 2 秒（不动不咬）-> 暴怒：
+##                               更快（0.125）、更疼（75）、更频繁（0.5 秒一口）
+##
+## ⚠ 演示里的植物是**直接生成**的（`_stage_plant()`），不走种植规则，因此不受阳光 / 冷却
+##   影响；僵尸放在右侧若干格，留出"看它骑车 / 走路"的时间。
+func _round43_demo() -> void:
+	if _grid_manager == null or _zombie_manager == null:
+		return
+	clear()
+	var planting = _find_planting()
+	if planting == null:
+		push_error("第 43 轮演示：找不到 planting（战斗场景接线有问题），植物不会被种下")
+		return
+	var grid = _grid_manager.grid
+	var rows := [
+		{
+			"plant": "peashooter", "zombie": "skateboardimp", "zombie_cell": 7,
+			"note": "滑板小鬼应当**跳**过豌豆射手：骑车时速度快、起跳无前摇、跳 36 像素越过去，"
+				+ "之后滑板消失、落地原地蹲 2 秒再走（跳跃期间豌豆从它身上穿过、不掉血）",
+		},
+		{
+			"plant": "tallnut", "zombie": "skateboardimp", "zombie_cell": 7,
+			"note": "高坚果有**拦空**：滑板小鬼被拦下（不起跳）、滑板消失，"
+				+ "随后以普通速度走到高坚果前开始啃",
+		},
+		{
+			"plant": "snowpea", "zombie": "bucketheadzombie", "zombie_cell": 5,
+			"note": "路障是**非独立**防具：冰豌豆打桶之后本体也变冷染色、速度减半",
+		},
+		{
+			"plant": "snowpea", "zombie": "screendoorzombie", "zombie_cell": 5,
+			"note": "铁门是**独立**防具：这一发只打铁门（铁门血条掉），本体**不变冷**（颜色不变、速度不减）",
+		},
+		{
+			"plant": "peashooter", "zombie": "newspaperzombie", "zombie_cell": 5,
+			"note": "报纸被打爆 -> 原地困惑 2 秒 -> 暴怒：移动 0.125、啃食 75、0.5 秒一口",
+		},
+	]
+	var staged := 0
+	for row_index in rows.size():
+		if row_index >= int(grid.rows):
+			break
+		var spec: Dictionary = rows[row_index]
+		var plant = _stage_plant(planting, String(spec["plant"]), Vector2i(0, row_index))
+		var zombie = _spawn_row_zombie(String(spec["zombie"]), row_index, int(spec["zombie_cell"]))
+		if plant != null and zombie != null:
+			staged += 1
+			print("[debug-round43] row %d: %s + %s -> %s" % [
+				row_index, str(spec["plant"]), str(spec["zombie"]), str(spec["note"])])
+	_spawned = true
+	print("[debug] round43 demo ready: %d row(s) staged (写这行是为了让截图/日志能对上账)" % staged)
+
+
+## `_round43_demo()` 用的生成入口：把指定 ID 的僵尸放在 `cell_x` 这一格的**格心**。
+## 找不到数据时打印一条带行号的日志（否则实机看起来只是"这一行什么都没有"）。
+func _spawn_row_zombie(id: String, row: int, cell_x: int):
+	var data := _load_zombie(id)
+	if data == null:
+		print("[debug-round43] row %d: 找不到僵尸数据 %s" % [row, id])
+		return null
+	var center: Vector2 = _grid_manager.grid.cell_center(cell_x, row)
+	return _zombie_manager.spawn(data, row, center.x)
+
+
 ## 调试读数：这一格里每一株的"层 + 显示层序"（第 30 轮新增）。
 ##
 ## `z` 就是植物的 `z_index`（相对植物层），越大越靠上 —— 它应当满足
@@ -725,6 +832,21 @@ func _find_sun_energy(_planting):
 
 func _arg_present(flag: String) -> bool:
 	return OS.get_cmdline_args().has(flag) or OS.get_cmdline_user_args().has(flag)
+
+
+## 解析 `--spawn-zombie=<id>` 里的 id（没有该开关时返回空串）。
+##
+## 为什么写成"前缀匹配"而不是精确匹配：`_arg_present()` 只能判"某个开关在不在"，
+## 而这里开关**带值**。两个参数来源都扫（与 `_arg_present()` 一致）：
+## 真实启动是 `godot ... -- --spawn-zombie=imp`，`--` 之后的挂在 user args 上。
+func _spawn_zombie_id() -> String:
+	const PREFIX := "--spawn-zombie="
+	for args in [OS.get_cmdline_user_args(), OS.get_cmdline_args()]:
+		for arg in args:
+			var text := String(arg)
+			if text.begins_with(PREFIX) and text.length() > PREFIX.length():
+				return text.substr(PREFIX.length())
+	return ""
 
 
 ## **临时调试**（随本文件一起删除）：报告场上每株植物的格位 / 世界坐标 / 是否可见。

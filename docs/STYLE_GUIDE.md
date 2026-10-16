@@ -128,7 +128,8 @@
 | 主菜单 / 设置面板 / 档案面板 / 暂停界面的按钮与标签 | `ui/main_menu.gd`、`ui/settings_panel.gd`、`ui/profile_panel.gd`、`ui/game_flow_ui.gd`、`ui/speed_controls.gd`、`ui/shovel_button.gd` | 各自的 `_draw()` / `Label` | `Fonts.black()` / `Fonts.regular()` 等，见各文件顶部常量 |
 | **关卡开场那句台词**（`XX 的房子`） | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | **`Fonts.of_style(STYLE_BURBANK_BIG, WEIGHT_REGULAR)`**（业主指定），字号 `INTRO_TEXT_FONT = 14`，**白字 + 黑描边**（描边 = 2×GUI 缩放），贴屏幕底部 `INTRO_TEXT_BOTTOM = 18` |
 | **僵尸简介框**（开场展示时悬停 / 单击弹出） | 同上 | `_draw_info_box()` | 标题 = 僵尸名 **`WEIGHT_BOLD`** / `INFO_TITLE_FONT = 7`；正文 = 简介 **`Fonts.regular()`** / `INFO_BODY_FONT = 6`；"查看图鉴"按钮字号 6 |
-| **选卡界面**（卡片名 / 消耗数字 / 简介 / 按钮） | `ui/seed_select_panel.gd` | `_draw_plant_block()` / `_draw_grid()` / `_draw_cost()` / `_draw_button()` | 植物名 `NAME_FONT_SIZE = 8`（常规）；消耗数字 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`** / `COST_FONT_SIZE = 7` + `draw_centered_in_ink(snap=false)`；简介 `DESC_FONT_SIZE = 6`；标签 / 按钮 `TAB_FONT_SIZE = 8`；提示 `LABEL_FONT_SIZE = 7` |
+| **选卡界面**（三段式：左卡槽 / 中预览与卡网格 / 右僵尸） | `ui/seed_select_panel.gd` | `_draw_plant_block()` / `_draw_grid()` / `_draw_slots()` / `_draw_zombies()` / `_draw_cost()` / `_draw_button()` | 植物名与僵尸名 `NAME_FONT_SIZE` / `LABEL_FONT_SIZE`（粗体）；卡槽里的小字 `SLOT_FONT_SIZE = 6`；消耗数字 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`** / `COST_FONT_SIZE = 7` + `draw_centered_in_ink(snap=false)`；简介与红字 `DESC_FONT_SIZE` / `WARN_FONT_SIZE = 6`；按钮 `TAB_FONT_SIZE = 8` |
+| **开场那句地图台词 + 地图名** | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | 台词 **`of_style(STYLE_BURBANK_BIG, WEIGHT_REGULAR)`** / `INTRO_TEXT_FONT = 14`、白字黑描边；上面一小行地图名 `MAP_NAME_FONT = 7`（`Fonts.WEIGHT_BOLD`） |
 
 > ⚠ **两类文字的实现不同**，这一点很重要：
 > - **世界里的字**（血条、名字、倒计时、伤害数字、卡牌）是自己 `_draw()` +
@@ -282,11 +283,12 @@
 | 改**南瓜头**这类植物的色条位置 | `data/plants/*.tres` 的 `body_size` 与 `body_offset` |
 | 改**分层**的血条 / 轮廓颜色 | `core/plant_layers.gd` 的 `HEALTH_OUTLINE_COLORS` |
 | 改**调试按键提示**的文案 | `translations/strings.csv` 的 `ui.debug.legend.*` |
-| **开场那句台词**（`XX 的房子`）的字号 / 位置 / 描边 | `gameplay/battle/level_intro.gd` 的 `INTRO_TEXT_FONT` / `INTRO_TEXT_BOTTOM`；**文字内容**在 `translations/strings.csv` 的 `ui.level_intro.*`（由 `core/map_types.gd` 的 `INTRO_TEXT_KEYS` 指过去） |
-| 开场演出的**时长 / 节奏** | 同文件的 `PAN_CS` / `HOLD_CS` / `TEXT_FADE_IN_CS` / `TEXT_FADE_OUT_CS` / `LINEUP_FADE_IN_CS` |
-| **僵尸简介框**的大小 / 字号 / 与僵尸的距离 | 同文件的 `INFO_WIDTH` / `INFO_PADDING` / `INFO_TITLE_FONT` / `INFO_BODY_FONT` / `INFO_BUTTON_HEIGHT` / `INFO_OFFSET` |
+| **开场那句台词**（`XX 的房子`）的字号 / 位置 / 描边 | `gameplay/battle/level_intro.gd` 的 `INTRO_TEXT_FONT` / `INTRO_TEXT_BOTTOM` / `MAP_NAME_FONT`；**文字内容**在 `translations/strings.csv` 的 `ui.level_intro.*`（由 `core/map_types.gd` 的 `INTRO_TEXT_KEYS` 指过去） |
+| 开场演出的**时长 / 节奏** | 同文件的 `INTRO_HOLD_CS` / `PAN_RIGHT_CS` / `LINEUP_HOLD_CS` / `PAN_LEFT_CS` / `TEXT_FADE_IN_CS` / `TEXT_FADE_OUT_CS` / `LINEUP_FADE_IN_CS` |
+| 开场演出的**三个机位** | 同文件的 `INTRO_OFFSET_X`（略微偏左）/ `MIN_LINEUP_OFFSET_X`（很右边）/ `select_position()`（略微左移，由"屏幕右边 30% 落在草坪右缘之外"算出来） |
 | **僵尸名单的站位密度** | 同文件的 `COLUMN_MIN_GAP` / `MAX_COLUMNS` / `EXTRA_ROWS_EACH_SIDE` / `LAYOUT_SEED` |
-| **选卡界面**的面板大小 / 卡片尺寸 / 网格 | `ui/seed_select_panel.gd` 的 `PANEL_SIZE` / `CARD_SIZE` / `CARD_GAP` / `GRID_COLS` / `GRID_ROWS` / `PREVIEW_SIZE` / `INFO_SIZE` |
+| **选卡界面**的三段比例 / 卡槽与卡片尺寸 / 右侧僵尸行 | `ui/seed_select_panel.gd` 的 `RATIO_LEFT` / `RATIO_MIDDLE` / `RATIO_RIGHT`（⚠ **三者之和必须是 1.0**，右段是 **0.20** 不是 0.30）/ `MIDDLE_TOP_BLANK_RATIO` / `MIDDLE_PREVIEW_RATIO` / `SLOT_SIZE` / `CARD_SIZE` / `ZOMBIE_ROW_HEIGHT` |
+| **植物卡的悬停简介**要不要显示 | `ui/seed_select_panel.gd` 的 `SHOW_PLANT_INFO`（第 42 轮续**置 false**：业主正在改这一块的逻辑，一行可恢复） |
 | 改**任何**玩家可见的文案 | 同上（找不到键就在文件里搜中文） |
 
 ---

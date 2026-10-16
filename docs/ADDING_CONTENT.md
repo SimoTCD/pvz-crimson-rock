@@ -204,6 +204,14 @@ armors = Array[Resource]([ExtResource("2_armor")])
      （`[{"zombie": ExtResource("201_zombie"), "count": 3}]`，`count` 缺省 1）。
      **留空 = 自动读"这一关会解锁的所有僵尸"每种一只**，因此绝大多数关卡一个字都不用写。
      要"什么都不展示"就写 `zombie_lineup_overridden = true` + 留空。
+   - **`banned_plants`**（第 42 轮续）：**这一关禁止玩家携带的植物**
+     （`Array[Resource]([ExtResource("106_card")])`，缺省空 = 不禁用任何植物）。
+     被禁用的植物在选卡界面里**置灰 + 一个小锁**，点它**不会进卡槽**（有一句提示），
+     但玩家**照旧看得到**它的预览块 / 名字 / 简介 / 查看图鉴按钮，
+     并且简介下面多一行红字 "当前关卡不能使用 %s"。
+     ⚠ 它**仍然算进"这一关有几种植物"**（玩家看得见、也就需要自己挑），
+     但"自动全带"会跳过它。⚠ 写进来的植物**必须也在 `available_plants` 里**
+     （`--verify` 会查：禁用一个本来就看不见的植物没有意义）。
    - 出怪时间 / 难度系数 / 初始阳光等都有缺省值，缺省值见第 6 节的 `LevelData`。
 2. **波次**：每一波是一个 `WaveData` 子资源（脚本 `res://core/data/wave_data.gd`），
    写在同一个 `.tres` 的 `[sub_resource]` 里：
@@ -423,6 +431,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `sun_rate` | int | `4` |  |
 | `random_seed` | int | `20240501` |  |
 | `available_plants` | Array | （空数组） |  |
+| `banned_plants` | Array | （空数组） |  |
 | `waves` | Array | （空数组） |  |
 | `zombie_roster` | Array | （空数组） |  |
 | `zombie_lineup` | Array | （空数组） |  |
@@ -514,6 +523,12 @@ armors = Array[Resource]([ExtResource("2_armor")])
   推得出草坪行列数、`lawn_rows`/`lawn_cols` 不是负数、
   `zombie_lineup` 的形状（每项要有 `zombie`、`count >= 1`、引用的僵尸在 `data/zombies` 里）、
   以及"**开场僵尸名单推得出来**"（既没显式关掉、又推不出任何僵尸 -> 报错）。
+- **关卡禁用携带的植物**（第 42 轮续）：`banned_plants` 里每一项必须是 `data/plants` 里的
+  真资源，而且必须**也在这一关的 `available_plants` 里**（见第 4 节）。
+- **选卡界面三段比例之和 = 1.0**（第 42 轮续）：`ui/seed_select_panel.gd` 的
+  `RATIO_LEFT / RATIO_MIDDLE / RATIO_RIGHT` 必须加起来正好是 **1.0**
+  —— 业主写的 "15:65:30" 是**相对关系**，右段应当是 **0.20**；
+  写成 0.30 会让三段比屏幕还宽、右段整块跑到屏幕外，而**运行时不会报任何错**。
 - 关卡表：至少有一个模式，`id` / `name_key` / `levels` 都对得上。
 - 翻译：`strings.csv` 里没有重复键；**代码里用到**的每个 `tr("...")` 键都存在。
 - 资源 `id` 不重复。

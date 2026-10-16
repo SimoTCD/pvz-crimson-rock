@@ -129,6 +129,35 @@ func intro_text_key() -> String:
 ##      具体怎么挑（卡牌选择界面）仍属未定事项 14.4 第 29 项。
 @export var available_plants: Array[Resource] = []
 
+## **本关禁止玩家携带的植物**（第 42 轮续新增；元素是 `PlantData`）。
+##
+## 业主第 42 轮续的规格：*"关卡可以显式禁止玩家将某些植物携带入本关，
+## 缺省为不禁用任何植物。被当前关卡禁用的植物置灰且有一个锁定图标，
+## 但仍然可以交互，点击时不能被携带进入卡槽，但照常能看到这个植物的预览块、
+## 名字、简介、从图鉴中查看按钮等等，但简介下面加一行红字提示玩家：
+## 当前关卡不能使用 %s。"*
+##
+## ⚠ 它与"未解锁"是**两件事**，因此两者用完全不同的表达：
+##   · **未解锁** = 它根本不在 `available_plants` 里 —— 玩家看不到这张卡；
+##   · **被这一关禁用** = 它在 `available_plants` 里（玩家解锁了、图鉴里查得到），
+##     只是**这一关不许带** —— 卡片置灰 + 锁图标 + 一行红字说明。
+##
+## ⚠ 留空 = 不禁用任何植物（缺省，也是绝大多数关卡的样子）。
+@export var banned_plants: Array[Resource] = []
+
+
+## 这一关禁用携带这一株吗（**唯一**读取入口：选卡界面与 `--verify` 都调它）。
+##
+## 判据用**资源本身**（不是 id）：`available_plants` 与 `banned_plants` 引用的是
+## 同一批 `PlantData` 资源实例（`load()` 会命中同一份缓存），因此 `==` 是可靠的。
+func is_plant_banned(plant: Resource) -> bool:
+	if plant == null or banned_plants.is_empty():
+		return false
+	for entry in banned_plants:
+		if entry == plant:
+			return true
+	return false
+
 ## 波次表。设计文档 8.5：波次的基础时间参数有全局默认值，关卡可覆写。
 ## 元素是 `WaveData`（`core/data/wave_data.gd`，路线图 E1 定义）。
 ##

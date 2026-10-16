@@ -235,3 +235,7 @@ ui.seedselect.auto_all,已解锁的植物不超过卡槽数，全部自动带上
 ui.seedselect.no_special,本关没有奇兵植物,No elite plants in this level
 ui.codex.not_ready,图鉴功能还没做，敬请期待,The almanac is not built yet — coming soon
 ui.settings.repeat_seed_selection,自动重复上次的选卡,Repeat last seed choice
+ui.seedselect.slot_hint,点一下卡槽可以把它拿掉,Click a slot to remove that plant
+ui.seedselect.zombies,本关会出的僵尸,Zombies in this level
+ui.seedselect.no_zombies,本关没有僵尸,No zombies here
+ui.seedselect.banned_hint,当前关卡不能使用%s,Not available in this level: %s

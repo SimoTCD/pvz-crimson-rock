@@ -89,8 +89,7 @@ func _run_all() -> void:
 	# ⚠ 第 35 轮：**第一条**就是"全工程每个 .tres / .tscn 都加载得出来吗"。
 	#   放在最前面有两个理由：① 它报的是"根因"，先看到根因才看得懂后面那些连锁症状；
 	#   ② 下面每一个 `_collect_resources()` 都建立在"文件加载得出来"之上。
-	_check_all_resources_load()
-	# 第二条：**文本层面**的 `.tres` / `.tscn` 门禁（裸引号）——
+	_check_all_resources_load()	# 第二条：**文本层面**的 `.tres` / `.tscn` 门禁（裸引号）——
 	# 它要在"加载得出来"之外单独查，因为裸引号**不会**让文件加载失败（只会吞字段）。
 	_check_tres_quotes()
 	var plants: Array = []
@@ -120,6 +119,43 @@ func _run_all() -> void:
 	# 第 41 轮新增的两条
 	_check_font_styles()
 	_check_retired_field_names()
+	# 第 42 轮续新增的一条
+	_check_seed_select_layout()
+
+
+## **选卡界面的三段比例自检**（第 42 轮续新增）。
+##
+## ── 为什么必须查 ────────────────────────────────────────────
+##   业主给的是 *"比例暂定为 15:65:30"* —— 那是**相对关系**的写法，而这个比例
+##   是相对**整屏宽**的（右段剩下的是 20%）。第 42 轮续我照字面把三个常量写成
+##   0.15 / 0.65 / **0.30**（合计 **1.10**），于是"三段加起来比屏幕还宽 48 像素、
+##   右段整块跑到屏幕外"，而**运行时不会有任何报错** —— 只是右段画到了屏幕之外。
+##
+##   这是一条"改一个常量就可能踩到、而且没有任何症状"的检查，因此放进 `--verify`：
+##   三个比例必须加起来正好等于 1.0。
+func _check_seed_select_layout() -> void:
+	_checks_run += 1
+	var path := "res://ui/seed_select_panel.gd"
+	if not ResourceLoader.exists(path):
+		_problem("找不到 %s（选卡界面的比例自检没法跑）" % path)
+		return
+	var script = load(path)
+	if script == null:
+		_problem("加载不了 %s" % path)
+		return
+	var total: float = float(script.RATIO_LEFT) + float(script.RATIO_MIDDLE) \
+		+ float(script.RATIO_RIGHT)
+	if absf(total - 1.0) > 0.0001:
+		_problem("%s：三段比例之和 = %.4f（应为 1.0）—— " % [path, total]
+			+ "左 %s / 中 %s / 右 %s。⚠ 业主写的是 \"15:65:30\"（相对关系），"
+			% [str(script.RATIO_LEFT), str(script.RATIO_MIDDLE), str(script.RATIO_RIGHT)]
+			+ "右段 = 100% − 左 − 中，改成 0.30 会让三段比屏幕还宽、右段跑到屏幕外")
+	# 中间那一段的三块加起来也必须是 1.0（留白 / 预览 / 网格）
+	var middle_total: float = float(script.MIDDLE_TOP_BLANK_RATIO) \
+		+ float(script.MIDDLE_PREVIEW_RATIO)
+	if middle_total >= 1.0:
+		_problem("%s：中间那一段的留白 %.2f + 预览 %.2f >= 1.0（网格没有地方放了）"
+			% [path, script.MIDDLE_TOP_BLANK_RATIO, script.MIDDLE_PREVIEW_RATIO])
 
 
 ## **`.tres` / `.tscn` 里 `ExtResource` / `SubResource` 的 id 自检**（第 29 轮新增）。
@@ -823,6 +859,47 @@ func _check_level_intro(level: Resource, path: String, zombie_ids: Dictionary) -
 	if lineup.is_empty() and not level.zombie_lineup_overridden:
 		_problem("%s：开场僵尸名单推不出来（既没有显式 zombie_lineup，波次里也没有解锁任何僵尸）"
 			% path)
+	# ── 禁止携带的植物（第 42 轮续）──────────────────────────────
+	#
+	# 判据只看两件事：① 它必须是一个真的植物资源；② 它必须**也在 available_plants 里**
+	# （禁用一个"这一关本来就看不到"的植物是没有意义的，多半是复制粘贴写错了）。
+	# ⚠ 它**不算**"这一关有几种植物"的减法：被禁用的植物在选卡界面上照旧看得见
+	#   （置灰 + 锁图标），只是不能被带进卡槽。
+	for entry in level.banned_plants:
+		if entry == null:
+			_problem("%s：banned_plants 里有一项是 null" % path)
+			continue
+		var id_text := String(_id_of(entry))
+		if not _plant_ids().has(id_text):
+			_problem("%s：banned_plants 引用的植物「%s」不在 data/plants 里" % [path, id_text])
+			continue
+		if not _contains_resource(level.available_plants, entry):
+			_problem("%s：banned_plants 里的「%s」不在这一关的 available_plants 里"
+				% [path, id_text] + "（禁用一个这一关本来就看不到的植物没有意义）")
+
+
+## `data/plants` 里所有植物的 id -> 资源（`banned_plants` 的引用检查用它）
+func _plant_ids() -> Dictionary:
+	var ids := {}
+	var dir := DirAccess.open("res://data/plants")
+	if dir == null:
+		_problem("目录不存在：res://data/plants")
+		return ids
+	for file_name in dir.get_files():
+		if not file_name.ends_with(".tres"):
+			continue
+		var res := load("res://data/plants/" + file_name)
+		if res != null:
+			ids[String(_id_of(res))] = res
+	return ids
+
+
+## `list` 里有没有这一份资源（按**资源本身**比，与运行时同一套判据）
+func _contains_resource(list: Array, wanted: Resource) -> bool:
+	for entry in list:
+		if entry == wanted:
+			return true
+	return false
 
 
 ## `data/zombies` 里所有僵尸的 id（波次数据只能引用它们）

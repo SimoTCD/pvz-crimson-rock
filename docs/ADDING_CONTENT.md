@@ -285,8 +285,10 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
-| `resistances` | Dictionary | （空字典） |  |
-| `vulnerabilities` | Dictionary | （空字典） |  |
+| `defenses` | Dictionary | （空字典） |  |
+| `weaknesses` | Dictionary | （空字典） |  |
+| `resistance_multipliers` | Dictionary | （空字典） |  |
+| `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
 
 ### 植物 PlantData
@@ -306,6 +308,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `body_size` | Vector2 | `(28.0, 28.0)` |  |
 | `plant_layer` | StringName | `&"main"` | 枚举：`shell` / `suspended` / `main` / `base` |
 | `body_offset` | Vector2 | `(0.0, 0.0)` |  |
+| `air_block` | bool | `false` |  |
 | `attack_form` | StringName | `&"none"` | 枚举：`none` / `straight` / `lob` / `area` / `melee` |
 | `attack_interval_cs` | int | `0` |  |
 | `first_attack_delay_cycles` | float | `0.5` |  |
@@ -339,8 +342,10 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
-| `resistances` | Dictionary | （空字典） |  |
-| `vulnerabilities` | Dictionary | （空字典） |  |
+| `defenses` | Dictionary | （空字典） |  |
+| `weaknesses` | Dictionary | （空字典） |  |
+| `resistance_multipliers` | Dictionary | （空字典） |  |
+| `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
 
 ### 僵尸 ZombieData
@@ -358,6 +363,17 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `first_attack_delay_cycles` | float | `0.25` |  |
 | `bite_damage_type` | StringName | `&"puncturing"` |  |
 | `chilled_speed_multiplier` | float | `0.5` |  |
+| `has_skateboard` | bool | `false` |  |
+| `skateboard_speed_px_per_cs` | float | `0.133333` |  |
+| `skateboard_trigger_gap_px` | float | `8.0` |  |
+| `skateboard_jump_distance_px` | float | `36.0` |  |
+| `skateboard_jump_duration_cs` | int | `100` |  |
+| `skateboard_recovery_cs` | int | `200` |  |
+| `rage_on_armor_destroyed` | bool | `false` |  |
+| `confused_duration_cs` | int | `200` |  |
+| `rage_move_speed_px_per_cs` | float | `0.125` |  |
+| `rage_eat_damage` | int | `75` |  |
+| `rage_eat_interval_cs` | int | `50` |  |
 | `spawn_cost` | int | `1` |  |
 | `spawn_weight` | float | `1.0` |  |
 | `armors` | Array | （空数组） |  |
@@ -367,8 +383,10 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
-| `resistances` | Dictionary | （空字典） |  |
-| `vulnerabilities` | Dictionary | （空字典） |  |
+| `defenses` | Dictionary | （空字典） |  |
+| `weaknesses` | Dictionary | （空字典） |  |
+| `resistance_multipliers` | Dictionary | （空字典） |  |
+| `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
 
 ### 防具 ArmorData
@@ -381,6 +399,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `body_size` | Vector2 | `(22.0, 14.0)` |  |
 | `slot` | StringName | `&"helmet"` | 枚举：`helmet` / `shield` / `special` |
 | `guard_direction` | StringName | `&"all"` | 枚举：`none` / `front` / `back` / `top` / `all` |
+| `independent` | int | `-1` | 枚举：`auto` / `no` / `yes` |
+| `magnetic` | bool | `false` |  |
 | `regenerates` | bool | `false` |  |
 | `segments` | Array | （空数组） |  |
 | `id` | StringName | `&""` |  |
@@ -388,8 +408,10 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
-| `resistances` | Dictionary | （空字典） |  |
-| `vulnerabilities` | Dictionary | （空字典） |  |
+| `defenses` | Dictionary | （空字典） |  |
+| `weaknesses` | Dictionary | （空字典） |  |
+| `resistance_multipliers` | Dictionary | （空字典） |  |
+| `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
 
 ### 子弹 BulletData
@@ -410,8 +432,10 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
-| `resistances` | Dictionary | （空字典） |  |
-| `vulnerabilities` | Dictionary | （空字典） |  |
+| `defenses` | Dictionary | （空字典） |  |
+| `weaknesses` | Dictionary | （空字典） |  |
+| `resistance_multipliers` | Dictionary | （空字典） |  |
+| `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
 
 ### 关卡 LevelData

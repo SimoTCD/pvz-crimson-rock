@@ -203,7 +203,7 @@ ui.menu.quit_cancel,取消,Cancel
 ui.map_type.lawn,草坪,Lawn
 ui.level_intro.house,%s 的房子,%s's House
 ui.description.none,暂无简介,No description yet
-desc.plant.peashooter,用豌豆把僵尸打成筛子，本作最经典的远程植物。,Pummels the undead with peas — the classic ranged plant.
+desc.plant.peashooter,直线发射豌豆，攻击前方的僵尸。勇往“直”前！,Pummels the undead with peas — the classic ranged plant.
 desc.plant.sunflower,每隔一段时间产出 1 点阳光，是整条经济链的起点。,Produces extra sun at regular intervals — the root of your economy.
 desc.plant.wallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
 desc.plant.tallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.

@@ -7920,7 +7920,59 @@ HUD 的 `handle_click()` **原本不判鼠标按键**，于是"中键点在叶�
 
 ---
 
-## 17. 实现路线图（第 11 轮制定）
+### 16.46 第 43 轮：五个新僵尸 + 滑板跳跃 + 报纸暴怒 + 防具新字段 + 伤害双层体系（减算 / 乘算）（2026-10-16）
+
+业主第 43 轮的核心：先按"两个步骤"改伤害体系（**先把旧的 resistances/vulnerabilities 安全更名**为 defenses/weaknesses），再新增乘算抗性/易伤；为防具加**"是否独立于僵尸"**（三态）、**"有磁性"**（预留），并把防具的免疫改成**并集（保留毒素 + 心灵默认免疫）**；新增**滑板小鬼**（滑板非防具，触发 8 像素跳 36 像素，无前摇，跳 100 厘秒、恢复 200 厘秒，跳跃期间无视平射子弹）与**报纸僵尸**（报纸防具被打爆 -> 困惑 2 秒 -> 暴怒）；新增**浮空状态**（空壳）、新增**拦空植物属性**（仅高坚果 true）；冰豌豆规则随"独立防具"做了精确调整。
+
+**字段表变动（核心）**：
+
+- **`core/data/entity_data.gd`**：`resistances` → **`defenses`**、`vulnerabilities` → **`weaknesses`**（减算）；新增 `resistance_multipliers`、`vulnerability_multipliers`（乘算，缺省 0.0）。`is_immune()` 维持原行为（归一化 + 数组匹配）。
+- **`core/data/armor_data.gd`**：新增 `independent: int = -1`（**auto/no/yes**，`@export_custom` 下拉）；新增 `magnetic: bool = false`；覆盖 `is_immune()` 变成**并集**：**默认包含 `DamageTypes.PSYCHIC`（心灵）与 `DamageTypes.POISON`（毒素）**，显式 `immunities` 只会**追加**而不是替换这两项（避免数据疏漏顺手丢掉默认免疫）。新增 `static resolve_independent()` 与 `is_independent()` 实例方法；判据：`auto` 时按是否**防护全身**取缺省（全身 → `false`，非全身 → `true`）；`no` / `yes` 显式生效。新增校验 `independent` 三态取值。
+- **`core/data/zombie_data.gd`**：新增滑板参数 `has_skateboard`、`skateboard_speed_px_per_cs`（0.133333）、`skateboard_trigger_gap_px`（8.0）、`skateboard_jump_distance_px`（36.0）、`skateboard_jump_duration_cs`（100）、`skateboard_recovery_cs`（200）；新增报纸三模式参数 `rage_on_armor_destroyed`、`confused_duration_cs`（200）、`rage_move_speed_px_per_cs`（0.125）、`rage_eat_damage`（75）、`rage_eat_interval_cs`（50）。
+- **`core/data/plant_data.gd`**：新增 `air_block: bool = false`（拦空）；`tools/verify_data.gd` 限制**只有 `tallnut.tres`** 可以是 `true`。
+- **`core/entity_status.gd`**：新增 `FLOATING`（`&"floating"`）及其翻译键 `name.condition.floating`（已写入 CSV），`ALL` 与 `NAME_KEYS` 增加该项。
+- **`core/damage.gd`**：公式改为**两段**。第一段（减算）：`有效防御 = max(0, defense_for − penetration)`，`基数 = max(0, raw − 有效防御 + weakness_for)`。第二段（乘算）：`系数 = max(0,1 − max(0,res)) × (1 + max(0,vuln))`，`实际 = round(基数 × 系数)`。返回值仍是"结算后的伤害"（已过抗性/易伤）。`resolve` 新增参数 `defenses` 兼容：查询改为 `defense_for/weakness_for/resistance_multiplier_for/vulnerability_multiplier_for/is_immune`。
+- **`core/bullet_data.gd`**：`status_effects()` 返回的字典多一项 `skip_if_armor_absorbed: bool`（缺省 false）。`core/effects.gd` 在应用直接状态时：**只要这一条状态要求跳过、且被打者有 `hit_absorbed_by_independent_armor()` 方法且为 true**，则**不施加该状态**，并向结果里补一条 `{"kind":"status_skipped", ...}`。这是冰豌豆的规则：**打在独立防具上、本体没吃伤害时，不给本体上寒冷**。植物（没有该方法）照旧不受影响。
+- **`core/data/bullet_data.gd`**（数据层过滤）同上，`status_effects()` 会把 `on_hit_effects` 里的 `status` 条目规范化并带上该开关。
+- **`data/bullets/ice_pea.tres`**：`on_hit_effects[0]` 的直接状态条目新增 `skip_if_armor_absorbed = true`，`design_note` 同步更新。
+
+**运行时逻辑（`gameplay/entities/zombie.gd`）**：
+
+- **独立防具与冰豌豆判据**：`take_damage()` 每次结算**一开头清零** `_last_hit_absorbed_by_independent_armor`。当某件**独立**防具（`armor.is_independent()`）在此击中**吸收了伤害**（`layered > 0` 且扣够、最终 `removed == 0`）时，立刻置位该标记，并**不向下转移溢出**（超出防具生命值的部分不进入本体）。新增 `hit_absorbed_by_independent_armor()` 只读暴露该标记。
+- **滑板小鬼（skateboardimp）**：实例开场若 `data.has_skateboard` 则进入 `SKATE_RIDING`（`skateboard_speed_px_per_cs`）。`_tick_behavior()`：若 `RIDING`，每步先检测**前方 `trigger_gap`（8 像素）** 内是否有**能啃且活着且在僵尸中心前方**的植物（探两格：前缘所在格 + 前缘前方 8 像素所在格）。找到时：若植物 `air_blocks_jump()` 返回 true → `结束骑行（_end_skate_ride）`（滑板消失）、不跳跃，继续按"有无目标"走（最终走到它前面开啃）；否则进入 `SKATE_JUMPING`（清空 `_target`），位置按**进度推进**：`travelled = distance × (after−before)/duration`，每步用 `mini(duration, ...)` 夹紧，总位移**恒等于 `skateboard_jump_distance_px = 36`**（步长无关）。跳满 100 厘秒转 `SKATE_RECOVERY`（原地 200 厘秒、不攻击、不啃），时间到才 `结束骑行`。跳跃 / 收势期间返回**基础移动速度 0**；`_current_base_move_speed()` 在 `RIDING` 时返回 `skateboard_speed_px_per_cs`。**跳跃中 `is_airborne()` 返回 true**（供 `projectile.gd` 用）。
+- **平射子弹避开空中目标**：`gameplay/entities/projectile.gd::_first_hit_on_path()` 新增一条过滤：若目标 `has_method("is_airborne") and target.is_airborne()` 则**跳过**（只对平射生效，`_first_hit_swept()` 投掷不变）。
+- **报纸僵尸（三模式）**：`_rage_mode ∈ {NORMAL, CONFUSED, ANGRY}`，`setup()` 设为 `NORMAL`，且连接 `armor_destroyed` 信号到 `_on_armor_destroyed`。报纸防具被打爆（且 `rage_on_armor_destroyed`）时若正处 `NORMAL` 则进入 `CONFUSED`（设置 `confused_left_cs = confused_duration_cs = 200`）。`_tick_behavior()` 顶部处理 `CONFUSED`：**冻结会让 `can_act()` 拦住常规行为，但它已经在能动时才倒数**（业主规则：冻结暂停一切，包括这段倒计时）——倒计时结束立刻进入 `ANGRY`。`CONFUSED` 返回 0 移动；`ANGRY` 返回 `rage_move_speed_px_per_cs = 0.125`，`_current_eat_damage()` 返回 `rage_eat_damage = 75`，`_current_eat_interval_cs()` 以 `rage_eat_interval_cs = 50` 为基数（寒冷倍数照乘）。进入 `ANGRY` 时**重置 `_eat_timer_cs = 0`**。
+- **啃食与"跳过植物"**：在 `_pick_bite_target()` 增加一条"只啃在僵尸前方"的过滤：`_occupant_is_ahead_of_front(occupant)` 用**僵尸中心 `_x`** 与植物中心 `position.x`、按朝向 `facing` 判定（避免用前缘误筛）。滑板跳过的植物落到身后后不再被当作目标。
+- **跳跃判定探针**：为覆盖"前缘已贴上（gap ≤ 0）"与"离前缘最多 8 像素（gap ∈ [0,8]）"两种情形，同时检查**前缘所在格**与**前缘前方 `trigger_gap` 像素的世界点所在格**。用 `_plant_gap_if_valid()`（能啃、活着、在前方）取 gap 最小者、需 ≤ trigger 才触发。
+- **"结束骑行"统一出口**：`_end_skate_ride()` 把 `_skate_state = SKATE_NONE`、清空 `_target/_has_bite_cell/_eat_timer_cs/_skate_elapsed_cs`，且**绝不改** `ZombieData.has_skateboard`（资源共享）。
+
+**数据文件（新增）**：
+
+- `data/armors/bucket.tres`：健康 550，防御 `{bludgeoning:10, puncturing:5}`，`magnetic = true`，防护全身（缺省）→ 独立性 `auto` = `false`。
+- `data/armors/sportshelmet.tres`：健康 80，防御 `{bludgeoning:10}`，防护全身→ `auto=false`，`magnetic=false`。
+- `data/armors/screendoor.tres`：健康 550，防御 `{bludgeoning:10}`，`guard_direction = &"front"`，`magnetic=true`，独立性 `auto=true`。
+- `data/armors/newspaper.tres`：健康 200，`guard_direction = &"front"`，`vulnerability_multipliers = {puncturing:0.5, fire:1.0}`，独立性 `auto=true`，`magnetic=false`。
+- `data/zombies/imp.tres`：健康 150，体型 `small`，`move_speed_px_per_cs = 0.1`（业主澄清 1.0 为笔误），`eat_interval_cs = 33`，`spawn_cost = 1`。
+- `data/zombies/skateboardimp.tres`：上装 `sportshelmet.tres`，健康 150，`small`，`move_speed_px_per_cs = 0.1`，`eat_interval_cs = 33`，`has_skateboard = true`，`spawn_cost = 2`。
+- `data/zombies/bucketheadzombie.tres`：上装 `bucket.tres`，体型 `medium`，其余用缺省，`spawn_cost = 2`。
+- `data/zombies/screendoorzombie.tres`：上装 `screendoor.tres`，体型 `medium`，其余用缺省，`spawn_cost = 2`。
+- `data/zombies/newspaperzombie.tres`：上装 `newspaper.tres`，体型 `medium`，`move_speed_px_per_cs = 0.05`，`eat_damage` 用缺省 50、`eat_interval_cs = 100`，`rage_on_armor_destroyed = true`，`spawn_cost = 2`。
+- `data/plants/tallnut.tres`：`air_block = true`，`design_note` 补充该说明。
+
+**翻译**：`translations/strings.csv` 新增 15 条：`name.armor.bucket/sportshelmet/screendoor/newspaper`、`name.zombie.bucketheadzombie/imp/skateboardimp/screendoorzombie/newspaperzombie`、`desc.zombie.bucketheadzombie/imp/skateboardimp/screendoorzombie/newspaperzombie`、`name.condition.floating`。已执行 `--import`，`.translation` 文件同步。
+
+**工具与校验**：
+
+- `tools/verify_data.gd`：新增 `RETIRED_FIELD_NAMES` 两项（`resistances->defenses, vulnerabilities->weaknesses`，且**不**把 `resistance_multipliers`/`resistance_penetration` 误判为退休名）；`_check_armor` 加 `name_key` 存在性；新增 `_check_armor_round43`（`independent` 三态有效、`magnetic` 为 bool、缺省免疫包含 poison+psychic）；新增 `_check_damage_dicts`（防御字典键值类型、乘算字典 0~1 合理、免疫数组类型）；`_check_zombie` 增加 `name_key`、`move_speed_px_per_cs > 0`、滑板一致性（只有 skateboardimp 可带滑板且参数>0）、报纸一致性（`rage_on_armor_destroyed` 时 `confused_duration_cs>0` 且 `rage_*` 合理）、伤害字典校验；`_check_plant` 增加**仅 tallnut 能 `air_block=true`**；`_check_bullet` 的 `status_effects` 白名单新增 `skip_if_armor_absorbed` 并强制 `bool`。
+- `tools/check_tres_quotes.ps1`：对新增 `.tres` 也全过（36 文件无未转义 ASCII 引号）。
+
+**调试**：
+
+- `gameplay/debug_zombie_spawner.gd`：新增 `-- --spawn-zombie=ID`（每行放一只指定 ID 的僵尸）、`-- --round43-demo`（5 行验收场景：滑板跳跃/拦空、路障 vs 冰豌豆应寒冷、铁门 vs 冰豌豆不应寒冷、报纸暴怒流程），控制台逐行打印预期。新增 `_spawn_zombie_id()`、`spawn_rows_of()`、`_round43_demo()`、`_spawn_row_zombie()`。
+
+**临时自测**：`tools/verify_round43.gd`（已删除）覆盖：伤害双段、独立三态/磁性/免疫并集、冰豌豆四种情形（桶→寒冷、铁门→不寒冷、无防具→寒冷、背后打铁门→寒冷）、独立防具溢出不转移、标记每击重置、平射跳过空中目标、滑板跳 36px、步长无关、拦空拦截与后续啃食、报纸三模式与冻结不降倒计时，**88 项断言全过**。
+
+**Git**：本轮共提交 `335b166`，18 文件变动 + 5 防具、5 僵尸新增，1061 + / 47 -。
 
 > **本节是计划，不是设计规则。** 规则仍以第 1 ~ 15 节为准；本节的每一步在**开工前**
 > 都要按 `PROJECT_RULES.md` 的"一次会话一个任务"重新确认范围与数值。

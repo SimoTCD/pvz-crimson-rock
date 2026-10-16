@@ -227,7 +227,7 @@ ui.seedselect.hint,点卡片把它加进来，再点一次拿掉,Click a card to
 ui.seedselect.last,重选上次,Last Choice
 ui.seedselect.clear,清空,Clear
 ui.seedselect.codex,查看图鉴,Almanac
-ui.seedselect.lawn,查看草坪,View Lawn
+ui.seedselect.lawn,预览战场,Preview Battlefield
 ui.seedselect.pause,暂停,Pause
 ui.seedselect.start,开始游戏,Start
 ui.seedselect.need_plant,至少带一株常规植物才能开始,Take at least one plant to start

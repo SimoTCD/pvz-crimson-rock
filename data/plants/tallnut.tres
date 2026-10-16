@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1_plant_data")
-plant_type = &"fusional"
+plant_type = &"ordinary"
 sun_cost = 5
 cooldown_cs = &"slow"
 cooldown_initial_progress = 0.5
@@ -12,5 +12,5 @@ health = 8000
 air_block = true
 id = &"tallnut"
 name_key = "name.plant.tallnut"
-design_note = "第 43 轮业主规格：air_block = true —— 植物字段表里新增的「拦空」（缺省 false，全项目只有高坚果为 true）：滑板小鬼的跳跃若撞上拦空植物会被拦下、它停在植物前面（见 gameplay/entities/zombie.gd 的 `_try_start_skate_jump()`）。"
+design_note = "⚠ 第 43 轮续：plant_type 从 &\"fusional\" 改成 &\"ordinary\" —— 业主新增高坚果之后报「它在选卡界面里不出现」，根因就是**融合植物不能被携带**（core/plant_types.gd 的 is_carriable()），因此它既不在常规卡槽也不在奇兵卡槽里。`--verify` 现在会拦住「available_plants 里列了融合植物」这一类事故。第 43 轮业主规格：air_block = true —— 植物字段表里新增的「拦空」（缺省 false，全项目只有高坚果为 true）：滑板小鬼的跳跃若撞上拦空植物会被拦下、它停在植物前面（见 gameplay/entities/zombie.gd 的 `_try_start_skate_jump()`）。"
 description_key = "desc.plant.tallnut"

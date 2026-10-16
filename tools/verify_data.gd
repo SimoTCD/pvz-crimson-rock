@@ -156,6 +156,16 @@ func _check_seed_select_layout() -> void:
 	if middle_total >= 1.0:
 		_problem("%s：中间那一段的留白 %.2f + 预览 %.2f >= 1.0（网格没有地方放了）"
 			% [path, script.MIDDLE_TOP_BLANK_RATIO, script.MIDDLE_PREVIEW_RATIO])
+	# **三段错峰滑入的比例**（第 43 轮续）：左段 0 起步、中段 `SLIDE_STEP`、
+	# 右段 `2 * SLIDE_STEP`，每段用 `SLIDE_SPAN` 滑完 —— 于是三者必须满足
+	# `2 * SLIDE_STEP + SLIDE_SPAN = 1.0`，否则右段要么滑不完、要么滑完之后还空等。
+	var slide_total: float = float(script.SLIDE_STEP) * 2.0 + float(script.SLIDE_SPAN)
+	if absf(slide_total - 1.0) > 0.0001:
+		_problem("%s：错峰滑入的常量之和 = %.4f（应为 1.0）—— "
+			% [path, slide_total]
+			+ "2 × SLIDE_STEP(%s) + SLIDE_SPAN(%s)；业主的规格是"
+			% [str(script.SLIDE_STEP), str(script.SLIDE_SPAN)]
+			+ "「左、中、右三段先后错峰从屏幕下方滑入」")
 
 
 ## **`.tres` / `.tscn` 里 `ExtResource` / `SubResource` 的 id 自检**（第 29 轮新增）。
@@ -950,6 +960,24 @@ func _check_levels(plants: Array) -> void:
 			var id_text := String(_id_of(plant))
 			if not by_id.has(id_text):
 				_problem("%s：引用的植物「%s」不在 data/plants 里" % [path, id_text])
+			# ── **融合植物不能被携带**（第 43 轮续新增）───────────────────
+			#
+			# 业主第 43 轮续的真 bug：他新增了高坚果（`tallnut.tres`），却把
+			# `plant_type` 写成了 `fusional`，于是"选卡界面里怎么都找不到它"。
+			#
+			# 根因：融合植物的设计是*"不能被携带进卡槽，只能用普通植物融合种出来"*
+			# （`core/plant_types.gd::is_carriable()`），因此 `slot_group()` 返回空记号、
+			# 两列卡槽都不会出现它。而 `available_plants` 的语义是"这一关**能用到**的植物"，
+			# 它同时是两列卡槽的唯一来源 —— 往里面写一株融合植物**不会有任何症状**，
+			# 只是那一株永远不出现（双发射手就是这样被有意排除在关卡名单之外的）。
+			#
+			# 这类"数据写错、运行时完全静默"的东西正是 `--verify` 该拦的，因此这里报一条
+			# **问题**（不是警告）：要么把它从名单里删掉，要么把类型改成 ordinary / special。
+			if not PlantTypes.is_carriable(plant.plant_type):
+				_problem("%s：available_plants 里的「%s」是融合植物（plant_type = %s）—— "
+					% [path, id_text, PlantTypes.describe(plant.plant_type)]
+					+ "融合植物**不能被携带**，因此它永远不会出现在任何卡槽里；"
+					+ "要么把它的 plant_type 改成 ordinary / special，要么把它从 available_plants 里删掉")
 			if not plant.is_valid_for_planting():
 				_problem("%s：植物「%s」的阳光与叶绿素消耗都是 0，"
 					% [path, id_text] + "游戏里会报「植物数据无效」、永远种不下去")

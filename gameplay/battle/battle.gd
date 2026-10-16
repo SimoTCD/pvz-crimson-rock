@@ -244,7 +244,9 @@ func _ready() -> void:
 func _seed_demo_lineup_if_requested() -> void:
 	if not _flag_present("--demo-plant"):
 		return
-	var auto := SeedSelectPanel.auto_lineup(level.available_plants if level != null else [])
+	var auto := SeedSelectPanel.auto_lineup(
+		level.available_plants if level != null else [],
+		level.banned_plants if level != null else [])
 	var plants: Array = auto.get(SeedSelectPanel.TAB_PLANTS, [])
 	var specials: Array = auto.get(SeedSelectPanel.TAB_SPECIAL, [])
 	plants = plants.slice(0, GameConstants.CARD_SLOTS_DEFAULT)
@@ -1268,7 +1270,7 @@ func _input(event: InputEvent) -> void:
 	#   注意大键盘与小键盘都要支持（业主明确要求）。
 	#
 	# ⚠ **第 42 轮**：关卡开始之前的流程期间（演出 / 选卡）不处理数字键 ——
-	#   那时两列卡槽是空的，而且键盘该由选卡界面（如果将来加）说了算。
+	#   那时两列卡槽是空的（卡组要等玩家确认之后才建）。
 	if event is InputEventKey:
 		var key_event := event as InputEventKey
 		if key_event.pressed and not key_event.echo and not prebattle_active():
@@ -1278,11 +1280,25 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		return
 
-	# ⚠ **第 42 轮**：关卡开始之前的流程期间（演出 / 选卡）不处理"点草坪"这一类玩法输入。
-	#   鼠标事件留给 `gameplay/battle/level_intro.gd` 的 `_unhandled_input()`：
-	#   演出期间它拿它来"点屏幕跳过 / 悬停看简介 / 点简介框上的图鉴"，
-	#   选卡期间它拿它来"点暂停 / 查看草坪"（选卡面板自己是 Control，收得到点击）。
+	# ── **第 42 轮**：关卡开始之前的流程期间的鼠标 ────────────────
+	#
+	# 那段期间屏幕上的一切都由两样东西处理：
+	#   · **选卡界面**（`ui/seed_select_panel.gd`，它是 `MOUSE_FILTER_STOP` 的
+	#     `Control`，自己收得到点击）；
+	#   · **右上角那一个暂停按钮**（`ui/speed_controls.gd`，由上面的
+	#     `_handle_ui_input()` 处理）。
+	# 因此这里**只在"开场演出还没进选卡界面"时**接一次点击 = 跳过演出；
+	# 其余一律不碰（否则会把"点草坪"那套逻辑套到演出上）。
 	if prebattle_active():
+		if event is InputEventMouseButton:
+			var intro_click := event as InputEventMouseButton
+			if intro_click.pressed and intro_click.button_index == MOUSE_BUTTON_LEFT \
+					and level_intro != null and level_intro.has_method("is_selecting") \
+					and not level_intro.is_selecting():
+				level_intro.skip()
+				var intro_viewport := get_viewport()
+				if intro_viewport != null:
+					intro_viewport.set_input_as_handled()
 		return
 
 	if not (event is InputEventMouseButton):

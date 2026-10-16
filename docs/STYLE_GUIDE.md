@@ -126,10 +126,10 @@
 | **阳光 HUD**（`阳光 3` + 进度数字） | `ui/sun_hud.gd` + `ui/screen_ui_layer.gd` | `make_label()` | `FONT_SIZE_BODY = 8` / `FONT_SIZE_SMALL = 6`（引擎 `Label`，字重走主题默认 = `WEIGHT_REGULAR`） |
 | 右下角**调试读数** | `ui/debug_overlay.gd` | `_build_text()` | `FONT_SIZE_DEBUG = 5`（同上，`Label`） |
 | 主菜单 / 设置面板 / 档案面板 / 暂停界面的按钮与标签 | `ui/main_menu.gd`、`ui/settings_panel.gd`、`ui/profile_panel.gd`、`ui/game_flow_ui.gd`、`ui/speed_controls.gd`、`ui/shovel_button.gd` | 各自的 `_draw()` / `Label` | `Fonts.black()` / `Fonts.regular()` 等，见各文件顶部常量 |
-| **关卡开场那句台词**（`XX 的房子`） | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | **`Fonts.of_style(STYLE_BURBANK_BIG, WEIGHT_REGULAR)`**（业主指定），字号 `INTRO_TEXT_FONT = 14`，**白字 + 黑描边**（描边 = 2×GUI 缩放），贴屏幕底部 `INTRO_TEXT_BOTTOM = 18` |
+| **关卡开场那句台词**（`XX 的房子`） | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | **`Fonts.of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`**（业主第 43 轮续指定："下面的台词字体应当改为选用 burbank 风格（bold 字重）"；第 42 轮是 `WEIGHT_REGULAR`），字号 `INTRO_TEXT_FONT = 14`，**白字 + 黑描边**（描边 = 2×GUI 缩放），贴屏幕底部 `INTRO_TEXT_BOTTOM = 18` |
 | **僵尸简介框**（开场展示时悬停 / 单击弹出） | 同上 | `_draw_info_box()` | 标题 = 僵尸名 **`WEIGHT_BOLD`** / `INFO_TITLE_FONT = 7`；正文 = 简介 **`Fonts.regular()`** / `INFO_BODY_FONT = 6`；"查看图鉴"按钮字号 6 |
 | **选卡界面**（三段式：左卡槽 / 中预览与卡网格 / 右僵尸） | `ui/seed_select_panel.gd` | `_draw_plant_block()` / `_draw_grid()` / `_draw_slots()` / `_draw_zombies()` / `_draw_cost()` / `_draw_button()` | 植物名与僵尸名 `NAME_FONT_SIZE` / `LABEL_FONT_SIZE`（粗体）；卡槽里的小字 `SLOT_FONT_SIZE = 6`；消耗数字 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`** / `COST_FONT_SIZE = 7` + `draw_centered_in_ink(snap=false)`；简介与红字 `DESC_FONT_SIZE` / `WARN_FONT_SIZE = 6`；按钮 `TAB_FONT_SIZE = 8` |
-| **开场那句地图台词 + 地图名** | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | 台词 **`of_style(STYLE_BURBANK_BIG, WEIGHT_REGULAR)`** / `INTRO_TEXT_FONT = 14`、白字黑描边；上面一小行地图名 `MAP_NAME_FONT = 7`（`Fonts.WEIGHT_BOLD`） |
+| **开场那句地图台词 + 地图名** | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | 台词 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`** / `INTRO_TEXT_FONT = 14`、白字黑描边；上面一小行地图名 `MAP_NAME_FONT = 7`（`Fonts.WEIGHT_BOLD`） |
 
 > ⚠ **两类文字的实现不同**，这一点很重要：
 > - **世界里的字**（血条、名字、倒计时、伤害数字、卡牌）是自己 `_draw()` +

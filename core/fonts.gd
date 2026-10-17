@@ -150,10 +150,12 @@ const FAMILIES := {
 	},
 	STYLE_TERROR: {
 		"zh_CN": [
-			"House of Terror",
 			"HouseofTerror",
+			"House of Terror",
 			"Roboto Slab",
 			"Roboto",
+			"华康POP2体Std W9",
+			"方正艺黑简体",
 			"万事全兴体",
 			"HarmonyOS Sans SC",    # 中文（鸿蒙黑体，可变字重）
 			"Noto Sans SC",         # 中文兜底（Android / Linux 常见）
@@ -166,8 +168,8 @@ const FAMILIES := {
 			"sans-serif",
 		],
 		"en_US": [
-			"House of Terror",
 			"HouseofTerror",
+			"House of Terror",
 			"Roboto Slab",
 			"Roboto",
 			"Segoe UI",

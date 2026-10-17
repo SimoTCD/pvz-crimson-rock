@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1_plant_data")
-tags = Array[StringName]([&"trap", &"fruit"])
+tags = Array[StringName]([&"special", &"explosive", &"fruit"])
 plant_type = &"special"
 plant_food_cost = 2
 use_limit_per_level = 1

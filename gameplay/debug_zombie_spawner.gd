@@ -617,7 +617,10 @@ func _new_plants_demo() -> void:
 ## ── 这个演示为什么用**真实种植流程**（而不是 `_stage_plant()`）──
 ##   它要展示的正是**分层种植规则**本身：
 ##     ① 先种豌豆射手 -> 成功；
-##     ② **再往同一格种一株豌豆射手 -> 必须失败**（同层只能一株，卡槽会报"该格已被占用"）；
+##     ② **再往同一格种另一株同层植物（向日葵）-> 必须失败**（同层只能一株，卡槽会报
+##        "该格已被占用"）；⚠ **第 45 轮起不能拿豌豆射手当第二株**：豌豆射手 + 豌豆射手
+##        现在会**融合成双发射手**（设计文档 5.1 / `core/fusion.gd`），那是另一条规则，
+##        会把这个"分层被占"的演示搅混；
 ##     ③ 往同一格种南瓜头 -> 成功（外壳层是空的）。
 ##   因此这里必须走 `planting.plant()`（走规则），而不是直接建实体。
 ##
@@ -646,13 +649,16 @@ func _pumpkin_demo() -> void:
 		sun.gain(30 - sun.sun)
 	var cell := Vector2i(2, 2)
 	var peashooter: Resource = _load_plant("peashooter")
+	# ⚠ 第二株用**向日葵**而不是豌豆射手：第 45 轮起豌豆射手 + 豌豆射手会融合，
+##  本次演示要的是"同层已占 -> 失败"那条规则（见上面的说明）。
+	var same_layer: Resource = _load_plant("sunflower")
 	var pumpkin: Resource = _load_plant("pumpkin")
 	var first = planting.plant(peashooter, cell)
-	var second = planting.plant(peashooter, cell)
+	var second = planting.plant(same_layer, cell)
 	var shell_reason: String = planting.plantability(pumpkin, cell)
 	var third = planting.plant(pumpkin, cell)
-	print("[debug] pumpkin demo: 主要层第一株=%s（应为 ok）；同层第二株=%s（应为 null，原因 %s）；"
-		% [str(first != null), str(second != null), str(planting.plantability(peashooter, cell))]
+	print("[debug] pumpkin demo: 主要层第一株=%s（应为 ok）；同层第二株(向日葵)=%s（应为 null，原因 %s）；"
+		% [str(first != null), str(second != null), str(planting.plantability(same_layer, cell))]
 		+ "外壳层南瓜头=%s（应为 ok，种之前的原因是 %s，阳光 %s）；该格现在有 %d 株" % [
 			str(third != null), shell_reason,
 			str(sun.sun) if sun != null else "n/a",

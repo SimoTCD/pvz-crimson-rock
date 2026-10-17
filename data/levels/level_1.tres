@@ -69,7 +69,8 @@ script = ExtResource("1_level_data")
 id = &"level_1"
 name_key = "name.level.level_1"
 design_note = "首个关卡。只写本关真正关心的字段，其余全部走关卡字段表的缺省值（见 2.9）：初始阳光用缺省（4.7 第 3 条）、速率用缺省 +4/厘秒、随机种子用固定缺省（4.7 第 4 条）、难度用缺省 normal（难度系数 0.5，8.2）。地图类型缺省为 lawn（第 42 轮起 lawn_rows / lawn_cols 不再显式写出：0 = 用地图类型给的行列数，草坪就是 5 行 9 列，见 core/map_types.gd）。⚠ 第 44 轮大改（业主规格：关卡只需显式设置'本关禁用哪些植物'）：① **available_plants 整个删掉了** —— 留空 = 本关可用**全部在册植物**（data/plants 下的每一个 .tres），过滤掉融合植物（双发射手 / 高坚果：融合植物不能被携带，只能用普通植物融合种出来）与玩家尚未解锁的植物；② **zombie_roster 整个删掉了** —— '本关会出的僵尸'由波次的解锁累积推导（再减去 banned_zombies），因此它永远与真实出怪一致；③ 所有对植物 / 僵尸的引用改成**写 id 字符串**（unlock_zombies 写 &\"zombie\"、banned_zombies 写 \"bucketheadzombie\"），因此这份文件里**只剩下两个 ext_resource**（它自己的两个脚本）—— 业主明确要求 .tres 不要再承担一次次导入 ext_resource 的重复性工作。⚠ 因此本关现在能带 25 张常规卡（10 张第 42 轮之前的 + 15 张第 44 轮新增的 [T] 占位植物）与 1 张奇兵卡（樱桃炸弹），玩家实际能带几张仍由卡槽数量决定（常规 5 / 奇兵 3，见 11.4）；25 张卡一屏放不下，因此选卡界面的卡网格会启用滚动条（第 44 轮新增）。banned_zombies 列的是**本关不要的僵尸**：第 1 关只出普通僵尸与路障僵尸（业主第 29 轮定的这一关的两种怪），其余五种（铁桶 / 铁丝网门 / 报纸 / 小鬼 / 滑板小鬼）被禁用 —— 于是即使波次想解锁它们也不会出场（WaveSpawnQueue 在'已解锁集合'上再过一遍这张禁用名单）。zombie_lineup 是本关的**开场展示名单**：5 只普通僵尸 + 2 只路障僵尸（业主第 44 轮指定，用来测试'僵尸在开场就已生成在迷雾区里'这条效果）。"
-banned_zombies = ["screendoorzombie", "newspaperzombie", "bucketheadzombie", "imp", "skateboardimp"]
+banned_plants = ["tanglekelp"]
+banned_zombies = ["screendoorzombie", "newspaperzombie", "bucketheadzombie", "skateboardimp"]
 zombie_lineup = Array[Dictionary]([{
 "count": 5,
 "zombie_id": &"zombie"

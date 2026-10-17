@@ -5,7 +5,7 @@
 
 [resource]
 script = ExtResource("1_zombie_data")
-tags = Array[StringName]([&"browncollar"])
+tags = Array[StringName]([])
 spawn_cost = 2
 armors = Array[Resource]([ExtResource("2_armor")])
 id = &"newspaperzombie"

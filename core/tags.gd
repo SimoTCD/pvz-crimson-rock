@@ -15,7 +15,9 @@ extends RefCounted
 ##
 ## ── 三件事各自落在哪 ────────────────────────────────────────
 ##   1. **字段**：`EntityData.tags`（植物与僵尸都继承它）；
-##   2. **预定义清单**：本文件（业主的五个"分工"标签 + 十三个"种族 / 类属"标签）；
+##   2. **预定义清单**：本文件（业主的五个"分工"标签 + 十三个"种族 / 类属"标签，
+##      第 45 轮又按业主在数据里实际用到的五个补进来：special / explosive / icetype /
+##      electrictype / cucurbit —— 于是现在是 5 + 18 = 23 个）；
 ##   3. **校验**：`tools/verify_data.gd` —— 重复元素报**问题**，未预定义的自定义标签
 ##      报**警告**（业主："只提出警告，不阻碍游戏进行"）。
 ##
@@ -94,10 +96,23 @@ const THORNY := &"thorny"
 ## 棕色衣领（普通僵尸家族）
 const BROWNCOLLAR := &"browncollar"
 
+# ── 第 45 轮补登记的五个（业主在 data/plants 里自行用上了，`--verify` 当时报了 10 条
+#    "未预定义标签"警告）。它们的含义由业主的数据用法推出来，这里只做登记：
+## 奇兵（与 `PlantTypes.SPECIAL` 同名的"类型"标签；樱桃炸弹 / 毁灭菇用它）
+const SPECIAL := &"special"
+## 爆炸物（樱桃炸弹 / 土豆地雷 / 毁灭菇 / 寒冰菇 / 竹笋 / 冰冻生菜）
+const EXPLOSIVE := &"explosive"
+## 冰属性（寒冰射手 / 寒冰菇 / 冰冻生菜）
+const ICETYPE := &"icetype"
+## 电属性（闪电芦苇）
+const ELECTRICTYPE := &"electrictype"
+## 瓜类（南瓜头 / 窝瓜）
+const CUCURBIT := &"cucurbit"
+
 ## 全部「种族 / 类属」标签（**字母序**）
 const CATEGORY_TAGS: Array[StringName] = [
-	BEAN, BERRY, BROWNCOLLAR, FLOWER, FRUIT, GARGANTUAR, IMP, LEAFY,
-	MUSHROOM, NUT, PEA, RHIZOME, THORNY,
+	BEAN, BERRY, BROWNCOLLAR, CUCURBIT, ELECTRICTYPE, EXPLOSIVE, FLOWER, FRUIT,
+	GARGANTUAR, ICETYPE, IMP, LEAFY, MUSHROOM, NUT, PEA, RHIZOME, SPECIAL, THORNY,
 ]
 
 
@@ -107,9 +122,9 @@ const CATEGORY_TAGS: Array[StringName] = [
 
 ## **预定义标签的全集**（**字母序** —— 业主："把以下标签按字母顺序排列"）。
 ##
-##    attacker / bean / berry / browncollar / defender / flower / fruit /
-##    gargantuar / imp / leafy / mushroom / nut / pea / producer / rhizome /
-##    supporter / thorny / trap
+##    attacker / bean / berry / browncollar / cucurbit / defender / electrictype /
+##    explosive / flower / fruit / gargantuar / icetype / imp / leafy / mushroom /
+##    nut / pea / producer / rhizome / special / supporter / thorny / trap
 ##
 ## ⚠ 以后加标签**只改这一个数组**（外加下面 `ALL_KEYS` 那种命名键的表如果需要文案）。
 ##   清单一变，`--verify` 的"未预定义标签 -> 警告"和文档里的表就一起跟上。
@@ -118,10 +133,14 @@ const ALL: Array[StringName] = [
 	BEAN,
 	BERRY,
 	BROWNCOLLAR,
+	CUCURBIT,
 	DEFENDER,
+	ELECTRICTYPE,
+	EXPLOSIVE,
 	FLOWER,
 	FRUIT,
 	GARGANTUAR,
+	ICETYPE,
 	IMP,
 	LEAFY,
 	MUSHROOM,
@@ -129,13 +148,14 @@ const ALL: Array[StringName] = [
 	PEA,
 	PRODUCER,
 	RHIZOME,
+	SPECIAL,
 	SUPPORTER,
 	THORNY,
 	TRAP,
 ]
 
 ## 下拉框 / 提示串（`@export_custom` 要一个逗号分隔的字符串；顺序 = `ALL`）
-const HINT := "attacker,bean,berry,browncollar,defender,flower,fruit,gargantuar,imp,leafy,mushroom,nut,pea,producer,rhizome,supporter,thorny,trap"
+const HINT := "attacker,bean,berry,browncollar,cucurbit,defender,electrictype,explosive,flower,fruit,gargantuar,icetype,imp,leafy,mushroom,nut,pea,producer,rhizome,special,supporter,thorny,trap"
 
 ## 玩家可见的标签名走国际化键（11.1：代码里不得出现自然语言字面串）。
 ##
@@ -160,6 +180,12 @@ const NAME_KEYS := {
 	BERRY: "ui.tag.berry",
 	THORNY: "ui.tag.thorny",
 	BROWNCOLLAR: "ui.tag.browncollar",
+	# ── 第 45 轮补登记的五个
+	SPECIAL: "ui.tag.special",
+	EXPLOSIVE: "ui.tag.explosive",
+	ICETYPE: "ui.tag.icetype",
+	ELECTRICTYPE: "ui.tag.electrictype",
+	CUCURBIT: "ui.tag.cucurbit",
 }
 
 

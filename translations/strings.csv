@@ -179,6 +179,8 @@ name.plant.tanglekelp,[T] 缠绕海草,[T] Tangle Kelp
 name.plant.spikeweed,[T] 地刺,[T] Spikeweed
 name.plant.torchwood,[T] 火炬树桩,[T] Torchwood
 name.plant.lightningreed,[T] 闪电芦苇,[T] Lightning Reed
+name.plant.bambooshoots,竹笋,Bamboo Shoot
+name.plant.buttercup,[T] 金凤花,[T] Buttercup
 ui.plant_type.ordinary,普通植物,Ordinary
 ui.plant_type.fusional,融合植物,Fusion
 ui.plant_type.special,奇兵植物,Special
@@ -220,17 +222,17 @@ ui.level_intro.house,%s 的房子,%s's House
 ui.description.none,暂无简介,No description yet
 desc.plant.peashooter,直线发射豌豆，攻击前方的僵尸。勇往“直”前！,Pummels the undead with peas — the classic ranged plant.
 desc.plant.sunflower,为你生产额外的阳光。笑容永远灿烂！,Produces extra sun at regular intervals — the root of your economy.
-desc.plant.wallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
+desc.plant.wallnut,防御型植物，擅长承受啃食伤害。绝非纸皮核桃！,Tough shell that soaks up bites for the plants behind it.
 desc.plant.tallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
-desc.plant.potatomine,埋进土里要等一会儿才准备好，准备好之后谁踩到谁没命。,Needs time to arm — then anything that steps on it is gone.
-desc.plant.iceberglettuce,被啃掉或者被踩到时，把周围的僵尸冻住。,Freezes nearby zombies when it is eaten or triggered.
-desc.plant.snowpea,打出的豌豆会让僵尸变冷，走得慢、咬得也慢。,Its peas chill zombies — they walk and bite much slower.
+desc.plant.potatomine,炸飞踩到它的僵尸，但需要时间提前准备。土豆爆炸！,Needs time to arm — then anything that steps on it is gone.
+desc.plant.iceberglettuce,冻住踩到它的僵尸，并造成少量伤害。让他们冷静冷静！,Freezes nearby zombies when it is eaten or triggered.
+desc.plant.snowpea,发射冰豌豆，造成伤害并减缓目标的行动。冷酷无情！,Its peas chill zombies — they walk and bite much slower.
 desc.plant.repeater,一次打出两颗豌豆，火力是豌豆射手的两倍。,Fires two peas at a time — double the peashooter's output.
 desc.plant.cabbagepult,把卷心菜抛过前排，直接砸在后方的僵尸头上。,Lobs cabbages over the front line onto distant zombies.
 desc.plant.starfruit,朝五个方向各打出一颗星星，四面八方都是火力。,Fires a star in five directions — nothing gets close for free.
 desc.plant.threepeater,同时打三条横行的僵尸，一人守三路。,Covers three lanes at once — one plant holds three rows.
 desc.plant.pumpkin,罩住同一格里的另一株植物，替它挨啃。,Shells another plant in the same tile and takes the bites.
-desc.plant.cherrybomb,种下立刻点燃引信，把附近的一切炸成碎片。,Lights its fuse the moment it is planted — everything nearby goes up.
+desc.plant.cherrybomb,立即爆炸，对周围的僵尸造成巨大伤害。炸裂美味！,Lights its fuse the moment it is planted — everything nearby goes up.
 desc.plant.chomper,一口吞掉整只僵尸——目前只是占位：功能尚未实现。,Swallows a zombie whole — placeholder only: not implemented yet.
 desc.plant.puffshroom,个头小、射程短的蘑菇——目前只是占位：功能尚未实现。,A tiny short-range mushroom — placeholder only: not implemented yet.
 desc.plant.sunshroom,会慢慢长大的阳光蘑菇——目前只是占位：功能尚未实现。,Grows into a bigger sun producer — placeholder only: not implemented yet.
@@ -246,9 +248,11 @@ desc.plant.tanglekelp,把水里的僵尸拖下去——目前只是占位：功�
 desc.plant.spikeweed,踩上去就会一直掉血——目前只是占位：功能尚未实现。,Hurts anything that walks over it — placeholder only: not implemented yet.
 desc.plant.torchwood,把穿过去的豌豆点燃——目前只是占位：功能尚未实现。,Sets passing peas on fire — placeholder only: not implemented yet.
 desc.plant.lightningreed,朝附近的僵尸放电——目前只是占位：功能尚未实现。,Zaps nearby zombies — placeholder only: not implemented yet.
-desc.zombie.zombie,最普通的僵尸，只会一直往前走，然后啃你的植物。,The ordinary walking dead — it just keeps coming and chews your plants.
-desc.zombie.coneheadzombie,头上扣了一个路障，比普通僵尸耐打得多。,Wears a traffic cone — much harder to put down than a plain zombie.
-desc.zombie.flagzombie,举着旗子走在最前面，它一出现就意味着一大波僵尸。,Carries the flag at the head of the horde — its arrival means a big wave.
+desc.plant.bambooshoots,直线发射竹笋炮弹。⚠ 目前只实现了普通弹道，命中后的爆炸与击退尚未实现。,Fires bamboo shoots in a straight line. Its on-hit explosion and knock-back are not implemented yet.
+desc.plant.buttercup,花朵类植物——目前只是占位：功能尚未实现。,A flower — placeholder only: not implemented yet.
+desc.zombie.zombie,朝你的房子直挺挺地前进，并尝试吃掉任何挡路的植物。,The ordinary walking dead — it just keeps coming and chews your plants.
+desc.zombie.coneheadzombie,头戴路障锥，耐打程度是普通僵尸的两倍多。,Wears a traffic cone — much harder to put down than a plain zombie.
+desc.zombie.flagzombie,举着旗帜快步走在前方，带领一大波僵尸来进攻你的房子。,Carries the flag at the head of the horde — its arrival means a big wave.
 ui.seedselect.title,选择你的植物卡,Choose Your Seeds
 ui.seedselect.tab.plants,常规植物,Plants
 ui.seedselect.tab.special,奇兵植物,Special Plants

@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1_plant_data")
-tags = Array[StringName]([&"defender", &"fruit"])
+tags = Array[StringName]([&"defender", &"cucurbit"])
 sun_cost = 5
 cooldown_cs = &"slow"
 cooldown_initial_progress = 0.5

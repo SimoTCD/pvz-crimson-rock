@@ -811,11 +811,11 @@ func _current_eat_damage() -> int:
 ## （它们存在的意义：`ZombieData` 的缺省值已经就是规格值，这里再兜一层，
 ##  于是自测里用手搓的 Resource 也能跑。）
 func _skateboard_trigger_gap_px() -> float:
-	return float(data.skateboard_trigger_gap_px) if data != null else 8.0
+	return float(data.skateboard_trigger_gap_px) if data != null else 16.0
 
 
 func _skateboard_jump_distance_px() -> float:
-	return float(data.skateboard_jump_distance_px) if data != null else 36.0
+	return float(data.skateboard_jump_distance_px) if data != null else 40.0
 
 
 func _skateboard_jump_duration_cs() -> int:

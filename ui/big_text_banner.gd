@@ -79,6 +79,13 @@ const ALL: Array[String] = [READY, SET, PLANT, WAVE]
 #                    0.9 = 占 90%；文案很长、怕换行时调到接近 1.0 更保险。
 #   "label_height"   标签的**设计**高度，只用来算"上下居中"，不必等于字号。
 #
+#   "per_locale"     **按语言覆写的项**（第 45 轮新增）。写成
+#                    `{"语言": {想覆写的项...}}`，只覆写写了的项，没写的一律沿用
+#                    上面这条横幅自己的值。语言匹配顺序：
+#                      ① 先试**完整 locale**（如 `"en_US"`）；
+#                      ② 再试**语言前缀**（如 `"en"` —— 于是 `en_GB` 之类也吃得到）。
+#                    目前只有 `wave` 用到了它（英文的警示语太长，字号要单独调小）。
+#
 #   最终位置 = 画面正中 + offset_ratio × 可见区域大小 + offset_px × 界面缩放。
 #
 # 【只改"某一个横幅的某一个效果"】
@@ -161,16 +168,73 @@ const SPECS := {
 		"offset_px": Vector2(0, 0),
 		"width_ratio": 0.9,
 		"label_height": 40.0,
+		# ── 按语言覆写（第 45 轮新增的机制用在用得着的那一处）──────────
+		# 英文警示语比中文长得多。实测（`Font.get_string_size()`，
+		# `Fonts.of_style(STYLE_TERROR, WEIGHT_BLACK)`，宽 480 画布）：
+		#   * 中文 "一大波僵尸正在接近！" @ 28 = **280 像素**（观感合适，业主认可）；
+		#   * 英文 "A HUGE WAVE OF ZOMBIES IS APPROACHING!" @ 28 = **432 像素**
+		#     —— 正好等于 `width_ratio × 480`（标签宽度），加上 6 像素描边还要往外溢，
+		#     所以业主看到的"英文下略大"就是它。
+		# 判据：降字号直到"文字宽 + 两侧描边"仍明显小于标签宽度。@ 24 = **370 像素**
+		#   （+ 12 = 382，占标签宽度 88%），仍比中文（280）宽 1.32 倍 —— 英文本来就长，
+		#   但不再顶满屏幕。只覆写 `font_size`，颜色 / 描边 / 字重 / 位置全部沿用上面。
+		"per_locale": {
+			"en_US": {"font_size": 24},
+		},
 	},
 }
 
 
 ## 取某个横幅的**完整外观**（把该横幅这一条与 `DEFAULTS` 合并，缺项自动兜底）。
 ##
+## 第 45 轮起它同时是**按语言覆写**的唯一合并点：`SPECS[代号]["per_locale"]` 里
+## 匹配当前语言的那一份会再叠上来。`make_text()` / `layout_for()` 都只调本函数
+## （或它背后的 `spec_for_locale()`），因此"按语言分开指定"自动对二者同时生效。
+##
 ## 返回的是一个新的字典，改它**不会**影响 `SPECS` 本身。
 static func spec_of(banner_id: String) -> Dictionary:
+	return spec_for_locale(banner_id, TranslationServer.get_locale())
+
+
+## **某个横幅在某个语言下的完整外观**（纯静态：不读 `TranslationServer`，自测直接喂语言）。
+##
+## 合并顺序（后面的覆盖前面的）：
+##   ① `DEFAULTS`（兜底）；
+##   ② `SPECS[代号]` 自己写了的项；
+##   ③ `SPECS[代号]["per_locale"]` 里**匹配这个语言**的那一份（只覆盖它写了的项）。
+static func spec_for_locale(banner_id: String, locale: String) -> Dictionary:
 	var entry: Dictionary = SPECS.get(banner_id, {})
-	return DEFAULTS.merged(entry, true)
+	var spec := DEFAULTS.duplicate(true)
+	for key in entry:
+		# `per_locale` 是"覆写的容器"，不是外观项，不并进结果
+		if String(key) == "per_locale":
+			continue
+		spec[key] = entry[key]
+	var overrides: Dictionary = entry.get("per_locale", {})
+	var hit := locale_override_for(overrides, locale)
+	for key in hit:
+		spec[key] = hit[key]
+	return spec
+
+
+## **按语言挑出覆写项**（第 45 轮：`per_locale` 的匹配规则只有这一处）。
+##
+## 匹配顺序（业主第 45 轮的规格："语言匹配先试完整 locale 再退到语言前缀"）：
+##   ① 完整 locale，例如 `"en_US"`；
+##   ② 语言前缀，例如 `"en"`（于是 `"en_GB"` 也能吃到写给 `"en"` 的那一份）。
+## 都没有 -> 空字典（= 这一条横幅在这个语言下不覆写任何项）。
+##
+## ⚠ 抽成公开的纯静态函数是为了**自测能直接喂一张假表**验证两条匹配分支
+##   （真实 `SPECS` 里现在只写了 `en_US` 一条）。
+static func locale_override_for(overrides: Dictionary, locale: String) -> Dictionary:
+	if overrides.is_empty() or locale == "":
+		return {}
+	if overrides.has(locale):
+		return overrides[locale]
+	var language := locale.split("_")[0]
+	if language != "" and overrides.has(language):
+		return overrides[language]
+	return {}
 
 
 # ---------------------------------------------------------------------------

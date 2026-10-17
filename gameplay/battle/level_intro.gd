@@ -23,10 +23,19 @@ extends Node2D
 ##   | ① `PHASE_INTRO`  | **停在"正常机位略微偏左"**（停留得比较久） | 底部那句"XX 的房子"淡入（burbank bold） |
 ##   | ② `PHASE_LINEUP` | **移到很右边**（让**迷雾区**落在屏幕约 62% 处）并停留 | 台词淡出，迷雾区里的僵尸淡入 |
 ##   | ③ `PHASE_SELECT` | **略微左移 24 像素**（`SELECT_PULLBACK_X`） | 选卡界面**从屏幕下方错峰滑入**（左 -> 中 -> 右） |
-##   | ④ `PHASE_DONE`   | 交还战斗层（正式机位 = 庭院中心） | 无（READY/SET/PLANT! 由战斗层接管） |
+##   | ④ `PHASE_STARTING`（第 45 轮新增） | **从选卡机位缓动回正式机位**（可跳过） | 选卡界面已滑走；开场名单僵尸**淡出消失** |
+##   | ⑤ `PHASE_DONE`   | 交还战斗层（正式机位 = 庭院中心） | 无（READY/SET/PLANT! 由战斗层接管） |
+##
+##   ── 第 45 轮的两处改动（业主）──────────────────────────────
+##   * **退场 / 重新进场改成 2 倍速**：`PANEL_SLIDE_CS = PAN_LEFT_CS / 2`（0.45 秒），
+##     最初入场仍用时间轴的 `PAN_LEFT_CS`（0.9 秒）；
+##   * **"开始游戏"确认后新增 1.5 秒可跳过的过渡**（`PHASE_STARTING`）：面板滑出完成后
+##     镜头从当时的**实际**机位缓动到 `gameplay_position()`、名单僵尸 1 -> 0 淡出，
+##     跑完才调 `_start_now()` —— 于是 READY/SET/PLANT! 只在这之后出现。
+##     期间玩法仍然冻结；`skip()` 在过渡中 = 立刻结束过渡并开打。
 ##
 ##   ⚠ **玩法在整段期间完全冻结**：`Battle._tick_cs()` 在 `is_active()` 为 true 时直接返回
-##     （阳光不涨、波次不动、僵尸不走）。
+##     （阳光不涨、波次不动、僵尸不走）。`PHASE_STARTING` 也属于"期间"。
 ##
 ## ── 开场那批僵尸：**真实实体**（第 43 轮续）──────────────────
 ##   业主：*"应当在开场动画之前就已经被生成到场上，等到正式开始游戏、迷雾出现、
@@ -90,6 +99,14 @@ const PHASE_INTRO := 1
 const PHASE_LINEUP := 2
 const PHASE_SELECT := 3
 const PHASE_DONE := 4
+## **"开始游戏"确认之后的过渡阶段**（第 45 轮新增；值取 5，**既有 0~4 一律不动**）。
+##
+## 面板滑出动画跑完之后进入本阶段，持续 `START_TRANSITION_CS`：
+##   ① 镜头从"过渡开始那一刻的实际机位"缓动到 `gameplay_position()`；
+##   ② 开场那批名单僵尸 1 -> 0 淡出；
+##   ③ 跑完（或玩家点击跳过）才调 `_start_now()`，于是 READY/SET/PLANT! 只在这之后出现。
+## 期间 `is_active()` 仍为 true -> `Battle._tick_cs()` 照旧不推进（玩法冻结）。
+const PHASE_STARTING := 5
 
 # ---------------------------------------------------------------------------
 # ⭐ 时间轴（业主想改"演出多快"就改这一段；单位一律厘秒）
@@ -157,12 +174,30 @@ const SELECT_PULLBACK_X := 24.0
 
 ## **选卡界面滑入 / 滑出用多少厘秒**。
 ##
-## ⚠ **必须与入场时最后一段的时长一致**（业主第 44 轮：*"选择植物界面会按照和入场
-##   完全镜像的顺序和相同的速度退场；停止预览时，一切以和入场一样的顺序和速度回来"*）。
-##   入场那一段就是 `PAN_LEFT_CS`（时间轴里"略左移 + 错峰滑入"合用的那一段），
-##   因此这里直接引用它 —— 于是"两边的速度一致"是**同一个常量**保证的，
-##   而不是两处正好写了同一个数。
-const PANEL_SLIDE_CS := PAN_LEFT_CS
+## ── ⚠⚠ 第 45 轮：退场 / 重新进场改成**入场最后一段的 2 倍速**（业主）──
+##   业主第 45 轮原话：*"选卡界面的三个板块的退场动画是正常工作的（只是速度比较慢，
+##   我希望将其速度变为现在的2倍）"*，并进一步确认：*"只改退场 + 重新进场（0.45 秒），
+##   最初入场保持 0.9 秒"*。
+##
+##   因此这里从 `PAN_LEFT_CS / 2` **派生**（90 / 2 = 45 厘秒 = 0.45 秒）：
+##     * **入场**（第一段滑入）仍然用时间轴里那一段的 `PAN_LEFT_CS`（90 厘秒），不受影响；
+##     * **退场 / 重新进场**由 `_step_panel_slide()` 每厘秒推 `1 / PANEL_SLIDE_CS` = 2 倍速。
+##
+##   ⚠ **不要**直接改 `PAN_LEFT_CS` —— 那会把入场（以及时间轴的总时长）一起改掉。
+##   ⚠ "退场与重新进场速度相同"仍然由**同一个常量**保证（业主第 44 轮的要求），
+##     而且镜像顺序由 `layout(progress)` 的"进度往回走"天然给出（见那个函数的说明）。
+const PANEL_SLIDE_CS := PAN_LEFT_CS / 2
+
+## **"开始游戏"确认之后的过渡时长**（厘秒，第 45 轮新增）。
+##
+## 业主第 45 轮原话：*"在选卡界面中，玩家确定开始游戏时，留一点时间（可跳过）来演出动画
+## 以减轻这里的突兀感。大约留个一两秒钟左右的时间，把镜头移回战场上的正确位置，同时预览
+## 僵尸淡出消失，然后才播放 ready set plant。"*
+##
+## 1.5 秒 = 150 厘秒：面板滑走之后，镜头从**那一刻的实际机位**缓动到正式机位
+## （`gameplay_position()`），同时名单僵尸 1 -> 0 淡出；跑完才开打。
+## 期间玩家点屏幕任意位置 = 立刻结束过渡（沿用 `Battle._input()` 已有的 skip 路径）。
+const START_TRANSITION_CS := 150
 
 
 ## 开场那批僵尸离迷雾区左右边界的空隙（像素）
@@ -374,7 +409,19 @@ var _panel_slide_step: float = 0.0
 ##
 ## 形状：`{"plants": Array, "special_plants": Array, "skipped": bool}` —— 与
 ## `_start_with()` 的三个参数一一对应。
+##
+## ⚠ 第 45 轮起它**多活了一个阶段**：面板滑出完成 -> `PHASE_STARTING` 的 1.5 秒过渡
+##   期间它仍然非空（过渡跑完才由 `_finish_start_transition()` 取走并开打）。
 var _pending_start: Dictionary = {}
+## **"开始游戏"过渡已经推进了多少厘秒**（第 45 轮；0 起算，到 `START_TRANSITION_CS` 结束）
+var _start_transition_cs: int = 0
+## 过渡开始那一刻的**实际**机位（第 45 轮）。
+## ⚠ 不假设它等于哪个"设计机位"：玩家可能先点过"预览战场"，镜头也许正停在半路。
+var _start_camera_from: Vector2 = Vector2.ZERO
+## 过渡开始时名单僵尸的不透明度（同上：从**实际值**出发，而不是假设 1.0）
+var _start_lineup_alpha: float = 1.0
+## 名单僵尸**当前**的不透明度（`_set_lineup_alpha()` 是唯一写入点）
+var _lineup_alpha_now: float = 0.0
 var _codex_hint := FadingMessage.new()
 
 ## 名单里每一只的：节点 / 数据 / 中心点 / 尺寸
@@ -701,6 +748,8 @@ func _set_text_alpha(value: float) -> void:
 
 func _set_lineup_alpha(value: float) -> void:
 	var alpha := clampf(value, 0.0, 1.0)
+	# 第 45 轮：过渡的淡出从"实际值"出发，因此这里顺手记一份当前值。
+	_lineup_alpha_now = alpha
 	for item in _lineup:
 		var visual = item["node"]
 		if is_instance_valid(visual):
@@ -717,12 +766,24 @@ func _physics_process(_delta: float) -> void:
 		return
 	if _paused:
 		return
+	# ── **"开始游戏"之后的过渡**（第 45 轮）：镜头回正式机位 + 名单僵尸淡出 ──
+	# ⚠ 必须排在下面"时间轴"那一段**之前**：那一段会把 `_phase` 按时间轴重算成
+	#   PHASE_SELECT（时间轴只有 0~4 这几个阶段），从而把过渡一步抹掉。
+	if _phase == PHASE_STARTING:
+		_step_start_transition()
+		return
 	# ── 演出已经结束（选卡阶段）──────────────────────────────────
 	# 时间轴不再推进；这一步用来推进两件"每厘秒走一点"的事：
 	#   ① **选卡界面的滑出 / 滑回**（第 44 轮，业主："用滑入滑出的动画来对抗生硬切换"）；
 	#   ② "预览战场"那一次镜头平移（业主第 42 轮："镜头平移到和正式开始游戏时一样的位置"）。
 	if _phase == PHASE_SELECT:
 		var moved: bool = _step_panel_slide()
+		# ⚠ 第 45 轮：刚才那一步可能已经把面板滑到终点并进入了 `PHASE_STARTING`
+		#   （"开始游戏"的 1.5 秒过渡）。那一刻的镜头起点已经由
+		#   `_begin_start_transition()` 记下，**这一帧不能再被 `_apply_camera()` 覆盖**
+		#   （覆盖会把它拽回时间轴算出来的选卡机位，过渡的第一帧就会跳一下）。
+		if _phase == PHASE_STARTING:
+			return
 		if _step_lawn_pan():
 			moved = true
 		if moved:
@@ -740,9 +801,31 @@ func _physics_process(_delta: float) -> void:
 		_finish_intro()
 
 
-## 跳过整段演出（无头 / 玩家点击屏幕）-> 直接进选卡阶段
+## **跳过**（无头 / 玩家点击屏幕）——**按阶段分流**（第 45 轮硬化）。
+##
+## ── 各阶段跳到哪里 ────────────────────────────────────────────
+##   * `PHASE_INTRO` / `PHASE_LINEUP`：跳过整段开场演出 -> 直接进选卡阶段（原语义）；
+##   * `PHASE_STARTING`：玩家在"开始游戏"的 1.5 秒过渡里点了一下 = **立刻结束过渡并开打**
+##     （业主第 45 轮："留一点时间（**可跳过**）"）。镜头与名单透明度都被钉到终点，
+##     然后走和过渡正常跑完**同一条**收尾（`_finish_start_transition()`）；
+##   * `PHASE_SELECT` / `PHASE_DONE` / `PHASE_NONE`：**什么都不做**。
+##
+## ── ⚠ 为什么 PHASE_SELECT 必须"什么都不做"（第 45 轮的硬化要求）────
+##   旧写法是"一律 `_finish_intro()`"，而 `_finish_intro()` 会 `_elapsed_cs = total_cs()` +
+##   `_apply_timeline(timeline_at(total_cs()))` —— 后者会把**面板的滑动进度重置回 0**
+##   （时间轴里选卡阶段的 slide 恒为 0），退场 / 重新进场的动画会当场被拽回原位；
+##   并且在"不需要玩家挑卡"的关卡上还会触发 `_auto_start()` **自动开打**。
+##   选卡阶段的 skip 本来就是"误调"（`Battle._input()` 只在 `not is_selecting()` 时才转发
+##   跳过），因此这里明确挡掉，而不是让它产生副作用。
 func skip() -> void:
-	_finish_intro()
+	match _phase:
+		PHASE_STARTING:
+			_finish_start_transition()
+		PHASE_INTRO, PHASE_LINEUP:
+			_finish_intro()
+		_:
+			# PHASE_SELECT / PHASE_DONE / PHASE_NONE：见上面的说明，故意什么都不做。
+			pass
 
 
 func _finish_intro() -> void:
@@ -828,6 +911,12 @@ func _auto_start() -> void:
 func _step_lawn_pan() -> bool:
 	if _camera == null or _panel == null:
 		return false
+	# ⚠ 第 45 轮：**"开始游戏"的退场 / 过渡期间冻结这次平移** ——
+	#   业主要求的"把镜头移回战场上的正确位置"改由 `_step_start_transition()` 用 1.5 秒
+	#   缓动完成（可跳过）。若不冻结，镜头会在面板滑走的 45 厘秒里先自己跑到正式机位，
+	#   过渡一开始它就已经在终点，那 1.5 秒便成了空演。
+	if not _pending_start.is_empty() or _phase == PHASE_STARTING:
+		return false
 	var going_out: bool = _panel_slide_step > 0.0 \
 		or (_panel_slide_step == 0.0 and _panel.is_collapsed())
 	var target := 1.0 if going_out else 0.0
@@ -848,14 +937,16 @@ func _step_lawn_pan() -> bool:
 ##   和入场完全镜像的顺序和相同的速度退场；停止预览时，一切以和入场一样的顺序和速度回来。"*
 ##
 ## ── 因此 ────────────────────────────────────────────────────
-##   * **速度**：`1 / PANEL_SLIDE_CS` 每厘秒 —— 而 `PANEL_SLIDE_CS` 就是入场最后一段的
-##     `PAN_LEFT_CS`，"两边一样快"是同一个常量保证的；
+##   * **速度**：`1 / PANEL_SLIDE_CS` 每厘秒。⚠ 第 45 轮起 `PANEL_SLIDE_CS` 是入场最后
+##     一段 `PAN_LEFT_CS` 的**一半**（45 厘秒 = 2 倍速，业主："把它速度变为现在的 2 倍"）；
+##     退场与重新进场仍然共用这同一个常量，因此二者速度必然相同；
 ##   * **顺序**：退场就是把 `_panel.set_slide()` 往回推 —— 入场的窗口是
 ##     左 [0, 0.44] / 中 [0.28, 0.72] / 右 [0.56, 1.0]，因此进度从 1 走回 0 时
 ##     **右段先滑出去、左段最后**，正好是镜像（见 `SeedSelectPanel.layout()` 的说明：
 ##     我第一版加了 `reversed` 开关，结果把镜像变成了同序，已被自测 + 截图删掉）；
 ##   * **落定**：滑到 1 才 `set_collapsed(true)`（那时才真的 `visible = false`）、
-##     滑到 0 才 `set_collapsed(false)`；"开始游戏"那条路在**滑到 1 之后**才开打。
+##     滑到 0 才 `set_collapsed(false)`；"开始游戏"那条路在**滑到 1 之后**进入
+##     `PHASE_STARTING` 的过渡（第 45 轮；过渡跑完才开打，见 `_begin_start_transition()`）。
 func _step_panel_slide() -> bool:
 	if _panel == null or is_equal_approx(_panel_slide_step, 0.0):
 		return false
@@ -866,17 +957,92 @@ func _step_panel_slide() -> bool:
 		_panel_slide_step = 0.0
 		_panel.set_collapsed(true)
 		if not _pending_start.is_empty():
-			var pending: Dictionary = _pending_start
-			_pending_start = {}
-			# ⚠ 递归进 `_start_with()`：这时面板已经收起，它会走"立刻开打"那一支
-			_start_with(pending["plants"], pending["special_plants"],
-				bool(pending["skipped"]))
+			# ⚠ 第 45 轮：这里**不再**直接 `_start_with()` -> `_start_now()`。
+			#   面板滑走之后还要演 1.5 秒的过渡（镜头回正式机位 + 名单僵尸淡出），
+			#   过渡跑完才真正开打 —— 否则业主看到的正是"确认之后画面猛地一跳"。
+			_begin_start_transition(_pending_start)
 	elif next <= 0.0 and _panel_slide_step < 0.0:
 		_panel_slide_step = 0.0
 		_panel.set_collapsed(false)
 	if _button_layer != null and is_instance_valid(_button_layer):
 		_button_layer.queue_redraw()
 	return true
+
+
+# ---------------------------------------------------------------------------
+# 「开始游戏」确认之后的过渡（第 45 轮新增）
+# ---------------------------------------------------------------------------
+#
+# 业主第 45 轮原话：
+#   *"在选卡界面中，玩家确定开始游戏时，留一点时间（可跳过）来演出动画以减轻这里的
+#   突兀感。大约留个一两秒钟左右的时间，把镜头移回战场上的正确位置，同时预览僵尸淡出
+#   消失，然后才播放 ready set plant。"*
+#
+# 旧流程（第 44 轮）：面板滑出完成 -> `_start_with()` 递归 -> `_start_now()`，那里
+# **瞬间**把镜头设到 `gameplay_position()`，并立刻 `battle.begin_after_lineup()` 收掉
+# 开场名单僵尸、开 READY/SET/PLANT! —— 三件事在同一帧发生，业主报的就是这一下的突兀。
+#
+# 新流程：面板滑出完成 -> `_begin_start_transition()` -> 每厘秒推进 `_step_start_transition()`
+# -> 跑完（或玩家点击跳过）-> `_finish_start_transition()` -> `_start_now()`。
+# 于是 READY/SET/PLANT! 只会在过渡**之后**出现。
+#
+# ⚠ 两处"从实际值出发"是这条流程的关键，不能偷懒写成设计机位 / 1.0：
+#   ① 镜头起点 = 过渡开始那一刻的 `_camera.position`（玩家可能先点过"预览战场"）；
+#   ② 名单透明度起点 = `_lineup_alpha_now`（正常是 1.0，但淡入淡出的中间态也不该跳变）。
+#   为了配合①，`_step_lawn_pan()` 在"开始游戏"的退场期间会**冻结**：那次平移留给本段过渡，
+#   否则镜头会在面板滑走的 45 厘秒里先自己跑到终点，这 1.5 秒就成了空演。
+
+## 进入"开始游戏"的过渡（由 `_step_panel_slide()` 在面板滑到终点时调用）。
+##
+## `pending` 形状与 `_pending_start` 相同（`plants` / `special_plants` / `skipped`）。
+func _begin_start_transition(pending: Dictionary) -> void:
+	if _phase == PHASE_DONE or _phase == PHASE_STARTING:
+		return
+	_pending_start = pending
+	_phase = PHASE_STARTING
+	_start_transition_cs = 0
+	_start_camera_from = _camera.position if _camera != null else gameplay_position()
+	_start_lineup_alpha = _lineup_alpha_now
+	# 面板那层的"预览战场"按钮只在 `PHASE_SELECT` 画：立刻重画一次让它消失
+	# （同一帧里 `_step_panel_slide()` 已经请求过一次，这里再保险一次）
+	if _button_layer != null and is_instance_valid(_button_layer):
+		_button_layer.queue_redraw()
+
+
+## **过渡的每厘秒一步**：镜头缓动 + 名单僵尸淡出。
+##
+## ⚠ 全程"厘秒整数"推进（与时间轴 / `_step_panel_slide()` / `_step_lawn_pan()` 同一套风格），
+##   不用 Tween / await —— 这样"时长"永远可以直接用常量断言。
+func _step_start_transition() -> void:
+	if _pending_start.is_empty():
+		# 不该发生（进入本阶段前一定 pending 非空）；兜底把阶段拨回去，别卡死在场上
+		_phase = PHASE_SELECT
+		return
+	_start_transition_cs += 1
+	var t := clampf(float(_start_transition_cs) / float(maxi(1, START_TRANSITION_CS)),
+		0.0, 1.0)
+	var eased := _ease(t)
+	if _camera != null:
+		_camera.position = _start_camera_from.lerp(gameplay_position(), eased)
+	_set_lineup_alpha(lerpf(_start_lineup_alpha, 0.0, eased))
+	if _start_transition_cs >= START_TRANSITION_CS:
+		_finish_start_transition()
+
+
+## 过渡结束（正常跑完 / 玩家点击跳过）：把镜头与名单透明度**钉到终点**，然后才开打。
+##
+## ⚠ 正常跑完与"跳过"走**同一条**收尾 —— 因此两条路的最终状态逐像素相同。
+func _finish_start_transition() -> void:
+	if _phase != PHASE_STARTING:
+		return
+	_start_transition_cs = START_TRANSITION_CS
+	# 终点必须精确：`lerp(从, 到, _ease(1.0))` 在浮点下不一定恰好等于目标值
+	if _camera != null:
+		_camera.position = gameplay_position()
+	_set_lineup_alpha(0.0)
+	var pending: Dictionary = _pending_start
+	_pending_start = {}
+	_start_now(pending["plants"], pending["special_plants"], bool(pending["skipped"]))
 
 
 # ---------------------------------------------------------------------------
@@ -1259,11 +1425,15 @@ func _on_lineup_confirmed(plants: Array, special_plants: Array) -> void:
 ## ── 第 44 轮：先播"滑出去"的动画，滑完才开打 ───────────────────
 ##   业主：*"预览战场时**或开始游戏时**，选择植物界面会按照和入场完全镜像的顺序和相同的
 ##   速度退场。"* 因此这里若面板还在屏幕上，就把这次开打**记在 `_pending_start` 里**、
-##   让面板按镜像顺序滑下去，滑完由 `_step_panel_slide()` 再调回来（那时 `is_collapsed()`
-##   已经是 true，于是走下面"立刻开打"那一支）。
+##   让面板按镜像顺序滑下去。
 ##
-##   于是业主在第 42 轮续定的"演出期间玩法完全冻结"也自然成立：`_phase` 仍然是
-##   `PHASE_SELECT`，`is_active()` 为 true，直到面板真的滑走。
+## ── 第 45 轮：滑完之后**再演 1.5 秒过渡**才开打 ─────────────────
+##   `_step_panel_slide()` 滑到终点时不再递归回本函数，而是 `_begin_start_transition()`；
+##   过渡（镜头回正式机位 + 名单僵尸淡出）跑完由 `_finish_start_transition()` 调
+##   `_start_now()`。因此业主看到的顺序是：面板滑走 -> 镜头回位 + 僵尸淡出 -> READY/SET/PLANT!。
+##
+##   期间"演出期间玩法完全冻结"仍然成立：`_phase` 是 `PHASE_SELECT` / `PHASE_STARTING`，
+##   `is_active()` 为 true，直到过渡真的跑完。
 ##
 ## 顺序有意：先交还镜头与界面，再让战斗层开场 —— 而且 `_phase = PHASE_DONE` 必须在
 ## `begin_after_lineup()` **之前**（那一刻 `prebattle_active()` 就要变成 false）。
@@ -1275,10 +1445,18 @@ func _start_with(plants: Array, special_plants: Array, skipped: bool) -> void:
 			"skipped": skipped}
 		_panel_slide_step = 1.0
 		return
+	# 没有面板（这一关不需要挑卡）/ 面板已经收起来 = 没有可演的退场动画，直接开打。
+	# ⚠ 正常"点了开始游戏"那条路**不会**走到这里：面板滑到终点后会先进入
+	#   `PHASE_STARTING` 过渡（见 `_step_panel_slide()` / `_begin_start_transition()`）。
 	_start_now(plants, special_plants, skipped)
 
 
-## 真正把这一局开起来（面板已经滑走 / 本来就没有面板）
+## 真正把这一局开起来（面板已经滑走 + 过渡已经跑完 / 本来就没有面板）。
+##
+## ⚠ 第 45 轮起它的调用时机变了：不再由面板滑完**当场**调用，而是
+##   `_finish_start_transition()`（过渡正常跑完 / 被跳过）的最后一步。
+##   因此这一刻镜头一般**已经在** `gameplay_position()`；这里仍显式设一次，
+##   是为了让"没有过渡的那条路"（自动全带）保持第 44 轮的逐像素行为。
 func _start_now(plants: Array, special_plants: Array, skipped: bool) -> void:
 	if _phase == PHASE_DONE:
 		return
@@ -1389,6 +1567,21 @@ func is_selecting() -> bool:
 	return _phase == PHASE_SELECT
 
 
+## **现在是不是"开始游戏"的那 1.5 秒过渡**（第 45 轮；自测与探针用）
+func is_starting() -> bool:
+	return _phase == PHASE_STARTING
+
+
+## **"开始游戏"过渡已经推进了多少厘秒**（第 45 轮；自测 / 探针用）
+func start_transition_elapsed_cs() -> int:
+	return _start_transition_cs
+
+
+## **名单僵尸当前的不透明度**（第 45 轮：过渡期间应当 1 -> 0；自测用）
+func lineup_alpha() -> float:
+	return _lineup_alpha_now
+
+
 ## 选卡界面（自测用；没有则 null）
 func panel():
 	return _panel
@@ -1442,15 +1635,19 @@ func phase_name() -> String:
 			return "lineup"
 		PHASE_SELECT:
 			return "select"
+		PHASE_STARTING:
+			return "starting"
 		PHASE_DONE:
 			return "done"
 	return "none"
 
 
 func describe() -> String:
-	return "level intro phase=%s elapsed=%d lineup=%d panel=%s lawn_pan=%.2f" % [
+	return ("level intro phase=%s elapsed=%d lineup=%d panel=%s lawn_pan=%.2f"
+		+ " start_transition=%d/%d lineup_alpha=%.2f") % [
 		phase_name(), _elapsed_cs, _lineup.size(),
-		"none" if _panel == null else "built", _lawn_pan]
+		"none" if _panel == null else "built", _lawn_pan,
+		_start_transition_cs, START_TRANSITION_CS, _lineup_alpha_now]
 
 
 func _arg_present(flag: String) -> bool:

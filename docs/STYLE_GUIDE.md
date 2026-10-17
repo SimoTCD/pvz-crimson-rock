@@ -355,7 +355,7 @@
 | `READY` | 开局第 1 个词 | 28 | 6 | `(0, 0)` = 正中 |
 | `SET` | 开局第 2 个词 | 28 | 6 | `(0, 0)` = 正中 |
 | `PLANT` | 开局第 3 个词（业主：更大） | **36** | 6 | `(0, 0)` = 正中 |
-| `WAVE` | 旗帜波预警 | 28 | 6 | `(0, -0.12)` = 往上挪 12% |
+| `WAVE` | 旗帜波预警 | 28（**英文 24**，见下） | 6 | `(0, -0.12)` = 往上挪 12% |
 
 每条横幅里可以写的"项"（四条完全一样；缺项会回落到 `DEFAULTS`）：
 
@@ -371,9 +371,17 @@
 | `offset_px` | 位置偏移，**按设计像素**（微调用） | `(0, 0)` |
 | `width_ratio` | 标签宽度占可见宽度比例（居中用） | 0.9 |
 | `label_height` | 标签设计高度（只用来算上下居中） | 40.0 |
+| `per_locale` | **按语言覆写的项**（第 45 轮新增）。写法 `{"en_US": {想覆写的项...}}`，只覆盖写了的项；语言匹配先试完整 locale 再退到语言前缀（`en_GB` 吃 `en`） | 只有 `WAVE` 写了：`{"en_US": {"font_size": 24}}` |
 
 最终位置 = **画面正中 + `offset_ratio` × 可见区域大小 + `offset_px` × 界面缩放**。
 算式抽成了纯静态函数 `BigTextBanner.layout_for(代号, 可见矩形, 缩放)`（见 6.1.1）。
+
+> ⚠ **第 45 轮为什么英文单独调小**：业主说中文的大波横幅字号合适、英文"略大"。
+> 实测（`terror` + black，标签宽 = `width_ratio × 480` = **432**）：
+> 中文「一大波僵尸正在接近！」@28 = **280 像素**；英文
+> "A HUGE WAVE OF ZOMBIES IS APPROACHING!" @28 = **432 像素**（正好顶满，两侧 6 像素描边
+> 还会外溢）；@24 = **370 像素**（+12 = 382，占标签宽 88%）。因此
+> `WAVE.per_locale.en_US.font_size = 24`，中文仍是 28。想换档只改这一行。
 
 > ⚠ 这些动画**不走** `ui/screen_ui_layer.gd` 的 `make_label()`：
 > 那个入口的描边粗细是按字号自动算的、颜色固定白，与本处的规格相冲。
@@ -383,7 +391,9 @@
 
 | 函数 | 作用 |
 |---|---|
-| `BigTextBanner.spec_of(代号)` | 取出某横幅的完整外观（与 `DEFAULTS` 合并后的字典） |
+| `BigTextBanner.spec_of(代号)` | 取出某横幅的完整外观（`DEFAULTS` + 该条 + **当前语言**的 `per_locale` 覆写，合并后的字典） |
+| `BigTextBanner.spec_for_locale(代号, 语言)` | 同上，但**语言由调用方给**（自测用；`spec_of()` 只是传 `TranslationServer.get_locale()`） |
+| `BigTextBanner.locale_override_for(表, 语言)` | `per_locale` 匹配规则的**唯一**实现（先完整 locale、再语言前缀） |
 | `BigTextBanner.layout_for(代号, 可见矩形, 缩放)` | 定位的**唯一算式**，返回 `{"size":.., "position":..}`（不碰任何节点，自测直接断言） |
 | `BigTextBanner.ALL` | 四个代号的清单（遍历 / 将来做调参面板用） |
 

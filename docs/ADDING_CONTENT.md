@@ -286,9 +286,13 @@ armors = Array[Resource]([ExtResource("2_armor")])
   伤害写在 `damages` 数组里（一项一种伤害），命中行为由 `on_hit`
   （`vanish` 消失 / `pierce` 穿透 / `explode` 爆炸）与 `on_hit_effects` 决定。
   植物发什么子弹由植物自己的 `projectile_attack.bullet` 指定（不写 = 缺省豌豆）。
-- **融合配方** `data/fusion_recipes/<id>.tres`（脚本 `res://core/data/fusion_recipe.gd`）：
-  `plant_a` + `plant_b` → `result`。⚠ 融合系统本身还在路线图 C 阶段，
-  目前**写好的配方不会被任何玩法读取**。
+- **融合配方** `data/fusion_recipes/<产物id>.tres`（脚本 `res://core/data/fusion_recipe.gd`）：
+  **只写三个 id 字符串** —— `plant_a_id` + `plant_b_id` → `result_id`（外加 `enabled` 与
+  `design_note`）。**配方无序**（A+B 与 B+A 是同一条）；**文件名约定 = 产物 id**。
+  ⚠ 第 45 轮起融合**已经接入种植流程**（`core/fusion.gd` 是唯一查找层）：
+  把卡 A 种在已有植物 B 的格子上、且 `(A, B)` 命中配方时，A 被正常消耗、B 原地变成满血的
+  全新产物 C。规则见设计文档 **5.1~5.4**；加一条配方见第 **9.7** 节。
+  ⚠ 产物**未解锁**或被本关 `banned_plants` **禁用**时视为不能融合（按"格子已占"处理、0 消耗）。
 
 ---
 
@@ -308,6 +312,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
 | `resistance_multipliers` | Dictionary | （空字典） |  |
@@ -365,6 +370,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
 | `resistance_multipliers` | Dictionary | （空字典） |  |
@@ -406,6 +412,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
 | `resistance_multipliers` | Dictionary | （空字典） |  |
@@ -431,6 +438,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
 | `resistance_multipliers` | Dictionary | （空字典） |  |
@@ -455,6 +463,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
 | `resistance_multipliers` | Dictionary | （空字典） |  |
@@ -479,8 +488,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `random_seed` | int | `20240501` |  |
 | `available_plants` | Array | （空数组） |  |
 | `banned_plants` | Array | （空数组） |  |
+| `banned_zombies` | Array | （空数组） |  |
 | `waves` | Array | （空数组） |  |
-| `zombie_roster` | Array | （空数组） |  |
 | `zombie_lineup` | Array | （空数组） |  |
 | `zombie_lineup_overridden` | bool | `false` |  |
 | `unlimited_spawning` | bool | `false` |  |
@@ -534,9 +543,10 @@ armors = Array[Resource]([ExtResource("2_armor")])
 
 | 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
 | --- | --- | --- | --- |
-| `plant_a` | Object | `null` |  |
-| `plant_b` | Object | `null` |  |
-| `result` | Object | `null` |  |
+| `plant_a_id` | StringName | `&""` |  |
+| `plant_b_id` | StringName | `&""` |  |
+| `result_id` | StringName | `&""` |  |
+| `enabled` | bool | `true` |  |
 | `design_note` | String | （空字符串） |  |
 
 <!-- FIELDS:END -->
@@ -546,7 +556,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 ## 7. `--verify` 能抓到什么（以及它抓不到什么）
 
 跑一次 `-- --verify` 会看到 `[verify] OK —— N 项检查全部通过`，或者一份问题清单。
-它覆盖（当前 **17** 项，加检查时这个数字会变）：
+它覆盖（当前 **20** 项，加检查时这个数字会变）：
 
 - **全工程每一个 `.tres` / `.tscn` 都加载得出来吗**（第 35 轮新增）。
   加载失败会**分清"根因"与"波及"**：先说"这个文件自己有问题"，
@@ -583,6 +593,12 @@ armors = Array[Resource]([ExtResource("2_armor")])
   `ui/seed_select_panel.gd` 的 `2 × SLIDE_STEP + SLIDE_SPAN` 必须正好 1.0 ——
   否则右段要么滑不完、要么滑完之后还空等（而屏幕上只是"有点怪"）。
 - 关卡表：至少有一个模式，`id` / `name_key` / `levels` 都对得上。
+- **融合配方**（第 45 轮新增）：目录在不在、三份文件能不能加载、`plant_a_id` / `plant_b_id` /
+  `result_id` 三个 id 都**在 `data/plants` 里**、`matches()` 真的**双向等价**、
+  文件名 = 产物 id（不一致只警告）、`design_note` 写了没有（只警告）、
+  同一对原料没有"重复启用"（只警告）、并且**真的调一次运行时入口** `Fusion.result_for()`
+  核对"数据里写的产物"就是"实际会种出来的"。⚠ 旧的 `plant_a = ExtResource(...)` 写法会被
+  报成"配方不完整"（引擎对不认识的属性是静默忽略的）。
 - 翻译：`strings.csv` 里没有重复键；**代码里用到**的每个 `tr("...")` 键都存在。
 - 资源 `id` 不重复。
 
@@ -608,6 +624,9 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | 开场那一屏的僵尸名单是空的 | 这一关的波次里没有任何 `unlock_zombies`（或全被 `lock_zombies` 去掉了），于是"读解锁推导"推不出东西。见第 4 节的 `zombie_lineup` |
 | 开场台词显示了 `ui.level_intro.xxx` 这种原始键名 | 那个地图类型的开场文字键没写进 `strings.csv`（`core/map_types.gd` 的 `INTRO_TEXT_KEYS`） |
 | 关卡里的草坪变成了 0 行 / 僵尸随机到奇怪的行 | 直接读了 `lawn_rows` / `lawn_cols`（第 42 轮起它们的缺省值是 `0` = 用地图类型）。要读 `resolved_lawn_rows()` / `resolved_lawn_cols()` |
+| 融合"点了没反应"（植物没种上、格子被占提示） | ① 配方里三个 id 拼错 / 写成旧的 `plant_a = ExtResource(...)`（引擎静默忽略）；② 产物被本关 `banned_plants` 禁用或玩家没解锁 —— 这两种都按"格子已占"处理、**不消耗**；③ 同一对原料有多条"产物不同且都启用"的配方（现在按不能融合处理）。跑 `-- --verify` 能一次看到前两种 |
+| 融合产物出现了，但**旧的 B 死了 / 掉叶绿素 / 播了死亡演出** | 不该发生：B 走的是 `Plant.leave_scene_as_fusion_material()`（不算死亡、不结算亡语）。若真看到，检查是不是有人改回 `_die()` |
+| 选卡界面"收起面板看战场"之后再点回来，三个板块不见了 / 只有卡片浮着 | 绘制判据用了"动画已经跑完"的标志（`_collapsed`）而不是"当前滑动进度"。第 45 轮修法：`SeedSelectPanel.draws_content()` = `_slide < 1.0`（见设计文档 16.50 ①） |
 
 ## 9. ★ 第 44 轮起：加内容只要三步（**不用再动关卡文件**）
 
@@ -678,6 +697,8 @@ zombie_lineup = [{"zombie_id": &"zombie", "count": 5}]   # 开场展示名单
 | 植物的**标签** | 那一株自己的 `.tres`（`tags = ...`） |
 | **玩家解锁了什么** | `core/player_profile.gd` 的 `unlocked_plants`（空 = 全部已解锁） |
 | 某一关**能带哪些 / 出哪些** | 那一关的 `banned_plants` / `banned_zombies`（以及显式名单 `available_plants`） |
+| **融合配方** | `data/fusion_recipes/*.tres`（目录即登记处；查找层 `core/fusion.gd`） |
+| **四个横幅（READY/SET/PLANT!/大波僵尸）的字号/字重/位置/按语言覆写** | `ui/big_text_banner.gd` 的 `SPECS`（每条横幅一条，`per_locale` 见设计文档 16.43 ⑧） |
 
 ### 9.6 本轮新增的事故速查两行
 
@@ -685,3 +706,31 @@ zombie_lineup = [{"zombie_id": &"zombie", "count": 5}]   # 开场展示名单
 |---|---|
 | 新加的植物在界面上显示 `name.plant.xxx` 这种键名 | `strings.csv` 改了但**没跑 `--headless --import`**（编译后的 `.translation` 还是旧的） |
 | 新加的内容排在列表最后（不是你想要的位置） | 忘了把它写进 `data/content_order.tres`；`-- --verify` 会报警告（不会拦） |
+
+### 9.7 加一条融合配方（第 45 轮起）
+
+1. **写一个文件**：`data/fusion_recipes/<产物id>.tres`（脚本 `res://core/data/fusion_recipe.gd`），
+   只写三个 id 字符串：
+   ```
+   plant_a_id = &"peashooter"
+   plant_b_id = &"iceberglettuce"
+   result_id = &"snowpea"
+   enabled = true
+   design_note = "……"
+   ```
+2. **不用改任何代码、也不用改关卡文件**：目录就是登记处（`core/fusion.gd` 扫描
+   `res://data/fusion_recipes/`）。产物 C 自己该怎么获得，由它自己的 `.tres` 决定
+   （`plant_type = &"fusional"` 就表示"只能靠融合拿到、不能携带"）。
+3. 跑一次 `-- --verify`：它会核对三个 id 都在册、`matches()` 双向等价、文件名 = 产物 id、
+   同一对原料没有重复启用，并**真的调一次** `Fusion.result_for()` 核对产物。
+
+融合的语义（详见设计文档 5.1~5.4）：
+
+* 把卡 A 种在**已有植物 B** 的格子上；`(A.id, B.id)` 命中配方 -> 融合，**配方无序**。
+* A **正常消耗**（阳光 / 叶绿素 / 冷却 / 使用次数），但**不会出现在场上**。
+* B **原地变成**全新满血产物 C；**B 不算死亡**（不发 `died`、不结算亡语）。
+* 产物 **未解锁** 或 **被本关 `banned_plants` 禁用** -> **不能融合**，按"这一格已被占用"
+  处理、**什么都不消耗**。
+* 一格多株（南瓜头外壳 + 里面那株）时只替换**与 A 匹配的那一株**。
+* ⚠ **同一对原料不要写多条"产物不同且都启用"的配方**：运行时按"不能融合"处理
+  （"图鉴里配置启用哪一种"的功能还没做），`--verify` 只给警告。

@@ -1394,6 +1394,24 @@ func _die() -> void:
 	queue_free()
 
 
+## **被融合时的退场**（第 45 轮；设计文档 5.1 第 3 条）。
+##
+## ── 与 `_die()` 的边界（这一段就是本轮最需要写清的"为什么"）──────
+##   业主第 45 轮：*"将B立即变形成为另一种植物C（B的类似于土豆地雷、冰冻生菜这种的
+##   死亡效果不会触发）"*。因此**这不是死亡**：
+##     · **不发 `died`**（格位由种植管理器在 `_transform_plant()` 里手工摘除，
+##       与 `_die()` 分工相同：本文件不持有网格）；
+##     · **不结算亡语**（不走 `_trigger_deathrattle()`）；
+##     · 不碰 `deathrattle_done` / `removed_by_shovel` / `health` 这些"死亡路径"
+##       的标记 —— 于是自测可以断言"B 的 `deathrattle_done` 仍是 false、
+##       `is_alive()` 仍是 true"，它只是**从场上消失**了。
+##
+##   与 `_die()` 一样用 `queue_free()`（本帧末释放），因此同一帧内
+##   `is_instance_valid()` 仍为 true —— 这正是"它没有被当成死亡处理"的可见证据。
+func leave_scene_as_fusion_material() -> void:
+	queue_free()
+
+
 ## 结算亡语（`PlantData.on_death_effects`）。返回结算结果（供自测使用）。
 ##
 ## **第 18 轮新增一条门槛**：`deathrattle_requires_ready` 为真的植物，

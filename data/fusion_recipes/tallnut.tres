@@ -1,0 +1,11 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/fusion_recipe.gd" id="1_fusion_recipe"]
+
+[resource]
+script = ExtResource("1_fusion_recipe")
+plant_a_id = &"wallnut"
+plant_b_id = &"wallnut"
+result_id = &"tallnut"
+enabled = true
+design_note = "第 45 轮首批三条融合配方之一（设计文档 5.1 / 5.3）：坚果墙 + 坚果墙 = 高坚果。两个原料是**同一株植物**，因此无序归一后的键是 wallnut|wallnut。产物 tallnut 的 plant_type = fusional（不能携带、只能靠融合种出来）。⚠ 高坚果的 air_block（拦空）与穿刺防御是业主的数据改动，不属于融合系统；融合只负责把 B 原地换成满血的全新 C。文件名按约定 = 产物 id。"

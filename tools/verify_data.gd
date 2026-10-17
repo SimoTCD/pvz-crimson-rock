@@ -64,6 +64,8 @@ const MapTypes = preload("res://core/map_types.gd")
 const ContentRegistry = preload("res://core/content_registry.gd")
 ## **显示顺序表**（第 44 轮）：改「三线射手排在星星果前面」就改那个文件
 const ContentOrder = preload("res://core/data/content_order.gd")
+## **融合系统**（第 45 轮）：配方目录 + "这一对 id 能出什么产物"的唯一查找层
+const Fusion = preload("res://core/fusion.gd")
 ## **标签**的清单（第 44 轮）：预定义标签、自定义标签的判定
 const Tags = preload("res://core/tags.gd")
 
@@ -125,6 +127,8 @@ func _run_all() -> void:
 	_check_bullet_ids(bullets)
 	# 第 44 轮新增：内容注册表（在册 / 显示顺序 / 扫描问题）
 	_check_content_registry()
+	# 第 45 轮新增：融合配方（无序配方 / 三个 id 都在册 / 与运行时入口一致）
+	_check_fusion_recipes()
 	_check_levels(plants)
 	_check_campaigns()
 	_check_translations(translations)
@@ -1995,6 +1999,106 @@ func _check_tags(entity: Resource, where: String, plant: bool) -> void:
 		if not roles.is_empty():
 			_warn("%s：僵尸身上出现了「植物分工」标签 %s（那五个标签是植物的分工）"
 				% [where, Tags.describe(roles)])
+
+# ---------------------------------------------------------------------------
+# 融合配方（第 45 轮新增）
+# ---------------------------------------------------------------------------
+
+## **融合配方的自检**。
+##
+## ── 为什么必须查 ────────────────────────────────────────────
+##   融合的整条链路是**数据驱动**的：`.tres` 里写三个 id，运行时由
+##   `core/fusion.gd` 解析成 `PlantData`。下面这几类错误**全都不会报运行时错误**：
+##     · 字段名写错 / 沿用第 41 轮的旧写法（`plant_a = ExtResource(...)`）
+##       -> 引擎**静默忽略**那一行，配方永远不命中；
+##     · id 拼错（`peashoter`）-> 产物解析不出来，玩家只看到"融合种不出来"；
+##     · 同一对原料有多条**启用中**的配方 -> 现在按"不能融合"处理（返回 null），
+##       而屏幕上没有任何提示（甲方第 45 轮：「目前先不做」那个配置功能）。
+##   因此这里逐条查：类型、三个 id 都在册、`matches()` 真的无序、文件名 = 产物 id、
+##   `design_note` 写了没有、同一对原料没有重复启用，并且**真的调一次运行时唯一入口**
+##   `Fusion.result_for()`，核对它返回的产物就是数据里写的那个。
+##
+## ⚠ 检查对象是 `Fusion.all_recipes()`（**含停用的配方**）：停用只是"运行时不用"，
+##   数据本身仍然必须自洽 —— 否则将来一启用就是暗雷。
+func _check_fusion_recipes() -> void:
+	_checks_run += 1
+	# 先丢掉缓存重新扫：自检必须读**磁盘上的最新数据**
+	Fusion.reload()
+	var recipes: Array = Fusion.all_recipes()
+	for message in Fusion.problems():
+		_problem("融合配方：%s" % message)
+	if DirAccess.open(Fusion.RECIPE_DIR) == null:
+		_problem("目录不存在：%s（融合系统一条配方都扫不到）" % Fusion.RECIPE_DIR)
+		return
+	if recipes.is_empty():
+		_problem("%s 里没有任何 .tres（融合系统一条配方都没有）" % Fusion.RECIPE_DIR)
+		return
+	# 先数一遍"每对原料有几条启用中的配方"：
+	#   · 重复启用 = 警告（运行时按设计返回 null，不能误报成问题）；
+	#   · 恰好一条时才做"数据 -> 运行时"的端到端核对。
+	var pair_counts := {}
+	var typed: Array = []
+	for recipe in recipes:
+		if recipe.get_script() != Fusion.Recipe:
+			continue
+		typed.append(recipe)
+		if not bool(recipe.enabled):
+			continue
+		var key: String = recipe.recipe_pair_key()
+		if key == "":
+			continue
+		pair_counts[key] = int(pair_counts.get(key, 0)) + 1
+	var warned_pairs := {}
+	for recipe in typed:
+		_check_fusion_recipe(recipe, pair_counts)
+	for key in pair_counts.keys():
+		if int(pair_counts[key]) <= 1 or warned_pairs.has(key):
+			continue
+		warned_pairs[key] = true
+		_warn("融合配方：同一对原料（%s）有 %d 条**启用中**的配方 —— "
+			% [String(key).replace("|", " + "), int(pair_counts[key])]
+			+ "现在运行时按「不能融合」处理（`core/fusion.gd::result_for()` 返回 null）；"
+			+ "请先只启用一条（图鉴里配置启用哪种植物的功能还没做，见设计文档 14.4 第 24 项）")
+
+
+## 一条融合配方的逐项检查（`pair_counts` = 无序对 -> 启用中的配方条数）
+func _check_fusion_recipe(recipe: Resource, pair_counts: Dictionary) -> void:
+	var path := String(recipe.resource_path)
+	var where := "融合配方 %s" % path
+	if recipe.get_script() != Fusion.Recipe:
+		_problem("%s：脚本不是 res://core/data/fusion_recipe.gd（数据类不对，运行时会整个忽略）"
+			% where)
+		return
+	var a_id := String(recipe.plant_a_id)
+	var b_id := String(recipe.plant_b_id)
+	var result_id := String(recipe.result_id)
+	if a_id == "" or b_id == "" or result_id == "":
+		# 「配方不完整」已经由 `Fusion.problems()` 报过一条（同一个根因不报两遍）
+		return
+	for id_text in [a_id, b_id, result_id]:
+		if ContentRegistry.plant_by_id(id_text) == null:
+			_problem("%s：id「%s」不在 data/plants 里（拼错了？三个字段都必须是在册植物）"
+				% [where, id_text])
+	# 5.1 第 1 条：**配方无序**，正向与逆向必须等价
+	if not recipe.matches(StringName(a_id), StringName(b_id)) \
+			or not recipe.matches(StringName(b_id), StringName(a_id)):
+		_problem("%s：matches() 不满足「配方无序、正向与逆向等价」" % where)
+	# 命名约定（2.1）：文件名 = 产物 id
+	if path.get_file().get_basename() != result_id:
+		_warn("%s：文件名与产物 id（%s）不一致（约定：融合配方文件名 = 产物 id）"
+			% [where, result_id])
+	if String(recipe.design_note).strip_edges() == "":
+		_warn("%s：没有 design_note（建议写清这条配方为什么存在）" % where)
+	var key: String = recipe.recipe_pair_key()
+	if key == "" or not bool(recipe.enabled) or int(pair_counts.get(key, 0)) != 1:
+		return
+	# 端到端：真的调一次运行时唯一入口，确认"数据里写的产物"就是"实际会种出来的"
+	var got: Resource = Fusion.result_for(recipe.plant_a_id, recipe.plant_b_id)
+	var got_id := String(got.id) if got != null else ""
+	if got_id != result_id:
+		_problem("%s：Fusion.result_for(%s, %s) 返回的产物是「%s」，"
+			% [where, a_id, b_id, got_id] + "与数据里写的 result_id「%s」不一致" % result_id)
+
 
 # ---------------------------------------------------------------------------
 # 报告

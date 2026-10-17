@@ -1,0 +1,11 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/fusion_recipe.gd" id="1_fusion_recipe"]
+
+[resource]
+script = ExtResource("1_fusion_recipe")
+plant_a_id = &"peashooter"
+plant_b_id = &"peashooter"
+result_id = &"repeater"
+enabled = true
+design_note = "第 45 轮首批三条融合配方之一（设计文档 5.1 / 5.3）：豌豆射手 + 豌豆射手 = 双发射手。两个原料是**同一株植物**，因此无序归一后的键是 peashooter|peashooter（见 core/data/fusion_recipe.gd 的 pair_key()）。产物 repeater 的 plant_type = fusional（不能携带进卡槽、只能靠融合种出来），这正是业主第 34 轮给双发射手定下的类型。文件名按约定 = 产物 id。"

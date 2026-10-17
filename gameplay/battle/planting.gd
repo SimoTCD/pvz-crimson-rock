@@ -7,7 +7,10 @@ extends Node
 ##      因为樱桃炸弹不花阳光、只花叶绿素 —— 见 `PlantData.is_valid_for_planting()`）
 ##   2. 目标格在草坪内？
 ##   3. 目标格**放得下这一株**吗？（第 28 轮起是**分层**判据：同层已有植物就放不下，
-##      每格最多 4 株 —— 见 `cell_accepts()`；**融合**将来也在这里分支，见 5.1）
+##      每格最多 4 株 —— 见 `cell_accepts()`）。
+##      ⚠ **第 45 轮起这里多了一个分支**：这一格放不下 A、但 A 能和格子上的某一株
+##      融合时，这次种植是**合法**的（不报"格子已占"）—— 见 `plantability()` 与
+##      `fusion_preview()`。融合不匹配 / 产物被拦时仍按"格子已占"处理。
 ##   4. 该植物不在冷却中？**这一关的使用次数还没用完**？（第 34 轮新增第 4b 条）
 ##   5. 阳光 / 叶绿素够？
 ##   全部通过才扣资源、进冷却、记一次使用、占格、生成植物实体。
@@ -51,7 +54,22 @@ extends Node
 ##   见 `feed_plant_food()`。它同样住在这里，因为"一格里有哪些植物"只有本类与
 ##   `GridManager` 知道；而"玩家手里是不是举着叶绿素"是 UI 状态，留在 Battle 里。
 ##
-## 明确**不做**的：不管 UI、不管阳光怎么来、不管融合判定（C 阶段接入）。
+## ── 融合（第 45 轮接入）──────────────────────────────────────
+##   业主原话（第 45 轮）：*"当玩家尝试把一个植物A种植在已有另一个植物B的地块上时，
+##   如果植物可以形成融合，那么A在卡槽里会被正常消耗（正常消耗阳光、叶绿素、使用次数，
+##   正常进行冷却），但是A不会被种植到场上，而是将B立即变形成为另一种植物C
+##   （B的类似于土豆地雷、冰冻生菜这种的死亡效果不会触发），前提是A和B可以形成一个
+##   融合配方。这就是融合。融合的配方是无序的，正向和逆向都可以。"*
+##
+##   落点只有三处（都在本文件内，其余文件不认识融合）：
+##     · `plantability()`：先问一句"会不会融合"，会 -> 不报"格子已占"；
+##     · `plant()`：判定融合 -> 校验 -> 按**普通种植的同一套顺序**扣费/冷却/次数
+##       -> `_transform_plant()`（B 退场、C 登场）；
+##     · `fusion_preview()`：**判定只有这一处**（配方、产物解锁/禁用、层位放得下）。
+##   配方表与"产物能不能用"的判断在 `core/fusion.gd`（唯一查找层）。
+##   ⚠ **B 不算死亡**：不发 `died`、不结算亡语（见 `_transform_plant()` 的注释）。
+##
+##   明确**不做**的：不管 UI、不管阳光怎么来、不自己查配方表。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
@@ -62,9 +80,19 @@ const PlantLayers = preload("res://core/plant_layers.gd")
 const PlantTypes = preload("res://core/plant_types.gd")
 ## 叶绿素的记账处（第 34 轮）：种植奇兵植物与喂植物都花它
 const PlantFoodBank = preload("res://core/plant_food_bank.gd")
+## **融合系统的唯一查找层**（第 45 轮）：无序配方 + "产物是否解锁 / 本关是否禁用"
+const Fusion = preload("res://core/fusion.gd")
+## 玩家档案的来源（第 45 轮）：判断"产物 C 解锁了没有"要用它。
+## ⚠ 与 `Battle.active_profile()` **同一个来源**（都是 `ProfileManager.active()`），
+##   但本文件不依赖 Battle —— 种植规则层不该认识战斗场景。
+const ProfileManager = preload("res://core/profile_manager.gd")
 
 ## 种植成功（参数：植物节点、它用的数据）
 signal planted(plant, data)
+
+## **融合成功**（第 45 轮；参数：原来的那一株 B、新的那一株 C、C 的数据）。
+## 供自测 / 调试读数使用。正式玩法里没有接收方（卡槽 UI 靠 `plant()` 的返回值）。
+signal fused(old_plant, new_plant, new_data)
 
 ## 喂叶绿素成功（参数：这一格上的**受惠植物**列表、这一格的坐标）。
 ## 供调试读数、将来的音效与自测使用。
@@ -333,13 +361,21 @@ func finish_all_cooldowns() -> int:
 # ---------------------------------------------------------------------------
 
 ## 能不能种？返回 "" 表示可以，否则返回失败原因的国际化键。
+##
+## ⚠ **第 45 轮：融合分支必须先于"格子已占"的失败判定**。
+##   这一格虽然按分层规则放不下 A，但如果 A 能和格子上的某一株融合，这次种植
+##   就是**合法**的，于是继续往下查卡牌本身（冷却 / 次数 / 资源够不够）。
+##   配方不匹配、产物被本关禁用、产物未解锁、或者替换后 C 的层位放不下时，
+##   `fusion_preview()` 返回空 -> 仍然报 `KEY_CELL_OCCUPIED`（Lead 的裁决：
+##   那几种情形一律按"这一格已经被占用"处理，且**不消耗任何东西**）。
 func plantability(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT) -> String:
 	if data == null or not data.is_valid_for_planting():
 		return KEY_INVALID_PLANT
 	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
 		return KEY_INVALID_CELL
 	if not cell_accepts(data, cell):
-		return KEY_CELL_OCCUPIED
+		if fusion_preview(data, cell).is_empty():
+			return KEY_CELL_OCCUPIED
 	return card_block_reason(data, card_slot)
 
 
@@ -412,17 +448,51 @@ func card_ready(data: Resource, card_slot: int = NO_CARD_SLOT) -> bool:
 	return card_block_reason(data, card_slot) == ""
 
 
-## 尝试种植。成功返回植物节点，失败返回 null（**不改动任何状态**）。
+## 尝试种植。**成功时返回"真的种到场上的那一株"**，失败返回 null（不改动任何状态）。
+##
+## ⚠ **第 45 轮：返回值语义**（卡槽 UI 依赖它 —— `ui/seed_pack.gd::try_plant()`
+##   只在非 null 时才取消选中）：
+##     · 普通种植 -> 返回**新建的 A**（与第 13~44 轮一致）；
+##     · 融合     -> 返回**新的产物 C**（A 被消耗掉、不在场上）；
+##     · 失败     -> null。
+##   因此"非 null = 这一次种植成功（该扣的都扣了）"这条语义没有变。
 ##
 ## ── 扣费顺序（第 34 轮）────────────────────────────────────
 ##   两种资源**都先扣阳光再扣叶绿素**，而且两次扣费都在**所有校验通过之后**
 ##   （`plantability()` 已经把"够不够"查过了）。第二次扣费万一失败（理论
 ##   不可能：同一步里没有别人花叶绿素）就**把阳光退回去** —— 宁可多写三行，
 ##   也不要留下"阳光扣了、植物没种下"这种玩家看得见的账目错乱。
+##
+## ── 融合的顺序（第 45 轮）──────────────────────────────────
+##   先判定"这一格会不会融合"，会则走 `_plant_by_fusion()`：**先按普通种植的
+##   同一套顺序**扣费 / 冷却 / 记次数（记的是 A 的账），然后才让 B 退场、C 登场
+##   （C 的任何资源 / 冷却都不扣）。两步之间没有任何可失败点，因此不会出现
+##   "扣了 A 的资源但没融合"。
 func plant(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT) -> Node:
 	if plantability(data, cell, card_slot) != "":
 		return null
 
+	var fusion := fusion_preview(data, cell)
+	if not fusion.is_empty():
+		return _plant_by_fusion(data, cell, card_slot, fusion)
+
+	var plant_instance := _create_plant(data, cell)
+	# 两种资源（第 34 轮：奇兵植物只花叶绿素，樱桃炸弹就是这样）
+	_spend_costs(data)
+	_start_cooldown(data, card_slot)
+	_record_use(data, card_slot)
+	_grid_manager.occupy(cell.x, cell.y, plant_instance)
+	planted.emit(plant_instance, data)
+	return plant_instance
+
+
+## 建一株**全新的**植物实例：命名 -> `setup()` -> 接 `died` -> 入树 -> 注入阳光系统。
+##
+## 只做"造一株新植物"这一件事：**不扣任何资源、不占格位、不发 `planted`**
+## （那几件事的先后顺序在普通种植与融合里不同，由调用方按各自的顺序做）。
+## 它是"新植物实体怎么诞生"的**唯一实现** —— 融合产物 C 必须与普通种下的植物
+## 在结构上完全一致（5.3：融合植物本质上仍是普通植物）。
+func _create_plant(data: Resource, cell: Vector2i) -> Node:
 	var plant_instance := Plant.new()
 	plant_instance.name = "Plant_%s_%d_%d" % [str(data.id), cell.x, cell.y]
 	plant_instance.position = _grid_manager.grid.cell_center(cell.x, cell.y)
@@ -434,14 +504,153 @@ func plant(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT) -> Nod
 	# 因此由持有它的本管理器在 add_child() 之后注入（见 Plant.attach_sun_energy 的注释）。
 	plant_instance.attach_sun_energy(_sun_energy)
 	_plants.append(plant_instance)
+	return plant_instance
 
-	# 两种资源（第 34 轮：奇兵植物只花叶绿素，樱桃炸弹就是这样）
+
+# ---------------------------------------------------------------------------
+# 融合（第 45 轮；设计文档 5.1 ~ 5.3）
+# ---------------------------------------------------------------------------
+##
+## 三段职责划分（不要混）：
+##   `core/fusion.gd`            ：配方表 + "这一对 id 能出什么产物"
+##                                 （含产物被本关禁用 / 玩家未解锁的判断）；
+##   本文件的 `fusion_preview()` ：**这一次种植在这一格上会不会融合**
+##                                 （挑哪一株 B、替换后 C 的层位放不放得下）；
+##   本文件的 `plant()` / `_transform_plant()`：扣 A 的账、B 退场、C 登场。
+
+## **这一次种植会不会融合**：会 -> 返回 `{"target": 格子上的那一株 B, "result": 产物 C 的数据}`，
+## 不会 -> 返回空字典 `{}`。
+##
+## ── 谁会用到它 ──────────────────────────────────────────────
+##   `plantability()`（决定"格子已占"该不该报）、`plant()`（真正执行）、
+##   自测 / 将来的 UI 提示。**判定只有这一处**，调用方不会各写一套。
+##
+## ── 怎么判 ──────────────────────────────────────────────────
+##   1. 只在"这一格按分层规则放不下 A"时才考虑融合（`cell_accepts()` 为 true 时
+##      走普通种植 —— 例如可自由种植的樱桃炸弹；见下面"优先级"的说明）；
+##   2. 在 `occupants()` 里**按确定顺序**（= 种植顺序，由 `GridManager` 保证）
+##      找第一株满足下面两条的植物：
+##        a. `core/fusion.gd` 的 `result_for()` 给出产物（配方命中 + 产物未被本关
+##           禁用 + 玩家已解锁）；
+##        b. 把这一株摘掉之后，产物 C 的层位放得下（`_cell_accepts_after_replacing()`）；
+##   3. 一株都找不到 -> 不能融合（调用方按"格子已占"处理，**不消耗任何东西**）。
+##
+## ⚠ **一格多株**（南瓜头外壳 + 里面那一株）时只替换**与 A 匹配的那一株**，外壳不动。
+## ⚠ **优先级**：可自由种植的植物（奇兵植物的缺省）本来就"无论格子是否被占都能种"，
+##   因此它们**永远走普通种植**、不会触发融合 —— 这是有意的（否则"能自由种下"
+##   与"被融合掉"会互相打架）；而且目前没有任何可自由种植的植物出现在配方里。
+func fusion_preview(data: Resource, cell: Vector2i) -> Dictionary:
+	if data == null or _grid_manager == null:
+		return {}
+	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
+		return {}
+	if cell_accepts(data, cell):
+		return {}      # 这一格本来就放得下 A：按普通种植走
+	var profile = _active_profile()
+	for occupant in _grid_manager.occupants(cell.x, cell.y):
+		if occupant == null or not is_instance_valid(occupant):
+			continue
+		if occupant.has_method("is_alive") and not occupant.is_alive():
+			continue
+		var occupant_data = occupant.get("data")
+		if occupant_data == null:
+			continue
+		# 产物合法性（配方 / 本关禁用 / 解锁）的唯一判断在 core/fusion.gd
+		var result: Resource = Fusion.result_for(data.id, occupant_data.id, profile, _level)
+		if result == null:
+			continue
+		if not _cell_accepts_after_replacing(result, cell, occupant):
+			continue
+		return {"target": occupant, "result": result}
+	return {}
+
+
+## **把 `removed` 从这一格摘掉之后，`data` 还放得下吗**（融合产物 C 的层位判据）。
+##
+## ⚠ 与 `cell_accepts()` 是**同一套分层规则**（每格最多 4 株、每层最多一株），
+##   只是先假设 `removed` 已经不在格子上。它不是第二套种植规则：
+##   两者读的是同一份 `core/plant_layers.gd` 清单。
+##
+## 它防的是："B 被替换成 C 之后，C 的层位和**另一株**占位物撞车"
+## （例如外壳还在、而产物也是外壳）—— 那种情形按"不能融合"处理、不消耗任何东西。
+func _cell_accepts_after_replacing(data: Resource, cell: Vector2i, removed: Node) -> bool:
+	if data == null:
+		return false
+	if data.is_free_planting():
+		return true
+	var layer: StringName = PlantLayers.normalize(data.plant_layer)
+	var remaining := 0
+	for occupant in _grid_manager.occupants(cell.x, cell.y):
+		if occupant == removed or not is_instance_valid(occupant):
+			continue
+		remaining += 1
+		if PlantLayers.layer_of(occupant) == layer:
+			return false
+	return remaining < PlantLayers.MAX_PER_CELL
+
+
+## 需要判断"玩家是否解锁了产物 C"时读的档案。
+##
+## **与 `Battle.active_profile()` 同一个来源**（都是 `ProfileManager.active()`）。
+## 返回 null = 没有档案 = **全部已解锁**（与 `LevelData._is_plant_unlocked(null)`
+## 同一口径）—— 无头自测 / 调试演示走的正是这条路，**不要把空档案当成全未解锁**。
+func _active_profile():
+	return ProfileManager.active()
+
+
+## **执行一次融合**（`plant()` 已经判定过"会融合"且全部校验通过）。
+##
+## 顺序是有意的：
+##   1. 再校验一遍"产物合法 + 层位放得下"（防御性：判定与执行之间没有任何 await，
+##      但这两行让本函数单独看也是安全的）；
+##   2. 按**普通种植的同一套顺序**扣 A 的阳光 / 叶绿素、进冷却、记次数；
+##   3. 才让 B 退场、C 登场（C 不扣任何资源 / 冷却 / 次数，5.2：产物是全新实例）。
+##
+## 返回新的 C；任何一步不成立时返回 null（此时还**没有**扣任何东西）。
+func _plant_by_fusion(data: Resource, cell: Vector2i, card_slot: int,
+		fusion: Dictionary) -> Node:
+	var old_plant = fusion.get("target")
+	var new_data: Resource = fusion.get("result")
+	if old_plant == null or not is_instance_valid(old_plant) or new_data == null:
+		return null
+	if not _cell_accepts_after_replacing(new_data, cell, old_plant):
+		return null
 	_spend_costs(data)
 	_start_cooldown(data, card_slot)
 	_record_use(data, card_slot)
-	_grid_manager.occupy(cell.x, cell.y, plant_instance)
-	planted.emit(plant_instance, data)
-	return plant_instance
+	return _transform_plant(old_plant, cell, new_data)
+
+
+## **B 原地变成 C**（5.1 第 3 条 / 5.2）：把 B 摘下来、生成全新的 C。
+##
+## ── ⚠ B **不算死亡**（本轮最需要写清的一条边界）──────────────
+##   业主第 45 轮：*"B的类似于土豆地雷、冰冻生菜这种的死亡效果不会触发"*。
+##   因此这里**不发 `died`、不结算亡语**，B 的退场走
+##   `Plant.leave_scene_as_fusion_material()`（它与 `_die()` 的边界写在那个函数上）。
+##   格位由本函数手工从 `GridManager` 摘除（与死亡路径同一分工：本文件持有网格）。
+##
+## ── 顺序 ────────────────────────────────────────────────────
+##   先摘 B（网格 + `_plants`）再建 C、最后占回同一格：于是 C 是"最后种下的那一株"，
+##   `GridManager` 的显示层序（同层里后种的画在上层）在这一格上就是对的。
+##
+## ── C 的接线（与普通种植逐项一致）──────────────────────────
+##   `setup()`（= 满血 + 全新状态）-> 接 `died` -> 入植物层 -> 注入阳光系统 ->
+##   进 `_plants` -> `occupy()` -> **补发 `planted`**。
+##   ⚠ `planted` 必须补发：`Battle` 靠它把 `damaged` 接到伤害数字上（第 44 轮那条
+##     "绕过种植流程生成的植物挨打不跳伤害数字"的 bug 就是从这儿来的）。
+func _transform_plant(old_plant: Node, cell: Vector2i, new_data: Resource) -> Node:
+	_grid_manager.remove_occupant(cell.x, cell.y, old_plant)
+	_plants.erase(old_plant)
+	if old_plant.has_method("leave_scene_as_fusion_material"):
+		old_plant.leave_scene_as_fusion_material()
+	else:
+		# 理论上到不了这里（能融合的占位物都是 Plant）；兜底保证它真的会消失
+		old_plant.queue_free()
+	var new_plant := _create_plant(new_data, cell)
+	_grid_manager.occupy(cell.x, cell.y, new_plant)
+	planted.emit(new_plant, new_data)
+	fused.emit(old_plant, new_plant, new_data)
+	return new_plant
 
 
 ## **扣掉这一株的全部消耗**（阳光 + 叶绿素；为 0 的那一种自动跳过）。

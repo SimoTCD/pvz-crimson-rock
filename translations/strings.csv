@@ -1,5 +1,5 @@
 ﻿keys,zh_CN,en_US
-desc.plant.bambooshoots,向前发射威力强大的竹笋火箭弹。势如破竹！——目前只实现了普通弹道，命中后的爆炸与击退尚未实现。,Fires bamboo shoots in a straight line. Its on-hit explosion and knock-back are not implemented yet.
+desc.plant.bambooshoots,向前发射威力强大的竹笋火箭弹。命中后炸开一片，并把被波及的僵尸沿弹道方向击退。势如破竹！——叶绿素功能尚未实现。,Launches a bamboo rocket that explodes on impact and knocks the zombies it catches back along its flight path. Plant Food is still not implemented.
 desc.plant.buttercup,朝啃食她的僵尸脸上糊上黄油，造成伤害并短暂定身。奶香十足！——目前只是占位：功能尚未实现。,A flower — placeholder only: not implemented yet.
 desc.plant.cabbagepult,把卷心菜抛过前排，直接砸在后方的僵尸头上。,Lobs cabbages over the front line onto distant zombies.
 desc.plant.cherrybomb,立即爆炸，对周围的僵尸造成巨大伤害。炸裂美味！,Lights its fuse the moment it is planted — everything nearby goes up.
@@ -42,6 +42,7 @@ name.armor.cone,路障,Cone
 name.armor.newspaper,报纸,Newspaper
 name.armor.screendoor,铁丝网门,Screen Door
 name.armor.sportshelmet,运动头盔,Sports Helmet
+name.bullet.bamboo_rocket,竹笋火箭弹,Bamboo Rocket
 name.bullet.cabbage,卷心菜,Cabbage
 name.bullet.ice_pea,冰豌豆,Snow Pea
 name.bullet.pea,豌豆,Pea

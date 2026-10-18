@@ -1,0 +1,13 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/explosion_range.gd" id="1_explosion_range"]
+
+[resource]
+script = ExtResource("1_explosion_range")
+id = &"column"
+shape = &"rectangle"
+width_px = 32.0
+height_px = 500.0
+radius_px = 0.0
+row_scope = &"any"
+design_note = "第 47 轮预制爆炸范围（业主：「列爆炸。它是方形，长32个世界像素，高500个世界像素，可以波及任意行的单位。」）。⚠ 宽 32 = 一格宽、高 500 远超过草坪高度（5 行 × 32 = 160），因此以任何一点为中心都能覆盖整列 —— 业主写的就是「可以波及任意行」。目前没有内容使用它，它是留给将来「整列打击」类效果的。"

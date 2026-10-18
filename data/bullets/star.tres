@@ -6,7 +6,7 @@
 script = ExtResource("1_bullet_data")
 id = &"star"
 name_key = "name.bullet.star"
-design_note = "星星（业主第 27 轮给星星果的口述规格）：对单体敌人造成 20 光耀伤害（radiant），命中一个敌人后消失，体型 6x6（与普通豌豆相同），颜色改为一颗「荧光黄」#dfff00。业主原话：「星星子弹的外观和大小可以和豌豆一样，只是颜色改为荧光黄」。它是星星果（starfruit）平射出来的子弹；飞行方向由发射者声明（五颗星分别是上/下/左/右上 30°/右下 30°，见 data/plants/starfruit.tres），本文件只管「打中之后造成什么」。只有一项伤害（业主的设计原则：一颗子弹尽可能只造成一种伤害）。没有任何命中效应：伤害本身不附加状态（第 17 轮确立的原则，见 core/damage_types.gd 的契约）。display_color 是子弹的外观色，与光耀伤害类型的亮色是两件事（见字段注释）。"
+design_note = "星星（业主第 27 轮给星星果的口述规格）：对单体敌人造成 20 光耀伤害（radiant），命中一个敌人后消失，体型 6x6（与普通豌豆相同），颜色改为一颗「荧光黄」#dfff00。业主原话：「星星子弹的外观和大小可以和豌豆一样，只是颜色改为荧光黄」。它是星星果（starfruit）平射出来的子弹；飞行方向由发射者声明（五颗星分别是上/下/左/右上 30°/右下 30°，见 data/plants/starfruit.tres），本文件只管「打中之后造成什么」。只有一项伤害（业主的设计原则：一颗子弹尽可能只造成一种伤害）。没有任何命中效应：伤害本身不附加状态（第 17 轮确立的原则，见 core/damage_types.gd 的契约）。display_color 是子弹的外观色，与光耀伤害类型的亮色是两件事（见字段注释）。第 47 轮：占位形状改为五角星（shape = star），并由 Projectile 每步自转 1.5 度/厘秒（转一圈 2.4 秒）—— 五角星转起来才像「星星」。"
 damages = Array[Dictionary]([{
 "amount": 20,
 "damage_type": &"radiant",
@@ -15,6 +15,7 @@ damages = Array[Dictionary]([{
 on_hit = &"vanish"
 pierce_count = 1
 on_hit_effects = Array[Dictionary]([])
+shape = &"star"
 body_size = Vector2(6, 6)
 display_color = Color(0.95, 0.93, 0.3, 1)
 show_name = false

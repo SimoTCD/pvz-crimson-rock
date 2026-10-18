@@ -16,7 +16,8 @@ extends RefCounted
 ##   + 范围可能是**圆形**（指定半径）或**矩形**（指定宽、高）。
 ##   + 无论哪种，都要指定**中心**。
 ##
-##   本文件提供两种形状的命中判定，以及"圆心/中心在实体中心还是格子中心"的选择。
+##   本文件提供三种形状（矩形 / 圆形 / 第 47 轮新增的全屏）的命中判定，
+##   以及"圆心/中心在实体中心还是格子中心"的选择。
 ##
 ## ── 亡语（deathrattle）的落地点 ─────────────────────────────
 ##   业主：**当一个生物因任何原因死亡时，其亡语效果会被触发。**
@@ -42,6 +43,12 @@ const Damage = preload("res://core/damage.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
 const EntityStatus = preload("res://core/entity_status.gd")
 const TimeFormat = preload("res://core/time_format.gd")
+## 全屏爆炸要用"整个虚拟画布"作矩形（第 47 轮，见 `SHAPE_SCREEN`）
+const GameConstants = preload("res://core/game_constants.gd")
+## **预制爆炸范围**的唯一查找层（第 47 轮）：spec 写 `"range": &"potatomine"` 时按 id 取
+const ExplosionRanges = preload("res://core/explosion_ranges.gd")
+## 击退账本的静态中转（第 47 轮）：爆炸把击退交给目标，不关心目标是什么
+const Knockback = preload("res://core/knockback.gd")
 
 ## 爆炸/范围的形状（**第 28 轮起写成字符串**，业主："能使用字符串就尽可能不要使用数字"）。
 ##
@@ -49,13 +56,45 @@ const TimeFormat = preload("res://core/time_format.gd")
 ## 不再是序号；旧序号（0/1）仍然认（见 `SHAPE_LEGACY_INTS`）。
 const SHAPE_RECTANGLE := &"rectangle"
 const SHAPE_CIRCLE := &"circle"
-const SHAPE_ALL: Array[StringName] = [SHAPE_RECTANGLE, SHAPE_CIRCLE]
+## **全屏**（第 47 轮新增，与 `core/data/explosion_range.gd` 的 `SHAPE_SCREEN` 同一个记号）：
+## 覆盖**整个虚拟画布**（480×270，见 `GameConstants.canvas_size()`），与爆炸中心在哪无关。
+## 它是画布坐标里的一块固定矩形 —— 正式游戏时镜头停在庭院中心（= 画布中心），
+## 因此"全屏" = `Rect2(0, 0, 画布宽, 画布高)`，不需要向调用方要视口。
+const SHAPE_SCREEN := &"screen"
+const SHAPE_ALL: Array[StringName] = [SHAPE_RECTANGLE, SHAPE_CIRCLE, SHAPE_SCREEN]
 ## **旧写法**（第 17~27 轮）：`.tres` 里存序号
 const SHAPE_LEGACY_INTS := {0: SHAPE_RECTANGLE, 1: SHAPE_CIRCLE}
 ## 下拉框提示文本（`@export_custom` 要一个逗号分隔的字符串）
-const SHAPE_HINT := "rectangle,circle"
+const SHAPE_HINT := "rectangle,circle,screen"
 ## 英文记号（打印 / 文档用）
-const SHAPE_TOKENS: Array[String] = ["rectangle", "circle"]
+const SHAPE_TOKENS: Array[String] = ["rectangle", "circle", "screen"]
+
+
+## **波及哪些行**（第 47 轮新增；与 `core/data/explosion_range.gd` 的 `ROW_*` 同一套值）。
+##
+## 第 18~46 轮表达这件事的只有布尔量 `same_row_only`（true = 同行 / false = 不限）。
+## 第 47 轮业主把"樱桃炸弹要波及同行与上下各一行"写成了规格，布尔量表达不了，
+## 于是升级成三值记号；旧字段 `same_row_only` 仍然认（true -> same，false -> any），
+## 见 `row_scope_of()` 的取值顺序。
+const ROW_SCOPE_SAME := &"same"
+const ROW_SCOPE_ADJACENT := &"adjacent"
+const ROW_SCOPE_ANY := &"any"
+const ROW_SCOPE_ALL: Array[StringName] = [ROW_SCOPE_SAME, ROW_SCOPE_ADJACENT, ROW_SCOPE_ANY]
+const ROW_SCOPE_HINT := "same,adjacent,any"
+
+## 行过滤的容差（世界像素）。本作地格高 32（`GameConstants.CELL_SIZE`）：
+##   * same     = |dy| < **16**（半格）：行中心相差 0 才算同行，差半格以上就不算；
+##   * adjacent = |dy| < **48**（1.5 格）：同行 0 + 上下各一行 32 都算，隔一行 64 不算。
+## ⚠ 用 `<` 而不是 `<=`：32 的双倍（64，即隔一行）必须被排除，而 32 本身必须保留。
+##   写 `<= 48` 不会错（48 不是任何行中心的差值），但 `< 48` 与业主"半格 / 1.5 格"
+##   的措辞逐字一致，也把"容差 = 半格"的边界说清楚（dy = 16 恰好不是同一行）。
+##
+## 缺省行高：与 `core/game_constants.gd` 的 `CELL_SIZE` 一致。三个常量从同一个数派生，
+## 于是改行高时"容差"与 `filter_row_scope()` 的缺省参数一起变，不会出现
+## "容差是 16 但行高是 40"这种自相矛盾。
+const ROW_HEIGHT_PX := 32.0
+const SAME_ROW_TOLERANCE_PX := ROW_HEIGHT_PX * 0.5
+const ADJACENT_ROW_TOLERANCE_PX := ROW_HEIGHT_PX * 1.5
 
 ## **中心**指的是什么（同样在第 28 轮改成字符串）。
 ##
@@ -70,7 +109,7 @@ const CENTER_HINT := "cell,creature"
 const CENTER_TOKENS: Array[String] = ["cell", "creature"]
 
 
-## 把数据里写的形状归一成上面两个记号（字符串推荐 / 旧序号兼容）
+## 把数据里写的形状归一成上面三个记号（字符串推荐 / 旧序号兼容）
 static func normalize_shape(value) -> StringName:
 	if value is StringName or value is String:
 		var token := StringName(String(value).strip_edges().to_lower())
@@ -105,19 +144,45 @@ static func is_valid_center(value) -> bool:
 	return false
 
 
+## 把数据里写的**波及行**归一成上面三个记号（写错 -> `any` = 不过滤，与缺省一致）。
+##
+## ⚠ 这里没有"旧序号"：第 18~46 轮用的是布尔量 `same_row_only`，它由
+##   `row_scope_of()` 在**取 spec 的时候**翻译（true -> same / false -> any），
+##   不经过本函数。
+static func normalize_row_scope(value) -> StringName:
+	if value is StringName or value is String:
+		var token := StringName(String(value).strip_edges().to_lower())
+		return token if ROW_SCOPE_ALL.has(token) else ROW_SCOPE_ANY
+	return ROW_SCOPE_ANY
+
+
+## 波及行是不是已知记号（`--verify` 用它拦"写错一个字母就静默不过滤"的数据错误）
+static func is_valid_row_scope(value) -> bool:
+	if value is StringName or value is String:
+		return ROW_SCOPE_ALL.has(StringName(String(value).strip_edges().to_lower()))
+	return false
+
+
 # ---------------------------------------------------------------------------
 # 范围命中判定
 # ---------------------------------------------------------------------------
 
-## 求出一个范围效果的**世界矩形**（只对矩形形状有意义）。
+## 求出一个范围效果的**世界矩形**（矩形 / 全屏形状用；圆形的矩形只是包围盒，不参与判定）。
 ##
 ## 参数：
 ##   `shape` / `center` 见上面的枚举；
 ##   `center_point` 是实体中心的世界坐标（`Center.CREATURE` 时直接用）；
 ##   `cell_center` 是"所在格中心"的世界坐标（`Center.CELL` 时用它；
 ##                 调用方没有格子概念时可以传 `center_point`）。
+##
+## ⚠ **全屏形状在这里短路**（第 47 轮）：它固定等于整个虚拟画布，
+##   与中心 / 宽高**都无关** —— 业主的措辞是"覆盖全屏"，那就不能让它随爆炸中心
+##   挪来挪去（否则樱桃炸弹在屏幕左上角爆炸时"全屏"会只盖住左上四分之一）。
 static func footprint_rect(shape, center, center_point: Vector2,
 		cell_center: Vector2, width_px: float, height_px: float) -> Rect2:
+	var normalized_shape := normalize_shape(shape)
+	if normalized_shape == SHAPE_SCREEN:
+		return Rect2(Vector2.ZERO, Vector2(GameConstants.canvas_size()))
 	# 形状与中心都可能是"数据里写的字符串或旧序号"，统一在这里归一（第 28 轮）。
 	# 传进来的值在这之后一律是 StringName，下面各函数直接与常量比较即可。
 	var origin := cell_center if normalize_center(center) == CENTER_CELL else center_point
@@ -125,7 +190,7 @@ static func footprint_rect(shape, center, center_point: Vector2,
 		Vector2(width_px, height_px))
 
 
-## 某个世界坐标是否落在范围内（矩形与圆形两种）。
+## 某个世界坐标是否落在范围内（圆形走距离判定；矩形与全屏都走矩形包含判定）。
 ##
 ## 判定用的是**目标的中心点**。占位图形阶段所有生物都以中心定位，
 ## 用中心点既简单又与"格子游戏"的直觉一致（12.6 的占位图形也都是居中的）。
@@ -195,10 +260,106 @@ static func select_targets(shape, rect: Rect2, center_point: Vector2,
 	return result
 
 
+# ---------------------------------------------------------------------------
+# 预制爆炸范围 -> 几何与波及行（第 47 轮新增）
+# ---------------------------------------------------------------------------
+##
+## 业主第 47 轮：*"我希望你预定义以下爆炸的范围，并将现有的实例（土豆地雷、冰冻生菜、
+## 樱桃炸弹）以及新实例（竹筒炮手的子弹——竹笋火箭弹）的所有爆炸都改为使用
+## 「预制爆炸范围」，但同时爆炸也应当支持像现在这样通过显式设置来自定义范围。"*
+##
+## 因此一场爆炸的几何有**两个来源**，本节的函数负责把它们合并成唯一一份：
+##   * spec["range"] = 预制范围 id（`data/explosions/*.tres`，见 `core/explosion_ranges.gd`）；
+##   * spec 里的显式字段（第 17~46 轮的老写法，现在仍然完整支持）。
+## ⚠ 取值顺序只写在 `resolved_range()` 一处：触发判定（`Plant.is_enemy_in_effect_range`）
+##   与结算（`resolve_explosion`）都从它取几何，否则会出现
+##   "引爆了却没打到"或"打到了却没引爆"（第 17 轮踩过这个坑）。
+
+## 取 spec 引用的**预制爆炸范围**（没写 `range` 时返回 null）。
+##
+## 返回 null 的两种情形要分清（调用方只关心"有没有拿到"）：
+##   * **没写** `range`：老写法，用显式字段，不是错误；
+##   * **写了但查不到**：`ExplosionRanges.get_range()` 会 `push_warning` 并记一条
+##     运行时说明（同一个 id 只记一次，因此不会每场爆炸刷屏），这里**退回显式字段** ——
+##     于是数据写错时爆炸仍按显式几何炸开，而不是静默变成 0 尺寸什么都炸不到。
+static func range_of(spec: Dictionary) -> Resource:
+	var raw = spec.get("range", null)
+	if raw == null:
+		return null
+	if not (raw is StringName or raw is String or raw is int or raw is float):
+		push_warning("[effects] range 必须是预制爆炸范围的 id 字符串（实际 %s，已忽略）"
+			% str(raw))
+		return null
+	var token := StringName(String(raw).strip_edges())
+	if token == &"":
+		return null
+	return ExplosionRanges.get_range(token)
+
+
+## 把"预制范围 + 显式字段"合并成**这份 spec 实际会用的几何与波及行**。
+##
+## ── 取值顺序（业主："爆炸也应当支持像现在这样通过显式设置来自定义范围"）──
+##   1. **预制范围**（spec["range"]）提供缺省值；
+##   2. **显式字段逐项覆盖**：`shape` / `width_px` / `height_px` / `radius_px` / `row_scope`；
+##   3. 旧字段 `same_row_only` 仍然认（true -> same，false -> any）；
+##      它**显式写出时同样覆盖** range 的 row_scope —— 第 18 轮的数据就是靠它。
+##
+## 返回 `{shape, width_px, height_px, radius_px, row_scope, range_id}`。
+## `range_id` 为 `&""` = 这场爆炸没有引用预制范围（调试读数 / 自测用）。
+static func resolved_range(spec: Dictionary) -> Dictionary:
+	var range_data := range_of(spec)
+	var range_id := &""
+	if range_data != null:
+		range_id = StringName(range_data.id)
+	var shape: StringName = SHAPE_RECTANGLE
+	if spec.has("shape"):
+		shape = normalize_shape(spec["shape"])
+	elif range_data != null:
+		shape = normalize_shape(range_data.shape)
+	var width_px := 0.0
+	if spec.has("width_px"):
+		width_px = float(spec["width_px"])
+	elif range_data != null:
+		width_px = float(range_data.width_px)
+	var height_px := 0.0
+	if spec.has("height_px"):
+		height_px = float(spec["height_px"])
+	elif range_data != null:
+		height_px = float(range_data.height_px)
+	var radius_px := 0.0
+	if spec.has("radius_px"):
+		radius_px = float(spec["radius_px"])
+	elif range_data != null:
+		radius_px = float(range_data.radius_px)
+	var row_scope: StringName = ROW_SCOPE_ANY
+	if spec.has("row_scope"):
+		row_scope = normalize_row_scope(spec["row_scope"])
+	elif spec.has("same_row_only"):
+		row_scope = ROW_SCOPE_SAME if bool(spec["same_row_only"]) else ROW_SCOPE_ANY
+	elif range_data != null:
+		row_scope = normalize_row_scope(range_data.row_scope)
+	return {
+		"shape": shape,
+		"width_px": width_px,
+		"height_px": height_px,
+		"radius_px": radius_px,
+		"row_scope": row_scope,
+		"range_id": range_id,
+	}
+
+
+## 这场爆炸**波及哪些行**（`ROW_SCOPE_SAME` / `ADJACENT` / `ANY`）。
+##
+## 单独暴露成函数是因为"触发判定"（`Plant._spec_reaches_enemy()`）只需要行规则，
+## 不需要矩形；而它必须与 `resolve_explosion()` 用**同一个取值顺序**。
+static func row_scope_of(spec: Dictionary) -> StringName:
+	return StringName(resolved_range(spec)["row_scope"])
+
+
 ## 某场爆炸的**覆盖范围**（第 18 轮：注意命名 —— 爆炸**不一定造成伤害**，
 ## 所以这里叫"（爆炸）覆盖范围"，业主明确要求不要叫"伤害范围"）。
 ##
-## 返回 `{shape, rect, center, radius_px, center_kind}`，供两处共用：
+## 返回 `{shape, rect, center, radius_px, center_kind, row_scope, range_id}`，供两处共用：
 ##   1. `resolve_explosion()` 用它筛目标；
 ##   2. `Plant.is_enemy_in_effect_range()` 用它做**触发判定**
 ##      （业主："触发他们效果的范围等同于爆炸的覆盖范围"，对地雷/生菜是特例）。
@@ -207,20 +368,27 @@ static func select_targets(shape, rect: Rect2, center_point: Vector2,
 ## 否则会出现"引爆了却没打到"或"打到了却没引爆"（第 17 轮踩过）。
 static func explosion_footprint(spec: Dictionary, center_point: Vector2,
 		cell_center: Vector2) -> Dictionary:
-	var shape := normalize_shape(spec.get("shape", SHAPE_RECTANGLE))
+	# 几何与波及行都从 `resolved_range()` 取（预制范围 + 显式覆盖的唯一合并点）
+	var geometry := resolved_range(spec)
+	var shape: StringName = geometry["shape"]
 	var center_kind := normalize_center(spec.get("center", CENTER_CELL))
-	var width_px: float = float(spec.get("width_px", 0.0))
-	var height_px: float = float(spec.get("height_px", 0.0))
-	var radius_px: float = float(spec.get("radius_px", 0.0))
+	var width_px := float(geometry["width_px"])
+	var height_px := float(geometry["height_px"])
+	var radius_px := float(geometry["radius_px"])
 	var rect := footprint_rect(shape, center_kind, center_point, cell_center,
 		width_px, height_px)
 	var origin := cell_center if center_kind == CENTER_CELL else center_point
+	if shape == SHAPE_SCREEN:
+		# 全屏的"中心"只能是画布中心 —— 没有别的有意义的点（见 `footprint_rect()`）
+		origin = rect.get_center()
 	return {
 		"shape": shape,
 		"rect": rect,
 		"center": origin,
 		"radius_px": radius_px,
 		"center_kind": center_kind,
+		"row_scope": StringName(geometry["row_scope"]),
+		"range_id": StringName(geometry["range_id"]),
 	}
 
 
@@ -237,28 +405,44 @@ static func covers_creature(spec: Dictionary, center_point: Vector2, cell_center
 		float(footprint["radius_px"]), [target], by_overlap).is_empty()
 
 
-## 是否只作用于**与中心同一行**的敌人。
+## 是否只作用于**与中心同一行**的敌人（第 18~46 轮的判据，兼容包装）。
 ##
 ## 业主第 18 轮："我预期这两者的爆炸都只针对同一行的敌人，不同行的敌人即使被覆盖到了
 ## 也不会受到影响。"（土豆地雷与冰冻生菜都是如此。）
 ##
-## ⚠ 这是**每个效应自己**的开关（放在爆炸的 spec 里），不是植物的属性：
+## ⚠ 这是**每个效应自己**的规则（放在爆炸的 spec 里），不是植物的属性：
 ##   同一株植物将来完全可以有"一场只打本行 + 一场打全场"的两场爆炸。
-##   缺省 false = 不限制行（第 17 轮的行为，也是爆炸的直觉）。
+##   第 47 轮起"波及哪几行"升级成三值 `row_scope`（见 `row_scope_of()`），
+##   本函数保留为兼容包装：spec 写 `same_row_only = true` 时它就是 true。
 static func same_row_only(spec: Dictionary) -> bool:
-	return bool(spec.get("same_row_only", false))
+	return row_scope_of(spec) == ROW_SCOPE_SAME
 
 
-## 按需要过滤掉不同行的目标。
+## 按"只打同行"过滤目标（兼容包装，委托 `filter_row_scope()`）
+static func filter_same_row(targets: Array, center_point: Vector2,
+		row_height_px: float = ROW_HEIGHT_PX) -> Array:
+	return filter_row_scope(targets, center_point, ROW_SCOPE_SAME, row_height_px)
+
+
+## **行波及的唯一过滤实现**（第 47 轮）。
+##
+## `scope`：
+##   * `same`     -> 只留 |dy| < **半格（16）** 的目标；
+##   * `adjacent` -> 只留 |dy| < **1.5 格（48）** 的目标（同行 + 上下各一行）；
+##   * `any`      -> 原样返回（不过滤）。
 ##
 ## "同一行"的判定用**世界坐标的 y 距离**：本作地格高度是 32 虚拟像素，
 ## 因此 y 差小于半个格高就认为在同一行（不需要网格管理器，
 ## 于是自测里不必伪造网格也能验证这条规则）。
-static func filter_same_row(targets: Array, center_point: Vector2,
-		row_height_px: float = 32.0) -> Array:
+## 返回的数组保持原顺序（自测能写出稳定的断言），并顺手丢掉 null / 无效目标。
+static func filter_row_scope(targets: Array, center_point: Vector2, scope,
+		row_height_px: float = ROW_HEIGHT_PX) -> Array:
+	var normalized := normalize_row_scope(scope)
+	if normalized == ROW_SCOPE_ANY:
+		return targets
 	if targets.is_empty():
 		return targets
-	var tolerance := row_height_px * 0.5
+	var tolerance := row_height_px * (0.5 if normalized == ROW_SCOPE_SAME else 1.5)
 	var result: Array = []
 	for target in targets:
 		if target == null or not is_instance_valid(target):
@@ -351,47 +535,150 @@ static func _record_explosion(shape: StringName, rect: Rect2, center: Vector2,
 # 结算
 # ---------------------------------------------------------------------------
 
+## 击退方向写 `&"travel"` 时的记号（第 47 轮：竹笋火箭弹"沿飞行方向击退"）。
+##
+## 它是一个**占位记号**：真实方向只有子弹自己知道，因此必须由
+## `resolve_hit_effects(..., travel_direction)` 在结算前解析掉；
+## `resolve_explosion()` 只接受 Vector2（见 `explosion_knockbacks()`）。
+const TRAVEL_DIRECTION := &"travel"
+
+
+## 把爆炸 spec 里的 `knockbacks` 解析成**只含 Vector2 方向**的列表。
+##
+## 条目形如 `{"direction": Vector2, "distance_px": float, "duration_cs": int}`。
+## 这里对写错的条目 `push_warning` 并跳过，绝不猜方向：
+##   * 不是字典 / 方向不是 Vector2 / 方向是零向量 -> 跳过；
+##   * `&"travel"` 也跳过 —— 它必须由 `resolve_hit_effects()` 用
+##     `resolve_travel_knockbacks()` 先解析（爆炸自己不知道子弹往哪飞）。
+static func explosion_knockbacks(entries) -> Array:
+	var result: Array = []
+	if not (entries is Array):
+		# 数据写错（例如 `knockbacks = 5`）时不要崩：警告并当作"没有击退"
+		push_warning("[effects] knockbacks 必须是数组（实际 %s，已忽略）" % str(entries))
+		return result
+	for entry in entries:
+		if not (entry is Dictionary):
+			push_warning("[effects] knockbacks 的每一项必须是字典（实际 %s，已跳过）"
+				% str(entry))
+			continue
+		var raw_direction = entry.get("direction", null)
+		if not (raw_direction is Vector2):
+			push_warning("[effects] 爆炸的击退方向必须是 Vector2"
+				+ "（&\"travel\" 只能由 resolve_hit_effects 解析）；已跳过这一条")
+			continue
+		var direction: Vector2 = raw_direction
+		if direction == Vector2.ZERO:
+			push_warning("[effects] 爆炸的击退方向是零向量（没有方向，已跳过这一条）")
+			continue
+		result.append({
+			"direction": direction,
+			"distance_px": float(entry.get("distance_px", 0.0)),
+			"duration_cs": maxi(0, int(entry.get("duration_cs", 0))),
+		})
+	return result
+
+
+## 解析 `knockbacks` 里的方向（**子弹命中效应专用**，见 `resolve_hit_effects()`）。
+##
+## 与 `explosion_knockbacks()` 的区别：这里**允许** `&"travel"`，把它替换成调用方给的
+## `travel_direction`（子弹的飞行方向）—— 业主第 47 轮对竹笋火箭弹的规格是
+## "在 40 毫秒内沿子弹飞行的方向匀速击退 8 个世界像素"，而"飞行方向"只有子弹知道。
+##
+## 零向量的两种情形都 `push_warning` 并跳过该条（业主："方向必须显式指定"）：
+##   * `&"travel"` 但调用方没给飞行方向（例如子弹速度恰好是 0）；
+##   * 显式写了一个零向量。
+static func resolve_travel_knockbacks(entries, travel_direction: Vector2) -> Array:
+	var resolved: Array = []
+	if not (entries is Array):
+		push_warning("[effects] knockbacks 必须是数组（实际 %s，已忽略）" % str(entries))
+		return resolved
+	for entry in entries:
+		if not (entry is Dictionary):
+			push_warning("[effects] knockbacks 的每一项必须是字典（实际 %s，已跳过）"
+				% str(entry))
+			continue
+		var raw_direction = entry.get("direction", null)
+		var direction := Vector2.ZERO
+		var is_travel := false
+		if raw_direction is Vector2:
+			direction = raw_direction
+		elif raw_direction is StringName or raw_direction is String:
+			var token := StringName(String(raw_direction).strip_edges().to_lower())
+			if token != TRAVEL_DIRECTION:
+				push_warning("[effects] 未知的击退方向记号「%s」（只有 &\"travel\" 是记号，"
+					% str(token) + "其余请直接写 Vector2；已跳过这一条）")
+				continue
+			is_travel = true
+			direction = travel_direction
+		else:
+			push_warning("[effects] 击退方向必须是 Vector2 或 &\"travel\"（实际 %s，已跳过）"
+				% str(raw_direction))
+			continue
+		if direction == Vector2.ZERO:
+			if is_travel:
+				push_warning("[effects] 击退方向写的是 &\"travel\"，但调用方没有提供飞行方向"
+					+ "（零向量，已跳过这一条）")
+			else:
+				push_warning("[effects] 爆炸的击退方向是零向量（没有方向，已跳过这一条）")
+			continue
+		resolved.append({
+			"direction": direction,
+			"distance_px": float(entry.get("distance_px", 0.0)),
+			"duration_cs": maxi(0, int(entry.get("duration_cs", 0))),
+		})
+	return resolved
+
+
 ## 结算**一场爆炸**。
 ##
 ## 参数：
 ##   `spec` 是一张字典，键与缺省值如下（全部可选，缺省 = "什么都不做"）：
-##     shape(int) / center(int) / width_px(float) / height_px(float) / radius_px(float)
+##     **范围来源（第 47 轮两层）**
+##     range(StringName)        预制爆炸范围的 id（见 `data/explosions/`）；
+##                              缺失 / 不存在时退回显式字段（不存在会 push_warning 一次）
+##     shape / width_px / height_px / radius_px / row_scope
+##                              逐项**覆盖**预制范围（老写法照旧完整可用）
+##     same_row_only(bool)      **旧字段**：true = 只打同行，false = 不限行；
+##                              显式写出时同样覆盖 range 的 row_scope
+##     center / center_point(Vector2) / cell_center(Vector2)  中心（不属于范围数据）
 ##     damage(int) / damage_type(StringName) / resistance_penetration(int)
 ##     statuses(Array)  形如 [{condition, duration_cs}, ...]
+##     knockbacks(Array) 形如 [{direction: Vector2, distance_px, duration_cs}, ...]
+##                       命中后给每个目标施加击退（叠加由 `core/knockback.gd` 管）
 ##     enemies(Array)   候选目标（只打这些；调用方负责"谁是敌人"）
 ##     exclude(Array)   要排除的目标
-##     center_point(Vector2) / cell_center(Vector2)  世界坐标
 ##     contact_by_overlap(bool)  true = 用**碰撞箱重叠**判定（缺省），
 ##                              false = 用**中心点**判定。见 `overlaps_creature()`。
-##     same_row_only(bool)       true = 只作用于**与中心同一行**的敌人（缺省 false）。
-##                              业主第 18 轮：土豆地雷与冰冻生菜要 true。
 ##
-## 返回一张结果字典：`{"hit": 受影响数量, "targets": [...], "details": [...], "rect": Rect2}`，
-## 供调试读数与自测使用（自测要能看到"打到了谁、造成了多少"）。
+## 返回一张结果字典：`{"hit", "targets", "details", "rect", "center", "shape",
+## "row_scope", "range_id"}`，供调试读数与自测使用。
 ##
 ## ── 结算顺序（有意如此）─────────────────────────────────────
-##   先算伤害（`core/damage.gd`），再赋予状态。
+##   先算伤害（`core/damage.gd`），再赋予状态，**最后**施加击退（第 47 轮）。
 ##   理由：状态的赋予是"结果"的一部分，而伤害可能打死目标；
 ##   先伤害符合"命中 -> 生效"的直觉，也让"被这一击打死的东西不会再获得状态"
 ##   这句话有确定的含义（目标死了就跳过给状态）。
+##   击退放在最后，是把它当成"伤害/状态之后的位移后果"——
+##   于是"这一炸打死了它"与"这一炸把它推走"在明细里是两个可分开读的字段。
 static func resolve_explosion(spec: Dictionary) -> Dictionary:
-	var shape := normalize_shape(spec.get("shape", SHAPE_RECTANGLE))
-	var center_kind := normalize_center(spec.get("center", CENTER_CELL))
 	var center_point: Vector2 = spec.get("center_point", Vector2.ZERO)
 	var cell_center: Vector2 = spec.get("cell_center", center_point)
-	var width_px: float = float(spec.get("width_px", 0.0))
-	var height_px: float = float(spec.get("height_px", 0.0))
-	var radius_px: float = float(spec.get("radius_px", 0.0))
 	var damage: int = int(spec.get("damage", 0))
 	var damage_type: StringName = spec.get("damage_type", &"")
 	var penetration: int = int(spec.get("resistance_penetration", 0))
 	var statuses: Array = spec.get("statuses", [])
 	var enemies: Array = spec.get("enemies", [])
 	var exclude: Array = spec.get("exclude", [])
-
-	var rect := footprint_rect(shape, center_kind, center_point, cell_center,
-		width_px, height_px)
-	var origin := cell_center if center_kind == CENTER_CELL else center_point
+	# 几何 + 波及行都从 `explosion_footprint()` 取（它内部调 `resolved_range()`，
+	# 那是"预制范围 + 显式覆盖"的唯一合并点）
+	var footprint := explosion_footprint(spec, center_point, cell_center)
+	var shape: StringName = footprint["shape"]
+	var rect: Rect2 = footprint["rect"]
+	var origin: Vector2 = footprint["center"]
+	var radius_px := float(footprint["radius_px"])
+	var row_scope: StringName = footprint["row_scope"]
+	# 击退条目先统一校验一次（不是 Vector2 的直接警告并跳过，见函数说明）
+	var knockbacks := explosion_knockbacks(spec.get("knockbacks", []))
 
 	var candidates: Array = []
 	for enemy in enemies:
@@ -401,9 +688,9 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 	# 缺省用"碰撞箱重叠"：地雷 / 生菜这类范围效果的直觉语义（见 `overlaps_creature()`）
 	var by_overlap: bool = bool(spec.get("contact_by_overlap", true))
 	var targets := select_targets(shape, rect, origin, radius_px, candidates, by_overlap)
-	# 只作用于同一行（业主第 18 轮：土豆地雷与冰冻生菜都要这条；由效应自己开关）
-	if same_row_only(spec):
-		targets = filter_same_row(targets, origin)
+	# 行波及：same / adjacent / any（业主第 18 轮要求地雷与生菜 same；
+	# 第 47 轮樱桃炸弹 adjacent；缺省 any = 第 17 轮的直觉）
+	targets = filter_row_scope(targets, origin, row_scope)
 
 	var details: Array = []
 	for target in targets:
@@ -420,7 +707,18 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 			for entry in statuses:
 				target.apply_status(
 					entry.get("condition", &""), int(entry.get("duration_cs", 0)))
-		details.append({"target": target, "damage": dealt})
+		# 击退：**伤害/状态之后**（见本函数的"结算顺序"）。
+		# 没有 `apply_knockback` 的目标（植物等）由 `Knockback.apply()` 静默跳过。
+		var knockbacks_applied := 0
+		for entry in knockbacks:
+			if Knockback.apply(target, entry["direction"],
+					float(entry["distance_px"]), int(entry["duration_cs"])):
+				knockbacks_applied += 1
+		details.append({
+			"target": target,
+			"damage": dealt,
+			"knockbacks": knockbacks_applied,
+		})
 
 	# 第 41 轮：记一笔"这场爆炸覆盖了哪儿"，供世界坐标里的调试叠层画半秒
 	# （见本文件"调试：最近发生的爆炸"那一节）
@@ -432,6 +730,9 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 		"details": details,
 		"rect": rect,
 		"center": origin,
+		"shape": shape,
+		"row_scope": row_scope,
+		"range_id": StringName(footprint["range_id"]),
 	}
 
 
@@ -449,13 +750,20 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 ## 子弹传"平射 / 投掷 + 攻击者相对被打者的方向"，于是防具的前 / 后判定才有依据。
 ## 留空（null）= 来源不明 -> 防具一律参与承伤（第 17~33 轮的行为）。
 ##
+## `travel_direction`（**第 47 轮新增，可选**）是**这次命中时子弹的飞行方向**。
+## 爆炸 spec 的 `knockbacks` 里方向可以写 `&"travel"`（竹笋火箭弹："沿飞行的方向
+## 匀速击退"），那是个占位记号 —— 真正的方向只有子弹自己知道，因此由它作为参数传进来，
+## 本函数在结算前把记号解析成 Vector2（见 `resolve_travel_knockbacks()`）。
+## 缺省零向量 = "不知道飞行方向"：那时 `&"travel"` 会 push_warning 并跳过，
+## 绝不会退化成某个猜出来的方向。
+##
 ## ⚠ 由本函数引出的**爆炸**一律是范围效应，因此它们不看 `source`
 ##   （`resolve_explosion()` 自己传 `area_source()`）。
 ##
 ## 返回结果数组（每项是上面两种结算各自的结果字典），供调试与自测。
 static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: Array,
 		direct_statuses: Array, effects: Array, enemies: Array,
-		source = null) -> Array:
+		source = null, travel_direction: Vector2 = Vector2.ZERO) -> Array:
 	var results: Array = []
 
 	# 1) 直接伤害（子弹自带的伤害）：**只作用于被命中的那一个目标**
@@ -501,6 +809,12 @@ static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: 
 			push_warning("未知的效应类型：%s（已忽略）" % effect_type)
 			continue
 		var spec: Dictionary = effect.duplicate()
+		# 第 47 轮：`&"travel"` 只能在这里解析（爆炸自己不知道子弹往哪飞），
+		# 因此**必须在 duplicate 之后、resolve_explosion 之前**把方向换成 Vector2。
+		# 不改原数据：`effect.duplicate()` 是浅复制，`knockbacks` 数组会被整段替换。
+		if spec.has("knockbacks"):
+			spec["knockbacks"] = resolve_travel_knockbacks(
+				spec.get("knockbacks", []), travel_direction)
 		# 命中点的位置补进去：数据里不必写坐标，坐标来自"打在哪"
 		if not spec.has("center_point"):
 			spec["center_point"] = hit_point
@@ -524,8 +838,12 @@ static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: 
 ## 把一场"范围效果"的形状参数说成一句话（调试读数 / 数据 design_note 用）
 static func describe_shape(shape, width_px: float, height_px: float,
 		radius_px: float) -> String:
-	if normalize_shape(shape) == SHAPE_CIRCLE:
+	var normalized := normalize_shape(shape)
+	if normalized == SHAPE_CIRCLE:
 		return "circle r=%.0fpx" % radius_px
+	if normalized == SHAPE_SCREEN:
+		return "screen %.0fx%.0fpx（整个虚拟画布）" % [
+			float(GameConstants.canvas_size().x), float(GameConstants.canvas_size().y)]
 	return "rect %.0fx%.0fpx" % [width_px, height_px]
 
 

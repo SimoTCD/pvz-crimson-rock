@@ -1,0 +1,34 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/bullet_data.gd" id="1_bullet_data"]
+
+[resource]
+script = ExtResource("1_bullet_data")
+id = &"bamboo_rocket"
+name_key = "name.bullet.bamboo_rocket"
+design_note = "竹笋火箭弹（第 47 轮新增；业主对竹筒炮手的口述规格见 data/plants/bambooshoots.tres 的 design_note）。它是竹筒炮手的子弹，三条效果按业主原话逐条落地：① 命中命中的目标立即造成 100 点**穿刺**伤害（damages 唯一一项）；② 随后在**命中点**引发一场方形爆炸 —— 范围不另写尺寸，直接用**预制爆炸范围** potatomine（矩形 64x32、只波及同行，见 data/explosions/potatomine.tres），对范围内所有敌人造成 50 点爆炸伤害；③ 对范围内所有被波及的僵尸，沿与子弹飞行方向相同的方向，在 40 毫秒（= 4 厘秒）内**匀速**击退 8 个世界像素。③ 的写法是爆炸 spec 的 knockbacks：direction 写「travel」表示「沿子弹飞行方向」——它由 Projectile 在命中时把自己的速度方向作为 travel_direction 传进 Effects.resolve_hit_effects()，子弹自己不写死方向（换一种发射方向时不用改数据）。击退可以叠加（账本在 core/knockback.gd），所以两发几乎同时命中 = 16 像素。体型 10x8（略大于豌豆的 6x6，显得是“炮弹”），占位形状 shape = bamboo（笋形，尖朝飞行方向，由 Projectile 按速度方向转向），颜色竹笋绿。命中后消失（on_hit = vanish）—— 爆炸是命中**效应**，不是“命中后继续飞”，因此不需要 pierce。"
+damages = Array[Dictionary]([{
+"amount": 100,
+"damage_type": &"puncturing",
+"resistance_penetration": 0
+}])
+on_hit = &"vanish"
+pierce_count = 1
+on_hit_effects = Array[Dictionary]([{
+"contact_by_overlap": true,
+"damage": 50,
+"damage_type": &"explosion",
+"knockbacks": [{
+"direction": &"travel",
+"distance_px": 8.0,
+"duration_cs": 4
+}],
+"range": &"potatomine",
+"resistance_penetration": 0,
+"statuses": [],
+"type": "explosion"
+}])
+shape = &"bamboo"
+body_size = Vector2(10, 8)
+display_color = Color(0.51, 0.76, 0.24, 1)
+show_name = false

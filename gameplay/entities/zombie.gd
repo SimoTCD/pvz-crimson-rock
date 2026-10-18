@@ -61,6 +61,9 @@ const HitFlash = preload("res://ui/hit_flash.gd")
 const PlantLayers = preload("res://core/plant_layers.gd")
 ## 防具的分类 / 防护方向的清单（第 28 轮起是字符串记号，见 `ArmorInstance`）
 const ArmorData = preload("res://core/data/armor_data.gd")
+## **击退账本**（第 47 轮）：本实体只负责"记进账本"与"每步把位移加到自己身上"，
+## 叠加 / 均速 / 精确余额等规则全部在 `core/knockback.gd` 里。
+const Knockback = preload("res://core/knockback.gd")
 
 ## 死亡（参数是自己）。管理器收到后从列表里移除。
 signal died(zombie)
@@ -182,6 +185,21 @@ var max_health: int = 0
 ## 注意"不在表里"就等于"不处于该状态"（到期的状态会被删掉，而不是留 0）。
 var status: Dictionary = EntityStatus.new_status()
 
+## **击退账本**（第 47 轮新增）。业主："击退效果可以叠加。击退需要指定方向
+## （必须显式指定）、击退的耗时（不显式设定那就默认为 0 毫秒）、击退的距离
+## （不显式设置那就默认为 0 个世界像素）。"
+##
+## ── 为什么是"账本"而不是两个字段（速度 / 剩余时间）────────────
+##   账本里可以同时存在多条击退，`tick()` 返回它们之和 —— 于是"两发竹笋火箭弹
+##   几乎同时打中同一只僵尸" = 8 + 8 = 16 像素，而不是后者覆盖前者。
+##   规则与"谁来移动"的划分见 `core/knockback.gd` 的文件头。
+##
+## ── 本实体只做两件事 ────────────────────────────────────────
+##   1. `apply_knockback()`：外部力量（爆炸结算 `Knockback.apply()`）的唯一入口；
+##   2. `advance()`：每步把账本走出来的位移**加到坐标上**。
+##   冻结 / 不能行动**不影响**位移 —— 击退是**外力**，不是"行动"。
+var knockback = Knockback.new()
+
 ## **防具实例列表**（顺序 = 数据里的顺序，靠前的先承伤）。
 ## 首批只有一件头盔，所以"第一个活着的防具承伤"就等价于"先打头盔"。
 var armors: Array = []
@@ -284,6 +302,8 @@ func setup(zombie_data: Resource, row_index: int) -> void:
 	max_health = data.health if data != null else 0
 	health = max_health
 	status = EntityStatus.new_status()
+	# 第 47 轮：新生成 / 重新初始化的僵尸不带上一轮的击退残留
+	knockback.clear()
 	# 第 43 轮：两个运行时状态机各自回到起点
 	_skate_state = SKATE_RIDING if (data != null and data.has_skateboard) else SKATE_NONE
 	_skate_elapsed_cs = 0
@@ -629,6 +649,23 @@ func can_act() -> bool:
 	return EntityStatus.can_act(status)
 
 
+## **接受一次击退**（第 47 轮新增）。
+##
+## 外部力量（目前只有爆炸结算里的 `Knockback.apply()`）统一从这里进来；
+## 本函数只做"记账"，真正的位移发生在 `advance()` 里。
+##
+## 返回是否真的记进了账本：
+##   * 方向为零 -> false（业主："方向必须显式指定"；`Knockback.add()` 会警告）；
+##   * 距离 <= 0 -> false（缺省 0 像素 = 不位移，记进去也没有意义）。
+##
+## ⚠ **不看状态**：与 `apply_status()` 不同，击退是**外力位移** ——
+##   冻结中的僵尸照样会被爆炸推走（业主对竹笋火箭弹的规格里没有"冻结就不推"
+##   这个例外；"冻结不能行动"约束的是僵尸自己的行为，不是别人推它）。
+func apply_knockback(direction: Vector2, distance_px: float = 0.0,
+		duration_cs: int = 0) -> bool:
+	return knockback.add(direction, distance_px, duration_cs)
+
+
 ## 调试用：直接杀死
 func kill() -> void:
 	if not is_alive():
@@ -654,6 +691,16 @@ func advance(cs: int, grid_host) -> void:
 
 	if EntityStatus.can_act(status):
 		_tick_behavior(cs, grid_host, move_scale)
+
+	# **击退位移**（第 47 轮）：外力，与"能不能行动"无关 —— 因此写在
+	# `can_act()` 判断**之外**：冻结 / 困惑中的僵尸照样会被爆炸推走。
+	# 位移分量直接加在坐标上（x 是中心坐标 `_x`；y 不是"行走"的一部分，
+	# 与 `translate_with_lawn()` 同一个做法），最后用 `_apply_position()` 同步节点。
+	var knockback_delta: Vector2 = knockback.tick(cs)
+	if knockback_delta != Vector2.ZERO:
+		_x += knockback_delta.x
+		position.y += knockback_delta.y
+		_apply_position()
 
 	# 最后才倒数状态（本步已经按上面的倍率结算过了）
 	EntityStatus.tick(status, cs)
@@ -1115,9 +1162,9 @@ func describe() -> String:
 		armor_text += "%s=%d/%d " % [
 			str(armor.data.id) if armor.data != null else "?",
 			armor.health, armor.max_health]
-	return "%s row=%d x=%.1f hp=%d/%d armors[%s] status=%s" % [
+	return "%s row=%d x=%.1f hp=%d/%d armors[%s] status=%s %s" % [
 		id_text, row, _x, health, max_health, armor_text.strip_edges(),
-		EntityStatus.describe(status)]
+		EntityStatus.describe(status), knockback.describe()]
 
 
 # ---------------------------------------------------------------------------

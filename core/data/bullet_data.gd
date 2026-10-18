@@ -159,6 +159,65 @@ func explosion_effects() -> Array[Dictionary]:
 # 外观与飞行（占位图形阶段）
 # ---------------------------------------------------------------------------
 
+## ── **占位图形的形状**（第 47 轮新增）──────────────────────────
+##
+## 业主第 47 轮：*"子弹占位形状"* —— 不同的子弹不该都画成同一个方块：
+## 豌豆是圆的、星星是五角星、竹笋火箭弹是朝前飞的笋形。
+##
+## 四个记号（`.tres` 里写 `shape = &"circle"` 这种形式）：
+##   * `rect`   **缺省**：第 46 轮及以前的样子（方块）。不写本字段 = 老行为逐像素一致；
+##   * `circle` 内切圆（豌豆 / 冰豌豆）；
+##   * `star`   五角星（星星果的星星），并由 `Projectile` 每步自转；
+##   * `bamboo` **朝局部 +x 的笋形**（尖朝前），由 `Projectile` 按速度方向转向
+##     （竹笋火箭弹）。
+##
+## ── 为什么是字符串而不是枚举 ────────────────────────────────
+##   与 `on_hit` / `damage_type` 同一套口径（业主第 28 轮："能使用字符串就尽可能
+##   不要使用数字"）：`.tres` 里自解释，加一种形状只要追加一个常量。
+##
+## ⚠ 本字段**只管"画成什么样"**，与碰撞箱 / 命中判定无关：判定仍然是
+##   `body_size()` 那个矩形（第 21 轮起子弹被当作"有体积的盒子"）。
+##   真实美术接入后（G1）它与占位图形一起退休。
+const SHAPE_RECT := &"rect"
+const SHAPE_CIRCLE := &"circle"
+const SHAPE_STAR := &"star"
+const SHAPE_BAMBOO := &"bamboo"
+const SHAPE_ALL: Array[StringName] = [SHAPE_RECT, SHAPE_CIRCLE, SHAPE_STAR, SHAPE_BAMBOO]
+
+## 下拉框提示文本（`@export_custom` 要一个逗号分隔的字符串）
+const SHAPE_HINT := "rect,circle,star,bamboo"
+
+
+## 把数据里写的形状归一成上面四个记号（写错 -> 退回矩形，与 `on_hit` 的归一同一做法）
+static func normalize_shape(value) -> StringName:
+	if value is StringName or value is String:
+		var token := StringName(String(value).strip_edges().to_lower())
+		return token if SHAPE_ALL.has(token) else SHAPE_RECT
+	return SHAPE_RECT
+
+
+## 形状记号是否合法（`--verify` / 自测用；与 `normalize_shape()` 不同，写错要能被抓住）
+static func is_valid_shape(value) -> bool:
+	if value is StringName or value is String:
+		return SHAPE_ALL.has(StringName(String(value).strip_edges().to_lower()))
+	return false
+
+
+## 调试显示用的形状记号
+static func describe_shape(value) -> String:
+	if not is_valid_shape(value):
+		return "invalid(%s)" % str(value)
+	return String(normalize_shape(value))
+
+
+## 占位图形的形状（取上面的 `SHAPE_*`；缺省矩形 = 第 46 轮及以前的样子）。
+@export_custom(PROPERTY_HINT_ENUM, SHAPE_HINT) var shape: StringName = SHAPE_RECT
+
+## 归一后的形状记号（运行时的读取入口；写错时退回矩形，见 `normalize_shape()`）
+func resolved_shape() -> StringName:
+	return normalize_shape(shape)
+
+
 ## 占位图形的尺寸（虚拟像素）。子弹没有真实美术之前，这就是它的"体型"。
 @export var body_size: Vector2 = Vector2(6, 6)
 
@@ -227,8 +286,10 @@ func describe() -> String:
 		else:
 			effect_text.append(effect_type)
 	var on_hit_token := describe_on_hit(on_hit)
-	return "%s dmg[%s] on_hit=%s effects[%s]" % [
-		str(id), ";".join(parts), on_hit_token, ";".join(effect_text)]
+	# 第 47 轮起形状也是"这一发是什么"的一部分（调试读数 / 自测要能看到）
+	return "%s shape=%s dmg[%s] on_hit=%s effects[%s]" % [
+		str(id), describe_shape(shape), ";".join(parts), on_hit_token,
+		";".join(effect_text)]
 
 
 # ---------------------------------------------------------------------------

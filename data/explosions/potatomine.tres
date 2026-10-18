@@ -1,0 +1,13 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/explosion_range.gd" id="1_explosion_range"]
+
+[resource]
+script = ExtResource("1_explosion_range")
+id = &"potatomine"
+shape = &"rectangle"
+width_px = 64.0
+height_px = 32.0
+radius_px = 0.0
+row_scope = &"same"
+design_note = "第 47 轮首个预制爆炸范围（业主的规格原文：「土豆地雷形爆炸。它是方形，长64个世界像素，高32个世界像素，且只波及同行中的单位。」）。使用者：土豆地雷的亡语、冰冻生菜的亡语、以及竹笋火箭弹命中后的爆炸（「长度和高度都和土豆地雷的爆炸范围一样，且只覆盖处于本行的目标」）。⚠ 它只规定几何与波及行；中心仍然是「哪一场爆炸」自己决定的（地雷用所在格中心、竹笋火箭弹用命中点）。"

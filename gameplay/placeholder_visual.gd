@@ -35,6 +35,38 @@ const CATEGORY_ARMOR := "armor"
 const CATEGORY_PROJECTILE := "projectile"
 const CATEGORY_OTHER := "other"
 
+## ── **占位形状**（第 47 轮新增）──────────────────────────────
+##
+## ⚠ 这四个记号与 `core/data/bullet_data.gd` 的 `SHAPE_*` 是**同一套字符串**
+##   （有意在这边重复定义一份）：本组件不认识"子弹数据"，它只认识"我要画成什么形状"，
+##   两边靠记号对齐 —— `Projectile._build_visual()` 把数据里归一后的 shape 原样传进来。
+##   谁都没有 `class_name`，因此不引入跨文件常量依赖；写错时 `normalize_shape()`
+##   会退回矩形（= 第 46 轮的行为），不会画不出东西。
+##
+## rect   **缺省**：整块矩形（植物 / 僵尸 / 防具 / 小推车全都在用它，**不能变**）；
+## circle 内切圆（描边画在圆内侧，与矩形"描边不撑大组件"的口径一致）；
+## star   五角星（内半径 = 外半径 × `STAR_INNER_RADIUS_RATIO`）；
+## bamboo 朝**局部 +x** 的笋形（尖在 +box.x/2，底部在 -box.x/2、底宽 box.y）。
+##        朝向 / 自转由**节点自身的 rotation** 决定，本组件只按局部坐标画。
+const SHAPE_RECT := &"rect"
+const SHAPE_CIRCLE := &"circle"
+const SHAPE_STAR := &"star"
+const SHAPE_BAMBOO := &"bamboo"
+const SHAPE_ALL: Array[StringName] = [SHAPE_RECT, SHAPE_CIRCLE, SHAPE_STAR, SHAPE_BAMBOO]
+
+## 五角星的**内半径 / 外半径**。0.45 是五角星的标准比例附近（1 : 0.382 是正五角星，
+## 0.45 让五个角略胖一点 —— 6 像素的子弹上太尖的角会看不见）。
+const STAR_INNER_RADIUS_RATIO := 0.45
+## 圆的分段数。占位图形最大也就 32 像素，24 段已经看不出折线，又不浪费顶点。
+const CIRCLE_SEGMENTS := 24
+
+## 把数据里读到的形状归一成已知记号（写错 -> 退回矩形）
+static func normalize_shape(value) -> StringName:
+	if value is StringName or value is String:
+		var token := StringName(String(value).strip_edges().to_lower())
+		return token if SHAPE_ALL.has(token) else SHAPE_RECT
+	return SHAPE_RECT
+
 ## 矩形描边宽度的**缺省值**（虚拟像素）。
 ##
 ## ⚠ 第 28 轮起它是"每个类别自己的值"（见 `style_for()` 里的 `outline_width`）：
@@ -60,6 +92,9 @@ const FROZEN_COLOR := Color(0.80, 0.92, 1.00)
 
 ## 占位图形的尺寸（虚拟像素）。取偶数，保证左右对称落在整数像素上。
 var box_size := Vector2(28, 28)
+## 占位图形的形状（取上面的 `SHAPE_*`；第 47 轮新增）。
+## 缺省矩形 = 第 46 轮及以前的样子；植物 / 僵尸 / 防具 / 小推车都不写它。
+var shape: StringName = SHAPE_RECT
 var fill_color := Color(0.30, 0.95, 0.35)
 var outline_color := Color(0.04, 0.07, 0.04, 0.95)
 ## **文字描边的颜色**（第 28 轮拆出来的）。
@@ -156,13 +191,18 @@ var name_offset_y: float = 0.0
 ## `p_size` 一般来自实体的数据字段（例如 `PlantData.body_size`）——
 ## **体型属于数据，不属于占位图形**：真实美术接入后体型仍然有用（碰撞箱）。
 ## 传 Vector2.ZERO 表示"用该类别的预设尺寸"（只有临时样例才会这样用）。
-func configure(category: String, p_text: String, p_size := Vector2.ZERO) -> void:
+##
+## `p_shape`（第 47 轮，可选）是占位形状（取 `SHAPE_*`）：只有子弹用得上
+## （圆 / 星 / 笋），其它类别不传 = 矩形 = 第 46 轮之前的样子。
+func configure(category: String, p_text: String, p_size := Vector2.ZERO,
+		p_shape: StringName = SHAPE_RECT) -> void:
 	var style := style_for(category)
 	box_size = p_size if p_size != Vector2.ZERO else style["size"]
 	fill_color = style["color"]
 	font_size = style["font_size"]
 	show_text = style["show_text"]
 	outline_width = int(style.get("outline_width", OUTLINE_WIDTH))
+	shape = normalize_shape(p_shape)
 	text = p_text
 	queue_redraw()
 
@@ -229,25 +269,115 @@ static func style_for(category: String) -> Dictionary:
 func _draw() -> void:
 	# 以节点原点为中心，这样实体只要把自己的 position 放在格子中心即可。
 	var rect := Rect2(-box_size * 0.5, box_size)
-	# 1) 整块描边
-	draw_rect(rect, outline_color, true)
-	# 2) 向内缩一圈画填充（描边在内侧，总尺寸不变）
+	# 文字 / 闪烁用的"内框"（矩形分支里它就是填充区；非矩形分支里它是包围盒）
 	var inner := rect.grow(-float(outline_width))
-	if inner.size.x <= 0.0 or inner.size.y <= 0.0:
-		return
-	draw_rect(inner, fill_color, true)
-	# 3) **受击闪烁**：一层白色遮罩盖在填充之上（第 20 轮）。
+	# 1) 形状（第 47 轮：矩形 / 圆 / 五角星 / 竹笋）
+	if shape == SHAPE_RECT:
+		# ⚠ **这一段必须与第 46 轮逐像素一致**：植物 / 僵尸 / 防具 / 小推车都在用它，
+		#   连 draw_rect 的调用顺序都不能动（描边 -> 填充，描边在内侧）。
+		draw_rect(rect, outline_color, true)
+		if inner.size.x <= 0.0 or inner.size.y <= 0.0:
+			return
+		draw_rect(inner, fill_color, true)
+	else:
+		# 非矩形形状自己负责"描边 + 填充"（描边同样画在内侧，总尺寸不变）。
+		_draw_shaped(rect)
+		if inner.size.x <= 0.0 or inner.size.y <= 0.0:
+			return
+	# 2) **受击闪烁**：一层白色遮罩盖在填充之上（第 20 轮）。
 	#    画在文字**之前**，这样名字仍然可读（遮罩只压在色块上）。
+	#    ⚠ 非矩形形状按**包围盒**画（业主第 47 轮允许：flash / glow 只按包围盒即可）。
 	_draw_flash_overlay(inner)
-	# 3b) **叶绿素携带者的黄绿色闪光**（第 29 轮）。同样在文字之前。
+	# 2b) **叶绿素携带者的黄绿色闪光**（第 29 轮）。同样在文字之前。
 	_draw_plant_food_glow(inner)
-	# 4) 居中画名字（带描边、必要时换行），名字下面可能还有一行小字
+	# 3) 居中画名字（带描边、必要时换行），名字下面可能还有一行小字
 	if show_text and text != "":
 		_draw_centered_text(inner)
-	# 5) 名字下面那一行（第 17 轮：土豆地雷的"还需要多久准备好"）
+	# 4) 名字下面那一行（第 17 轮：土豆地雷的"还需要多久准备好"）
 	_draw_sub_text(inner)
-	# 6) **"就是它入侵了房屋"的红框**（第 32 轮）—— 画在最后，保证不被任何东西盖住
+	# 5) **"就是它入侵了房屋"的红框**（第 32 轮）—— 画在最后，保证不被任何东西盖住
 	_draw_house_intruder_mark(rect)
+
+
+## 画**非矩形**形状（第 47 轮）。描边一律画在内侧（与矩形的口径一致）：
+## 先按外轮廓铺一层描边色，再用"按比例缩向中心"的内轮廓铺填充色。
+func _draw_shaped(rect: Rect2) -> void:
+	match shape:
+		SHAPE_CIRCLE:
+			_draw_circle_shape(rect)
+		SHAPE_STAR:
+			_draw_star_shape(rect)
+		SHAPE_BAMBOO:
+			_draw_bamboo_shape(rect)
+		_:
+			# 归一后理论上到不了这里；真到了也要"至少看得见"，因此退回矩形
+			draw_rect(rect, outline_color, true)
+			var inner := rect.grow(-float(outline_width))
+			if inner.size.x > 0.0 and inner.size.y > 0.0:
+				draw_rect(inner, fill_color, true)
+
+
+## 内切圆（第 47 轮）：半径 = 短边的一半，于是圆形子弹和方形子弹占同样大的盒子。
+func _draw_circle_shape(rect: Rect2) -> void:
+	var radius := minf(rect.size.x, rect.size.y) * 0.5
+	if radius <= 0.0:
+		return
+	draw_circle(Vector2.ZERO, radius, outline_color)
+	var fill_radius := radius - float(outline_width)
+	if fill_radius > 0.0:
+		draw_circle(Vector2.ZERO, fill_radius, fill_color)
+
+
+## 五角星（第 47 轮）：10 个顶点交替落在"外半径 / 内半径"上，第 0 个点朝正上方。
+##
+## 为什么第 0 个点朝上：五角星"立着"才是可辨认的星形；如果从 +x 开始画，
+## 它看起来就是一个歪掉的星。**自转**由节点的 rotation 负责（见 `Projectile`），
+## 本函数每次都画在同一个局部角度上。
+func _draw_star_shape(rect: Rect2) -> void:
+	var radius := minf(rect.size.x, rect.size.y) * 0.5
+	if radius <= 0.0:
+		return
+	var outer := _star_points(radius)
+	draw_colored_polygon(outer, outline_color)
+	var fill_radius := radius - float(outline_width)
+	if fill_radius > 0.0:
+		draw_colored_polygon(_star_points(fill_radius), fill_color)
+
+
+## 五角星的 10 个顶点（`radius` = 外接圆半径）
+func _star_points(radius: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	const POINT_COUNT := 10
+	for i in POINT_COUNT:
+		# -PI/2 = 正上方；奇偶交替取外 / 内半径
+		var angle := -PI * 0.5 + TAU * float(i) / float(POINT_COUNT)
+		var r := radius if i % 2 == 0 else radius * STAR_INNER_RADIUS_RATIO
+		points.append(Vector2(cos(angle), sin(angle)) * r)
+	return points
+
+
+## 竹笋（第 47 轮）：**朝局部 +x** 的尖锐笋形。
+##
+## 几何（业主的规格）：尖在 `+box.x/2`，底部在 `-box.x/2`、底宽 = `box.y`。
+## 朝向由节点 rotation 决定（`Projectile` 把它转成速度方向），因此本函数
+## 永远画"朝右"的那一个标准形态 —— 局部坐标与绘制解耦。
+func _draw_bamboo_shape(rect: Rect2) -> void:
+	var tip := Vector2(rect.end.x, 0.0)
+	var base_top := Vector2(rect.position.x, -rect.size.y * 0.5)
+	var base_bottom := Vector2(rect.position.x, rect.size.y * 0.5)
+	var outer := PackedVector2Array([tip, base_top, base_bottom])
+	draw_colored_polygon(outer, outline_color)
+	# 填充 = 同样的三角形缩向中心。缩小比例按"短边能容纳多粗的描边"算，
+	# 于是 10x8 的竹笋用 1 像素描边时保留绝大部分填充。
+	var half_extent := minf(rect.size.x, rect.size.y) * 0.5
+	if half_extent <= 0.0:
+		return
+	var scale := clampf(1.0 - float(outline_width) / half_extent, 0.0, 1.0)
+	if scale <= 0.0:
+		return
+	var inner := PackedVector2Array([
+		tip * scale, base_top * scale, base_bottom * scale])
+	draw_colored_polygon(inner, fill_color)
 
 
 ## **入侵者的红框**（第 32 轮）。只在 `house_intruder` 为真时画，且**不做任何动画**

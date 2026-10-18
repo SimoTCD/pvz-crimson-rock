@@ -1,0 +1,13 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/explosion_range.gd" id="1_explosion_range"]
+
+[resource]
+script = ExtResource("1_explosion_range")
+id = &"screen"
+shape = &"screen"
+width_px = 0.0
+height_px = 0.0
+radius_px = 0.0
+row_scope = &"any"
+design_note = "第 47 轮预制爆炸范围（业主：「全屏爆炸。它覆盖全屏。」）。⚠ 全屏不存尺寸：它固定等于**整个虚拟画布**（480×270，见 core/game_constants.gd 的 canvas_size()），与爆炸中心在哪无关。正式游戏时镜头停在庭院中心（= 画布中心），因此世界坐标里的「屏幕矩形」就是 Rect2(0, 0, 480, 270)。目前没有内容使用它。"

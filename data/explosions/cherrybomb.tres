@@ -1,0 +1,13 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/explosion_range.gd" id="1_explosion_range"]
+
+[resource]
+script = ExtResource("1_explosion_range")
+id = &"cherrybomb"
+shape = &"circle"
+width_px = 0.0
+height_px = 0.0
+radius_px = 50.0
+row_scope = &"adjacent"
+design_note = "第 47 轮预制爆炸范围（业主：「樱桃炸弹形爆炸。它是圆形，直径100个世界像素（目前的樱桃炸弹应当改为如此），且只波及同行、上一行、和下一行中的单位。」）。⚠ 数据里存的是**半径**（半径 = 直径 / 2 = 50），与 core/effects.gd 的 radius_px 同一口径。旧数据（第 35 轮）是半径 48 且用「半径够大所以跨行」来近似；第 47 轮改成「直径 100 + 显式波及上下各一行」——「只波及哪几行」从此是范围自己的字段，不再靠几何碰巧够到。"

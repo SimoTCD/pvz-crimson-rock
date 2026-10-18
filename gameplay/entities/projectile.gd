@@ -68,6 +68,21 @@ signal resolved(projectile, results: Array)
 const DEFAULT_SPEED_PX_PER_CS := 0.96
 ## 弹体尺寸的缺省值（虚拟像素）。由 `BulletData.body_size` 覆写。
 const DEFAULT_SIZE := Vector2(6, 6)
+
+## ── 星星自转速度（第 47 轮新增）───────────────────────────────
+##
+## 业主第 47 轮要求"星星自转"，并且给了一个区间："约 1.2~1.8 度/厘秒"。
+##
+## 取 **1.5 度/厘秒**（区间中位数）的理由：
+##   * 物理步 = 1 厘秒（= 10ms，见 4.8），也就是 **100 步/秒** -> 150°/秒，
+##     **转一圈 2.4 秒** —— 肉眼既看得出"它在转"，又不会被当成频闪；
+##   * 6×6 的小子弹上，再快（例如 3°/厘秒 = 一圈 1.2 秒）会把五角星的角糊成一团，
+##     反而失去"这是颗星星"的辨识度；
+##   * 再慢（例如 0.6°/厘秒 = 一圈 6 秒）在飞行的那一两秒里几乎看不出转动，
+##     等于白做自转。
+##
+## ⚠ 它只影响**占位图形的 rotation**，不参与任何命中判定（纯表现）。
+const STAR_SPIN_DEG_PER_CS := 1.5
 ## 命中判定允许的**纵向容差**（虚拟像素，第 22 轮新增）。
 ##
 ## 含义：子弹只有落在"这一行"的纵向范围内才算命中——判据是
@@ -100,6 +115,21 @@ var on_hit_effects: Array[Dictionary] = []
 
 var speed_px_per_cs: float = DEFAULT_SPEED_PX_PER_CS
 var box_size: Vector2 = DEFAULT_SIZE
+
+## ── 占位形状（第 47 轮新增）─────────────────────────────────
+## 来自子弹数据的 `shape`（rect / circle / star / bamboo，见
+## `core/data/bullet_data.gd` 的 `SHAPE_*`），只交给占位图形决定"画成什么样"。
+var shape: StringName = &"rect"
+## 占位图形当前的**自转角**（度）。
+##
+##   * `star`：每步累加 `STAR_SPIN_DEG_PER_CS`（自转）；
+##   * `bamboo`：恒等于 `velocity_px_per_cs.angle()`（笋尖朝飞行方向）；
+##   * 其它形状：恒为 0（矩形 / 圆转不转看起来一样，因此不动它）。
+##
+## 它写在**视觉子节点的 `rotation_degrees`** 上（节点自身的 rotation 负责朝向 /
+## 自转，见 `gameplay/placeholder_visual.gd` 的形状说明），不旋转子弹实体本身 ——
+## 子弹实体的 `position` 是逻辑坐标，少一个会随旋转变化的量更不容易出错。
+var _visual_rotation_deg: float = 0.0
 
 ## ── 抛物线（第 22 轮；`gravity_px_per_cs2 <= 0` 时全部不使用）──
 ## 两个方向的**初速度**（px/厘秒）。平射时 `y` 恒为 0，`x` 就是 `speed_px_per_cs`。
@@ -173,6 +203,8 @@ func setup(row_index: int, data: Resource, spec: Dictionary) -> void:
 		on_hit_effects = bullet_data.explosion_effects()
 		box_size = bullet_data.body_size
 		_pierce_left = maxi(1, bullet_data.pierce_count)
+		# 第 47 轮：占位形状也由子弹数据决定（写错时 `resolved_shape()` 退回矩形）
+		shape = bullet_data.resolved_shape()
 	# 覆写（业主允许："如果有指定，那么覆写"）
 	if spec.has("damages"):
 		damages = _normalize_overridden_damages(spec["damages"])
@@ -276,10 +308,53 @@ func _is_spent() -> bool:
 func advance(cs: int, targets: Array, lawn: Rect2) -> void:
 	if cs <= 0 or _is_spent():
 		return
+	# 占位图形的自转 / 朝向（纯表现；放在移动之前也行，只要每步都跟一次）
+	_tick_visual_rotation(cs)
 	if is_lobbed():
 		_advance_arc(cs, targets)
 		return
 	_advance_straight(cs, targets, lawn)
+
+
+## 推进占位图形的自转 / 朝向（第 47 轮新增）。
+##
+## ⚠ **不参与任何判定**：形状与角度纯粹是"画成什么样"。命中仍然由
+##   `_first_hit_on_path()` / `_first_hit_swept()` 用 `box_size` 矩形算。
+func _tick_visual_rotation(cs: int) -> void:
+	if _visual == null:
+		return
+	match shape:
+		PlaceholderVisual.SHAPE_STAR:
+			# 取模避免角度无限增长（飞几百秒后浮点精度会掉，虽然本作不会飞那么久）
+			_visual_rotation_deg = fmod(
+				_visual_rotation_deg + STAR_SPIN_DEG_PER_CS * float(cs), 360.0)
+		PlaceholderVisual.SHAPE_BAMBOO:
+			# 竹笋的朝向**就是速度方向**：发射时已经正确（见 `_build_visual()`），
+			# 这里每步再跟一次，于是将来"会拐弯 / 反弹的竹笋"也自动朝对
+			# （现在速度恒定，等于每步写同一个值）。
+			if velocity_px_per_cs != Vector2.ZERO:
+				_visual_rotation_deg = rad_to_deg(velocity_px_per_cs.angle())
+		_:
+			return
+	_apply_visual_rotation()
+
+
+## 把 `_visual_rotation_deg` 写进视觉子节点（节点自身的 rotation 才是朝向的唯一落点）
+func _apply_visual_rotation() -> void:
+	if _visual == null:
+		return
+	_visual.rotation_degrees = _visual_rotation_deg
+
+
+## **占位图形当前的自转角度**（度，第 47 轮）。供调试读数与自测使用
+## （自测据此断言"星星真的在转""竹笋真的朝速度方向"）。
+func visual_rotation_deg() -> float:
+	return _visual_rotation_deg
+
+
+## **占位图形的形状记号**（第 47 轮，自测用；= 子弹数据的 `shape` 归一后的值）
+func visual_shape() -> StringName:
+	return shape
 
 
 ## 平射：按**初速度向量**直线前进，然后做**二维**扫掠命中判定（第 26 轮改）。
@@ -364,9 +439,9 @@ func _advance_arc(cs: int, targets: Array) -> void:
 
 
 func describe() -> String:
-	var text := "row=%d x=%.1f bullet=%s pierce=%d hits=%d" % [
+	var text := "row=%d x=%.1f bullet=%s shape=%s rot=%.1f pierce=%d hits=%d" % [
 		row, _x, str(bullet_data.id) if bullet_data != null else "?",
-		_pierce_left, hits]
+		str(shape), _visual_rotation_deg, _pierce_left, hits]
 	if is_lobbed():
 		text += " z=%.1f vy=%.3f g=%.5f t=%d/%d ground_y=%.1f" % [
 			height_px(), velocity_px_per_cs.y, gravity_px_per_cs2,
@@ -564,9 +639,13 @@ func _swept_overlaps(target, travel_min: float, travel_max: float) -> bool:
 ##   "攻击从哪一边来"与"僵尸的朝向"共同决定（见 `core/damage.gd` 与
 ##   `core/data/armor_data.gd` 的 `covers()`）。
 func _apply_hit(target, targets: Array) -> void:
+	# ── 第 47 轮：把**飞行方向**交给效应结算 ──────────────────────
+	#   竹笋火箭弹的爆炸 spec 里击退方向写的是 `&"travel"`（"沿子弹飞行方向"），
+	#   它需要由**发射这一发的人**翻译成真实向量（`core/effects.gd` 只认 Vector2）。
+	var travel_direction := velocity_px_per_cs.normalized()
 	var results := Effects.resolve_hit_effects(
 		target, target.position, damages, on_hit_statuses, on_hit_effects, targets,
-		attack_source())
+		attack_source(), travel_direction)
 	hits += 1
 	hit.emit(self, target)
 	resolved.emit(self, results)
@@ -609,12 +688,19 @@ func _should_vanish_on_hit() -> bool:
 func _build_visual() -> void:
 	_visual = PlaceholderVisual.new()
 	_visual.name = "Visual"
-	# 子弹不显示名字（12.6 的子弹类别预设 show_text = false）
-	_visual.configure(PlaceholderVisual.CATEGORY_PROJECTILE, "", box_size)
+	# 子弹不显示名字（12.6 的子弹类别预设 show_text = false）。
+	# 第 47 轮：形状来自子弹数据（矩形 / 圆 / 星 / 竹笋），缺省矩形 = 老样子。
+	_visual.configure(PlaceholderVisual.CATEGORY_PROJECTILE, "", box_size, shape)
 	# 颜色来自**子弹数据**（业主已确认：子弹的外观色与伤害类型的颜色是两件事）
 	if bullet_data != null:
 		_visual.fill_color = bullet_data.display_color
 	add_child(_visual)
+	# **发射即正确**（第 47 轮）：竹笋的笋尖朝速度方向，不能等第一步才转过来
+	# （否则实机上会看到"先朝右、再突然转向"的一帧）。星星从 0° 起转。
+	_visual_rotation_deg = 0.0
+	if shape == PlaceholderVisual.SHAPE_BAMBOO and velocity_px_per_cs != Vector2.ZERO:
+		_visual_rotation_deg = rad_to_deg(velocity_px_per_cs.angle())
+	_apply_visual_rotation()
 
 
 func _destroy() -> void:

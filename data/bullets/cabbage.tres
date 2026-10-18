@@ -6,7 +6,7 @@
 script = ExtResource("1_bullet_data")
 id = &"cabbage"
 name_key = "name.bullet.cabbage"
-design_note = "卷心菜（业主第 22 轮的口述规格）：对**单体**敌人造成 50 钝击伤害，命中一个敌人后消失（不能穿透多个敌人），体型 8x8，颜色 #399370。它是卷心菜投手（cabbagepult）投掷出来的子弹；飞行的弹道（两个初速度与重力）由**发射者**声明，见 core/projectile_ballistics.gd 与 data/plants/cabbagepult.tres。只有一项伤害（业主的设计原则：一颗子弹尽可能只造成一种伤害）。没有任何命中效应：伤害本身不附加状态，这是第 17 轮确立的原则。display_color = #399370 是子弹的外观色，与钝击伤害类型的亮色是两件事（见字段注释）。"
+design_note = "卷心菜（业主第 22 轮的口述规格）：对**单体**敌人造成 50 钝击伤害，命中一个敌人后消失（不能穿透多个敌人），体型 8x8，颜色 #399370。它是卷心菜投手（cabbagepult）投掷出来的子弹；飞行的弹道（两个初速度与重力）由**发射者**声明，见 core/projectile_ballistics.gd 与 data/plants/cabbagepult.tres。只有一项伤害（业主的设计原则：一颗子弹尽可能只造成一种伤害）。没有任何命中效应：伤害本身不附加状态，这是第 17 轮确立的原则。display_color = #399370 是子弹的外观色，与钝击伤害类型的亮色是两件事（见字段注释）。第 47 轮：显式写上 shape = rect —— 它的缺省值本来就是矩形（保持现状），写出来是为了明确「卷心菜就是方块占位」而不依赖缺省值。"
 damages = Array[Dictionary]([{
 "amount": 50,
 "damage_type": &"bludgeoning",
@@ -15,6 +15,7 @@ damages = Array[Dictionary]([{
 on_hit = &"vanish"
 pierce_count = 1
 on_hit_effects = Array[Dictionary]([])
+shape = &"rect"
 body_size = Vector2(8, 8)
 display_color = Color(0.223529, 0.576471, 0.439216, 1)
 show_name = false

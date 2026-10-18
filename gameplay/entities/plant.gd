@@ -873,11 +873,19 @@ func _spec_reaches_enemy(spec: Dictionary, center_point: Vector2, cell_center: V
 			continue
 		candidates.append(enemy)
 	var by_overlap := bool(trigger_spec.get("contact_by_overlap", true))
+	# ⚠ **第 47 轮修掉的一个隐含 bug**：这里以前写的是 `int(footprint["shape"])`。
+	#   形状自第 28 轮起是字符串记号，`int(&"circle")` = 0，而 `normalize_shape(0)`
+	#   会把它当成 `rectangle` —— 于是"圆形爆炸的触发判定"一直按**矩形**算，
+	#   樱桃炸弹的触发范围因此与结算范围不一致（第 17 轮反复强调两者必须同一套几何）。
+	#   现在形状原样是 StringName，直接传。
 	var hits := Effects.select_targets(
-		int(footprint["shape"]), footprint["rect"], footprint["center"],
+		footprint["shape"], footprint["rect"], footprint["center"],
 		float(footprint["radius_px"]), candidates, by_overlap)
-	if Effects.same_row_only(spec) or Effects.same_row_only(trigger_spec):
-		hits = Effects.filter_same_row(hits, footprint["center"])
+	# 行波及走 `row_scope_of()`（第 47 轮）：它已经包含
+	# "预制范围 -> 显式字段 -> 旧 same_row_only"的完整取值顺序，
+	# 因此 `trigger_spec` 里携带的 range / row_scope / same_row_only 都会被认到。
+	hits = Effects.filter_row_scope(hits, footprint["center"],
+		Effects.row_scope_of(trigger_spec))
 	return not hits.is_empty()
 
 
@@ -885,17 +893,28 @@ func _spec_reaches_enemy(spec: Dictionary, center_point: Vector2, cell_center: V
 ##
 ## 缺省就是这场爆炸自己的几何；若写了 `trigger_*` 覆写字段，
 ## 则用覆写值替换掉对应的键（业主："可以被覆写"）。
+##
+## ⚠ **只覆盖写了的那几个字段**（第 47 轮）：没写的继续用 spec 自己的值 ——
+##   可能是显式字段，也可能是预制范围（`range`）提供的。第 47 轮以前这里用
+##   `spec.get("width_px", 0.0)` 这类兜底，于是"只写 range、不写显式尺寸"的数据
+##   一旦用了 `trigger_shape`，宽高就会被**覆盖成 0**，触发判定直接什么都够不到。
+##   这类静默失败正是第 47 轮要消灭的，因此改成"存在才覆盖"。
 func _trigger_spec(spec: Dictionary) -> Dictionary:
 	if not spec.has("trigger_shape") and not spec.has("trigger_width_px") \
 			and not spec.has("trigger_height_px") and not spec.has("trigger_radius_px") \
 			and not spec.has("trigger_center"):
 		return spec
 	var result := spec.duplicate()
-	result["shape"] = spec.get("trigger_shape", spec.get("shape", Effects.SHAPE_RECTANGLE))
-	result["center"] = spec.get("trigger_center", spec.get("center", Effects.CENTER_CELL))
-	result["width_px"] = spec.get("trigger_width_px", spec.get("width_px", 0.0))
-	result["height_px"] = spec.get("trigger_height_px", spec.get("height_px", 0.0))
-	result["radius_px"] = spec.get("trigger_radius_px", spec.get("radius_px", 0.0))
+	if spec.has("trigger_shape"):
+		result["shape"] = spec["trigger_shape"]
+	if spec.has("trigger_center"):
+		result["center"] = spec["trigger_center"]
+	if spec.has("trigger_width_px"):
+		result["width_px"] = spec["trigger_width_px"]
+	if spec.has("trigger_height_px"):
+		result["height_px"] = spec["trigger_height_px"]
+	if spec.has("trigger_radius_px"):
+		result["radius_px"] = spec["trigger_radius_px"]
 	return result
 
 

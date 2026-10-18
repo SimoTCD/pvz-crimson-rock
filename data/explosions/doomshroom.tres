@@ -1,0 +1,13 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/explosion_range.gd" id="1_explosion_range"]
+
+[resource]
+script = ExtResource("1_explosion_range")
+id = &"doomshroom"
+shape = &"circle"
+width_px = 0.0
+height_px = 0.0
+radius_px = 120.0
+row_scope = &"any"
+design_note = "第 47 轮预制爆炸范围（业主：「末日菇形爆炸。它是圆形，直径240个世界像素，可以波及任意行的单位。」）。⚠ 数据里存的是**半径** 120（直径 240）。末日菇本身在本作里还是只用于测试的占位植物（没有行为），但业主要求先把这种范围预定义好 —— 将来实装它的亡语时，在爆炸效应里写一行 range（引用 doomshroom 这份范围）即可。"

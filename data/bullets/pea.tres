@@ -6,7 +6,7 @@
 script = ExtResource("1_bullet_data")
 id = &"pea"
 name_key = "name.bullet.pea"
-design_note = "普通豌豆子弹（业主第 17 轮的口述规格）：命中一个敌人后消失，对其造成 20 钝击伤害。只有一项伤害（业主的设计原则：一颗子弹尽可能只造成一种伤害）。没有任何命中效应：伤害本身不附加状态 —— 这是第 17 轮确立的原则（见 core/damage_types.gd 的契约）。外观 6x6 黄色，与 12.6 的子弹类别预设一致；display_color 与伤害类型的亮色是两件事，见字段注释。"
+design_note = "普通豌豆子弹（业主第 17 轮的口述规格）：命中一个敌人后消失，对其造成 20 钝击伤害。只有一项伤害（业主的设计原则：一颗子弹尽可能只造成一种伤害）。没有任何命中效应：伤害本身不附加状态 —— 这是第 17 轮确立的原则（见 core/damage_types.gd 的契约）。外观 6x6 黄色，与 12.6 的子弹类别预设一致；display_color 与伤害类型的亮色是两件事，见字段注释。第 47 轮：占位形状改为圆形（shape = circle）—— 豌豆是一颗圆粒，圆形比方块更能一眼认出；命中判定仍然用 6x6 的矩形碰撞箱，形状只是画法。"
 damages = Array[Dictionary]([{
 "amount": 20,
 "damage_type": &"bludgeoning",
@@ -15,6 +15,7 @@ damages = Array[Dictionary]([{
 on_hit = &"vanish"
 pierce_count = 1
 on_hit_effects = Array[Dictionary]([])
+shape = &"circle"
 body_size = Vector2(6, 6)
 display_color = Color(0.6, 0.9, 0.3, 1)
 show_name = false

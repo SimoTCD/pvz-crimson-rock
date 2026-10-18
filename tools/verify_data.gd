@@ -68,6 +68,8 @@ const ContentOrder = preload("res://core/data/content_order.gd")
 const Fusion = preload("res://core/fusion.gd")
 ## **标签**的清单（第 44 轮）：预定义标签、自定义标签的判定
 const Tags = preload("res://core/tags.gd")
+## **预制爆炸范围**的注册表（第 47 轮）：`data/explosions/` 的六份范围要逐项核对
+const ExplosionRanges = preload("res://core/explosion_ranges.gd")
 
 ## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
 const STRINGS_CSV := "res://translations/strings.csv"
@@ -129,6 +131,8 @@ func _run_all() -> void:
 	_check_content_registry()
 	# 第 45 轮新增：融合配方（无序配方 / 三个 id 都在册 / 与运行时入口一致）
 	_check_fusion_recipes()
+	# 第 47 轮新增：预制爆炸范围（六份业主规格 + 植物 / 子弹引用的范围都存在）
+	_check_explosion_ranges(plants, bullets)
 	_check_levels(plants)
 	_check_campaigns()
 	_check_translations(translations)
@@ -622,6 +626,12 @@ func _check_bullet(bullet: Resource) -> void:
 	if not BulletData.is_valid_on_hit(bullet.on_hit):
 		_problem("%s：on_hit = %s 不在清单里（vanish/pierce/explode）"
 			% [where, str(bullet.on_hit)])
+	# 第 47 轮：占位形状（rect / circle / star / bamboo）。
+	# ⚠ 写错一个字母会**静默退回矩形**（`resolved_shape()` 的归一化），
+	#   玩家看到的只是"星星还是方块"，不会有任何报错 —— 因此必须在这里拦住。
+	if not BulletData.is_valid_shape(bullet.shape):
+		_problem("%s：shape = %s 不在 rect / circle / star / bamboo 里（写错会静默退回矩形）"
+			% [where, str(bullet.shape)])
 	if bullet.box_size().x <= 0.0 or bullet.box_size().y <= 0.0:
 		_problem("%s：体型非法 %s" % [where, str(bullet.box_size())])
 	for effect in bullet.on_hit_effects:
@@ -645,7 +655,9 @@ func _check_bullet(bullet: Resource) -> void:
 					and not (effect.get("skip_if_armor_absorbed") is bool):
 				_problem("%s：skip_if_armor_absorbed 必须是布尔量" % where)
 		elif effect_type == "explosion":
-			_check_explosion(effect, "%s 的命中效应" % where)
+			# 子弹命中效应允许方向记号 &"travel"（`resolve_hit_effects()` 会把它
+			# 解析成这发子弹的飞行方向），植物亡语 / 种下效应则没有飞行方向可解析。
+			_check_explosion(effect, "%s 的命中效应" % where, true)
 		else:
 			_problem("%s：命中效应类型「%s」不认识（只有 status / explosion）"
 				% [where, effect_type])
@@ -1467,27 +1479,78 @@ func _check_waves_can_spawn_for(level: Resource, path: String, waves: Array,
 				% [WaveSpawnQueue.describe_unlocked(unlocked), budget])
 
 
-## 检查一组效应的爆炸参数（`core/effects.gd` 的约定）
-func _check_explosion(effect: Dictionary, where: String) -> void:
+## 检查一组效应的爆炸参数（`core/effects.gd` 的约定）。
+##
+## ── 第 47 轮的两层范围来源 ──────────────────────────────────
+##   爆炸的几何现在可以来自**预制爆炸范围**（`"range": &"potatomine"`，
+##   见 `data/explosions/`）或**显式字段**（第 17~46 轮的老写法，仍然完整支持）。
+##   因此：
+##     * 有 range 时**不再要求**显式 shape / 宽高 / 半径（它们由范围提供）；
+##       但写了的显式字段仍然逐项覆盖范围，所以照旧校验；
+##     * 没有 range 时按老规则要求几何（圆形要半径，矩形要宽高，全屏不需要尺寸）。
+##
+## `allow_travel` 区分两种数据来源（见 `bullet_data.gd` 的 `on_hit_effects`）：
+##   * 植物亡语 / 种下效应：`&"travel"` **不合法**（植物爆炸没有"飞行方向"可解析）；
+##   * 子弹命中效应：`&"travel"` 合法（`Effects.resolve_hit_effects()` 会解析它）。
+##
+## ⚠ range 的**存在性**统一由 `_check_explosion_ranges()` 扫描全部引用后报，
+##   这里不再重复报同一条根因（本工程的自检约定：一个根因只报一次）。
+func _check_explosion(effect: Dictionary, where: String, allow_travel: bool = false) -> void:
 	if str(effect.get("type", "")) != "explosion":
 		_problem("%s：效应类型必须是 explosion，实际是「%s」"
 			% [where, str(effect.get("type", ""))])
 		return
-	# 第 28 轮起形状与中心都写字符串记号（旧的序号仍然认，因此这里先"认不认得"再"合不合法"）
-	if not Effects.is_valid_shape(effect.get("shape", Effects.SHAPE_RECTANGLE)):
-		_problem("%s：shape = %s 不是 rectangle 也不是 circle"
-			% [where, str(effect.get("shape"))])
-		return
-	var shape := Effects.normalize_shape(effect.get("shape", Effects.SHAPE_RECTANGLE))
+	# ---- 范围来源：预制范围（可选）----
+	var has_range := effect.has("range")
+	var range_ok := false
+	if has_range:
+		var raw_range = effect.get("range")
+		if not (raw_range is StringName or raw_range is String):
+			_problem("%s：range 必须是预制爆炸范围的 id 字符串（实际是 %s）"
+				% [where, str(raw_range)])
+		else:
+			range_ok = ExplosionRanges.has(StringName(String(raw_range).strip_edges()))
+			# 不存在不在这里报（由 `_check_explosion_ranges()` 统一报，避免同一个
+			# 根因出现两遍）；此处只是不拿它去算几何（否则会退化成 0 尺寸，
+			# 进而报出一条"宽或高 <= 0"的假问题）。
+	# ---- 显式字段：有 range 时是"逐项覆盖"，没有 range 时是全部来源 ----
+	var explicit_shape_ok := true
+	if effect.has("shape") and not Effects.is_valid_shape(effect["shape"]):
+		_problem("%s：shape = %s 不是 rectangle / circle / screen"
+			% [where, str(effect["shape"])])
+		explicit_shape_ok = false
 	if not Effects.is_valid_center(effect.get("center", Effects.CENTER_CELL)):
 		_problem("%s：center = %s 不是「所在格 cell」也不是「实体 creature」"
 			% [where, str(effect.get("center"))])
-	if shape == Effects.SHAPE_CIRCLE:
-		if float(effect.get("radius_px", 0.0)) <= 0.0:
-			_problem("%s：圆形爆炸的半径 <= 0（炸不到任何东西）" % where)
-	else:
-		if float(effect.get("width_px", 0.0)) <= 0.0 or float(effect.get("height_px", 0.0)) <= 0.0:
-			_problem("%s：矩形爆炸的宽或高 <= 0（炸不到任何东西）" % where)
+	if effect.has("row_scope") and not Effects.is_valid_row_scope(effect["row_scope"]):
+		_problem("%s：row_scope = %s 不在 same / adjacent / any 里（写错会静默变成"
+			% [where, str(effect["row_scope"])] + "「任意行」= 不过滤）")
+	if effect.has("same_row_only") and not (effect["same_row_only"] is bool):
+		_problem("%s：旧字段 same_row_only 必须是布尔量（实际 %s）"
+			% [where, str(effect["same_row_only"])])
+	if effect.has("row_scope") and effect.has("same_row_only"):
+		_warn("%s：同时写了 row_scope 与旧字段 same_row_only（第 47 轮起 row_scope 优先，"
+			% where + "same_row_only 不再生效；建议删掉旧字段）")
+	var geometry_available := (not has_range) or range_ok
+	if geometry_available and explicit_shape_ok:
+		# 用**运行时的同一个合并函数**取出实际生效的几何 ——
+		# 自检与运行时的取值顺序因此不可能分叉（第 47 轮的核心要求）。
+		var resolved := Effects.resolved_range(effect)
+		var shape: StringName = resolved["shape"]
+		var source_text := "预制范围「%s」" % String(effect.get("range")) if has_range \
+			else "显式字段"
+		if shape == Effects.SHAPE_CIRCLE:
+			if float(resolved["radius_px"]) <= 0.0:
+				_problem("%s：圆形爆炸的半径 <= 0（炸不到任何东西；来源：%s）"
+					% [where, source_text])
+		elif shape == Effects.SHAPE_SCREEN:
+			# 全屏固定覆盖整个虚拟画布，不需要显式尺寸（业主："它覆盖全屏"）
+			pass
+		else:
+			if float(resolved["width_px"]) <= 0.0 or float(resolved["height_px"]) <= 0.0:
+				_problem("%s：矩形爆炸的宽或高 <= 0（炸不到任何东西；来源：%s）"
+					% [where, source_text])
+	# ---- 伤害 / 状态（与第 21 轮一致）----
 	var damage := int(effect.get("damage", 0))
 	if damage < 0:
 		_problem("%s：爆炸伤害为负 %d" % [where, damage])
@@ -1500,6 +1563,198 @@ func _check_explosion(effect: Dictionary, where: String) -> void:
 			_problem("%s：爆炸给了未知状态「%s」" % [where, str(condition)])
 		if int(entry.get("duration_cs", 0)) <= 0:
 			_problem("%s：爆炸的状态持续时间 <= 0" % where)
+	# ---- 击退（第 47 轮）----
+	var knockbacks_raw = effect.get("knockbacks", [])
+	if not (knockbacks_raw is Array):
+		_problem("%s：knockbacks 必须是数组（实际是 %s）" % [where, str(knockbacks_raw)])
+	else:
+		for entry in knockbacks_raw:
+			_check_knockback(entry, where, allow_travel)
+
+
+## 一条击退条目的自检（`core/knockback.gd` 的规格）。
+##
+## 业主第 47 轮：*"击退需要指定方向（必须显示指定）、击退的耗时（不显示设定那就默认为
+## 0 毫秒）、击退的距离（不显示设置那就默认为 0 个世界像素）。"*
+## 因此：
+##   * 方向必须是**非零** Vector2，或者（仅子弹命中效应）`&"travel"` 记号；
+##   * 距离必须是 > 0 的数字 —— 0 是缺省值，写出来等于"不击退"，属于写了一半的数据；
+##   * 耗时必须是 >= 0 的厘秒数（0 = 瞬时，合法）；
+##   * 写错的键会被静默忽略（`.tres` 的老陷阱），因此把允许的键钉死。
+func _check_knockback(entry, where: String, allow_travel: bool) -> void:
+	if not (entry is Dictionary):
+		_problem("%s：knockbacks 的每一项必须是字典（实际是 %s）"
+			% [where, str(entry)])
+		return
+	var context := "%s 的击退" % where
+	var raw_direction = entry.get("direction", null)
+	if raw_direction is Vector2:
+		if raw_direction == Vector2.ZERO:
+			_problem("%s：方向是零向量（击退必须显式指定方向）" % context)
+	elif raw_direction is StringName or raw_direction is String:
+		var token := StringName(String(raw_direction).strip_edges().to_lower())
+		if token == Effects.TRAVEL_DIRECTION:
+			if not allow_travel:
+				_problem("%s：写了方向记号 &\"travel\"，但这里没有「飞行方向」"
+					% context + "可以解析（只有子弹命中效应可以写它）")
+		else:
+			_problem("%s：未知的方向记号「%s」（只有 &\"travel\" 是记号，"
+				% [context, str(token)] + "其余请直接写 Vector2）")
+	else:
+		_problem("%s：方向必须是 Vector2 或（子弹命中效应里的）&\"travel\"（实际是 %s）"
+			% [context, str(raw_direction)])
+	var raw_distance = entry.get("distance_px", null)
+	if not (raw_distance is int or raw_distance is float):
+		_problem("%s：distance_px 必须是数字（实际是 %s）" % [context, str(raw_distance)])
+	elif float(raw_distance) <= 0.0:
+		_problem("%s：distance_px <= 0（缺省 0 = 不击退，写出来没有意义）" % context)
+	var raw_duration = entry.get("duration_cs", 0)
+	if not (raw_duration is int or raw_duration is float):
+		_problem("%s：duration_cs 必须是整数厘秒数（实际是 %s）"
+			% [context, str(raw_duration)])
+	elif int(raw_duration) < 0:
+		_problem("%s：duration_cs 为负 %d（0 = 瞬时是合法的）"
+			% [context, int(raw_duration)])
+	var known_keys := ["direction", "distance_px", "duration_cs"]
+	for key in entry.keys():
+		if not known_keys.has(String(key)):
+			_problem("%s：键「%s」不认识（会被静默忽略）" % [context, str(key)])
+
+
+## **预制爆炸范围的端到端自检**（第 47 轮新增）。
+##
+## ── 为什么必须查 ────────────────────────────────────────────
+##   范围数据是**共享**的（土豆地雷 / 冰冻生菜 / 竹笋火箭弹共用 potatomine），
+##   改错一个数会同时影响三处，而且 `.tres` 里字段名写错是**静默**的
+##   （引擎忽略不认识的属性，尺寸就变成缺省 0 -> "什么都炸不到"）。
+##   因此这里做三件事：
+##     1. 把注册表的扫描问题（含**文件名 = id**，见 `ExplosionRanges._scan_ranges()`）
+##        一条不漏地报出来；
+##     2. 逐份核对业主第 47 轮给的形状 / 尺寸 / 波及行（六个数字写死在下面，
+##        它们是业主的原话，不是运行时缺省值）；
+##     3. 植物与子弹里引用的 range id 必须真的存在。
+func _check_explosion_ranges(plants: Array, bullets: Array) -> void:
+	_checks_run += 1
+	# 先丢掉缓存重新扫：自检必须读**磁盘上的最新数据**（与 `Fusion.reload()` 同理）
+	ExplosionRanges.reload()
+	for message in ExplosionRanges.problems():
+		_problem("预制爆炸范围：%s" % message)
+	# 业主第 47 轮逐条给定的六份范围（形状 / 尺寸 / 波及行）。
+	# ⚠ 圆形的数字是**半径**（业主说的是直径 100 / 240，数据类存半径）：
+	#   50 = 100 / 2，120 = 240 / 2。
+	var expected := {
+		"potatomine": {
+			"shape": &"rectangle", "width_px": 64.0, "height_px": 32.0,
+			"radius_px": 0.0, "row_scope": &"same",
+		},
+		"cherrybomb": {
+			"shape": &"circle", "width_px": 0.0, "height_px": 0.0,
+			"radius_px": 50.0, "row_scope": &"adjacent",
+		},
+		"doomshroom": {
+			"shape": &"circle", "width_px": 0.0, "height_px": 0.0,
+			"radius_px": 120.0, "row_scope": &"any",
+		},
+		"row": {
+			"shape": &"rectangle", "width_px": 500.0, "height_px": 32.0,
+			"radius_px": 0.0, "row_scope": &"same",
+		},
+		"column": {
+			"shape": &"rectangle", "width_px": 32.0, "height_px": 500.0,
+			"radius_px": 0.0, "row_scope": &"any",
+		},
+		"screen": {
+			"shape": &"screen", "width_px": 0.0, "height_px": 0.0,
+			"radius_px": 0.0, "row_scope": &"any",
+		},
+	}
+	var seen := {}
+	for range_data in ExplosionRanges.all_ranges():
+		var id_text := String(range_data.id)
+		seen[id_text] = true
+		if not expected.has(id_text):
+			# 多出来的范围不是错误（将来会有新范围），但它说明业主清单过时了
+			_warn("预制爆炸范围「%s」不在第 47 轮业主给的六份清单里（新范围请同步本检查）"
+				% id_text)
+			continue
+		_check_explosion_range(range_data, expected[id_text])
+	for id_text in expected:
+		if seen.has(id_text):
+			continue
+		_problem("缺少预制爆炸范围「%s」（应有 res://data/explosions/%s.tres）"
+			% [id_text, id_text])
+	# 引用完整性：植物与子弹引用的 range 必须真的存在
+	_check_range_references(plants, bullets)
+
+
+## 一份预制范围与业主规格的逐项核对
+func _check_explosion_range(range_data: Resource, expected: Dictionary) -> void:
+	var id_text := String(range_data.id)
+	var where := "预制爆炸范围「%s」" % id_text
+	# 文件名 = id（注册表扫描也会报这一条；这里显式再核一次，让"范围自检"
+	# 自己闭环 —— 将来若扫描逻辑重构，这条约定仍然有人守着）
+	var file_id := String(range_data.resource_path).get_file().get_basename()
+	if file_id != id_text:
+		_problem("%s：文件名「%s.tres」与 id 不一致（约定：文件名 = id）"
+			% [where, file_id])
+	if not (range_data.shape == &"rectangle" or range_data.shape == &"circle"
+			or range_data.shape == &"screen"):
+		_problem("%s：shape = %s 不在 rectangle / circle / screen 里"
+			% [where, str(range_data.shape)])
+		return
+	var shape: StringName = range_data.shape
+	if shape != StringName(expected["shape"]):
+		_problem("%s：形状是 %s（业主规格是 %s）"
+			% [where, String(shape), String(expected["shape"])])
+	if shape == &"circle":
+		_check_range_number(range_data.radius_px, expected["radius_px"], where, "radius_px")
+	elif shape == &"screen":
+		# 全屏不存尺寸（固定等于整个虚拟画布），因此宽高 / 半径 不核对
+		pass
+	else:
+		_check_range_number(range_data.width_px, expected["width_px"], where, "width_px")
+		_check_range_number(range_data.height_px, expected["height_px"], where, "height_px")
+	if StringName(range_data.row_scope) != StringName(expected["row_scope"]):
+		_problem("%s：row_scope 是 %s（业主规格是 %s）"
+			% [where, String(range_data.row_scope), String(expected["row_scope"])])
+	if String(range_data.design_note).strip_edges() == "":
+		_warn("%s：没有 design_note（建议写清这份范围是给谁用的、数字从哪来）" % where)
+
+
+## 范围数据里的一个数字与业主规格的对比（容差 0.001 —— 只拦真写错的值）
+func _check_range_number(actual: float, expected: float, where: String,
+		field: String) -> void:
+	if absf(actual - expected) > 0.001:
+		_problem("%s：%s = %.1f（业主规格是 %.1f）" % [where, field, actual, expected])
+
+
+## 植物 / 子弹里引用的预制爆炸范围 id 必须都存在（第 47 轮）
+func _check_range_references(plants: Array, bullets: Array) -> void:
+	for plant in plants:
+		var plant_id := String(_id_of(plant))
+		_check_effect_range_refs(plant.on_death_effects, "植物 %s 的亡语" % plant_id)
+		_check_effect_range_refs(plant.on_plant_effects, "植物 %s 的种下效应" % plant_id)
+	for bullet in bullets:
+		_check_effect_range_refs(bullet.on_hit_effects, "子弹 %s 的命中效应" % String(_id_of(bullet)))
+
+
+## 一组效应里的 `range` 引用检查（非 explosion 效应直接跳过）
+func _check_effect_range_refs(effects: Array, where: String) -> void:
+	for effect in effects:
+		if not (effect is Dictionary):
+			continue
+		if str(effect.get("type", "")) != "explosion":
+			continue
+		if not effect.has("range"):
+			continue
+		var id_text := String(effect.get("range")).strip_edges()
+		if id_text == "":
+			_problem("%s：range 是空字符串（要么删掉这个字段用显式几何，要么写一个 id）"
+				% where)
+			continue
+		if not ExplosionRanges.has(id_text):
+			_problem("%s：引用了不存在的预制爆炸范围「%s」（已有：%s）"
+				% [where, id_text, ", ".join(ExplosionRanges.ids())])
 
 
 ## 翻译表的**清单类**键是否齐全。

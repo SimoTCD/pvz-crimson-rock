@@ -6,7 +6,7 @@
 script = ExtResource("1_bullet_data")
 id = &"ice_pea"
 name_key = "name.bullet.ice_pea"
-design_note = "冰豌豆子弹（业主第 17 轮的口述规格）：命中一个敌人后消失，并制造两个效应 —— ① 造成 20 **钝击**伤害（业主原话：这里不是笔误，的确就是钝击伤害，而不是冰霜伤害）；② 给予持续 6 秒的寒冷状态。注意伤害只有一项、状态是**效应**（on_hit_effects 里的 type=status）：这正是第 17 轮的原则「伤害本身不附加任何状态，是否造成状态由效应本身定义」。外观 6x6 浅蓝（与伤害类型无关，是子弹自己的外观色）；速度由发射者（寒冰射手）决定，见 PlantData.bullet_speed_px_per_cs。第 43 轮新增：这一条状态效应带 skip_if_armor_absorbed —— 若这一击被**独立防具**完全吸收、本体一点伤害都没吃到，则不给本体上寒冷（期望：铁桶头盔被打 -> 本体照样结冰；铁栅栏门被打 -> 本体不结冰；详见 core/effects.gd 的结算顺序）。第 47 轮：占位形状改为圆形（shape = circle），与豌豆同形（两者只有颜色与命中效应不同）。"
+design_note = "冰豌豆子弹（业主第 17 轮的口述规格）：命中一个敌人后消失，并制造两个效应 —— ① 造成 20 **钝击**伤害（业主原话：这里不是笔误，的确就是钝击伤害，而不是冰霜伤害）；② 给予持续 6 秒的寒冷状态。注意伤害只有一项、状态是**效应**（on_hit_effects 里的 type=condition）：这正是第 17 轮的原则「伤害本身不附加任何状态，是否造成状态由效应本身定义」。外观 6x6 浅蓝（与伤害类型无关，是子弹自己的外观色）；速度由发射者（寒冰射手）决定，见 PlantData.bullet_speed_px_per_cs。第 43 轮新增：这一条状态效应带 skip_if_armor_absorbed —— 若这一击被**独立防具**完全吸收、本体一点伤害都没吃到，则不给本体上寒冷（期望：铁桶头盔被打 -> 本体照样结冰；铁栅栏门被打 -> 本体不结冰；详见 core/effects.gd 的结算顺序）。第 47 轮：占位形状改为圆形（shape = circle），与豌豆同形（两者只有颜色与命中效应不同）。"
 damages = Array[Dictionary]([{
 "amount": 20,
 "damage_type": &"bludgeoning",
@@ -15,7 +15,7 @@ damages = Array[Dictionary]([{
 on_hit = &"vanish"
 pierce_count = 1
 on_hit_effects = Array[Dictionary]([{
-"type": "status",
+"type": "condition",
 "condition": &"chilled",
 "duration_cs": 600,
 "skip_if_armor_absorbed": true

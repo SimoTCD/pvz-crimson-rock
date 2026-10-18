@@ -1,0 +1,21 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/bullet_data.gd" id="1_bullet_data"]
+
+[resource]
+script = ExtResource("1_bullet_data")
+id = &"kernel"
+name_key = "name.bullet.kernel"
+design_note = "玉米粒（业主第 49 轮的规格）：占位图形是宽 5、高 5 的正方形，颜色 #f6ee44；造成 20 点**钝击**伤害，没有穿透，命中后就消失。它是玉米投手（kernelpult）的主要子弹；玉米投手每次攻击时有 25% 的概率改为投掷黄油（butter.tres，见 data/plants/kernelpult.tres 的 projectile_attack.alternate_bullet / alternate_chance）。⚠ 伤害类型按业主给的『钝击』写；只有一项伤害（本工程的设计原则）。"
+damages = Array[Dictionary]([{
+"amount": 20,
+"damage_type": &"bludgeoning",
+"resistance_penetration": 0
+}])
+on_hit = &"vanish"
+pierce_count = 1
+on_hit_effects = Array[Dictionary]([])
+shape = &"rect"
+body_size = Vector2(5, 5)
+display_color = Color(0.964706, 0.933333, 0.266667, 1)
+show_name = false

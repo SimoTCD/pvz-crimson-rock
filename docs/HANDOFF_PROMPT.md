@@ -7,7 +7,7 @@
 
 ## 0. 你的角色与工作方式
 
-你是这个项目的实现者（coding agent），我是 **Project Owner**。项目已有 **41 轮**迭代历史，
+你是这个项目的实现者（coding agent），我是 **Project Owner**。项目已有 **49 轮**迭代历史，
 所有已确认的规则、决策理由、踩过的坑都写在 `docs/GAME_DESIGN_DETAILED.md` 里
 （**约 7500 行，必须优先读它**，尤其第 2、3、16 节）。
 **要动手加东西（植物 / 僵尸 / 关卡）时先读 `docs/ADDING_CONTENT.md`** ——
@@ -15,6 +15,9 @@
 **要改文字 / 字体 / 字体样式 / 字重 / 描边 / 颜色 / 提示的停留时间时先读
 `docs/STYLE_GUIDE.md`** —— 第 41 轮起它还是"字体样式系统在哪里定义"与
 "文字是怎么被打印上去的"的答案（第 2 节）。
+**要查任何启动参数 / 命令行开关时先读 `docs/LAUNCH_ARGUMENTS.md`** ——
+第 49 轮新建的启动参数手册（**35 项**：引擎参数 / 游戏用户参数 / 工具脚本参数），
+每一条都写明"加了会怎样、什么时候有效、会和谁互斥"，还讲清 `--` 前后该写哪一类。
 
 **协作方式（请严格遵守）**：
 
@@ -23,11 +26,13 @@
    第 21 轮我问了"`--verify` 是什么意思"，我当场批准了做它。
 2. **结论写进设计文档**。每次任务完成后：新增 `### 16.x` 小节（实现与实测）、
    在变更记录表（约 1590 行起）加一行、更新受影响的字段表。
-   ⚠ **第 35 轮起还有三份"活文档"必须一起更新**（已写进 `PROJECT_RULES.md` 的
+   ⚠ **第 35 轮起还有四份"活文档"必须一起更新**（已写进 `PROJECT_RULES.md` 的
    "Keep the living documents current"）：**本文件**（状态表 / 教训 / 第 8 节下一步）、
    **`docs/ADDING_CONTENT.md`**（字段或目录一变就要改，字段表用
-   `--script res://tools/update_doc_fields.gd` 重新生成）与
-   **`docs/STYLE_GUIDE.md`**（第 41 轮起：字体样式、文字打印、提示时长、颜色常量一变就要改）。
+   `--script res://tools/update_doc_fields.gd` 重新生成）、
+   **`docs/STYLE_GUIDE.md`**（第 41 轮起：字体样式、文字打印、提示时长、颜色常量一变就要改），
+   以及 **`docs/LAUNCH_ARGUMENTS.md`**（第 49 轮新建：**启动参数一变就要同步**，
+   否则"加了参数没反应"又得重新翻代码）。
 3. **临时调试代码是临时的**。验证脚本放工程根目录（`verify_roundN.gd`），跑完就删。
 4. **暂不引入任何美术资源**。现在全是占位图形（带中文名的色块），真实美术是路线图 G1。
 5. **一次会话一个任务**（见 `PROJECT_RULES.md`）。我没指定任务时先问我，不要自己挑。
@@ -102,6 +107,11 @@ $env:APPDATA = "$env:TEMP\pvzcr_userdata"
 **实机截图**：`tools/capture_gui.ps1`（纯 ASCII，参数 `-Project` / `-OutPng` / `-WaitMs` /
 `-ExtraWaitMs` / `-UserArgs` / `-KillAfter`），做像素自检（草坪绿 RGB 87,140,61）。
 ⚠ 前台窗口抢占偶尔失败（探测循环报 `lawn samples = 0`，重跑即可）。
+**离屏渲染探针必须用 GUI 版 exe**（`E:\Godot\Godot_v4.7-stable_win64.exe`）：
+`--headless` 下图像是**全空**的（读回来的像素全是透明 / 黑），量"黄油糊在哪、
+占几个像素"这类问题会得到"什么都没画"的假结论（见 4.33 / 4.51）。
+⚠ 这里不列全部参数：**完整启动参数表见 `docs/LAUNCH_ARGUMENTS.md`**（第 49 轮新建，35 项），
+包括优先级与互斥关系。
 
 ## 4. 血泪教训（务必先读，能省你几个小时）
 
@@ -269,9 +279,9 @@ $lines = $t -split "`r`n" | Where-Object { $_ -notmatch "F 调试" }
 
 ### 4.13 别的坑（历史遗留）
 - `Object.set()/get()` 只作用于**已声明**成员；裸 `Node2D` 放不住临时属性（自测替身要写脚本类）。
-  ⚠ **替身里要把"行为模块会读到的成员"全部声明出来**：第 27 轮的假发射者漏了 `status`，
-  于是行为模块 `_ready()` 里读 `_plant.status` 时整块失效 —— **7 条断言全灭、读数全空**，
-  而报错信息只说"不能给 Node 上的 status 赋值"。
+  ⚠ **替身里要把"行为模块会读到的成员"全部声明出来**：第 27 轮的假发射者漏了 `conditions`，
+  于是行为模块 `_ready()` 里读 `_plant.conditions` 时整块失效 —— **7 条断言全灭、读数全空**，
+  而报错信息只说"不能给 Node 上的 conditions 赋值"。
 - **"按属性名找一个值"不要走 `find_owner()`**（第 28 轮修的真 bug）：
   `BattleScene.find_value()` 内部原本用 `find_owner()`，而那条路走的是 `CAPABILITIES` 的
   "这个**节点自己**具不具备那几种方法"判据；`sun_energy` 是 **RefCounted（永远不是节点）**，
@@ -279,7 +289,7 @@ $lines = $t -split "`r`n" | Where-Object { $_ -notmatch "F 调试" }
   **从第 17 轮起就一直返回 null**，症状是所有"演示先补阳光"的入口静默失效。
   现在它走专门的 `_property_holder()`（判据 = "属性非 null"）。
 - **"每帧可能不同"的颜色/外观必须写在同一个"想要的值"函数里**（第 28 轮修的真 bug）：
-  `Plant._refresh_status_visual()` 的去重字符串 `EntityStatus.describe()` **含剩余时间**，
+  `Plant._refresh_condition_visual()` 的去重字符串 `EntityCondition.describe()` **含剩余时间**，
   所以只要身上有状态在倒数，它**每一步都会调 `_sync_armed_visual()` 重写填充色** ——
   前摇渐变的颜色刚设好就被覆盖回绿色（自测当场抓到）。修法：所有颜色都从
   `_wanted_visual_color()` 出来。
@@ -757,12 +767,12 @@ func _lineup_x_right() -> float:
 | 数据层（Resource + `.tres`） | ✅ 植物 / 僵尸 / 防具 / 子弹 / 关卡；**`--verify` 可自检** |
 | 国际化 | ✅ `translations/strings.csv` → `.translation`；**代码里不得出现自然语言字面串**。**第 39 轮起真的可以切换语言**：`core/locales.gd`（清单 `["zh_CN","en_US"]`）+ `GameSettings.set_language()` / `toggle_language()`（唯一入口）；**两个界面入口** = 主菜单右上角的 `中/En` 按钮（在设置按钮左侧）+ 设置面板**视频选项**页的语言下拉（选项是语言自称）。⚠ 加语言有"第 4 步"（`project.godot` 登记），见 **4.22** 与设计文档 11.1.1 |
 | **用户界面缩放（第 39 轮）** | ✅ 从"只缩放文字"扩成"**缩放所有屏幕 UI**"：唯一倍率 `ui/screen_ui_layer.gd::scale_of()` + `on_gui_scale_changed()` 广播；覆盖主菜单 / 设置面板 / 档案面板 / 三态界面 / **两列卡牌** / 阳光与叶绿素 HUD / 右上角三按钮 / 铲子 / 大字号演出 / 调试叠层，主题的圆角与内边距也跟着走。**不覆盖**画在世界坐标里的血条与伤害数字。⚠ **125%/150% 可用，175%/200% 会把面板与卡牌切出屏幕**（表见设计文档 11.10.3，取舍待业主裁 —— 14.4 第 39 项）。见 **4.24** |
-| 植物（7 株）+ 行为分派 | ✅ 开关名 = `gameplay/plant_behaviors/<名字>.gd`；**现有 4 个开关**（第 34 轮加了 `fuse_on_plant`）。**另有 5 株后期新增**：卷心菜投手（第 22 轮，投掷）、星星果 / 三线射手（第 27 轮，多方向与三行 + 边路补偿）、**南瓜头（第 28 轮，外壳植物）**、**樱桃炸弹（第 34 轮，第一株奇兵植物）** |
+| 植物（7 株）+ 行为分派 | ✅ 开关名 = `gameplay/plant_behaviors/<名字>.gd`；**现有 5 个开关**（第 34 轮加了 `fuse_on_plant`，第 49 轮加了 `counter_on_bite`）。**另有后期新增**：卷心菜投手（第 22 轮，投掷）、星星果 / 三线射手（第 27 轮，多方向与三行 + 边路补偿）、**南瓜头（第 28 轮，外壳植物）**、**樱桃炸弹（第 34 轮，第一株奇兵植物）**；**第 49 轮再实装两株：玉米投手（投掷 + 25% 改投黄油）/ 黄油毛茛（被啃反击）**（第 44 轮的 15 株 `[T]` 占位植物仍在位） |
 | **植物类型（第 34 轮）** | ✅ 三种：普通 / 融合 / 奇兵（`core/plant_types.gd`）。**只有两件事由类型直接决定**：卡牌底色 + 进哪一个卡槽（融合植物哪一列都不进）。`card_plantable` 已删除；`cost` 改名 `sun_cost`；`cooldown_cs` 缺省值改成 0（既有七株已显式写上冷却）。见设计文档 **2.15** |
 | **冷却常量名（第 35 轮）** | ✅ `cooldown_cs` 可以写**数字**（自定义节奏）或**常量名**（`&"none"` / `&"fast"` = 500 / `&"medium"` = 1000 / `&"slow"` = 2000 / `&"very_slow"` = 4000），真值表在 `core/cooldowns.gd`——**要整体调节奏只改那一处**。11 株既有植物已改成常量名（数值与第 34 轮逐字相同）。读取的唯一入口是 `PlantData.resolved_cooldown_cs()` |
 | **字体样式系统（第 41 轮）** | ✅ **全部样式都声明在 `core/fonts.gd`**：`STYLES` / `FAMILIES`（`{样式: {语言: 家族链}}`，语言键 `"*"` = 所有语言共用）/ `DEFAULT_LOCALE = zh_CN`（业主指定的默认语言）/ `STYLE_HINT`。取字体走五步查找（精确语言 -> `"*"` -> 前缀语言 -> **默认语言那一份** -> 兜底）。**样式不规定字重与字号**：`Fonts.of_style(样式, 字重)`。三个样式 = `default`（没规定字体的文字都用它，靠 `ThemeDB` 的默认字体生效）、**`burbank_big`**（卡牌上的阳光 / 叶绿素数值，粗体）与 **`terror`**（恐怖风；两个"大字号演出"：开局 READY/SET/PLANT! 与大波僵尸来袭预警，见 `ui/big_text_banner.gd` 的 `FONT_STYLE`）。`--verify` 新增两条门禁（不许掉到最后兜底、`theme/default_font.tres` 必须等于 `default@zh_CN`）。见设计文档 **11.6.1 / 16.41 ①**、`STYLE_GUIDE.md` **2.1** |
 | **文字打印的唯一实现（第 41 轮）** | ✅ `core/text_draw.gd`：`draw()` / `baseline_in_rect()` / `baseline_centered_on()` / `baseline_left_aligned()` / `baseline_right_aligned()` / `draw_block_centered()` / `wrap_lines()`，参数表在 `STYLE_GUIDE.md` **2.4**。**世界里与卡牌上的字已全部搬过去**；**行距**从"`get_height` + 1"（6 号字 = 10 像素）改成**按墨迹算**（= 7 像素，两行之间只空 2），旋钮是 `INK_RATIO` / `LINE_GAP`。⚠ 还剩 6 个引擎界面文件的 15 处单行绘制没搬（要实机逐屏验收，14.4 第 45 项）。**第 41 轮续 2**：新增 **`baseline_in_rect_ink()` / `draw_centered_in_ink()`**（按**字形轮廓**居中，而不是行盒）—— 卡牌圆里的阳光 / 叶绿素数字用它 + `snap = false`，修掉"数字看着偏低、不在圆心"（见 **4.34** 与设计文档 **16.42**） |
-| **第 43 轮：五个新僵尸 + 滑板跳跃 + 报纸暴怒 + 防具新字段 + 伤害双层体系（2026-10-16）** | ✅ 新增僵尸：`bucketheadzombie/imp/skateboardimp/screendoorzombie/newspaperzombie`（共 5 个）及对应 4 种防具（`bucket/sportshelmet/screendoor/newspaper`）。**伤害体系**：`resistances/vulnerabilities` 安全更名为 `defenses/weaknesses`（减算），新增 `resistance_multipliers/vulnerability_multipliers`（乘算）两段公式。防具加**`independent` 三态**（auto/no/yes，缺省按是否防护全身取：全身→false、非全身→true）、**`magnetic`**（预留）；防具免疫改成**并集**（保留毒素+心灵默认免疫）。新增**滑板小鬼**：前方 8 像素内有植物 → 跳 36 像素（跳 100 厘秒、恢复 200 厘秒，跳跃期间无视平射子弹，拦空植物会拦下）；**报纸僵尸**：报纸被打爆 → 困惑 2 秒 → 暴怒（速度↑、啃食↑、间隔↓）。新增 `EntityStatus.FLOATING`（空壳）、`PlantData.air_block`（仅高坚果 true）；冰豌豆新增 `skip_if_armor_absorbed`，打在**独立防具**上且本体未受伤时**不给本体上寒冷**。`--verify` 全过（118 项），临时自测 88 项全过。 |
+| **第 43 轮：五个新僵尸 + 滑板跳跃 + 报纸暴怒 + 防具新字段 + 伤害双层体系（2026-10-16）** | ✅ 新增僵尸：`bucketheadzombie/imp/skateboardimp/screendoorzombie/newspaperzombie`（共 5 个）及对应 4 种防具（`bucket/sportshelmet/screendoor/newspaper`）。**伤害体系**：`resistances/vulnerabilities` 安全更名为 `defenses/weaknesses`（减算），新增 `resistance_multipliers/vulnerability_multipliers`（乘算）两段公式。防具加**`independent` 三态**（auto/no/yes，缺省按是否防护全身取：全身→false、非全身→true）、**`magnetic`**（预留）；防具免疫改成**并集**（保留毒素+心灵默认免疫）。新增**滑板小鬼**：前方 8 像素内有植物 → 跳 36 像素（跳 100 厘秒、恢复 200 厘秒，跳跃期间无视平射子弹，拦空植物会拦下）；**报纸僵尸**：报纸被打爆 → 困惑 2 秒 → 暴怒（速度↑、啃食↑、间隔↓）。新增 `EntityCondition.FLOATING`（空壳）、`PlantData.air_block`（仅高坚果 true）；冰豌豆新增 `skip_if_armor_absorbed`，打在**独立防具**上且本体未受伤时**不给本体上寒冷**。`--verify` 全过（118 项），临时自测 88 项全过。 |
 | **第 43 轮续：开场演出与选卡界面的一批修订（2026-10-16）** | ✅ **开场**：第一段停留 60→**150 厘秒**、台词改成 **burbank bold**；开场那批僵尸改成**真 `Zombie` 实体**（`Battle.spawn_lineup_zombie()`）、站位限制在**迷雾区那一条**里（不再往草坪上下借行）、**开场前就生成**、正式开始游戏时由 `Battle.dismiss_lineup_zombies()` **瞬间收掉**（`ZombieManager.remove_instantly()`）+ 迷雾出现（`Battle.set_fog_shown()`；⚠ **迷雾本体还没做**，见 14.4 第 51 项）；第三段的左移幅度改成**只回 24 像素**（`SELECT_PULLBACK_X`）。**选卡界面**：三段**从屏幕下方错峰滑入**（左→中→右，`SLIDE_STEP 0.28`/`SLIDE_SPAN 0.44`）；左侧那一列**跟着页签切换**（常规 5 槽 / 奇兵 3 槽共用同一位置）；左上角那块留白显示**本关开局时的阳光 / 叶绿素**；右侧僵尸区整块**距顶端留 10%**、悬停浮层改到那一只的**左方**、名字与简介间隔 2→7；**全屏遮罩不再在演出期间变暗**（`scrim_alpha()`）；**"预览战场"按钮补回来了**（在暂停按钮左边，由 `level_intro.gd` 画，收面板之后仍在，点击由 `Battle._input()` 转发）。**预览块 = 玩家最后一次操作涉及的植物**（`note_operation()`，成败无关）。⚠ 顺手接上了**第 42 轮那条"两组都装得下就跳过选卡"的规则**（原来 `needs_selection()` / `skip_lineup_and_start()` 是死代码，见 4.46）。⚠ 两个新钩子/常量要记住：`LevelIntro.on_layout_ready()`（见 4.43）与 `SeedSelectPanel.section_slide_offset()`。`--verify` **18 项**（新增"`available_plants` 不许出现融合植物"与"错峰滑入常量之和 = 1.0"两条）。详见设计文档 **11.13.8 / 16.47**。 |
 | **会自己消失的提示（第 41 轮）** | ✅ `core/fading_message.gd`：保持 **2.5 秒** + 匀速淡出 **0.5 秒**（业主指定），走界面自己的真实时间；配色也集中在这里。已接三处：卡槽下方"为什么不能种"（**以前会一直挂着**）、叶绿素"没有叶绿素"、主菜单"尚未开放"。顺手修掉主菜单那条提示原来**按帧**减 1 的老毛病 |
 | **爆炸范围的调试图形（第 41 轮）** | ✅ 记账在 `core/effects.gd::resolve_explosion()`（**唯一入口**；`take_recent_explosions()` 取出即清空），画在 `gameplay/battle_ui.gd`（世界坐标）：**0.3 填充 + 一圈 0.8 的描边**、停留 **50 厘秒**、颜色 = **这次爆炸的伤害类型亮色**（不造成伤害则用**无类型**的亮色），**跟随 `F1` 的调试视图**（**"完整"与"仅布局"两种模式都画**，只有"关闭"不画）。离屏渲染实测：圆心 alpha 0.298、直径 98 像素、矩形 65×33。见 `STYLE_GUIDE.md` **6.14** |
@@ -772,7 +782,7 @@ func _lineup_x_right() -> float:
 | **同一格多株植物（分层）** | ✅ 第 28 轮实现：一格最多 4 株、每层一株（外壳 > 悬浮 > 主要 > 底座，见 `core/plant_layers.gd`）；血条按啃食顺序叠着显示、分层描边色。**第 30 轮补上显示层序**：先被啃的画在最上层、同层里后种的在上（`PlantLayers.display_rank()`，由 `GridManager.occupy()` 每次占位变化时重算 —— 修复"后种的压在先种的上面"）。**莲叶（底座层）仍未做**（水路没做） |
 | **发射形式** | ✅ 由 `PlantData.projectile_attack` 声明（方向 / 目标行 / 逐方向侦测 / 每方向几颗与间隔 / 速度 / 子弹 / 边路补偿）；投掷的假想 z 轴与平射的二维弹道都已实现 |
 | **数据可读性** | ✅ 第 28 轮起 `.tres` 里的枚举类字段写**字符串记号**（`&"straight"` / `&"shell"` / `&"rectangle"`…），旧序号仍然认；写错会被 `--verify` 抓住 |
-| 僵尸 + 防具 + 状态 | ✅ 含**防具溢出伤害**、**无敌/寒冷/冻结**三状态、受击闪烁 |
+| 僵尸 + 防具 + 状态（condition） | ✅ 含**防具溢出伤害**、**8 种状态**（`chilled` / `frozen` / `invulnerable` / `unshovelable` / `uncrushable` / `plant_food` / `floating` / **`buttered`（第 49 轮）**）、受击闪烁。状态规则的唯一实现在 `core/entity_condition.gd`（第 49 轮由 `core/entity_status.gd` 更名而来，见 **4.62**） |
 | 子弹 | ✅ 伤害与命中效应定义在 `BulletData`；**只会朝右飞**（见第 8 节） |
 | 爆炸/效应 | ✅ `core/effects.gd`：圆形/矩形 + 中心 + 同排筛选 + **两种命中判据**（缺省"碰撞箱重叠"；`contact_by_overlap: false` = "中心点落在范围内"，樱桃炸弹用它）。**第 41 轮起每次结算都会记下覆盖范围**，供世界坐标里的调试图形画半秒（见上面那一行与 `STYLE_GUIDE.md` 6.14） |
 | 阳光 | ✅ "直接加阳光"（向日葵 15 秒周期 / 1 阳光 / 初始进度 0.5） |
@@ -789,20 +799,24 @@ func _lineup_x_right() -> float:
 | **选关界面** | ❌ **未实现**（"继续冒险进入选关"那个设置仍会给如实提示 `ui.menu.level_select_soon`）；**但选卡界面（choose your seeds）第 42 轮已经做完了** |
 | **预制爆炸范围 / 子弹占位形状 / 击退（第 47 轮）** | ✅ **做完**：`data/explosions/` 六份范围（土豆地雷 / 樱桃炸弹 / 末日菇 / 行 / 列 / 全屏）+ `core/explosion_ranges.gd` + `Effects.resolved_range()`（预制范围 + 显式字段逐项覆盖）；土豆地雷 / 冰冻生菜 / 樱桃炸弹 / 竹笋火箭弹的爆炸全部改用它。`BulletData.shape` = `rect/circle/star/bamboo`（星星自转、竹笋朝速度方向）+ 竹筒炮手的 `bamboo_rocket.tres`（100 穿刺 + 50 爆炸 + 40ms/8px 击退）。`core/knockback.gd` 击退账本（可叠加、冻结也推）。规则见设计文档 **2.18 / 2.5.2 / 3.13 / 3.14**，实现与实测见 **16.52** |
 | **选卡左列直接复用战斗 UI（第 47 轮）** | ✅ **做完**：左侧 15% 不再由选卡界面自绘，而是 `Battle.sun_hud` / `seed_pack` / `special_pack` / `plant_food_hud` **同一批节点**（面板 `z_index = -1`、点击走 `Battle._input` 转发）；页签切换 = **旧列逐卡错峰滑出 -> 新列逐卡错峰滑入**；预览战场 / 开始游戏时左列不滑走；从奇兵页开始时在 1.5 秒过渡里自动换回常规页，开局那一刻四件 UI 精确回到正式坐标。规则见设计文档 **11.13.10**，实测见 **16.52 ⑤** |
-| **五个大字号演出横幅** | ✅ **第 41 轮（续 3）起各横幅各自独立**，**第 48 轮扩到五个**（READY / SET / PLANT! / 大波预警 `huge_wave` / **最后一波 `final_wave`**；旧代号 `WAVE` 已安全改名 `HUGE_WAVE`）：外观全在 `ui/big_text_banner.gd` 的 **`SPECS` 表**（一条横幅一行，字段 = 字号 / 描边 / 颜色 / 字重 / 字体样式 / 位置 …），互不影响；位置也进表（`offset_ratio` 可见区域比例 + `offset_px` 设计像素）。开场 READY/SET/PLANT 仍是**硬切**，第 48 轮起**逐词时长**（`WORD_SHOW_CS=[45,40,70]` / `WORD_HIDE_CS=[20,20,0]`，`TOTAL_CS` 已删、总时长 `total_cs()`=195 自动推导）；两个横幅共用 `ui/wave_banner.gd`（巨型波 500 厘秒 / 最后一波 300 厘秒，`motion_at()` + `hold_cs()`），最后一波由 `wave_director.gd` 的 `final_wave` 信号在**最后一波第一个僵尸生成时**触发（`battle.gd::_on_final_wave()`）。定位算式是纯静态 `BigTextBanner.layout_for()`。可调项速查表见 `docs/STYLE_GUIDE.md` **6.1 / 6.2 / 6.3**，设计记录见 16.43 |
+| **五个大字号演出横幅** | ✅ **第 41 轮（续 3）起各横幅各自独立**，**第 48 轮扩到五个**（READY / SET / PLANT! / 大波预警 `huge_wave` / **最后一波 `final_wave`**；旧代号 `WAVE` 已安全改名 `HUGE_WAVE`）：外观全在 `ui/big_text_banner.gd` 的 **`SPECS` 表**（一条横幅一行，字段 = 字号 / 描边 / 颜色 / 字重 / 字体样式 / 位置 …），互不影响；位置也进表（`offset_ratio` 可见区域比例 + `offset_px` 设计像素）。开场 READY/SET/PLANT 仍是**硬切**，第 48 轮起**逐词时长**（`WORD_SHOW_CS=[45,45,70]` / `WORD_HIDE_CS=[20,20,0]`，`TOTAL_CS` 已删、总时长 `total_cs()`=200 自动推导）；两个横幅共用 `ui/wave_banner.gd`（巨型波 500 厘秒 / 最后一波 300 厘秒，`motion_at()` + `hold_cs()`），最后一波由 `wave_director.gd` 的 `final_wave` 信号在**最后一波第一个僵尸生成时**触发（`battle.gd::_on_final_wave()`）。定位算式是纯静态 `BigTextBanner.layout_for()`。可调项速查表见 `docs/STYLE_GUIDE.md` **6.1 / 6.2 / 6.3**，设计记录见 16.43 |
 | **新增内容的手册（第 35 轮）** | ✅ `docs/ADDING_CONTENT.md`：怎么加植物 / 僵尸 / 关卡（含波次与关卡表注册）、字段总表（由 `tools/update_doc_fields.gd` **自动生成**）、`.tres` 的三条铁律、自检能抓什么 |
+| **第 49 轮：状态更名 condition / buttered / 玉米投手 / 黄油毛茛 / 启动参数手册（2026-10-19）** | ✅ **做完**：① **实体"状态"的英文统一更名为 condition**：`core/entity_status.gd` -> `core/entity_condition.gd`、`EntityStatus` -> `EntityCondition`、`Plant/Zombie.status` -> `.conditions`、`apply_status(es)` -> `apply_condition(s)`、`has_status` -> `has_condition`、`_refresh_status_visual` -> `_refresh_condition_visual`、`on_hit_statuses` -> `on_hit_conditions`、`status_effects()` -> `condition_effects()`、数据键 `statuses` -> `conditions`、效应类型 `status` -> `condition`；`--verify` 新增"旧名字 `statuses` / `status` -> **明确报错**"的负向拦截（防静默失效）。② 新状态 **`buttered`（黄油糊脸）**：与冻结**完全一样**（不能行动、移动 ×0、生产进度 ×0、攻击间隔 ×∞、周期进度保留），唯一区别是**火焰伤害不解除**；外观 = 占位图形上缘一块 `#f8e8aa` 的黄油（植物居中、僵尸朝向前方）。③ **玉米投手**（`kernelpult`）：与卷心菜投手行为完全一样（投掷 / 300 厘秒 / 只打自己这一行 / 预判），阳光消耗 3、每次发射 **25%** 改投黄油（随机规则唯一实现 `PlantData.bullet_for_shot(roll)`，平射与投掷共用）。④ **黄油毛茛**（`buttercup`）：被僵尸啃食**且这一口没啃死** -> **立即瞬间反击**糊黄油（不生成飞行子弹；伤害来源 `Damage.SOURCE_DIRECT`，只有防护全身的防具参与承伤，非全身防具不挡也不陪本体掉血），冷却 **150 厘秒**、不主动攻击（`gameplay/plant_behaviors/counter_on_bite.gd` + `Zombie._eat()` -> `Plant.take_eaten(self)` -> 行为模块可选 `on_eaten(source)`）。⑤ 新子弹 `data/bullets/kernel.tres`（20 钝击 / 5×5）与 `butter.tres`（50 钝击 + 6 秒 `buttered` / 8×10）；两株新植物已登记进 `data/content_order.tres`。⑥ 新文档 **`docs/LAUNCH_ARGUMENTS.md`（35 项启动参数）**；根目录 5 个 `probe*` 文件夹搬进 `probes/`（`.import` 缓存删除后由 `--import` 重建）。⑦ 滑板小鬼**检查结论**：冻结 / buttered 期间不能起跳、跳到一半被冻住则**暂停在原位**（唯一闸门 `EntityCondition.can_act()`），**本轮没改滑板代码、只加回归断言**。**验证**：`-- --verify` **21 项通过**；临时自测 `verify_round49.gd` **144 项断言全过、0 失败** + 真实 Battle 集成自测 `verify_round49_battle.gd` **16 项断言全过**（真实种植玉米投手 / 投掷子弹真的在 kernel 与 butter 间切换 / 黄油命中给 buttered / 黄油毛茛被真实啃食后反击并使僵尸停步），两份临时脚本收尾删除；离屏渲染探针确认植物黄油 bbox 居中、僵尸黄油在朝向左半侧，玉米粒与黄油色块像素数正常；**最终门禁已复跑**：`--check-only` 96 个脚本 0 问题、`check_tres_quotes.ps1` 66 份 0 问题、搬进 `probes/` 的 `probe_damage/verify_damage_numbers.gd` 在新路径下 19 项断言全过。见设计文档 **16.54**，教训 **4.62 ~ 4.67** |
 
 **调试按键**（屏幕右下角有清单，`ui/debug_overlay.gd::_key_legend()` 集中维护）：
 `ESC`/空格 暂停、`F1` 调试视图（**第 41 轮起还包括"爆炸覆盖范围"的半透明圆 / 方，见 16.41 ⑥**）、`S` 慢动作、`V` 加速、`D` 铲子、`F` 叶绿素、`F2` 阳光数值、`F5` 分辨率、
 `F6`/`F7` 僵尸调试、`F9`/`F10`/`F11` 三个显示开关、`J`/`K`/`L` 放大倍数、`-` 一键冷却、
 `1`~`9` 快速选卡、`Z`/`X` 阳光调试、鼠标左键（种植/使用工具）、鼠标右键（取消选中）、
 **鼠标中键（直接喂叶绿素，第 35 轮）**。
-命令行：`-- --verify`（数据自检）、**`-- --wave-demo`**（加速波次）、**`-- --flag-demo`**（加速到旗帜波预警）、**`-- --quit-after-cs <厘秒>`**（跑够物理步就退出）、**`-- --wait-ready`**（无头下保留开场动画）、**`--write-movie` + `--fixed-fps 100`**（逐帧存 PNG，验演出动画用，见 16.30 ⑥）、`-- --spawn-zombies`、`-- --attack-demo`、
-`-- --stage-demo`（含路障僵尸）、`-- --lob-demo`、`-- --bite-demo`、
+命令行（游戏参数写在 `--` 之后；**完整参数表见 `docs/LAUNCH_ARGUMENTS.md`（第 49 轮新建，35 项）**，
+含优先级 / 互斥关系与速查表）：`-- --verify`（数据自检）、**`-- --wave-demo`**（加速波次）、**`-- --flag-demo`**（加速到旗帜波预警）、**`-- --quit-after-cs <厘秒>`**（跑够物理步就退出）、**`-- --wait-intro`**（无头下保留开场演出）、**`-- --wait-ready`**（无头下保留 READY/SET/PLANT! 动画）、**`--write-movie` + `--fixed-fps 100`**（逐帧存 PNG，验演出动画用，见 16.30 ⑥）、`-- --spawn-zombies`、**`-- --spawn-zombie=ID`**（每行放一只指定种类的僵尸，ID = `data/zombies/` 文件名）、**`-- --spawn-samples`**（草坪上摆 11 个占位图形样例，等价于 `F3`）、`-- --attack-demo`、
+`-- --stage-demo`（含路障僵尸）、**`-- --stage-demo-slow`**（配合 `--stage-demo`：保留土豆地雷 15 秒准备）、`-- --lob-demo`、`-- --bite-demo`、
+**`-- --demo-plant`**（把左列每张卡各往第 0 行种一株）、
 `-- --new-plants-demo`（第 27 轮：三线射手摆在第 0 行演示边路补偿 + 星星果演示五颗星）、
 `-- --pumpkin-demo`（第 28 轮：**同一格里**的豌豆射手 + 南瓜头，演示分层种植规则、
 两行血条与"僵尸先啃外壳"；**第 30 轮起摆两格** —— (2,2) 正序、(4,2) **反序**（先南瓜头、
-后豌豆射手），两格的 `z_index` 读数会打出来对照）、`-- --demo-report`。
+后豌豆射手），两格的 `z_index` 读数会打出来对照）、
+**`-- --round43-demo`**（第 43 轮五个新僵尸的验收场景）、**`-- --difficulty <easy|normal|hard>`**（临时改本局难度、不写回存档）、`-- --demo-report`。
 （`F8` **不要用** —— 它在 Godot 里是调试器暂停键。）
 
 ## 6. 怎么写自测（第 21 轮的教训）
@@ -849,7 +863,29 @@ func _lineup_x_right() -> float:
 
 ## 8. ★ 下一步该干什么（这是你接手后的第一件事）
 
-> **最近一轮是第 42 轮（含"续"）**（设计文档 **16.44 / 16.45**；规则 **11.12 / 11.13**）。
+> **最近一轮是第 49 轮（2026-10-19）**（设计文档 **16.54**；状态系统的规则见 **3.9**）。
+> 业主给了 **5 件事**，都已做完：① 实体"状态"的英文统一更名为 **condition**（文件 / 标识符 /
+> 数据键 / 效应类型四层一起改，旧名字由 `--verify` **负向拦截**，见 **4.62**）；② 新状态
+> **`buttered`（黄油糊脸）**：影响与冻结完全相同，唯一区别是**火焰伤害不解除**（见 **4.63**）；
+> ③ 新植物 **玉米投手**（投掷 + 每次发射 25% 改投黄油，规则唯一实现 `PlantData.bullet_for_shot()`，
+> 见 **4.65**）；④ 新植物 **黄油毛茛**（被啃反击、瞬间命中、冷却 150 厘秒，伤害来源
+> `Damage.SOURCE_DIRECT`，见 **4.64 / 4.66**）；⑤ 顺手新建 **`docs/LAUNCH_ARGUMENTS.md`**
+> （35 项启动参数）。另外把根目录 5 个 `probe*` 文件夹搬进 `probes/`，并**只加回归断言、
+> 不改代码**地确认了滑板小鬼的跳跃与状态闸门（见 **4.67**）。
+>
+> **第 49 轮之后最该做的三件事**（按重要性）：
+> 1. **实机验收黄油毛茛 / 玉米投手的手感与视觉 —— 尤其"黄油糊脸"的观感**：从主菜单进第 1 关，
+>    在选卡界面的植物网格里翻到 `kernelpult` / `buttercup` 带上它们（第 44 轮起关卡默认可带
+>    全部在册植物），再让僵尸去啃黄油毛茛。⚠ **本轮没有专用演示开关**（见第 12 节的"待业主裁"）；
+>    `-- --spawn-samples` / `-- --stage-demo` 只能用来对照占位图形与已有演示的手感。
+> 2. **图鉴 / 选关界面**（老话题）：选关目前仍是 `ui.menu.level_select_soon` 的如实提示；
+>    图鉴可以直接用 `data/content_order.tres` 的顺序（`ContentRegistry.plants()` / `zombies()`）。
+> 3. **迷雾本体**（老话题）：`fog_layer` 还是空容器，开场名单僵尸与"正式开始游戏时瞬间收掉"
+>    那条链早已就位，往 `fog_layer` 里放图形即可，不需要改调用方。
+>
+> ---
+>
+> **更早的轮次：第 42 轮（含"续"）**（设计文档 **16.44 / 16.45**；规则 **11.12 / 11.13**）。
 > 业主给了**一件事**（关卡开始之前的流程）**+ 验收后的六项修订**，都已做完：
 >
 > ① **地图类型**（`core/map_types.gd`）：`lawn` = 5 行 9 列 + 开场台词键；
@@ -872,7 +908,7 @@ func _lineup_x_right() -> float:
 > `-- --wait-intro` 看）、第 49 项（**植物卡的悬停简介什么时候恢复**，
 > 现在是 `SHOW_PLANT_INFO = false`）。前几轮的：第 43~45 项、第 39~42 项、第 35 轮那两条。
 >
-> **第 42 轮之后最该做的三件事**：
+> **第 42 轮当时建议的三件事**（其中"融合系统"已在第 45 轮实装；另两件仍是老话题）：
 > 1. **选关界面**（`ui.menu.level_select_soon` 还在给如实提示）—— 选卡界面既然做完了，
 >    选关界面就是流程上唯一还缺的一环（`CampaignData` 早就把关卡顺序准备好了）。
 > 2. **融合系统（C 阶段）**：融合植物现在**两列卡槽都不进、也没有任何途径种出来**。
@@ -1580,3 +1616,151 @@ E1~E3 已完成（波次数据 / 出怪队列 / 推进判定 / 出怪生成）�
 4. **选卡阶段要不要看到阳光 HUD 的调试读数**（14.4 第 61 项）：现在为了不横穿预览块而临时收起。
 5. 老话题：迷雾本体、融合"多产物 + 图鉴启用"、图鉴、选卡机位是否真的动（14.4 第 57 项）、
    植物悬停简介（`SHOW_PLANT_INFO = false`）、调试叠层与伤害数字的遮挡（14.4 第 53 项）。
+
+## 12. 第 49 轮（2026-10-19）的交付状态
+
+> 业主这一轮给了 **5 件事**：**状态英文更名 condition / 新状态 buttered / 玉米投手 /
+> 黄油毛茛 / 启动参数的清点与成文**。设计记录见设计文档 **16.54**，状态系统的规则见 **3.9**；
+> 本轮的工程教训见下面的 **4.62 ~ 4.67**（与第 9~11 节同一种写法：先记教训，再列交付与下一步）。
+
+### 4.62 ★★ 更名"状态"要**四层一起改**；`.tres` 里的旧键会被**静默忽略**（第 49 轮）
+
+业主这一轮要求把实体"状态"的英文从 `status` 统一改成 **condition**（中文说法不变）。
+"改名"看起来最安全，实际有四层，漏掉任何一层都**不会有任何报错**：
+
+| 层 | 旧 -> 新 |
+|---|---|
+| 文件 / 类 | `core/entity_status.gd` -> `core/entity_condition.gd`；`EntityStatus` -> `EntityCondition` |
+| 实体 API | `Plant/Zombie.status` -> `.conditions`；`apply_status(es)` -> `apply_condition(s)`；`has_status` -> `has_condition`；`_refresh_status_visual` -> `_refresh_condition_visual` |
+| 数据与效应 | `.tres` 的键 `statuses` -> `conditions`；命中效应类型 `status` -> `condition`；`on_hit_statuses` -> `on_hit_conditions`；`status_effects()` -> `condition_effects()` |
+| 文档 | 本文件 / 设计文档 / `ADDING_CONTENT.md` / `STYLE_GUIDE.md` 一起改（见第 0 节） |
+
+**后果**：`.tres` 里的旧键**不会报错** —— 引擎只认 `@export` 声明的属性名，
+`statuses = [...]` 那一行被**静默忽略**，于是"这场爆炸本该冻结 6 秒"变成"一个状态都不给"，
+屏幕上一句提示都没有（与 4.1 的裸引号、4.18 的漏逗号同一族）。
+
+✅ **正确做法**：更名与**负向拦截**在**同一轮**做 —— `tools/verify_data.gd` 里为
+"命中效应类型写成 `status`"与"爆炸里写了 `statuses`"各加一条**明确报错**（指出新名字与后果），
+并**当场把错误改回去验一次**（`--verify` 必须真的报出来）。更名完再 grep 一遍旧标识符，
+应当是 **0**（`status` 作为英文普通词可以留）。
+
+### 4.63 ★★ "同一种效果 = 同一个分支"：buttered 与 frozen 共用三个倍率函数（第 49 轮）
+
+业主：*"buttered 状态和冻结状态的影响是一样的……区别是火焰伤害不会移除 buttered 状态。"*
+落地时最省事、也最不容易分叉的形状是：
+
+* `core/entity_condition.gd` 的 **`can_act()` / `attack_interval_multiplier()` /
+  `move_speed_multiplier()` / `production_multiplier()` 里把 `has(FROZEN) or has(BUTTERED)`
+  写在同一个条件里** —— 改冻结的规则，黄油糊脸自动跟上；
+* **不**给 buttered 新增一套独立常量（`BUTTERED_MOVE_MULTIPLIER` 之类）。那会制造
+  "看起来可以分开调、其实业主说必须一样"的**假入口**，而且两套分支迟早会分叉；
+* 唯一**有意分家**的东西是"解除条件"：`REMOVED_BY_DAMAGE_TYPES` 里 `CHILLED` / `FROZEN`
+  怕火焰，而 **`BUTTERED` 不在这张表里** —— 这就是两者唯一的差别；
+* 外观是另一件事：`PlaceholderVisual.buttered` + `butter_face_side` 只回答
+  "现在有没有黄油、画在脸的哪一边"，由实体的 `_refresh_condition_visual()` 同步
+  （植物居中、僵尸的"脸"在朝向那一侧）。
+
+⚠ 顺带记住：**"行为规则共用"与"外观数据各自表达"是两件事**，不要为了共用分支把长相也塞进去。
+
+### 4.64 ★★ 新增伤害来源种类要同时改**两处清单**，并想清"非全身防具是否陪本体掉血"（第 49 轮）
+
+黄油毛茛的反击要求"绕过所有不是防护全身的防具，只有防护全身的防具才能尝试吸收伤害"。
+这不是 `SOURCE_AREA`（范围效应），而是一种新的来源：**`Damage.SOURCE_DIRECT`** +
+工厂 `Damage.direct_source()`。
+
+✅ **要改两处**（漏一处都会静默走错分支）：
+1. `core/damage.gd`：`SOURCE_*` 常量、`SOURCE_KINDS` 清单、`direct_source()` 工厂。
+   `kind_of()` **只认清单里的种类**，写漏了会被当成"来源不明" = **全部**防具参与承伤；
+2. `gameplay/entities/zombie.gd` 的 `_armor_absorbs()`：先判来源种类，再判方向。
+
+**关键差别（最容易写错）**：
+
+* `SOURCE_AREA`：非全身防具**不参与承伤，但会"陪本体掉血"** —— `bystanders` 那段
+  只在 `Damage.is_area(source)` 为真时才填充；
+* `SOURCE_DIRECT`：非全身防具**完全不参与** —— 不替本体挡、**也不陪本体掉血**。
+  写成 area 会让铁门 / 报纸这类防具莫名其妙跟着掉血；写成"有方向的攻击"则会让
+  "绕过所有不是防护全身的防具"这条规则直接失效。
+
+⚠ 新增种类时还要保住"**来源不明（null）= 全部防具参与承伤**"这条兼容路径：
+所有不传 `source` 的老调用方与自测因此逐字不变。
+
+### 4.65 ★★ "每次发射有概率换子弹"要收成**一个纯函数**，判定尺寸取两者较大（第 49 轮）
+
+玉米投手 = 卷心菜投手 + "每次发射有 25% 改成黄油"。这类随机的唯一正确形状是
+**一个纯函数**：`PlantData.bullet_for_shot(roll)` ——
+
+* `roll` 由行为模块**每次发射现掷**（`randf()`），平射（`_fire()`）与投掷（`_fire_lobbed()`）
+  都调它，因此"一轮里第 1 颗黄油、第 2 颗玉米粒"也是可能的；
+* 没有配置 `alternate_bullet` / `alternate_chance` 时原样返回 `bullet()`，
+  **既有植物逐字不变**；概率与子弹都从 `projectile_attack` 读，数据只写一次。
+
+⚠ **判定尺寸要取两者较大**：`projectile_attack._bullet_half_size()` 读 `bullet()` 与
+`alternate_bullet()` 的体型并取 `max`。否则会出现"**判定说打不到、其实换了大子弹能打到**"
+（或相反）的错位 —— 而且只在掷到那一发时偶发，几乎不可能靠试玩抓到。
+
+✅ `--verify` 还要拦两种只写一半的配置（都是**静默失效**）：只写 `alternate_bullet`
+不写概率、只写概率不写子弹；另外概率写 25（想写 25%）会被运行时夹到 1.0 = **每发都是黄油**。
+
+### 4.66 ★★ "被啃时触发"的通用钩子：`take_eaten(source = null)` + 可选的 `on_eaten(source)`（第 49 轮）
+
+僵尸啃植物早就有一条"植物被啃了就做点什么"的路（冰冻生菜的亡语），但那条路**不知道是谁咬的**。
+黄油毛茛的反击必须瞄准**这只**僵尸，于是要把"谁"传进去 —— 正确形状是：
+
+1. `Zombie._eat()` 里**先结算这一口伤害**，植物还活着时才调 `_take_eaten_reaction(self)`
+   （"这一口有没有啃死我"由调用方的顺序保证，`take_eaten()` 里的 `is_alive()` 只是防御）；
+2. `Plant.take_eaten(source = null)`：**默认参数保持向后兼容**，先走原来的
+   `request_pre_cast()`（亡语那条老路），再把 `source` 转给**每个实现了 `on_eaten()` 的行为模块**
+   —— 与 `tick()` 同一套"有这个方法就调"的约定；
+3. 新反击 = 新增 `gameplay/plant_behaviors/counter_on_bite.gd` + 数据里写开关 +
+   `bite_counter_bullet` / `bite_counter_cooldown_cs`，**`Plant` 的分派表一行都不用改**。
+
+⚠ 行为模块里仍要判"还活着 / 能行动 / 冷却到了"，并且**冷却只在能行动时倒数** ——
+否则被冻住的黄油毛茛会在冻结期间悄悄把冷却走完，解冻后立刻连发。
+
+### 4.67 ★★ 滑板小鬼的"状态期间不能跳"来自**唯一闸门** `EntityCondition.can_act()`（第 49 轮）
+
+业主问"冻结 / 黄油糊脸期间滑板小鬼还能起跳吗"。查代码的答案是：**不能**，而且不需要新代码 ——
+`Zombie.advance()` 只在 `can_act(conditions)` 为真时才调 `_tick_behavior()`，而滑板的三段状态机
+（`SKATE_RIDING` -> `SKATE_JUMPING` -> `SKATE_RECOVERY`）**整段**都在 `_tick_behavior()` 里。于是：
+
+* 冻结 / buttered：不能起跳，也不移动、不啃食；
+* **跳到一半**被冻住 / 糊脸：跳跃推进被暂停，位置**停在原地**；解冻后从原进度继续；
+* 不要写第二套"冻结时禁止跳跃"的判据 —— 那会与 `can_act()` 分叉（业主改规则时只改一处）。
+
+第 49 轮**没有改滑板代码**，只补了回归断言（冻结 / buttered 时仍是 `SKATE_RIDING` 且 x 不变；
+跳跃中冻结 -> 进度保留）。教训：**"某个状态的规则"只允许有一个读取入口**，
+查问题时先找那个入口，而不是再加一个 `if`。
+
+### 第 49 轮交付状态
+
+| 项 | 状态 |
+|---|---|
+| 实体状态英文更名 condition（文件 / 标识符 / 数据键 / 效应类型） | ✅ 完成（`core/entity_status.gd` -> `core/entity_condition.gd`；`Plant` / `Zombie` 的 API 全部改名；`.tres` 的 `statuses` -> `conditions`、效应类型 `status` -> `condition`；`--verify` 新增两条**负向拦截**（旧 `statuses` 键 / 旧 `status` token 会明确报错）。代码里现在只剩这两条"旧名 -> 报错"的拦截本身；实体、行为、数据里旧标识符 = 0） |
+| `buttered`（黄油糊脸）状态 | ✅ 完成（`EntityCondition.BUTTERED`；与冻结共用 `can_act()` 与三个倍率分支，只有**解除表**分家（火焰不解除）；占位图形在"面部"画 `#f8e8aa` 黄油，植物居中 / 僵尸朝向前方。自测含"火焰后仍在""与寒冷共存""真实物理步倒数""到期标记消失"） |
+| 玉米投手 `kernelpult` | ✅ 完成（`data/plants/kernelpult.tres`：投掷 / 300 厘秒 / 只打自己这一行 / 预判 / 阳光 3；`alternate_bullet = butter` + `alternate_chance = 0.25`；平射与投掷共用 `PlantData.bullet_for_shot(roll)`；`--verify` 检查"两者成对、概率 0~1、两颗弹都有伤害"） |
+| 黄油毛茛 `buttercup` | ✅ 完成（`behaviors = [counter_on_bite]` + `bite_counter_bullet = butter` + `bite_counter_cooldown_cs = 150`；`Zombie._eat()` -> `Plant.take_eaten(self)` -> 行为模块 `on_eaten(source)`；瞬间命中、`Damage.SOURCE_DIRECT`；冻结 / buttered 期间不反击且冷却冻结） |
+| `kernel.tres` / `butter.tres` | ✅ 完成（玉米粒 20 钝击 / 5×5 / `rect`；黄油 50 钝击 / 8×10 / `rect` + `{"type": "condition", "condition": &"buttered", "duration_cs": 600, "skip_if_armor_absorbed": true}`；两株新植物登记进 `data/content_order.tres`） |
+| `docs/LAUNCH_ARGUMENTS.md` | ✅ 完成（35 项启动参数：引擎参数 / 游戏参数 / 工具脚本；含优先级与互斥表、速查表。第 5 节旧清单漏掉的 7 个参数已补上：`--demo-plant` / `--stage-demo-slow` / `--spawn-samples` / `--difficulty` / `--wait-intro` / `--spawn-zombie=ID` / `--round43-demo`） |
+| 根目录 `probe*` 搬进 `probes/` | ✅ 完成（`probe_damage` / `probe43` / `probe44` / `probe45` / `probe47`；`.import` 缓存删除后由 `--import` 重建；本轮的新图在 `probes/round49_butter_visual.png`） |
+| 滑板小鬼的"状态期间不能跳 / 跳跃中暂停"检查 | ✅ 结论已确认（唯一闸门 `EntityCondition.can_act()`；**本轮没有改滑板代码**，只加回归断言：冻结 / buttered 时仍在 `SKATE_RIDING` 且 x 不变；跳跃中冻结 -> 进度保留、解冻后继续） |
+| 验证 | ✅ `-- --verify` **21 项通过**；临时自测 `verify_round49.gd` **144 项断言** + 真实 Battle 集成自测 `verify_round49_battle.gd` **16 项断言**，全部 0 失败（两份都收尾删除）；离屏渲染探针（**必须 GUI 版 exe**）确认植物黄油 bbox 居中、僵尸黄油在朝向左半侧，玉米粒与黄油色块像素数正常；**最终门禁**：`--check-only` 96 个脚本 0 问题、`check_tres_quotes.ps1` 66 份 0 问题、`probes/probe_damage/verify_damage_numbers.gd` 在新路径下 19 项断言全过 |
+
+### 下一步（接手的人从这里开始）
+
+1. **实机验收黄油毛茛 / 玉米投手的手感与视觉**（最重要的一件，尤其**黄油糊脸**的观感）：
+   第 1 关默认可以带全部在册植物 —— 在选卡界面的植物网格里翻到 `kernelpult` / `buttercup`
+   带上它们，让僵尸去啃黄油毛茛，看"黄油反击 -> 僵尸脸上出现黄油 -> 僵尸停住"这条链。
+   ⚠ 本轮**没有专用演示开关**，所以别指望 `--spawn-samples` / `--stage-demo` 直接摆出它们。
+2. **待业主裁：黄油毛茛的数值**仍沿用第 44 轮的**占位数据**（1 阳光 / 750 生命 / `slow` 冷却 /
+   开局进度 0.5）—— 本轮业主只给了**行为规格 + 反击冷却 150 厘秒**，这些基础数值没有改。
+3. **待业主裁：黄油视觉目前是占位色块**（`#f8e8aa` 的一块矩形，植物居中、僵尸朝向前方），
+   真实美术是路线图 G1；黄油块的位置 / 大小 / 颜色都是 `gameplay/placeholder_visual.gd` 顶部的
+   `BUTTER_*` 常量（`_draw_butter_patch()` 一处画）。
+4. **待业主裁：要不要给这两株新植物加专用演示开关 / 图鉴条目** —— 现在验收只能走"选卡界面带上它们"
+   这条路；如果业主希望"一条命令就能看效果"，下一个演示开关可以照 `--round43-demo` 的形状加。
+5. **图鉴**（老话题）：显示顺序已经在 `data/content_order.tres`（新植物也登记好了），
+   图鉴直接用 `ContentRegistry.plants()` / `zombies()` 就是正确顺序。
+6. **迷雾本体 / 选关界面**（老话题）：`fog_layer` 仍是空容器（往里面放图形即可，不必改调用方）；
+   选关仍是 `ui.menu.level_select_soon` 的如实提示。
+7. 其余老话题：融合"多产物 + 图鉴启用"、植物悬停简介（`SHOW_PLANT_INFO = false`）、
+   调试叠层与伤害数字的遮挡（14.4 第 53 项）。

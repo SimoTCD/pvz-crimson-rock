@@ -240,7 +240,7 @@ func box_size() -> Vector2:
 ## 攻击间隔（**厘秒**）。含义是"两轮攻击之间"的间隔，见 `attack_burst_gap_cs`。
 ##
 ## ⚠ 状态会乘它：**寒冷状态下攻击间隔 ×2**（业主第 17 轮确立的规则，
-## 见 `core/entity_status.gd` 的 `attack_interval_multiplier()`）。
+## 见 `core/entity_condition.gd` 的 `attack_interval_multiplier()`）。
 @export var attack_interval_cs: int = 0
 ## **第一次攻击的延迟**（单位 = **攻击周期的个数**，缺省 0.5，第 25 轮新增）。
 ##
@@ -371,6 +371,13 @@ func box_size() -> Vector2:
 ##   lead_moving_target(bool) 是否**预判**运动中的目标（缺省 true，第 23 轮新增）。
 ##      预判 = 朝"敌人届时会走到的位置"扔；两个取值都**不是追踪**。
 ##   throw_when_no_target(bool) 没有敌人时要不要也扔一颗（缺省 false）
+##   **alternate_bullet(Resource)**（第 49 轮）：**每次攻击时**有概率改用另一颗子弹。
+##      典型用法：玉米投手 75% 投玉米粒、25% 改投黄油。
+##   **alternate_chance(float)**（第 49 轮）：改用 `alternate_bullet` 的概率（0~1，
+##      缺省 0 = 永不改）。两者要一起写；只写一个等于没写（`--verify` 会报）。
+##      ⚠ "每一次发射"独立掷一次骰子：一轮里第 1 颗是黄油、第 2 颗是玉米粒也是可能的
+##      （业主第 49 轮："每次攻击时……有 25% 的概率改为投掷一块黄油"）。
+##      平射与投掷**都认**这两个键（规则只有一份，见 `bullet_for_shot()`）。
 ##
 ##   ⚠ 第 22 轮的 `speed_x_multiplier` / `speed_y_multiplier` **已在第 24 轮删除**
 ##     （业主第 23 轮就已授权："我允许你将这两个变量删除"）。它们的语义完全被
@@ -379,6 +386,28 @@ func box_size() -> Vector2:
 ##
 ##   公式与常量**只有一处实现**：`core/projectile_ballistics.gd`。
 @export var projectile_attack: Dictionary = {}
+
+## ── 被啃食时的**反击**（第 49 轮新增，黄油毛茛）──────────────
+##
+## 业主第 49 轮对黄油毛茛的规格：*"当黄油毛茛被一个僵尸啃食时，如果这次啃食没有
+## 杀死黄油毛茛，那么黄油毛茛会立即进行一次反击，向这个僵尸的脸上糊上一块黄油……
+## 黄油毛茛的反击冷却时间是 150 厘秒（也就是说当黄油毛茛发动一次反击后，它在接下来的
+## 150 厘秒之内不会再次攻击）。黄油毛茛不会主动攻击，它只会在被啃食时反击。"*
+##
+## 落地形状：**行为开关** `counter_on_bite`（= `gameplay/plant_behaviors/counter_on_bite.gd`）
+## 负责"什么时候反击、冷却多久"，这里只放两个数据字段：
+##   * `bite_counter_bullet`：反击打出的那颗子弹的数据（黄油毛茛 = `butter.tres`）。
+##     它的伤害 / 命中效应 / 外观全部由这份 `BulletData` 决定，代码里没有第二份数值。
+##   * `bite_counter_cooldown_cs`：反击之后的冷却（厘秒）。
+##
+## ⚠ 反击是**瞬间命中**、不生成飞行的子弹：业主的措辞是"向这个僵尸的**脸上**糊上
+##   一块黄油"（"直接命中"）。伤害来源种类是 `Damage.SOURCE_DIRECT`（绕过非全身防具），
+##   见 `gameplay/plant_behaviors/counter_on_bite.gd`。
+## ⚠ `bite_counter_bullet == null` 时**不能反击**（即使数据里写了冷却），
+##   判据的唯一入口是 `has_bite_counter()`；`--verify` 会报"写了冷却却没有子弹"。
+@export var bite_counter_bullet: Resource = null
+## 反击冷却（厘秒）。0 = 每次被啃都能反击（缺省；黄油毛茛 = 150）。
+@export var bite_counter_cooldown_cs: int = 0
 
 ## ── 子弹（第 17 轮重做）────────────────────────────────────
 ##
@@ -476,6 +505,17 @@ const BEHAVIOR_PRE_CAST := &"pre_cast"
 ## ⚠ 与 `explode_on_contact` 的区别是**触发条件**：那个等"敌人进范围"，
 ##   这个不需要任何敌人（业主：樱桃炸弹"在被种植后，立即……触发引信"）。
 const BEHAVIOR_FUSE_ON_PLANT := &"fuse_on_plant"
+## **被僵尸啃食时反击**（第 49 轮新增，黄油毛茛）。
+##
+## `gameplay/plant_behaviors/counter_on_bite.gd`：被啃一口**且没被这一口啃死**时，
+## 立刻朝那只僵尸的脸上打出 `bite_counter_bullet`（瞬间命中，绕过非全身防具），
+## 之后进入 `bite_counter_cooldown_cs` 的冷却。它**不主动攻击**：
+## 没有敌人时什么都不做，因此不需要 `attack_form` / `attack_interval_cs`。
+##
+## ⚠ 反击的"触发条件"（被啃）来自僵尸那一侧：`Zombie._eat()` 咬完一口之后调
+##   `Plant.take_eaten(source)`，植物再把"谁咬的我"转给所有实现了 `on_eaten()` 的行为模块。
+##   这与冰冻生菜的"被啃 -> 前摇 -> 自爆"走的是**同一个触发时机**，不是第二套。
+const BEHAVIOR_COUNTER_ON_BITE := &"counter_on_bite"
 
 ## 全部已知开关（校验 / 调试显示用）。
 ## **必须与 `gameplay/plant_behaviors/` 下的文件一一对应**——自测里有一条断言检查这件事。
@@ -484,6 +524,7 @@ const BEHAVIOR_TOKENS: Array[StringName] = [
 	BEHAVIOR_EXPLODE_ON_CONTACT,
 	BEHAVIOR_PRE_CAST,
 	BEHAVIOR_FUSE_ON_PLANT,
+	BEHAVIOR_COUNTER_ON_BITE,
 ]
 
 ## 叶绿素效果行为所在的目录（**取值名 = 文件名**，与上面同一套约定）。
@@ -579,7 +620,7 @@ const PLANT_FOOD_BEHAVIOR_DIR := "res://gameplay/plant_food_behaviors/"
 ## 业主第 34 轮（樱桃炸弹）：*"在被种植后，立即进入无敌状态和无法被铲除状态……
 ## 并触发引信"*。
 ##
-## ⚠ "无法被铲除"是一个**状态**（`EntityStatus.UNSHOVELABLE`），
+## ⚠ "无法被铲除"是一个**状态**（`EntityCondition.UNSHOVELABLE`），
 ##   本字段只是"引信开始时要不要挂上它"的开关 ——
 ##   于是规则仍然只有一条（`Plant.can_be_shoveled()` 读状态），
 ##   而"哪些植物在引信期间锁铲子"完全由数据说了算。
@@ -600,7 +641,7 @@ const PLANT_FOOD_BEHAVIOR_DIR := "res://gameplay/plant_food_behaviors/"
 ##   {"type": "explosion", "shape": 0, "center": 0,
 ##    "width_px": 48.0, "height_px": 32.0, "radius_px": 0.0,
 ##    "damage": 1800, "damage_type": &"explosion", "resistance_penetration": 0,
-##    "statuses": [{"condition": &"chilled", "duration_cs": 1200}]}
+##    "conditions": [{"condition": &"chilled", "duration_cs": 1200}]}
 ## 取值含义见 `core/effects.gd`（形状 / 中心的枚举与结算都在那边）。
 @export var on_death_effects: Array[Dictionary] = []
 
@@ -678,7 +719,7 @@ const PLANT_FOOD_BEHAVIOR_DIR := "res://gameplay/plant_food_behaviors/"
 ##   1. **能不能被喂**（= 有没有叶绿素效果）：`has_plant_food_effect()`，
 ##      判据是"时长为正"（缺省 0 -> 不能被喂，与业主那句"没有写就不会被喂"一致）；
 ##   2. **时长**：`plant_food_duration_cs` —— 喂食时按它给植物挂上
-##      `EntityStatus.PLANT_FOOD`（同时挂无敌与无法被碾压，见 `Plant.start_plant_food()`）；
+##      `EntityCondition.PLANT_FOOD`（同时挂无敌与无法被碾压，见 `Plant.start_plant_food()`）；
 ##   3. **产生什么效果**：`plant_food_behavior` 这个**行为开关**（取值 = 文件名，
 ##      住在 `gameplay/plant_food_behaviors/`），与普通行为开关同一套约定。
 ##      它自己从数据里读它需要的参数（例如齐射的颗数）。
@@ -829,6 +870,40 @@ func bullet() -> Resource:
 	if bullet_data != null:
 		return bullet_data
 	return BulletData.default_bullet()
+
+
+## **这一株有没有"被啃反击"**（第 49 轮；判据的唯一入口）。
+##
+## 只看"有没有反击用的子弹"：写了冷却却没有子弹等于没有反击，
+## `--verify` 会把这种"写了一半的数据"报出来（否则玩家会看到一株什么都不做的植物）。
+func has_bite_counter() -> bool:
+	return bite_counter_bullet != null
+
+
+## **每次发射时可以改用的另一颗子弹**（第 49 轮）。没写 / 写错时返回 null。
+func alternate_bullet() -> Resource:
+	var configured = projectile_attack.get("alternate_bullet", null)
+	return configured if configured is Resource else null
+
+
+## **改用 `alternate_bullet` 的概率**（0~1，缺省 0 = 永不改）。
+##
+## 夹到 [0, 1]：数据里写 25（想写 25%）不会变成"永远改"，也不会报错 ——
+## `--verify` 另外会查 0~1 的取值，因此写错的同时会有提示。
+func alternate_chance() -> float:
+	return clampf(float(projectile_attack.get("alternate_chance", 0.0)), 0.0, 1.0)
+
+
+## **这一次发射实际要用哪颗子弹**（第 49 轮；平射与投掷共用的唯一规则）。
+##
+## `roll` 是 [0, 1) 的随机数，由行为模块每次发射现掷一次（`randf()`）。
+## 没有 `alternate_bullet` / 概率为 0 时原样返回 `bullet()` ——
+## 因此既有植物的行为**逐字不变**。
+func bullet_for_shot(roll: float) -> Resource:
+	var alternate: Resource = alternate_bullet()
+	if alternate != null and roll < alternate_chance():
+		return alternate
+	return bullet()
 
 
 ## 发射位置相对植物中心的偏移（沿发射方向，虚拟像素）。
@@ -1080,17 +1155,23 @@ func describe_behavior() -> String:
 		# 边路补偿只在这个开关打开时才影响读数（`rows` 是**声明**的行，实际打哪几行
 		# 取决于植物被种在第几行 —— 那件事在 `projectile_attack.gd` 里现算）
 		var edge := " edge" if edge_compensation else ""
-		parts.append("straight rows=%s%s dirs=%s x%d/%dcs -> %s" % [
+		parts.append("straight rows=%s%s dirs=%s x%d/%dcs -> %s%s" % [
 			str(target_row_offsets()), edge, Directions.describe_list(line_directions()),
 			straight_count, attack_interval_cs,
-			str(bullet().id) if bullet() != null else "NO_BULLET"])
+			str(bullet().id) if bullet() != null else "NO_BULLET",
+			_alternate_bullet_text()])
 	if has_behavior(BEHAVIOR_PROJECTILE_ATTACK) and attack_form == AttackForm.LOB:
 		# 投掷（第 22 轮）：把"落点/预期行怎么来 + 命中快慢"读出来，免得调试时只看到一个空字典
 		var target := String(lob_target_mode())
-		parts.append("lob rows=%s x%d shot gap=%dcs %s haste=%.2f lead=%s -> %s" % [
+		parts.append("lob rows=%s x%d shot gap=%dcs %s haste=%.2f lead=%s -> %s%s" % [
 			str(target_row_offsets()), lob_shots_per_lock(), lob_shot_gap(), target,
 			lob_impact_haste(), str(lob_leads_moving_target()),
-			str(bullet().id) if bullet() != null else "NO_BULLET"])
+			str(bullet().id) if bullet() != null else "NO_BULLET",
+			_alternate_bullet_text()])
+	# 被啃反击（第 49 轮）：只在有它时打出来
+	if has_bite_counter():
+		parts.append("bite_counter -> %s cd=%dcs" % [
+			str(bite_counter_bullet.id), bite_counter_cooldown_cs])
 	if produces_sun():
 		parts.append("sun +%d/%dcs start=%.2f" % [
 			sun_produce_amount, sun_produce_interval_cs, sun_produce_initial_progress])
@@ -1110,3 +1191,12 @@ func describe_behavior() -> String:
 	if parts.is_empty():
 		return "none"
 	return ",".join(parts)
+
+
+## 调试读数里"这颗子弹有概率换成另一颗"的附加文字（第 49 轮）。
+## 没有换成另一颗的配置时返回空串（既有植物因此逐字不变）。
+func _alternate_bullet_text() -> String:
+	var alternate: Resource = alternate_bullet()
+	if alternate == null:
+		return ""
+	return " alt=%s@%.0f%%" % [str(alternate.id), alternate_chance() * 100.0]

@@ -56,7 +56,7 @@ extends Node
 ##   ⚠ 第 21~24 轮这里装的是**一整个**周期，所以第一下要等 300 / 150 厘秒 —— 已改。
 ##
 ## ── 状态的影响（第 17 轮规则）───────────────────────────────
-##   **寒冷让攻击间隔 ×2**（业主规则），由 `core/entity_status.gd` 统一提供倍率。
+##   **寒冷让攻击间隔 ×2**（业主规则），由 `core/entity_condition.gd` 统一提供倍率。
 ##   而**冻结直接禁止一切常规行为**（`can_act()` 为 false），本模块整块跳过。
 ##
 ## ── 一轮齐射的结构 ──────────────────────────────────────────
@@ -67,7 +67,7 @@ extends Node
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
-const EntityStatus = preload("res://core/entity_status.gd")
+const EntityCondition = preload("res://core/entity_condition.gd")
 const AttackForm = preload("res://core/attack_form.gd")
 ## 投掷的弹道算式（原版公式换算的唯一实现，第 22 轮）
 const ProjectileBallistics = preload("res://core/projectile_ballistics.gd")
@@ -122,7 +122,7 @@ func tick(cs: int) -> void:
 	if data == null or not data.has_attack():
 		return
 	# 冻结：不能进行任何常规行为（发射子弹属于常规行为）
-	if not EntityStatus.can_act(_plant.status):
+	if not EntityCondition.can_act(_plant.conditions):
 		return
 
 	match data.attack_form:
@@ -329,11 +329,20 @@ func _ray_reach_px() -> float:
 
 
 ## 子弹的**半尺寸**（做"扫掠"判定时把目标向外扩张这么多）。
+##
+## 第 49 轮：这一株可能"每次发射有概率换成另一颗子弹"（玉米投手 25% 改投黄油），
+## 而两颗子弹的体型不同。判"打不打得到"时取**两者较大**的那一颗 ——
+## 宁可多算一点点范围，也不要出现"判定说打不到、其实换了大子弹能打到"。
 func _bullet_half_size() -> Vector2:
 	var bullet: Resource = _plant.data.bullet()
-	if bullet == null:
-		return Vector2(3, 3)
-	return bullet.box_size() * 0.5
+	var alternate: Resource = _plant.data.alternate_bullet()
+	var best := Vector2(6, 6)
+	if bullet != null:
+		best = bullet.box_size()
+	if alternate != null:
+		var alt: Vector2 = alternate.box_size()
+		best = Vector2(maxf(best.x, alt.x), maxf(best.y, alt.y))
+	return best * 0.5
 
 
 ## 这一发出膛时算在哪一行（只用于调试读数与将来的伤害归属）。
@@ -452,7 +461,7 @@ func _arm_first_attack_cooldown() -> void:
 	if data == null:
 		return
 	var interval: int = maxi(1, data.attack_interval_cs)
-	var multiplier := EntityStatus.attack_interval_multiplier(_plant.status)
+	var multiplier := EntityCondition.attack_interval_multiplier(_plant.conditions)
 	if is_finite(multiplier):
 		interval = maxi(1, int(round(float(data.attack_interval_cs) * multiplier)))
 	var cycles: float = maxf(0.0, data.first_attack_delay_cycles)
@@ -530,7 +539,7 @@ func _arm_cooldown() -> void:
 	if data == null:
 		return
 	var interval: int = maxi(1, data.attack_interval_cs)
-	var multiplier := EntityStatus.attack_interval_multiplier(_plant.status)
+	var multiplier := EntityCondition.attack_interval_multiplier(_plant.conditions)
 	if is_finite(multiplier):
 		interval = maxi(1, int(round(float(data.attack_interval_cs) * multiplier)))
 	_cooldown_cs = interval
@@ -553,7 +562,9 @@ func _arm_cooldown() -> void:
 ##   于是"上下 / 斜向"与"打别的那一行"**都不需要额外代码**。
 func _fire(index: int, unit: Dictionary) -> void:
 	var data = _plant.data
-	var bullet: Resource = data.bullet()
+	# **每次发射都独立掷一次**（第 49 轮）：玉米投手 25% 改投黄油。
+	# 规则只有一份（`PlantData.bullet_for_shot()`），既有植物没有这项配置时逐字不变。
+	var bullet: Resource = data.bullet_for_shot(randf())
 	if bullet == null:
 		push_warning("植物 %s 声明了平射但没有可用的子弹数据" % str(data.id))
 		return
@@ -750,7 +761,8 @@ func _lob_launch_point() -> Vector2:
 ## —— 本函数不自己算任何物理，只把"从哪到哪 + 命中快慢"交给它。
 func _fire_lobbed(index: int, unit: Dictionary) -> void:
 	var data = _plant.data
-	var bullet: Resource = data.bullet()
+	# 同上（第 49 轮）：投掷也认"每次有概率换一颗子弹"。
+	var bullet: Resource = data.bullet_for_shot(randf())
 	if bullet == null:
 		push_warning("植物 %s 声明了投掷但没有可用的子弹数据" % str(data.id))
 		return

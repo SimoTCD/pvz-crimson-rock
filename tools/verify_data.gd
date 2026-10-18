@@ -28,7 +28,7 @@ extends RefCounted
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
 const DamageTypes = preload("res://core/damage_types.gd")
-const EntityStatus = preload("res://core/entity_status.gd")
+const EntityCondition = preload("res://core/entity_condition.gd")
 const AttackForm = preload("res://core/attack_form.gd")
 const BulletData = preload("res://core/data/bullet_data.gd")
 const PlantData = preload("res://core/data/plant_data.gd")
@@ -408,6 +408,10 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 		_check_straight_config(plant, where)
 	if plant.attack_form == AttackForm.LOB:
 		_check_lob_config(plant, where)
+	# 第 49 轮：玉米投手的"每次发射有概率换一颗子弹"
+	_check_alternate_bullet(plant, where)
+	# 第 49 轮：黄油毛茛的"被啃反击"
+	_check_bite_counter(plant, where)
 
 	# 行为开关 -> 同名脚本必须存在
 	for token in plant.behaviors:
@@ -429,6 +433,65 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 	if plant.deathrattle_requires_ready and not plant.has_arming():
 		_problem("%s：deathrattle_requires_ready = true 但没有 activation_delay_cs"
 			% where + "（它永远准备不好，亡语永远不会触发）")
+
+
+## **"每次发射有概率换一颗子弹"的配置自检**（第 49 轮，玉米投手）。
+##
+## 写错的两种症状都是静默的：
+##   * `alternate_bullet` 写了、`alternate_chance` 忘了写（或为 0）-> 永远投玉米粒；
+##   * `alternate_chance` 写了、`alternate_bullet` 忘了写 -> 同样永远投玉米粒；
+##   * 概率写成 25（想写 25%）-> 运行时被夹到 1.0 = **每发都是黄油**。
+## 因此这里把"两者必须成对、概率在 0~1、弹资源有伤害"钉死。
+func _check_alternate_bullet(plant: Resource, where: String) -> void:
+	var config: Dictionary = plant.projectile_attack
+	var has_key_bullet := config.has("alternate_bullet") and config["alternate_bullet"] != null
+	var has_key_chance := config.has("alternate_chance")
+	if has_key_bullet != has_key_chance:
+		_problem("%s：alternate_bullet 与 alternate_chance 必须成对写"
+			% where + "（只写一个等于没有这项功能，而且是静默的）")
+	if not has_key_bullet:
+		return
+	var alternate = config["alternate_bullet"]
+	if not (alternate is Resource) or not _has_property(alternate, "damages"):
+		_problem("%s：alternate_bullet 必须是一份 BulletData（%s）"
+			% [where, str(alternate)])
+		return
+	if int(alternate.call("total_damage")) <= 0:
+		_problem("%s：alternate_bullet「%s」没有任何伤害"
+			% [where, str(alternate.get("id"))])
+	var chance := float(config["alternate_chance"])
+	if chance < 0.0 or chance > 1.0:
+		_problem("%s：alternate_chance = %.3f（应在 0~1；写 25 代表 2500%%，"
+			% [where, chance] + "会被运行时夹成 1.0 = 每发都是替代子弹）")
+
+
+## **"被啃反击"的配置自检**（第 49 轮，黄油毛茛）。
+##
+## 三条：
+##   1. 有子弹就应当同时声明 `counter_on_bite` 行为（否则那份子弹永远不会被打出）；
+##   2. 有冷却就必须有子弹（否则"写了 150 厘秒"什么都不做）；
+##   3. 反击子弹必须是一份有伤害的 BulletData。
+func _check_bite_counter(plant: Resource, where: String) -> void:
+	var bullet = plant.bite_counter_bullet
+	var has_bullet: bool = bullet != null
+	if has_bullet and not plant.has_behavior(PlantData.BEHAVIOR_COUNTER_ON_BITE):
+		_problem("%s：配了 bite_counter_bullet 但没有 behaviors 里的 counter_on_bite"
+			% where + "（反击永远不会发生）")
+	if not has_bullet:
+		if int(plant.bite_counter_cooldown_cs) > 0:
+			_problem("%s：写了 bite_counter_cooldown_cs = %d 但没有 bite_counter_bullet"
+				% [where, int(plant.bite_counter_cooldown_cs)] + "（反击永远不会发生）")
+		return
+	if not (bullet is Resource) or not _has_property(bullet, "damages"):
+		_problem("%s：bite_counter_bullet 必须是一份 BulletData（%s）"
+			% [where, str(bullet)])
+		return
+	if int(bullet.call("total_damage")) <= 0:
+		_problem("%s：bite_counter_bullet「%s」没有任何伤害"
+			% [where, str(bullet.get("id"))])
+	if int(plant.bite_counter_cooldown_cs) < 0:
+		_problem("%s：bite_counter_cooldown_cs = %d（不能为负）"
+			% [where, int(plant.bite_counter_cooldown_cs)])
 
 
 ## 可自由种植的三态（第 34 轮）
@@ -636,19 +699,25 @@ func _check_bullet(bullet: Resource) -> void:
 		_problem("%s：体型非法 %s" % [where, str(bullet.box_size())])
 	for effect in bullet.on_hit_effects:
 		var effect_type := str(effect.get("type", ""))
+		# 第 49 轮安全更名：效应类型 `status` -> `condition`。旧记号会被静默忽略
+		# （没有任何状态被施加），因此这里单独报一条，并明确指出新写法。
 		if effect_type == "status":
+			_problem("%s：命中效应类型 `status` 已更名为 `condition`（第 49 轮）" % where
+				+ "；旧写法会被静默忽略 = 这一条状态永远不生效")
+			continue
+		if effect_type == "condition":
 			var condition = effect.get("condition", &"")
-			if not EntityStatus.ALL.has(condition):
+			if not EntityCondition.ALL.has(condition):
 				_problem("%s：命中效应给了未知状态「%s」" % [where, str(condition)])
 			if int(effect.get("duration_cs", 0)) <= 0:
 				_problem("%s：命中效应的状态持续时间 <= 0（等于什么都不做）" % where)
 			# 第 43 轮：状态效应多了一个可选开关（冰豌豆的"打在独立防具上不结冰"）。
 			# 同时把整条允许的键钉死 —— `.tres` 里**写错的键会被静默忽略**，
 			# 而"写了 skip_if_armor_absorbed 却不生效"就是最典型的那种静默失败。
-			var known_status_keys := ["type", "condition", "duration_cs",
+			var known_condition_keys := ["type", "condition", "duration_cs",
 				"skip_if_armor_absorbed"]
 			for key in effect.keys():
-				if not known_status_keys.has(String(key)):
+				if not known_condition_keys.has(String(key)):
 					_problem("%s：状态效应里的键「%s」不认识（会被静默忽略）"
 						% [where, str(key)])
 			if effect.has("skip_if_armor_absorbed") \
@@ -659,7 +728,7 @@ func _check_bullet(bullet: Resource) -> void:
 			# 解析成这发子弹的飞行方向），植物亡语 / 种下效应则没有飞行方向可解析。
 			_check_explosion(effect, "%s 的命中效应" % where, true)
 		else:
-			_problem("%s：命中效应类型「%s」不认识（只有 status / explosion）"
+			_problem("%s：命中效应类型「%s」不认识（只有 condition / explosion）"
 				% [where, effect_type])
 
 
@@ -1557,9 +1626,14 @@ func _check_explosion(effect: Dictionary, where: String, allow_travel: bool = fa
 	if damage > 0 and not DamageTypes.is_known(effect.get("damage_type", &"")):
 		_problem("%s：爆炸的伤害类型「%s」不在 14 种清单里"
 			% [where, str(effect.get("damage_type", &""))])
-	for entry in effect.get("statuses", []):
+	# 第 49 轮安全更名：爆炸的 `statuses` -> `conditions`。
+	# 旧键会被运行时静默忽略（= 这场爆炸一个状态都不给），因此必须拦住。
+	if effect.has("statuses"):
+		_problem("%s：字段 `statuses` 已更名为 `conditions`（第 49 轮）" % where
+			+ "；旧名字会被静默忽略 = 这场爆炸不会施加任何状态")
+	for entry in effect.get("conditions", []):
 		var condition = entry.get("condition", &"")
-		if not EntityStatus.ALL.has(condition):
+		if not EntityCondition.ALL.has(condition):
 			_problem("%s：爆炸给了未知状态「%s」" % [where, str(condition)])
 		if int(entry.get("duration_cs", 0)) <= 0:
 			_problem("%s：爆炸的状态持续时间 <= 0" % where)
@@ -1769,8 +1843,8 @@ func _check_translations(translations: Dictionary) -> void:
 	for damage_type in DamageTypes.ALL:
 		_require_key(translations, DamageTypes.name_key(damage_type),
 			"伤害类型 %s" % String(damage_type))
-	for condition in EntityStatus.ALL:
-		_require_key(translations, EntityStatus.name_key(condition),
+	for condition in EntityCondition.ALL:
+		_require_key(translations, EntityCondition.name_key(condition),
 			"状态 %s" % String(condition))
 	for form in AttackForm.ALL:
 		_require_key(translations, AttackForm.name_key(form),

@@ -20,7 +20,7 @@ on_death_effects = Array[Dictionary]([{
 "range": &"cherrybomb",
 "resistance_penetration": 0,
 "row_scope": &"adjacent",
-"statuses": [],
+"conditions": [],
 "type": "explosion"
 }])
 id = &"cherrybomb"

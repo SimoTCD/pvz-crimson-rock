@@ -109,7 +109,7 @@ var bullet_data: Resource = null
 ## **本发实际使用的伤害列表**（缺省 = 子弹自带的；被 `spec` 覆写时用覆写的）
 var damages: Array[Dictionary] = []
 ## 命中后要赋予**被命中者**的状态（来自子弹数据）
-var on_hit_statuses: Array[Dictionary] = []
+var on_hit_conditions: Array[Dictionary] = []
 ## 命中后的其它效应（目前只有爆炸；来自子弹数据）
 var on_hit_effects: Array[Dictionary] = []
 
@@ -199,7 +199,7 @@ func setup(row_index: int, data: Resource, spec: Dictionary) -> void:
 	bullet_data = data
 	if bullet_data != null:
 		damages = bullet_data.normalized_damages()
-		on_hit_statuses = bullet_data.status_effects()
+		on_hit_conditions = bullet_data.condition_effects()
 		on_hit_effects = bullet_data.explosion_effects()
 		box_size = bullet_data.body_size
 		_pierce_left = maxi(1, bullet_data.pierce_count)
@@ -301,7 +301,7 @@ func _is_spent() -> bool:
 ## （第 26 轮起）：平射会在屏幕平面上真的斜着飞（星星果向上的子弹要能打到上面几行），
 ## 投掷按"预期行"筛。两边的筛选都**由子弹自己做**，管理器不再按行预筛。
 ## 每个目标需要有：`is_alive()` / `position` / `box_size()` / `take_damage()`，
-## 可选 `apply_status()`。
+## 可选 `apply_condition()`。
 ##
 ## `lawn` 是草坪矩形（世界坐标）：平射飞出它就被销毁（投掷不看它，
 ## 而是在飞行时间走完时**落地销毁**）。
@@ -644,7 +644,7 @@ func _apply_hit(target, targets: Array) -> void:
 	#   它需要由**发射这一发的人**翻译成真实向量（`core/effects.gd` 只认 Vector2）。
 	var travel_direction := velocity_px_per_cs.normalized()
 	var results := Effects.resolve_hit_effects(
-		target, target.position, damages, on_hit_statuses, on_hit_effects, targets,
+		target, target.position, damages, on_hit_conditions, on_hit_effects, targets,
 		attack_source(), travel_direction)
 	hits += 1
 	hit.emit(self, target)

@@ -1,0 +1,29 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+[ext_resource type="Resource" path="res://data/bullets/kernel.tres" id="2_kernel"]
+[ext_resource type="Resource" path="res://data/bullets/butter.tres" id="3_butter"]
+
+[resource]
+script = ExtResource("1_plant_data")
+tags = Array[StringName]([&"attacker", &"leafy"])
+sun_cost = 3
+cooldown_cs = &"fast"
+attack_form = &"lob"
+attack_interval_cs = 300
+projectile_attack = {
+"bullet": ExtResource("2_kernel"),
+"alternate_bullet": ExtResource("3_butter"),
+"alternate_chance": 0.25,
+"impact_haste": 1.0,
+"lead_moving_target": true,
+"locks_per_throw": 1,
+"shot_gap_cs": 0,
+"shots_per_lock": 1,
+"target_mode": &"enemy"
+}
+behaviors = Array[StringName]([&"projectile_attack"])
+id = &"kernelpult"
+name_key = "name.plant.kernelpult"
+design_note = "玉米投手（业主第 49 轮的规格）：行为、攻击方式、索敌范围、自身属性等等都和卷心菜投手一样，只有两个区别 —— ① 阳光消耗是 3（卷心菜投手是 4）；② 每次攻击时投掷一颗玉米粒，有 25% 的概率改为投掷一块黄油。因此本文件照抄 cabbagepult.tres 的投掷配置（attack_form = lob、间隔 300 厘秒、target_mode = enemy、预判移动目标），只把子弹换成 kernel.tres，并新增 alternate_bullet = butter.tres + alternate_chance = 0.25。⚠ 每次发射**独立**掷骰：一轮里第 1 颗黄油、第 2 颗玉米粒也是可能的（规则在 PlantData.bullet_for_shot()）。⚠ 黄油与玉米粒的伤害 / 命中效应全在各自的 BulletData 里，本植物不覆写任何伤害。"
+description_key = "desc.plant.kernelpult"

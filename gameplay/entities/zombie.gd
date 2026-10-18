@@ -7,7 +7,7 @@ extends Node2D
 ##   2. **沿所在行向左移动**（速度 = `move_speed_px_per_cs` × 状态倍率 × 厘秒数）；
 ##   3. **啃食**正前方的植物：停下、按啃食间隔反复造成 `eat_damage`（默认穿刺伤害）；
 ##   4. 持有生命值，用 `core/damage.gd` 结算受到的伤害（3.1 / 3.3）；
-##   5. 持有**状态表**（寒冷 / 冻结，规则见 `core/entity_status.gd`）；
+##   5. 持有**状态表**（寒冷 / 冻结，规则见 `core/entity_condition.gd`）；
 ##   6. 持有**防具实例**（第 17 轮）：每件防具各自独立生命值，先扣防具再扣本体；
 ##   7. 走到**小推车区域的中线**时判定失败（7.2 / 13 节；第 32 轮改判据，见
 ##      `_check_house_edge()`）。
@@ -48,7 +48,7 @@ const PlaceholderVisual = preload("res://gameplay/placeholder_visual.gd")
 const GameConstants = preload("res://core/game_constants.gd")
 const Damage = preload("res://core/damage.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
-const EntityStatus = preload("res://core/entity_status.gd")
+const EntityCondition = preload("res://core/entity_condition.gd")
 const HealthLabels = preload("res://ui/creature_health_labels.gd")
 ## 生命值文字的绘制节点（见文件末尾的说明：它单独一个节点，因为真实美术
 ## 接入后占位图形会被替换掉，而生命值文字要保留）
@@ -181,9 +181,9 @@ var facing: int = FACING_LEFT
 var health: int = 0
 var max_health: int = 0
 
-## 状态表（`core/entity_status.gd`）：状态 -> 剩余厘秒。
+## 状态表（`core/entity_condition.gd`）：状态 -> 剩余厘秒。
 ## 注意"不在表里"就等于"不处于该状态"（到期的状态会被删掉，而不是留 0）。
-var status: Dictionary = EntityStatus.new_status()
+var conditions: Dictionary = EntityCondition.new_conditions()
 
 ## **击退账本**（第 47 轮新增）。业主："击退效果可以叠加。击退需要指定方向
 ## （必须显式指定）、击退的耗时（不显式设定那就默认为 0 毫秒）、击退的距离
@@ -247,7 +247,7 @@ var _visual = null
 ## 受击闪烁已经过去多少厘秒；**-1 表示当前没有在闪**（第 20 轮）
 var _flash_age_cs: int = -1
 ## 上一次记录的状态组合（只在变化时刷新占位图形的颜色）
-var _last_status_signature: String = ""
+var _last_condition_signature: String = ""
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +280,7 @@ var _skate_elapsed_cs: int = 0
 ##   CONFUSED  报纸被打掉后 200 厘秒：**不移动、不攻击**
 ##   ANGRY     confused 结束后：按 `rage_*` 三个数值行动
 ##
-## ⚠ 这是**僵尸自己的行为模式**，不是 `EntityStatus` 的状态（理由见
+## ⚠ 这是**僵尸自己的行为模式**，不是 `EntityCondition` 的状态（理由见
 ##   `core/data/zombie_data.gd` 报纸那一节的说明）。
 const RAGE_NORMAL := 0
 const RAGE_CONFUSED := 1
@@ -301,7 +301,7 @@ func setup(zombie_data: Resource, row_index: int) -> void:
 	row = row_index
 	max_health = data.health if data != null else 0
 	health = max_health
-	status = EntityStatus.new_status()
+	conditions = EntityCondition.new_conditions()
 	# 第 47 轮：新生成 / 重新初始化的僵尸不带上一轮的击退残留
 	knockback.clear()
 	# 第 43 轮：两个运行时状态机各自回到起点
@@ -369,7 +369,7 @@ func is_alive() -> bool:
 func lead_speed_px_per_cs() -> float:
 	if data == null:
 		return 0.0
-	if EntityStatus.move_speed_multiplier(status) <= 0.0:
+	if EntityCondition.move_speed_multiplier(conditions) <= 0.0:
 		return 0.0
 	# 第 43 轮：跳跃期间按"跳跃的平均速度"预判（那是最接近它落点的线性近似）；
 	# 收势期间原地不动 -> 0。两者都与 `_current_base_move_speed()` 的 0 不同，
@@ -506,12 +506,14 @@ func alive_armors() -> Array:
 ##     ① **哪些防具参与承伤**：
 ##        · **范围效应**（爆炸）-> **只有防护全身的防具**替本体抵挡，
 ##          其余防具与本体**一起承受等量伤害**（见下面的第 2b 步）；
+##        · **直击本体**（第 49 轮，黄油毛茛的黄油糊脸）-> 同样**只有防护全身的防具**
+##          参与承伤，但非全身防具**完全不参与**（不抵挡、也不陪本体掉血）；
 ##        · **有方向的攻击**（平射 / 投掷 / 近战）-> 看防具的 `guard_direction`
 ##          与"攻击者相对我的方向 × 我的朝向"（`ArmorData.covers()`）；
 ##        · **来源不明**（传 null / 认不出的种类 / 有种类但没有方向）->
 ##          全部防具都参与承伤 —— 也就是第 17~33 轮的行为，
 ##          因此所有不传来源的老调用方与自测都逐字不变。
-##     ② `is_full_body()` 那一条只在范围效应里用（见 ①的第一条）。
+##     ② `is_full_body()` 那一条在"范围效应"与"直击本体"两处用（见 ①）。
 func take_damage(raw_damage: int, damage_type: StringName, resistance_penetration: int = 0,
 		source = null) -> int:
 	# 第 43 轮：每一击先清零"本击被独立防具完全吸收"标记（`effects.gd` 冰豌豆
@@ -521,7 +523,7 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 		return 0
 	# 0) 无敌：伤害被直接丢弃（第 18 轮）。注意它发生在**任何**计算之前，
 	#    因此也不存在"溢出伤害"的问题（业主已明确这一点），也不报告任何东西。
-	if not EntityStatus.can_be_damaged(status):
+	if not EntityCondition.can_be_damaged(conditions):
 		return 0
 
 	# 免疫该伤害类型（数据层面的抗性，与"无敌"是两回事）：报"免疫"提示
@@ -537,7 +539,7 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 		return 0
 
 	# 1) 状态系统先知道"受到了什么类型的伤害"（解除规则由状态自己定义）
-	EntityStatus.on_damage_taken(status, damage_type)
+	EntityCondition.on_damage_taken(conditions, damage_type)
 
 	# 2) 依次经过每一件**参与承伤**的防具，超出其剩余生命值的部分继续往下走
 	#
@@ -608,7 +610,7 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 
 ## **这一件防具参与承伤吗**（第 34 轮新增，规则见 `take_damage()` 的说明）。
 ##
-## 三条分支的顺序是有意的：先问"来源种类"（范围效应有自己的规则），
+## 分支的顺序是有意的：先问"来源种类"（范围效应 / 直击本体有自己的规则），
 ## 再问"有没有方向"，最后才做几何判定。
 func _armor_absorbs(armor_instance, source) -> bool:
 	var kind := Damage.kind_of(source)
@@ -618,6 +620,11 @@ func _armor_absorbs(armor_instance, source) -> bool:
 	if kind == Damage.SOURCE_AREA:
 		# 范围效应：**只有防护全身的防具**替本体抵挡
 		return ArmorData.is_full_body(armor_instance.guard_direction)
+	if kind == Damage.SOURCE_DIRECT:
+		# **直击本体**（第 49 轮，黄油毛茛的黄油糊脸）：只有防护全身的防具
+		# 才能"尝试为这个僵尸的本体吸收伤害"；其余防具**完全不参与**
+		# （它们不是 `area`，因此也不会走 2b 步的"陪葬"）。
+		return ArmorData.is_full_body(armor_instance.guard_direction)
 	var dir := Damage.direction_of(source)
 	if dir == Vector2.ZERO:
 		# 有种类但没方向（理论上不该出现）：按"来源不明"处理，比"什么都不挡"安全
@@ -626,27 +633,27 @@ func _armor_absorbs(armor_instance, source) -> bool:
 
 
 ## **赋予状态**（业主说的"可以反复调用的行为"）。
-## 规则（不叠加、取较高值、时间到自动解除）全部在 `core/entity_status.gd`。
+## 规则（不叠加、取较高值、时间到自动解除）全部在 `core/entity_condition.gd`。
 ## 返回赋予后的剩余厘秒。
-func apply_status(condition: StringName, duration_cs: int) -> int:
-	var left := EntityStatus.apply(status, condition, duration_cs, self)
-	_refresh_status_visual()
+func apply_condition(condition: StringName, duration_cs: int) -> int:
+	var left := EntityCondition.apply(conditions, condition, duration_cs, self)
+	_refresh_condition_visual()
 	return left
 
 
 ## 一次性赋予多个状态（一场爆炸常同时给冻结与寒冷，见冰冻生菜）。
-func apply_statuses(entries) -> void:
-	EntityStatus.apply_many(status, entries, self)
-	_refresh_status_visual()
+func apply_conditions(entries) -> void:
+	EntityCondition.apply_many(conditions, entries, self)
+	_refresh_condition_visual()
 
 
-func has_status(condition: StringName) -> bool:
-	return EntityStatus.has(status, condition)
+func has_condition(condition: StringName) -> bool:
+	return EntityCondition.has(conditions, condition)
 
 
-## **能不能进行常规行为**（攻击）。冻结 -> 不能。见 `core/entity_status.gd`。
+## **能不能进行常规行为**（攻击）。冻结 -> 不能。见 `core/entity_condition.gd`。
 func can_act() -> bool:
-	return EntityStatus.can_act(status)
+	return EntityCondition.can_act(conditions)
 
 
 ## **接受一次击退**（第 47 轮新增）。
@@ -658,7 +665,7 @@ func can_act() -> bool:
 ##   * 方向为零 -> false（业主："方向必须显式指定"；`Knockback.add()` 会警告）；
 ##   * 距离 <= 0 -> false（缺省 0 像素 = 不位移，记进去也没有意义）。
 ##
-## ⚠ **不看状态**：与 `apply_status()` 不同，击退是**外力位移** ——
+## ⚠ **不看状态**：与 `apply_condition()` 不同，击退是**外力位移** ——
 ##   冻结中的僵尸照样会被爆炸推走（业主对竹笋火箭弹的规格里没有"冻结就不推"
 ##   这个例外；"冻结不能行动"约束的是僵尸自己的行为，不是别人推它）。
 func apply_knockback(direction: Vector2, distance_px: float = 0.0,
@@ -687,9 +694,9 @@ func advance(cs: int, grid_host) -> void:
 
 	# ⚠ **顺序很重要**（第 16 轮实测出的 bug）：先读"本步生效的状态规则"，
 	# 再倒数状态计时器。反过来写会让状态**少生效 1 厘秒**。
-	var move_scale := EntityStatus.move_speed_multiplier(status)
+	var move_scale := EntityCondition.move_speed_multiplier(conditions)
 
-	if EntityStatus.can_act(status):
+	if EntityCondition.can_act(conditions):
 		_tick_behavior(cs, grid_host, move_scale)
 
 	# **击退位移**（第 47 轮）：外力，与"能不能行动"无关 —— 因此写在
@@ -703,8 +710,8 @@ func advance(cs: int, grid_host) -> void:
 		_apply_position()
 
 	# 最后才倒数状态（本步已经按上面的倍率结算过了）
-	EntityStatus.tick(status, cs)
-	_refresh_status_visual()
+	EntityCondition.tick(conditions, cs)
+	_refresh_condition_visual()
 	# 受击闪烁（第 20 轮）：纯表现，放在最后推进
 	_tick_flash(cs)
 	# 叶绿素闪光（第 29 轮）：同样是纯表现
@@ -1141,7 +1148,7 @@ func _current_eat_interval_cs() -> int:
 	if _rage_mode == RAGE_ANGRY:
 		base = maxi(1, int(data.rage_eat_interval_cs))
 	var interval := base
-	var multiplier := EntityStatus.attack_interval_multiplier(status)
+	var multiplier := EntityCondition.attack_interval_multiplier(conditions)
 	if is_finite(multiplier):
 		interval = maxi(1, int(round(float(base) * multiplier)))
 	return interval
@@ -1162,9 +1169,9 @@ func describe() -> String:
 		armor_text += "%s=%d/%d " % [
 			str(armor.data.id) if armor.data != null else "?",
 			armor.health, armor.max_health]
-	return "%s row=%d x=%.1f hp=%d/%d armors[%s] status=%s %s" % [
+	return "%s row=%d x=%.1f hp=%d/%d armors[%s] condition=%s %s" % [
 		id_text, row, _x, health, max_health, armor_text.strip_edges(),
-		EntityStatus.describe(status), knockback.describe()]
+		EntityCondition.describe(conditions), knockback.describe()]
 
 
 # ---------------------------------------------------------------------------
@@ -1416,18 +1423,22 @@ func _eat(cs: int) -> void:
 			return
 
 
-## 被啃的植物是否要对僵尸做什么（亡语效果）。
+## 被啃的植物是否要对僵尸做什么（亡语 / 反击）。
 ##
-## 判定交给**植物自己**（`Plant.take_eaten()`）：它知道自己的亡语是什么
-## （冰冻生菜是"给啃它的敌人一场爆炸"）。
-## ⚠ 第 17 轮把"僵尸侧也有一份状态配置"（旧的 `eaten_status`）**删掉了**：
+## 判定交给**植物自己**（`Plant.take_eaten(source)`）：它知道自己的亡语是什么
+## （冰冻生菜是"给啃它的敌人一场爆炸"），也知道要不要反击
+## （第 49 轮：黄油毛茛"被啃一口 -> 朝这只僵尸脸上糊黄油"）。
+##
+## ⚠ 第 49 轮起**把"谁咬的"传过去**（`self`）：黄油毛茛的反击必须瞄准**这只**僵尸。
+##   `take_eaten()` 的签名保持向后兼容（`source = null`），因此没有反击的植物一行都不用改。
+## ⚠ 第 17 轮把"僵尸侧也有一份状态配置"（旧的 `eaten_condition`）**删掉了**：
 ##   状态是由**效应**（爆炸）造成的，不是僵尸的属性。见
 ##   `docs/GAME_DESIGN_DETAILED.md` 的"伤害类型本身不附加任何状态"原则。
 func _take_eaten_reaction(plant_node) -> void:
 	if plant_node == null or not is_instance_valid(plant_node):
 		return
 	if plant_node.has_method("take_eaten"):
-		plant_node.take_eaten()
+		plant_node.take_eaten(self)
 
 
 # ---------------------------------------------------------------------------
@@ -1445,7 +1456,7 @@ func _build_visual() -> void:
 	# `ui/creature_health_labels.gd` 的绘制函数（见那个文件的说明：
 	# 用 `_draw()` 而不是 Label，是为了精确控制"外描边"与跟随世界缩放）。
 	_attach_health_labels()
-	_refresh_status_visual()
+	_refresh_condition_visual()
 
 
 ## 生命值文字的绘制由一个轻量脚本承担（它与占位图形共用同一个节点？
@@ -1459,16 +1470,21 @@ func _attach_health_labels() -> void:
 
 
 ## 刷新占位图形的颜色（业主第 17 轮指定：寒冷 `#639bff`、冻结保持原色）
-func _refresh_status_visual() -> void:
+##
+## 第 49 轮起这里还负责"黄油糊脸"的面部黄油（`_visual.buttered`）：
+## 僵尸的脸在**朝向那一侧**（缺省朝左），因此把 `facing` 交给占位图形。
+func _refresh_condition_visual() -> void:
 	if _visual == null:
 		return
-	var signature := EntityStatus.describe(status)
-	if signature == _last_status_signature:
+	var signature := EntityCondition.describe(conditions)
+	if signature == _last_condition_signature:
 		return
-	_last_status_signature = signature
+	_last_condition_signature = signature
+	_visual.buttered = EntityCondition.has(conditions, EntityCondition.BUTTERED)
+	_visual.butter_face_side = float(facing)
 	var base: Color = PlaceholderVisual.style_for(
 		PlaceholderVisual.CATEGORY_ZOMBIE)["color"]
-	_visual.fill_color = HealthLabels.color_for_status(status, base)
+	_visual.fill_color = HealthLabels.color_for_condition(conditions, base)
 	_visual.queue_redraw()
 	_refresh_health_labels()
 

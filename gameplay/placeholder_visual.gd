@@ -124,6 +124,33 @@ var flash_amount: float = 0.0
 ## 计时（周期、曲线）在 `gameplay/entities/zombie.gd`，本组件只负责画。
 var plant_food_glow: float = 0.0
 
+## ── **黄油糊脸的面部黄油**（第 49 轮新增）──────────────────────
+##
+## 业主第 49 轮：*"陷入 buttered 状态的实体（植物/僵尸）的「面部区域」会显示
+## 一块黏在脸上的黄油作为外观上的提示。"*
+##
+## 本组件不认识"条件"，只认识一个布尔量与"脸朝哪一边"：
+## 实体在自己的 `_refresh_condition_visual()` 里写这两个字段（条件的唯一真相在
+## `core/entity_condition.gd`），于是"什么时候显示"与"画成什么样"彻底分开。
+##
+## `butter_face_side`：-1 = 脸朝左、+1 = 脸朝右、0 = 居中（植物 / 不分朝向的东西）。
+## 黄油画在占位图形**上缘**、向这一侧偏一点 —— 这就是"脸上"在这套占位图形里的表达。
+var buttered: bool = false
+var butter_face_side: float = 0.0
+## 黄油的颜色 = 子弹 `butter.tres` 的外观色 `#f8e8aa`（同一块黄油，颜色只写这一次）。
+const BUTTER_COLOR := Color(0.972549, 0.909804, 0.666667)
+## 黄油外圈的颜色（暗一点的黄油色，让浅色黄油在浅色实体上也看得清）
+const BUTTER_OUTLINE_COLOR := Color(0.478431, 0.372549, 0.109804, 0.95)
+## 黄油块相对实体尺寸的比例（宽 / 高），以及"贴在上缘往下多少像素"
+const BUTTER_WIDTH_RATIO := 0.5
+const BUTTER_HEIGHT_RATIO := 0.22
+const BUTTER_MIN_WIDTH := 4.0
+const BUTTER_MIN_HEIGHT := 3.0
+const BUTTER_MAX_WIDTH := 10.0
+const BUTTER_MAX_HEIGHT := 6.0
+const BUTTER_TOP_MARGIN := 1.0
+const BUTTER_SIDE_RATIO := 0.20
+
 ## 闪光的颜色：**明显的黄绿色**（业主指定的观感）
 const PLANT_FOOD_GLOW_COLOR := Color(0.62, 1.0, 0.20)
 
@@ -290,6 +317,9 @@ func _draw() -> void:
 	_draw_flash_overlay(inner)
 	# 2b) **叶绿素携带者的黄绿色闪光**（第 29 轮）。同样在文字之前。
 	_draw_plant_food_glow(inner)
+	# 2c) **黄油糊脸的面部黄油**（第 49 轮）。画在闪烁 / 闪光之上、文字之下：
+	#     它是"贴上去的一块东西"，不该被闪光盖掉，也不该盖住名字。
+	_draw_butter_patch()
 	# 3) 居中画名字（带描边、必要时换行），名字下面可能还有一行小字
 	if show_text and text != "":
 		_draw_centered_text(inner)
@@ -419,6 +449,33 @@ func _draw_plant_food_glow(area: Rect2) -> void:
 	var tint := PLANT_FOOD_GLOW_COLOR
 	tint.a = clampf(plant_food_glow, 0.0, 1.0) * PLANT_FOOD_GLOW_MAX_ALPHA
 	draw_rect(area, tint, true)
+
+
+## **黄油糊脸的面部黄油**（第 49 轮新增）。
+##
+## 画法（与占位图形同一套"内描边"口径）：
+##   1. 先铺一层暗黄油色当描边；
+##   2. 再向内缩 1 像素铺 `#f8e8aa` 的黄油本体；
+##   3. 位置 = 占位图形**上缘往下 1 像素**，水平方向按 `butter_face_side`
+##      向脸那一侧偏一点（植物 = 居中）。
+##
+## ⚠ 它**不做任何动画**：状态的倒数由 `ui/creature_health_labels.gd` 的文字负责（如果
+##   将来要显示），本组件只回答"现在有没有黄油、在哪一边"。
+##   真实美术接入后（G1）把这一层换成"脸上的贴图"即可，实体那一侧一行都不用改。
+func _draw_butter_patch() -> void:
+	if not buttered:
+		return
+	var width := clampf(box_size.x * BUTTER_WIDTH_RATIO,
+		BUTTER_MIN_WIDTH, BUTTER_MAX_WIDTH)
+	var height := clampf(box_size.y * BUTTER_HEIGHT_RATIO,
+		BUTTER_MIN_HEIGHT, BUTTER_MAX_HEIGHT)
+	var center_x := butter_face_side * box_size.x * BUTTER_SIDE_RATIO
+	var top := -box_size.y * 0.5 + BUTTER_TOP_MARGIN
+	var rect := Rect2(Vector2(center_x - width * 0.5, top), Vector2(width, height))
+	draw_rect(rect, BUTTER_OUTLINE_COLOR, true)
+	var inner := rect.grow(-1.0)
+	if inner.size.x > 0.0 and inner.size.y > 0.0:
+		draw_rect(inner, BUTTER_COLOR, true)
 
 
 ## **当前生效的竖直偏移**（绘制时现算，见 `name_offset_y` 的说明）。

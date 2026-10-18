@@ -24,12 +24,12 @@ extends Node2D
 ##
 ## ── 状态染色（业主指定）──────────────────────────────────────
 ##   处于寒冷状态的生物颜色变为 `#639bff`；冻结状态保持原色。
-##   本层提供 `color_for_status()` 给实体的占位图形取色，避免两处写出不同的颜色。
+##   本层提供 `color_for_condition()` 给实体的占位图形取色，避免两处写出不同的颜色。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
 const Fonts = preload("res://core/fonts.gd")
-const EntityStatus = preload("res://core/entity_status.gd")
+const EntityCondition = preload("res://core/entity_condition.gd")
 ## **文字打印的唯一实现**（第 41 轮）：按墨迹居中、先描边再字身都在它里面
 const TextDraw = preload("res://core/text_draw.gd")
 ## 用 `health_visible()` 查 `show_health` 开关时要走统一的战斗场景查找
@@ -129,15 +129,15 @@ static func draw_health_entries(canvas: CanvasItem, entries: Array, foot_y: floa
 ## 业主只规定了"寒冷变 `#639bff`、冻结保持原色"，但**寒冷与冻结可能同时存在**
 ## （冰冻生菜的爆炸就是同时给两个状态，见 `data/plants/iceberglettuce.tres`）。
 ## 此时取**更强**的那个：冻结优先（它才是"当前真正生效"的状态，
-## 与 `core/entity_status.gd` 对行为的影响一致）。
-static func color_for_status(status_table: Dictionary, base_color: Color) -> Color:
-	if EntityStatus.has(status_table, EntityStatus.FROZEN):
+## 与 `core/entity_condition.gd` 对行为的影响一致）。
+static func color_for_condition(conditions: Dictionary, base_color: Color) -> Color:
+	if EntityCondition.has(conditions, EntityCondition.FROZEN):
 		return FROZEN_FILL_COLOR
-	if EntityStatus.has(status_table, EntityStatus.CHILLED):
+	if EntityCondition.has(conditions, EntityCondition.CHILLED):
 		return CHILLED_FILL_COLOR
 	return base_color
 
 
 ## 抖色用（将来的动画）：这里先给出"当前最强状态"的名字，供调试读数使用。
-static func status_summary(status_table: Dictionary) -> String:
-	return EntityStatus.describe(status_table)
+static func condition_summary(conditions: Dictionary) -> String:
+	return EntityCondition.describe(conditions)

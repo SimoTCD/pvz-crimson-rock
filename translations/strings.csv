@@ -1,6 +1,6 @@
 ﻿keys,zh_CN,en_US
 desc.plant.bambooshoots,向前发射威力强大的竹笋火箭弹。命中后炸开一片，并把被波及的僵尸沿弹道方向击退。势如破竹！——叶绿素功能尚未实现。,Launches a bamboo rocket that explodes on impact and knocks the zombies it catches back along its flight path. Plant Food is still not implemented.
-desc.plant.buttercup,朝啃食她的僵尸脸上糊上黄油，造成伤害并短暂定身。奶香十足！——目前只是占位：功能尚未实现。,A flower — placeholder only: not implemented yet.
+desc.plant.buttercup,被僵尸啃食时，朝它的脸上糊一块黄油，造成伤害并暂时定住它。奶香十足！,Butters the face of any zombie that bites her — damaging it and freezing it in place for a moment.
 desc.plant.cabbagepult,把卷心菜抛过前排，直接砸在后方的僵尸头上。,Lobs cabbages over the front line onto distant zombies.
 desc.plant.cherrybomb,立即爆炸，对周围的僵尸造成巨大伤害。炸裂美味！,Lights its fuse the moment it is planted — everything nearby goes up.
 desc.plant.chomper,一口吞掉整只僵尸——目前只是占位：功能尚未实现。,Swallows a zombie whole — placeholder only: not implemented yet.
@@ -10,6 +10,7 @@ desc.plant.gravebuster,用来吃掉墓碑——目前只是占位：功能尚未
 desc.plant.hypnoshroom,被吃掉的僵尸会替你作战——目前只是占位：功能尚未实现。,Zombies that eat it fight for you — placeholder only: not implemented yet.
 desc.plant.iceberglettuce,冻住踩到它的僵尸，并造成少量伤害。让他们冷静冷静！,Freezes nearby zombies when it is eaten or triggered.
 desc.plant.iceshroom,冻住全场僵尸——目前只是占位：功能尚未实现。,Freezes every zombie on screen — placeholder only: not implemented yet.
+desc.plant.kernelpult,把玉米粒抛过前排砸向僵尸，偶尔换成一块黄油。玉米加农！,Lobs kernels at distant zombies — and sometimes a pat of butter instead.
 desc.plant.lightningreed,朝附近的僵尸放电——目前只是占位：功能尚未实现。,Zaps nearby zombies — placeholder only: not implemented yet.
 desc.plant.lilypad,让别的植物种在水上——目前只是占位：功能尚未实现。,Lets other plants grow on water — placeholder only: not implemented yet.
 desc.plant.peashooter,直线发射豌豆，攻击前方的僵尸。勇往“直”前！,Pummels the undead with peas — the classic ranged plant.
@@ -43,11 +44,14 @@ name.armor.newspaper,报纸,Newspaper
 name.armor.screendoor,铁丝网门,Screen Door
 name.armor.sportshelmet,运动头盔,Sports Helmet
 name.bullet.bamboo_rocket,竹笋火箭弹,Bamboo Rocket
+name.bullet.butter,黄油,Butter
 name.bullet.cabbage,卷心菜,Cabbage
 name.bullet.ice_pea,冰豌豆,Snow Pea
+name.bullet.kernel,玉米粒,Kernel
 name.bullet.pea,豌豆,Pea
 name.bullet.star,星星,Star
 name.campaign.adventure,冒险模式,Adventure
+name.condition.buttered,黄油糊脸,Buttered
 name.condition.chilled,寒冷,Chilled
 name.condition.floating,浮空,Floating
 name.condition.frozen,冻结,Froze
@@ -72,7 +76,7 @@ name.damage_type.typeless,无类型,Typeless
 name.level.level_1,第 1 关,Level 1
 name.mower.lawn_mower,割草机,Lawn Mower
 name.plant.bambooshoots,竹筒炮手,Bamboo Shoots
-name.plant.buttercup,[T] 黄油毛茛,[T] Butter Cup
+name.plant.buttercup,黄油毛茛,Buttercup
 name.plant.cabbagepult,卷心菜投手,Cabbage-Pult
 name.plant.cherrybomb,樱桃炸弹,Cherry Bomb
 name.plant.chomper,[T] 大嘴花,[T] Chomper
@@ -82,6 +86,7 @@ name.plant.gravebuster,[T] 墓碑吞噬者,[T] Grave Buster
 name.plant.hypnoshroom,[T] 催眠菇,[T] Hypno-shroom
 name.plant.iceberglettuce,冰冻生菜,Iceberg Lettuce
 name.plant.iceshroom,[T] 寒冰菇,[T] Ice-shroom
+name.plant.kernelpult,玉米投手,Kernel-pult
 name.plant.lightningreed,[T] 闪电芦苇,[T] Lightning Reed
 name.plant.lilypad,[T] 莲叶,[T] Lily Pad
 name.plant.peashooter,豌豆射手,Peashooter

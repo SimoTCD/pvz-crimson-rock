@@ -19,7 +19,7 @@ on_death_effects = Array[Dictionary]([{
 "damage_type": &"explosion",
 "range": &"potatomine",
 "resistance_penetration": 0,
-"statuses": [],
+"conditions": [],
 "type": "explosion"
 }])
 id = &"potatomine"

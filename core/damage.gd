@@ -59,6 +59,7 @@ extends RefCounted
 ##     {"kind": &"ranged", "dir": Vector2(-1, 0)}   平射 / 投掷的子弹
 ##     {"kind": &"melee",  "dir": Vector2(-1, 0)}   近战（僵尸啃植物、将来的啃咬僵尸）
 ##     {"kind": &"area"}                            范围效应（爆炸、将来的光环）
+##     {"kind": &"direct"}                          **直击本体**（黄油毛茛的黄油糊脸）
 ##
 ##   `dir` 是"**攻击者相对于被打者的方向**"（单位向量，指向攻击者）。
 ##   ⚠ 传 null（缺省）表示"来源不明"：那时防具**一律参与承伤**
@@ -73,9 +74,20 @@ const SOURCE_RANGED := &"ranged"
 const SOURCE_MELEE := &"melee"
 ## **范围效应**（爆炸的定义见 `core/effects.gd`：瞬发、圆形或矩形、要有中心）
 const SOURCE_AREA := &"area"
+## **直击本体**（第 49 轮新增，黄油毛茛的反击）。
+##
+## 业主第 49 轮：*"黄油会直接命中这个僵尸，绕过所有不是防护全身的防具，只有防护全身的
+## 防具才能尝试为这个僵尸的本体吸收伤害。"*
+##
+## 它与 `SOURCE_AREA` 的相同点：**只有防护全身的防具参与承伤**。
+## 与 `SOURCE_AREA` 的差别：非全身防具**完全不参与** —— 既不为本体抵挡、也**不陪本体掉血**
+## （范围效应的"陪葬"规则只属于 `SOURCE_AREA`，见 `Zombie.take_damage()` 的 2b 步）。
+const SOURCE_DIRECT := &"direct"
 
 ## 全部已知的来源种类（校验 / 调试用）
-const SOURCE_KINDS: Array[StringName] = [SOURCE_RANGED, SOURCE_MELEE, SOURCE_AREA]
+const SOURCE_KINDS: Array[StringName] = [
+	SOURCE_RANGED, SOURCE_MELEE, SOURCE_AREA, SOURCE_DIRECT,
+]
 
 
 ## 造一份"有方向的"伤害来源（平射 / 近战用）。
@@ -94,6 +106,14 @@ static func directional_source(kind: StringName, dir: Vector2) -> Dictionary:
 ## （比如爆炸）的影响时，防具会和僵尸本体一起承受等量的伤害。"
 static func area_source() -> Dictionary:
 	return {"kind": SOURCE_AREA}
+
+
+## 造一份"直击本体"的伤害来源（第 49 轮，黄油毛茛的反击）。
+##
+## 语义见 `SOURCE_DIRECT`：只有**防护全身**的防具参与承伤；非全身防具完全不参与
+## （不替本体抵挡，也不陪本体掉血）。因此它既不是"有方向的攻击"，也不是"范围效应"。
+static func direct_source() -> Dictionary:
+	return {"kind": SOURCE_DIRECT}
 
 
 ## 从一份来源里取"种类"（缺省 / 认不出时返回空记号 = 来源不明）

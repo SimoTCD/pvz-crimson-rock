@@ -35,13 +35,13 @@ extends RefCounted
 ##
 ## ── 伤害类型与颜色 ──────────────────────────────────────────
 ##   爆炸的伤害类型由数据指定（土豆地雷 = 爆炸伤害，冰冻生菜 = 冰霜伤害）。
-##   本文件不假设任何类型，也不因类型而附加状态（那是 `statuses` 字段的事）。
+##   本文件不假设任何类型，也不因类型而附加状态（那是 `conditions` 字段的事）。
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
 const Damage = preload("res://core/damage.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
-const EntityStatus = preload("res://core/entity_status.gd")
+const EntityCondition = preload("res://core/entity_condition.gd")
 const TimeFormat = preload("res://core/time_format.gd")
 ## 全屏爆炸要用"整个虚拟画布"作矩形（第 47 轮，见 `SHAPE_SCREEN`）
 const GameConstants = preload("res://core/game_constants.gd")
@@ -642,7 +642,7 @@ static func resolve_travel_knockbacks(entries, travel_direction: Vector2) -> Arr
 ##                              显式写出时同样覆盖 range 的 row_scope
 ##     center / center_point(Vector2) / cell_center(Vector2)  中心（不属于范围数据）
 ##     damage(int) / damage_type(StringName) / resistance_penetration(int)
-##     statuses(Array)  形如 [{condition, duration_cs}, ...]
+##     conditions(Array)  形如 [{condition, duration_cs}, ...]
 ##     knockbacks(Array) 形如 [{direction: Vector2, distance_px, duration_cs}, ...]
 ##                       命中后给每个目标施加击退（叠加由 `core/knockback.gd` 管）
 ##     enemies(Array)   候选目标（只打这些；调用方负责"谁是敌人"）
@@ -666,7 +666,7 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 	var damage: int = int(spec.get("damage", 0))
 	var damage_type: StringName = spec.get("damage_type", &"")
 	var penetration: int = int(spec.get("resistance_penetration", 0))
-	var statuses: Array = spec.get("statuses", [])
+	var conditions: Array = spec.get("conditions", [])
 	var enemies: Array = spec.get("enemies", [])
 	var exclude: Array = spec.get("exclude", [])
 	# 几何 + 波及行都从 `explosion_footprint()` 取（它内部调 `resolved_range()`，
@@ -702,10 +702,10 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 			#   由 `Zombie.take_damage()` 按来源种类分派（见 `core/damage.gd`）。
 			dealt = target.take_damage(damage, damage_type, penetration,
 				Damage.area_source())
-		# 状态：目标是"生物"就必须有 `apply_status`（见术语规范里"生物"的定义）
-		if not statuses.is_empty() and target.has_method("apply_status"):
-			for entry in statuses:
-				target.apply_status(
+		# 状态：目标是"生物"就必须有 `apply_condition`（见术语规范里"生物"的定义）
+		if not conditions.is_empty() and target.has_method("apply_condition"):
+			for entry in conditions:
+				target.apply_condition(
 					entry.get("condition", &""), int(entry.get("duration_cs", 0)))
 		# 击退：**伤害/状态之后**（见本函数的"结算顺序"）。
 		# 没有 `apply_knockback` 的目标（植物等）由 `Knockback.apply()` 静默跳过。
@@ -741,9 +741,9 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 ## `effects` 是数据里的 `Array[Dictionary]`，每项至少要有 `type`（见下面的常量）。
 ## 目前支持一种：
 ##   - `{"type": "explosion", ...}`：命中点炸开一场爆炸（参数与 `resolve_explosion` 相同）；
-## `direct_statuses` 是"直接给**被命中者**的状态"（冰豌豆的 6 秒寒冷走这条），
+## `direct_conditions` 是"直接给**被命中者**的状态"（冰豌豆的 6 秒寒冷走这条），
 ## 它与爆炸分开，因为"命中一个目标"和"范围内所有敌人"是两件事。
-## 每项来自 `BulletData.status_effects()`：`{condition, duration_cs,
+## 每项来自 `BulletData.condition_effects()`：`{condition, duration_cs,
 ## skip_if_armor_absorbed}`（第 43 轮的开关见那里的说明）。
 ##
 ## `source`（第 34 轮新增）是这次命中的**伤害来源**（见 `core/damage.gd`）：
@@ -762,7 +762,7 @@ static func resolve_explosion(spec: Dictionary) -> Dictionary:
 ##
 ## 返回结果数组（每项是上面两种结算各自的结果字典），供调试与自测。
 static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: Array,
-		direct_statuses: Array, effects: Array, enemies: Array,
+		direct_conditions: Array, effects: Array, enemies: Array,
 		source = null, travel_direction: Vector2 = Vector2.ZERO) -> Array:
 	var results: Array = []
 
@@ -783,22 +783,22 @@ static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: 
 	# 刚才那一击被它身上某件**独立防具**（例如铁栅栏 / 铁桶）完全吸收、
 	# 本体一点伤害都没吃到 —— 那时"命中"这件事对本体的状态系统不算数。
 	# 植物没有这个方法（`has_method` 探测），因此它们照旧按老规则上状态。
-	for entry in direct_statuses:
-		if hit_target == null or not hit_target.has_method("apply_status"):
+	for entry in direct_conditions:
+		if hit_target == null or not hit_target.has_method("apply_condition"):
 			continue
 		if bool(entry.get("skip_if_armor_absorbed", false)) \
 				and hit_target.has_method("hit_absorbed_by_independent_armor") \
 				and hit_target.hit_absorbed_by_independent_armor():
 			results.append({
-				"kind": "status_skipped", "target": hit_target,
+				"kind": "condition_skipped", "target": hit_target,
 				"condition": entry.get("condition", &""),
 			})
 			continue
 		var condition: StringName = entry.get("condition", &"")
 		var duration := int(entry.get("duration_cs", 0))
-		var left: int = hit_target.apply_status(condition, duration)
+		var left: int = hit_target.apply_condition(condition, duration)
 		results.append({
-			"kind": "status", "target": hit_target,
+			"kind": "condition", "target": hit_target,
 			"condition": condition, "duration_cs": duration, "remaining_cs": left,
 		})
 
@@ -848,11 +848,11 @@ static func describe_shape(shape, width_px: float, height_px: float,
 
 
 ## 状态列表说成一句话
-static func describe_statuses(statuses: Array) -> String:
-	if statuses.is_empty():
+static func describe_conditions(conditions: Array) -> String:
+	if conditions.is_empty():
 		return "none"
 	var parts := PackedStringArray()
-	for entry in statuses:
+	for entry in conditions:
 		parts.append("%s %s" % [
 			str(entry.get("condition", &"")),
 			TimeFormat.format_seconds(int(entry.get("duration_cs", 0)))])

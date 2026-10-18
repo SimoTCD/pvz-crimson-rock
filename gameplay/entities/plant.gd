@@ -21,7 +21,7 @@ extends Node2D
 ##
 ## ── 状态与伤害的关系（第 17 轮原则）─────────────────────────
 ##   伤害**不造成也不解除**状态。唯一看似例外的是"受到火焰伤害时解除寒冷/冻结"，
-##   而它由**状态自己**定义（`core/entity_status.gd` 的 `REMOVED_BY_DAMAGE_TYPES`）。
+##   而它由**状态自己**定义（`core/entity_condition.gd` 的 `REMOVED_BY_DAMAGE_TYPES`）。
 ##   因此本文件里看不到任何 `if damage_type == FIRE` 之类的东西。
 ##
 ## ── 行为分派：开关 + 通用行为模块 ───────────────────────────
@@ -47,7 +47,7 @@ extends Node2D
 const PlaceholderVisual = preload("res://gameplay/placeholder_visual.gd")
 const Damage = preload("res://core/damage.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
-const EntityStatus = preload("res://core/entity_status.gd")
+const EntityCondition = preload("res://core/entity_condition.gd")
 const Effects = preload("res://core/effects.gd")
 const TimeFormat = preload("res://core/time_format.gd")
 const BattleScene = preload("res://gameplay/battle_scene.gd")
@@ -104,8 +104,8 @@ var cell := Vector2i(-1, -1)
 var health: int = 0
 var max_health: int = 0
 
-## 状态表（`core/entity_status.gd`）：状态 -> 剩余厘秒
-var status: Dictionary = EntityStatus.new_status()
+## 状态表（`core/entity_condition.gd`）：状态 -> 剩余厘秒
+var conditions: Dictionary = EntityCondition.new_conditions()
 
 ## **已准备好**（土豆地雷）：种下后经过 `data.activation_delay_cs` 变为 true。
 ## 没有"准备"概念的植物一开始就是 true。
@@ -126,7 +126,7 @@ var arm_remaining_cs: int = 0
 ##   被加速的植物不需要知道是谁在加速它。
 ##
 ## ⚠ 它与**状态**是两套东西：寒冷/冻结改的是"攻击间隔 / 移动 / 生产"的**状态倍率**
-##   （`core/entity_status.gd`），而这里是**外部的加速效应**。
+##   （`core/entity_condition.gd`），而这里是**外部的加速效应**。
 ##   两者在同一次推进里相乘（见 `_tick_countdown()`）。
 var countdown_speed_multiplier: float = 1.0
 ## 加速的剩余厘秒（见上）。到 0 时倍率自动回到 1.0。
@@ -160,7 +160,7 @@ var _sun_energy = null
 
 var _visual = null
 ## 上一次记录的状态组合（只在变化时刷新颜色）
-var _last_status_signature: String = ""
+var _last_condition_signature: String = ""
 ## 上一次画到名字下面那行字（倒计时）的内容（只在变化时请求重绘，见 `_sync_countdown_visual()`）
 var _last_sub_text: String = ""
 ## 受击闪烁已经过去多少厘秒；**-1 表示当前没有在闪**（第 20 轮）
@@ -173,7 +173,7 @@ func setup(plant_data: Resource, cell_xy: Vector2i) -> void:
 	cell = cell_xy
 	max_health = data.health if data != null else 0
 	health = max_health
-	status = EntityStatus.new_status()
+	conditions = EntityCondition.new_conditions()
 	_build_visual()
 	_setup_behaviors()
 
@@ -228,7 +228,7 @@ func display_name() -> String:
 ## **能不能进行常规行为**（攻击 / 产阳光之外的一切主动行为）。
 ## 冻结 -> 不能（业主："也不能进行任何常规行为"）。
 func can_act() -> bool:
-	return EntityStatus.can_act(status)
+	return EntityCondition.can_act(conditions)
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +237,7 @@ func can_act() -> bool:
 ##
 ## 它们都不自己存布尔量，而是问**状态表**（业主对"无法被铲除"的原话：
 ## *"这应当是一个状态，而不是植物拥有的一个变量"*）。
-## 于是"谁能进这个状态、进多久"全部由 `core/entity_status.gd` 的规则统一管。
+## 于是"谁能进这个状态、进多久"全部由 `core/entity_condition.gd` 的规则统一管。
 
 ## **它正在引信里吗**（= 前摇已经点着、而且还没死）。
 ##
@@ -253,16 +253,16 @@ func is_fuse_active() -> bool:
 
 ## **它正在叶绿素时间里吗**
 func is_plant_food_active() -> bool:
-	return has_status(EntityStatus.PLANT_FOOD)
+	return has_condition(EntityCondition.PLANT_FOOD)
 
 
 ## **能不能被铲子铲掉**（第 34 轮新增；判据只有这一处）。
 ##
-## 处于 `EntityStatus.UNSHOVELABLE` 状态的植物铲不动 ——
+## 处于 `EntityCondition.UNSHOVELABLE` 状态的植物铲不动 ——
 ## 而那个状态目前由 `PlantData.unshovelable_while_fusing` 在引信点着时挂上
 ## （见 `request_pre_cast()`），樱桃炸弹就是它。
 func can_be_shoveled() -> bool:
-	return not has_status(EntityStatus.UNSHOVELABLE)
+	return not has_condition(EntityCondition.UNSHOVELABLE)
 
 
 # ---------------------------------------------------------------------------
@@ -289,7 +289,7 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	if not is_alive():
 		return 0
 	# 无敌：伤害被直接丢弃（发生在任何计算之前，因此不存在"溢出"问题）
-	if not EntityStatus.can_be_damaged(status):
+	if not EntityCondition.can_be_damaged(conditions):
 		return 0
 
 	# **免疫该伤害类型**（数据层面的抗性，与"无敌"是两回事）：
@@ -307,14 +307,14 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 		return 0
 
 	# 关键：让状态系统知道"受到了什么类型的伤害"（解除规则由状态自己定义）
-	EntityStatus.on_damage_taken(status, damage_type)
+	EntityCondition.on_damage_taken(conditions, damage_type)
 
 	health = maxi(0, health - actual)   # 3.1：降至 0 或以下即死亡
 	_report_hit(HitReport.damage(actual, damage_type))
-	_refresh_status_visual()
+	_refresh_condition_visual()
 	# ⚠ **必须单独刷新生命值文字**（第 23 轮修的真 bug）。
-	#   以前这里只调 `_refresh_status_visual()`，而那个函数在**状态没变化时会提前返回**
-	#   （它内部按 `EntityStatus.describe()` 做了去重）——
+	#   以前这里只调 `_refresh_condition_visual()`，而那个函数在**状态没变化时会提前返回**
+	#   （它内部按 `EntityCondition.describe()` 做了去重）——
 	#   于是"只掉血、不中状态"的攻击（僵尸啃食是最常见的一种）**永远不会重画血条**：
 	#   实测 `plant.health` 已经从 4000 掉到 3700，屏幕上一直是 `4000/4000`。
 	#   僵尸那边的 `take_damage()` 一直是**直接**调 `_refresh_health_labels()` 的
@@ -327,20 +327,20 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 
 
 ## **赋予状态**（业主说的"可以反复调用的行为"）。
-## 规则（不叠加、取较高值、时间到自动解除）全部在 `core/entity_status.gd`。
-func apply_status(condition: StringName, duration_cs: int) -> int:
-	var left := EntityStatus.apply(status, condition, duration_cs, self)
-	_refresh_status_visual()
+## 规则（不叠加、取较高值、时间到自动解除）全部在 `core/entity_condition.gd`。
+func apply_condition(condition: StringName, duration_cs: int) -> int:
+	var left := EntityCondition.apply(conditions, condition, duration_cs, self)
+	_refresh_condition_visual()
 	return left
 
 
-func apply_statuses(entries) -> void:
-	EntityStatus.apply_many(status, entries, self)
-	_refresh_status_visual()
+func apply_conditions(entries) -> void:
+	EntityCondition.apply_many(conditions, entries, self)
+	_refresh_condition_visual()
 
 
-func has_status(condition: StringName) -> bool:
-	return EntityStatus.has(status, condition)
+func has_condition(condition: StringName) -> bool:
+	return EntityCondition.has(conditions, condition)
 
 
 ## 治疗（将来的效果与融合可能用到）。
@@ -349,7 +349,7 @@ func heal(amount: int) -> void:
 		return
 	health = mini(max_health, health + amount)
 	# 血量变了就要重画血条（第 24 轮：与 `take_damage()` 同一个理由 ——
-	# `_refresh_status_visual()` 只在**状态**变化时才重画，而治疗不改状态）
+	# `_refresh_condition_visual()` 只在**状态**变化时才重画，而治疗不改状态）
 	_refresh_health_labels()
 
 
@@ -419,7 +419,7 @@ func tick(cs: int = 1) -> void:
 		_tick_arm(cs)
 		# 产阳光**不受冻结影响会被禁**：冻结时进度计时速度 ×0（业主规则），
 		# 由 `_tick_sun_produce()` 内部按状态倍率折算，而不是整块跳过 ——
-		# 这样"寒冷减半"与"冻结归零"用的是同一条规则（见 core/entity_status.gd）。
+		# 这样"寒冷减半"与"冻结归零"用的是同一条规则（见 core/entity_condition.gd）。
 		_tick_sun_produce(cs)
 		for behavior in _behaviors:
 			if behavior != null and is_instance_valid(behavior):
@@ -427,13 +427,13 @@ func tick(cs: int = 1) -> void:
 	# ⚠ **前摇的配色必须在行为推进之后同步**（第 28 轮）：
 	#   前摇计时是 `pre_cast` 行为推进的，早一步取到的就是上一帧的进度。
 	_sync_pre_cast_visual()
-	EntityStatus.tick(status, cs)
-	_refresh_status_visual()
+	EntityCondition.tick(conditions, cs)
+	_refresh_condition_visual()
 	# 每帧同步一次"生命值开关 -> 文字上移"：开关随时可能被按键切换，
 	# 而 `is_equal_approx` 的提前返回让常态下这里只是一次比较（见 `_sync_name_offset()`）。
 	_sync_name_offset()
 	# ⚠ **倒计时那行字要自己请求重绘**（第 19 轮修的真 bug）。
-	#   `_refresh_status_visual()` 只在**状态**变化时才 `queue_redraw()`，
+	#   `_refresh_condition_visual()` 只在**状态**变化时才 `queue_redraw()`，
 	#   而倒计时是每帧都在变的 —— 于是向日葵的 `(7.5)` 会**永远停在 7.5**
 	#   （数值其实在变，只是从来没人让它重画）。
 	#   这里按"显示文本是否变化"来请求重绘：文本没变（例如整数秒之间）就什么都不做，
@@ -470,7 +470,7 @@ func _sync_countdown_visual() -> void:
 ## `countdown_speed_multiplier` 加速，将来的"歌唱向日葵"因此只要改倍率即可。
 ##
 ## ⚠ **状态倍率不在这里乘**。寒冷 / 冻结对**生产**的影响是
-##   `EntityStatus.production_multiplier()`（×0.5 / ×0），由产阳光那一侧自己折算；
+##   `EntityCondition.production_multiplier()`（×0.5 / ×0），由产阳光那一侧自己折算；
 ##   而对**准备 / 前摇**没有任何状态影响。
 ##   两套倍率服务的对象不同，混在一起会让"冻结的土豆地雷还能不能准备好"
 ##   这类问题失去明确答案（当前答案：**能**，冻结不阻止准备完成，只阻止攻击）。
@@ -531,13 +531,13 @@ func arm_remaining_display_cs() -> int:
 ## 推进量经过**两层**倍率，顺序是先"外部加速"再"状态倍率"：
 ##   1. `_tick_countdown()` —— 第 18 轮的统一倒计时入口
 ##      （未来的"歌唱向日葵"让它 4 秒走 8 秒的生产进度）；
-##   2. `EntityStatus.production_multiplier()` —— 寒冷 ×0.5、冻结 ×0。
+##   2. `EntityCondition.production_multiplier()` —— 寒冷 ×0.5、冻结 ×0。
 ## 两者相乘，因此"被加速的冻结向日葵"仍然是 0（冻结优先，符合直觉）。
 func _tick_sun_produce(cs: int) -> void:
 	if data == null or not data.produces_sun():
 		return
 	var accelerated := _tick_countdown(cs)
-	var scale := EntityStatus.production_multiplier(status)
+	var scale := EntityCondition.production_multiplier(conditions)
 	var effective := int(round(float(accelerated) * scale))
 	if effective <= 0:
 		return
@@ -598,7 +598,7 @@ func has_plant_food_effect() -> bool:
 ## ── 挂哪三个状态 ────────────────────────────────────────────
 ##   业主：*"处于叶绿素时间内，一个植物处于无敌状态和无法被碾压状态"* ——
 ##   因此除了 `plant_food` 这个"计时器状态"本身，还挂上 `invulnerable` 与
-##   `uncrushable`，**时长完全相同**。三者都由 `EntityStatus` 逐厘秒倒数，
+##   `uncrushable`，**时长完全相同**。三者都由 `EntityCondition` 逐厘秒倒数，
 ##   于是"叶绿素时间结束"与"无敌结束"天然是同一时刻，不会有两套计时对不上。
 func start_plant_food() -> bool:
 	if not is_alive() or not has_plant_food_effect():
@@ -611,9 +611,9 @@ func start_plant_food() -> bool:
 	#   否则"数据写的效果脚本找不到"会变成"叶绿素被扣了、白白浪费"。
 	if not _setup_plant_food_behaviors():
 		return false
-	apply_status(EntityStatus.PLANT_FOOD, duration)
-	apply_status(EntityStatus.INVULNERABLE, duration)
-	apply_status(EntityStatus.UNCRUSHABLE, duration)
+	apply_condition(EntityCondition.PLANT_FOOD, duration)
+	apply_condition(EntityCondition.INVULNERABLE, duration)
+	apply_condition(EntityCondition.UNCRUSHABLE, duration)
 	for behavior in _plant_food_behaviors:
 		if behavior != null and is_instance_valid(behavior) and behavior.has_method("begin"):
 			behavior.begin()
@@ -623,7 +623,7 @@ func start_plant_food() -> bool:
 
 ## 叶绿素时间还剩多少厘秒（调试 / 自测用；不在其中时返回 0）
 func plant_food_remaining_cs() -> int:
-	return EntityStatus.remaining(status, EntityStatus.PLANT_FOOD)
+	return EntityCondition.remaining(conditions, EntityCondition.PLANT_FOOD)
 
 
 ## 长度 = `data.plant_food_duration_cs`（供调试读数算"走了多少"）
@@ -703,7 +703,7 @@ func describe_plant_food() -> String:
 ##   同一套东西将来也能给别的生物用，而且调试读数、显示开关都天然认得它。
 ##
 ##   注意无敌**只免疫伤害**：前摇期间它照样会被冻住、会被施加别的状态，
-##   也照样可以被"不造成伤害的即死效应"杀死（见 `EntityStatus.can_be_damaged()`）。
+##   也照样可以被"不造成伤害的即死效应"杀死（见 `EntityCondition.can_be_damaged()`）。
 ##
 ## 前摇结束由 `on_pre_cast_finished()` 决定做什么。
 ##
@@ -730,7 +730,7 @@ func request_pre_cast() -> bool:
 	# 时长取"前摇 + 一点余量"，与无敌同一个理由（见 `_apply_pre_cast_invulnerability()`）：
 	# 精确等于 `pre_cast_cs` 时最后一步会先过期、再结算自爆，那一步就丢了保护。
 	if data.unshovelable_while_fusing:
-		apply_status(EntityStatus.UNSHOVELABLE, maxi(1, data.pre_cast_cs + 1))
+		apply_condition(EntityCondition.UNSHOVELABLE, maxi(1, data.pre_cast_cs + 1))
 	pre_cast_requested.emit(self)
 	# 前摇为 0 时立刻结束（不必等一帧）
 	if pre_cast_remaining_cs <= 0:
@@ -744,7 +744,7 @@ func request_pre_cast() -> bool:
 ## 再结算自爆 —— 那一步就失去了保护。多给 1 厘秒即可覆盖这种边界，
 ## 而且因为前摇结束会主动移除它，这个余量不会泄漏到死后。
 func _apply_pre_cast_invulnerability() -> void:
-	apply_status(EntityStatus.INVULNERABLE, maxi(1, data.pre_cast_cs + 1))
+	apply_condition(EntityCondition.INVULNERABLE, maxi(1, data.pre_cast_cs + 1))
 
 
 ## 移除前摇无敌（只在自己挂过的时候移除）。
@@ -756,9 +756,9 @@ func _apply_pre_cast_invulnerability() -> void:
 func _remove_pre_cast_invulnerability() -> void:
 	if is_plant_food_active():
 		return
-	if has_status(EntityStatus.INVULNERABLE):
-		EntityStatus.remove(status, EntityStatus.INVULNERABLE)
-		_refresh_status_visual()
+	if has_condition(EntityCondition.INVULNERABLE):
+		EntityCondition.remove(conditions, EntityCondition.INVULNERABLE)
+		_refresh_condition_visual()
 
 
 ## 由 `plant_behaviors/pre_cast.gd` 每个物理步调用。
@@ -927,11 +927,26 @@ func _trigger_spec(spec: Dictionary) -> Dictionary:
 ##
 ## 触发条件由**行为开关**决定（`explode_on_contact` 或本函数），
 ## 但"触发后做什么"只有一份实现（`request_pre_cast()`）。
-func take_eaten() -> void:
+##
+## ── 第 49 轮：把"谁咬的我"传进来，并转给需要它的行为模块 ──────
+##   黄油毛茛的反击必须瞄准**啃它的那只僵尸**，因此 `source` 是僵尸节点。
+##   本函数保持向后兼容（`source = null`）：冰冻生菜之类的老路径不看它、行为也不变。
+##   行为模块通过可选的 `on_eaten(source)` 接收这个事件 —— 与 `tick()` 同一套
+##   "有这个方法就调"的约定，因此加反击不需要改 `Plant` 的分派表。
+##
+##   ⚠ **"这一口有没有啃死我"的判断已经在调用方做过**：`Zombie._eat()` 先结算伤害，
+##     只有在植物还活着时才会走到这里（见那边的顺序）。因此本函数里再判一次
+##     `is_alive()` 是**防御性**的，不是"主要判据"。
+func take_eaten(source = null) -> void:
 	if data == null or not is_alive():
 		return
 	if data.has_pre_cast():
 		request_pre_cast()
+	for behavior in _behaviors:
+		if behavior == null or not is_instance_valid(behavior):
+			continue
+		if behavior.has_method("on_eaten"):
+			behavior.on_eaten(source)
 
 
 ## **这一株会在空中截停滑板小鬼的跳跃吗**（第 43 轮新增）。
@@ -963,9 +978,9 @@ func _collect_enemies() -> Array:
 
 func describe() -> String:
 	var id_text := str(data.id) if data != null else "?"
-	return "%s @(%d,%d) hp=%d/%d ready=%s status=%s" % [
+	return "%s @(%d,%d) hp=%d/%d ready=%s condition=%s" % [
 		id_text, cell.x, cell.y, health, max_health, str(armed),
-		EntityStatus.describe(status)]
+		EntityCondition.describe(conditions)]
 
 
 ## 调试显示：数据那一侧的行为摘要 + 叶绿素效果（第 34 轮把两者拼在一起）。
@@ -999,7 +1014,7 @@ func _build_visual() -> void:
 	labels.z_index = 5
 	add_child(labels)
 	_sync_armed_visual()
-	_refresh_status_visual()
+	_refresh_condition_visual()
 
 
 ## ⚠ **第 19 轮起这里不再需要做任何事**：文字上移改由
@@ -1089,7 +1104,7 @@ func _sync_armed_visual() -> void:
 ##   类别底色 × 是否准备好（调暗）× 状态染色 × **前摇渐变**。
 ##
 ## ── 为什么必须收成一个函数（第 28 轮实测踩到的坑）──────────────
-##   `_refresh_status_visual()` 会按 `EntityStatus.describe(status)` 去重，
+##   `_refresh_condition_visual()` 会按 `EntityCondition.describe(conditions)` 去重，
 ##   而那个字符串**包含状态的剩余时间**（`invulnerable:26`）——所以只要身上有任何一个
 ##   状态在倒数，它每一步都会认为"状态变了"，于是**每一步都调 `_sync_armed_visual()`
 ##   把填充色重写一遍**。
@@ -1112,7 +1127,7 @@ func _wanted_visual_color() -> Color:
 		ready_color = PlantTypes.PLANT_FOOD_COLOR if armed \
 			else PlantTypes.PLANT_FOOD_COLOR.darkened(0.55)
 	# 状态染色叠在"是否准备好"之上（寒冷 / 冻结优先显示，否则玩家看不出状态）
-	var color := HealthLabels.color_for_status(status, ready_color)
+	var color := HealthLabels.color_for_condition(conditions, ready_color)
 	# 前摇期间：从上面那个颜色**匀速**渐变到黄色（业主第 28 轮的要求）
 	if data != null and data.pre_cast_cs > 0 and pre_cast_started:
 		return color.lerp(PRE_CAST_TINT_COLOR, pre_cast_progress())
@@ -1152,13 +1167,17 @@ func pre_cast_progress() -> float:
 	return clampf(1.0 - float(pre_cast_remaining_cs) / float(data.pre_cast_cs), 0.0, 1.0)
 
 
-func _refresh_status_visual() -> void:
+func _refresh_condition_visual() -> void:
 	if _visual == null:
 		return
-	var signature := EntityStatus.describe(status)
-	if signature == _last_status_signature:
+	var signature := EntityCondition.describe(conditions)
+	if signature == _last_condition_signature:
 		return
-	_last_status_signature = signature
+	_last_condition_signature = signature
+	# **黄油糊脸的面部黄油**（第 49 轮）：条件是"每步可能增减"的，因此与填充色
+	# 一起在**同一个去重入口**里同步；植物的"脸"朝上、不偏向任何一边。
+	_visual.buttered = EntityCondition.has(conditions, EntityCondition.BUTTERED)
+	_visual.butter_face_side = 0.0
 	_sync_armed_visual()
 	_refresh_health_labels()
 

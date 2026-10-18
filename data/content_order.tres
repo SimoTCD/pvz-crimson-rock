@@ -16,6 +16,7 @@ plant_order = Array[StringName]([
     &"buttercup", 
     &"repeater", 
     &"cabbagepult", 
+    &"kernelpult",
     &"starfruit", 
     &"threepeater", 
     &"pumpkin", 

@@ -132,6 +132,22 @@ description_key = "desc.plant.<id>"
 | `explode_on_contact` | 有敌人进入**爆炸范围**（`on_death_effects` 的几何）时触发 |
 | `pre_cast` | 收到"要出手了"后先等 `pre_cast_cs` 厘秒，再按 `kill_self_on_pre_cast` 杀死自己 |
 | `fuse_on_plant` | 种下即触发引信（樱桃炸弹） |
+| `counter_on_bite` | **被僵尸啃食时反击**（第 49 轮；黄油毛茛）：这一口没啃死 -> 立刻把 `bite_counter_bullet` 直接糊到啃它的那只僵尸身上，然后进入 `bite_counter_cooldown_cs` 冷却。**不主动攻击** |
+
+> **第 49 轮起，行为模块还可以实现一个可选的 `on_eaten(source)`**：僵尸每咬一口、且这一口
+> 没把植物咬死时，`Plant.take_eaten(source)` 会把它转给所有实现了该方法的模块
+> （`source` = 咬它的那只僵尸）。它与 `tick(cs)` 是同一套"有这个方法就调"的约定 ——
+> 加一种"被啃时的反应"**不需要改 `Plant` 里的任何分派代码**。
+> 冰冻生菜那种"被啃 -> 前摇 -> 自爆"走的是同一条触发路径（`take_eaten` 里的
+> `request_pre_cast()`），两者不冲突。
+
+**第 49 轮新增的两个数据入口**（都写在 `PlantData` 上，字段表见第 6 节）：
+
+| 想干什么 | 写什么 | 注意 |
+| --- | --- | --- |
+| 每次发射有概率换另一颗子弹（玉米投手 25% 改投黄油） | `projectile_attack` 里加 `"alternate_bullet": ExtResource("...")` + `"alternate_chance": 0.25` | 两个键**必须成对**；概率写 **0~1**（写 25 会被夹成 1.0 = 每发都是黄油，`--verify` 会报）；规则唯一实现在 `PlantData.bullet_for_shot(roll)`，平射与投掷共用 |
+| 被啃时反击（黄油毛茛） | `behaviors` 里加 `counter_on_bite`；再写 `bite_counter_bullet`（一份 BulletData）+ `bite_counter_cooldown_cs`（厘秒） | 没写子弹 = 不能反击；写了冷却没写子弹 = `--verify` 报"写了一半"；反击是**瞬间命中**，伤害来源 `Damage.SOURCE_DIRECT`（绕过非全身防具） |
+
 
 **叶绿素效果**同理，但住在 `gameplay/plant_food_behaviors/`（只在叶绿素时间里跑）：
 现在只有 `plant_food_volley`（本行匀速齐射 N 颗）。要能被喂，
@@ -177,6 +193,11 @@ description_key = "desc.plant.<id>"
 > 两道门都过了还是看不到，就跑 **`-- --verify`**：
 > 它现在会拦住"`available_plants` 里出现融合植物"这一类（第 43 轮续新增的检查），
 > 也会报"名字键不在 `strings.csv` 里""消耗全是 0 所以种不下去"这些同类的静默错误。
+>
+> ⚠ **第 44 轮起第 ② 道门变了**：关卡不再需要写 `available_plants`（**留空 = 全部在册植物**），
+> 关卡只写 `banned_plants` / `banned_zombies`。因此新植物只要：目录里有它、类型不是
+> `fusional`、没有被这一关写进 `banned_plants`、并且玩家已解锁 —— 它就会出现。
+> 上面的方框是第 43 轮那一版规则的历史记录，读"为什么看不见"时请以本节第 9.1 节为准。
 
 ---
 
@@ -289,6 +310,16 @@ armors = Array[Resource]([ExtResource("2_armor")])
   **占位形状**（第 47 轮）由 `shape` 决定：`rect`（缺省）/ `circle` / `star` / `bamboo`
   （星星每步自转、竹笋朝速度方向，见设计文档 **2.5.2**）。⚠ 写错一个字母会**静默退回矩形**，
   `-- --verify` 会报出来。
+  - **命中状态**（第 49 轮起效应类型写作 `"type": "condition"`；旧写法 `status` 已被
+    `--verify` 拦截）：例如
+    `{"type": "condition", "condition": &"buttered", "duration_cs": 600, "skip_if_armor_absorbed": true}`。
+    `skip_if_armor_absorbed` 的含义：这一击若被**独立防具**完全吸收（本体没吃到伤害），
+    就不给本体上这个状态（冰豌豆的寒冷、黄油的黄油糊脸都用它）。
+  - **第 49 轮的两个新子弹**：玉米粒 `kernel`（5×5、`#f6ee44`、20 钝击、无穿透、命中消失）
+    与黄油 `butter`（8×10、`#f8e8aa`、50 钝击、无穿透、命中消失、给 6 秒 `buttered`）。
+    黄油有两个来源：玉米投手 25% 概率**投掷**它（普通远程命中）；黄油毛茛被啃时**直接命中**
+    啃它的僵尸（`Damage.SOURCE_DIRECT`，绕过非全身防具）。
+
 - **爆炸的命中效应**（子弹或植物亡语里的 `type = "explosion"`）第 47 轮起可以：
   ① 用 `"range": &"<id>"` 引用**预制爆炸范围**（见下一条；`potatomine` / `cherrybomb` /
   `doomshroom` / `row` / `column` / `screen`）；② 用 `"knockbacks": [{direction, distance_px,
@@ -357,6 +388,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `attack_burst_count` | int | `1` |  |
 | `attack_burst_gap_cs` | int | `0` |  |
 | `projectile_attack` | Dictionary | （空字典） |  |
+| `bite_counter_bullet` | Object | `null` |  |
+| `bite_counter_cooldown_cs` | int | `0` |  |
 | `bullet_data` | Object | `null` |  |
 | `bullet_speed_px_per_cs` | float | `0.0` |  |
 | `behaviors` | Array | （空数组） |  |
@@ -639,6 +672,13 @@ armors = Array[Resource]([ExtResource("2_armor")])
   `&"travel"`）、`distance_px > 0`（缺省 0 = 不击退，写出来没有意义）、`duration_cs >= 0`
   （0 = 瞬时，合法）；并且把允许的键钉死（`.tres` 里写错的键会被静默忽略）。
 - 翻译：`strings.csv` 里没有重复键；**代码里用到**的每个 `tr("...")` 键都存在。
+- **第 49 轮新增的三条**：
+  ① 爆炸 / 亡语里的旧字段名 `statuses` 会被报错（**已更名为 `conditions`**；旧名字会被
+  `Zombie.take_damage()` / `Effects` 静默忽略 = 一个状态都不施加）；
+  ② 子弹命中效应的旧类型名 `status` 会被报错（**已更名为 `condition`**）；
+  ③ 玉米投手的 `alternate_bullet` / `alternate_chance` 必须成对、概率在 0~1、替代子弹有伤害；
+  黄油毛茛的 `bite_counter_bullet` / `bite_counter_cooldown_cs` 与 `counter_on_bite` 行为要配套
+  （写了子弹却没有行为 / 写了冷却却没有子弹都会被报出来）。
 - 资源 `id` 不重复。
 
 它**不**检查玩法逻辑（打不打得到、伤害算得对不对、手感好不好）——
@@ -786,7 +826,7 @@ zombie_lineup = [{"zombie_id": &"zombie", "count": 5}]   # 开场展示名单
    "type": "explosion",
    "range": &"myrange",
    "center": &"cell",             # 中心仍然由这场爆炸自己决定
-   "damage": 100, "damage_type": &"explosion", "statuses": []
+   "damage": 100, "damage_type": &"explosion", "conditions": []
    ```
    显式写 `shape` / `width_px` / `height_px` / `radius_px` / `row_scope` 会**逐项覆盖**范围。
 3. 跑一次 `-- --verify`：它会核对六份**业主给定**的范围数字、文件名 = id、以及你引用的
@@ -815,3 +855,36 @@ zombie_lineup = [{"zombie_id": &"zombie", "count": 5}]   # 开场展示名单
 * 一格多株（南瓜头外壳 + 里面那株）时只替换**与 A 匹配的那一株**。
 * ⚠ **同一对原料不要写多条"产物不同且都启用"的配方**：运行时按"不能融合"处理
   （"图鉴里配置启用哪一种"的功能还没做），`--verify` 只给警告。
+
+### 9.9 第 49 轮：加"会换子弹 / 会反击"的植物
+
+**① 每次发射有概率换一颗子弹**（玉米投手）：照抄一份投掷（或平射）植物的配置，
+把主子弹写在 `projectile_attack.bullet`，然后加两个键：
+
+```ini
+projectile_attack = {
+  "bullet": ExtResource("2_kernel"),          # 通常投这颗
+  "alternate_bullet": ExtResource("3_butter"), # 有概率改投这颗
+  "alternate_chance": 0.25,                    # 25%（0~1；写 25 会被夹成 100%）
+  ...                                          # 其余投掷/平射键照旧
+}
+```
+
+规则唯一实现在 `PlantData.bullet_for_shot(roll)`：**每次发射独立掷一次骰子**，
+平射与投掷共用。`--verify` 会查"两个键成对、概率 0~1、替代子弹有伤害"。
+
+**② 被啃时反击**（黄油毛茛）：
+
+```ini
+behaviors = Array[StringName]([&"counter_on_bite"])
+bite_counter_bullet = ExtResource("2_butter")   # 一份 BulletData
+bite_counter_cooldown_cs = 150                  # 厘秒
+```
+
+* 触发：僵尸咬它一口、**这一口没把它咬死** -> 立刻把 `bite_counter_bullet` **直接命中**
+  那只僵尸（瞬间结算，不生成飞行的子弹）。
+* 伤害来源是 `Damage.SOURCE_DIRECT`：**只有防护全身的防具参与承伤**，非全身防具完全不参与
+  （既不挡、也不陪本体掉血）。
+* 冷却期间 / 被冻结 / 被 `buttered` 时不会反击；冻结期间冷却也不倒数（进度保留）。
+* **不主动攻击**：所以不需要 `attack_form` / `attack_interval_cs`。
+* 需要别的"被啃反应"时，写一个新行为脚本并实现 `on_eaten(source)` 即可（见第 2 节）。

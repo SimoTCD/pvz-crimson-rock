@@ -1,0 +1,26 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/bullet_data.gd" id="1_bullet_data"]
+
+[resource]
+script = ExtResource("1_bullet_data")
+id = &"butter"
+name_key = "name.bullet.butter"
+design_note = "黄油（业主第 49 轮的规格）：占位图形是宽 8、高 10 的矩形，颜色 #f8e8aa；造成 50 点**钝击**伤害，没有穿透，命中后就消失。在此基础上：当一个僵尸被一块黄油击中时，如果击中的是这个僵尸的本体，或者击中的是防护全身的、不独立于僵尸的防具时，那么对这个僵尸造成『黄油糊脸』（buttered 状态），持续 6 秒。命中效应带 skip_if_armor_absorbed = true（与冰豌豆同一套规则）：若这一击被**独立防具**完全吸收（本体一点伤害都没吃到），就不给本体上 buttered。⚠ 两种进入方式共用这一份数据：① 玉米投手 25% 概率投出的黄油（普通投掷，按防具的前后判定承伤）；② 黄油毛茛被啃食时的反击（**直接命中**：伤害来源 Damage.SOURCE_DIRECT，绕过所有不是防护全身的防具，见 gameplay/plant_behaviors/counter_on_bite.gd）。"
+damages = Array[Dictionary]([{
+"amount": 50,
+"damage_type": &"bludgeoning",
+"resistance_penetration": 0
+}])
+on_hit = &"vanish"
+pierce_count = 1
+on_hit_effects = Array[Dictionary]([{
+"type": "condition",
+"condition": &"buttered",
+"duration_cs": 600,
+"skip_if_armor_absorbed": true
+}])
+shape = &"rect"
+body_size = Vector2(8, 10)
+display_color = Color(0.972549, 0.909804, 0.666667, 1)
+show_name = false

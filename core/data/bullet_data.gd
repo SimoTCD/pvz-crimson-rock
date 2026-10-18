@@ -23,7 +23,7 @@ extends "res://core/data/entity_data.gd"
 ##   子弹**可以**附加状态，但那是通过 `effects`（效应）显式声明的，
 ##   与"伤害类型"无关。`core/damage_types.gd` 里没有任何"某类型附带某状态"的规则，
 ##   唯一看似例外的是"受到火焰伤害时解除寒冷/冻结"，而它由**状态自己**定义
-##   （见 `core/entity_status.gd` 的 `REMOVED_BY_DAMAGE_TYPES`）。
+##   （见 `core/entity_condition.gd` 的 `REMOVED_BY_DAMAGE_TYPES`）。
 ##
 ## ── 命中后做什么 ────────────────────────────────────────────
 ##   目前只有 `on_hit` 一种行为（命中一个敌人后消失）。将来要加"穿透多个敌人"、
@@ -109,7 +109,7 @@ static func describe_on_hit(value) -> String:
 ## 命中时造成的全部效应。**每项都有 `type`**，其余键由 `type` 决定：
 ##
 ##   - 给**被命中者**一个状态：
-##       `{"type": "status", "condition": &"chilled", "duration_cs": 600}`
+##       `{"type": "condition", "condition": &"chilled", "duration_cs": 600}`
 ##     冰豌豆就是这一条（命中后 6 秒寒冷）。
 ##     可选键 `skip_if_armor_absorbed`（第 43 轮，缺省 false）：这一击若被
 ##     **独立防具**完全吸收（本体没吃到伤害）就不上这个状态。
@@ -119,7 +119,7 @@ static func describe_on_hit(value) -> String:
 ##       `{"type": "explosion", "shape": 1, "radius_px": 24.0,
 ##         "damage": 40, "damage_type": &"explosion"}`
 ##
-## ⚠ 状态名必须是 `core/entity_status.gd` 里已知的（自测有一条断言检查）。
+## ⚠ 状态名必须是 `core/entity_condition.gd` 里已知的（自测有一条断言检查）。
 @export var on_hit_effects: Array[Dictionary] = []
 
 
@@ -132,10 +132,10 @@ static func describe_on_hit(value) -> String:
 ##   它是**每条状态效应自己的开关**（缺省 false = 老行为），因为这是"某一发子弹的
 ##   特性"而不是"状态本身的特性"。`core/effects.gd` 会先看这个开关，再问目标
 ##   `hit_absorbed_by_independent_armor()`。
-func status_effects() -> Array[Dictionary]:
+func condition_effects() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for entry in on_hit_effects:
-		if str(entry.get("type", "")) != "status":
+		if str(entry.get("type", "")) != "condition":
 			continue
 		result.append({
 			"condition": entry.get("condition", &""),
@@ -280,7 +280,7 @@ func describe() -> String:
 	var effect_text := PackedStringArray()
 	for entry in on_hit_effects:
 		var effect_type := str(entry.get("type", "?"))
-		if effect_type == "status":
+		if effect_type == "condition":
 			effect_text.append("%s:%d" % [
 				str(entry.get("condition", &"")), int(entry.get("duration_cs", 0))])
 		else:

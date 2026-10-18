@@ -237,7 +237,7 @@ What does **not** belong there:
 导致这个文档里的内容失效或过时的时候也被这个 AI 自动更新"*, and *"HANDOFF_PROMPT.md 也期望被你
 更新，以及可以被自动更新（修改工作原则文档来让能读到它的 AI 记得去更新它）"*.)
 
-Four documents are part of the deliverable, not notes about it. Each one has an owner, a
+Five documents are part of the deliverable, not notes about it. Each one has an owner, a
 trigger, and a rule:
 
 | Document | What it is | It must be updated... |
@@ -246,6 +246,7 @@ trigger, and a rule:
 | `docs/ADDING_CONTENT.md` | the **operational manual**: how to add a plant / zombie / level, and every data field with its type and default | **in the same round** as any change to a data field, a default value, an enum token, a behaviour token, or a data directory |
 | `docs/HANDOFF_PROMPT.md` | the entry point the **next** session reads first: status, lessons, next tasks | **at the end of every round**, before the report is written |
 | `docs/STYLE_GUIDE.md` | the "I want to change X, which file do I touch" table for **text / fonts / outlines / colours** | **in the same round** as any change to a font style, a text-drawing entry point, a hint's timing or colours, or a per-component colour/size constant (round 41) |
+| `docs/LAUNCH_ARGUMENTS.md` | every launch parameter (engine flags, `--` user arguments, tool-script switches) and what it does (round 49) | **in the same round** as any change to a command-line argument, a demo entry point, or a tool script's parameters |
 
 Rules:
 

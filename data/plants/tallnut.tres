@@ -9,7 +9,7 @@ plant_type = &"fusional"
 sun_cost = 5
 cooldown_cs = &"slow"
 cooldown_initial_progress = 0.5
-health = 5000
+health = 5500
 defenses = {
 &"puncturing": 10
 }

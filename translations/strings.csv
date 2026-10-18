@@ -1,37 +1,59 @@
-keys,zh_CN,en_US
+﻿keys,zh_CN,en_US
+desc.plant.bambooshoots,向前发射威力强大的竹笋火箭弹。势如破竹！——目前只实现了普通弹道，命中后的爆炸与击退尚未实现。,Fires bamboo shoots in a straight line. Its on-hit explosion and knock-back are not implemented yet.
+desc.plant.buttercup,朝啃食她的僵尸脸上糊上黄油，造成伤害并短暂定身。奶香十足！——目前只是占位：功能尚未实现。,A flower — placeholder only: not implemented yet.
+desc.plant.cabbagepult,把卷心菜抛过前排，直接砸在后方的僵尸头上。,Lobs cabbages over the front line onto distant zombies.
+desc.plant.cherrybomb,立即爆炸，对周围的僵尸造成巨大伤害。炸裂美味！,Lights its fuse the moment it is planted — everything nearby goes up.
+desc.plant.chomper,一口吞掉整只僵尸——目前只是占位：功能尚未实现。,Swallows a zombie whole — placeholder only: not implemented yet.
+desc.plant.doomshroom,炸出一大片焦土——目前只是占位：功能尚未实现。,Leaves a smoking crater — placeholder only: not implemented yet.
+desc.plant.fumeshroom,喷出的孢子能穿过铁丝网门——目前只是占位：功能尚未实现。,Its spores pierce screen doors — placeholder only: not implemented yet.
+desc.plant.gravebuster,用来吃掉墓碑——目前只是占位：功能尚未实现。,Eats gravestones — placeholder only: not implemented yet.
+desc.plant.hypnoshroom,被吃掉的僵尸会替你作战——目前只是占位：功能尚未实现。,Zombies that eat it fight for you — placeholder only: not implemented yet.
+desc.plant.iceberglettuce,冻住踩到它的僵尸，并造成少量伤害。让他们冷静冷静！,Freezes nearby zombies when it is eaten or triggered.
+desc.plant.iceshroom,冻住全场僵尸——目前只是占位：功能尚未实现。,Freezes every zombie on screen — placeholder only: not implemented yet.
+desc.plant.lightningreed,朝附近的僵尸放电——目前只是占位：功能尚未实现。,Zaps nearby zombies — placeholder only: not implemented yet.
+desc.plant.lilypad,让别的植物种在水上——目前只是占位：功能尚未实现。,Lets other plants grow on water — placeholder only: not implemented yet.
+desc.plant.peashooter,直线发射豌豆，攻击前方的僵尸。勇往“直”前！,Pummels the undead with peas — the classic ranged plant.
+desc.plant.potatomine,炸飞踩到它的僵尸，但需要时间提前准备。土豆爆炸！,Needs time to arm — then anything that steps on it is gone.
+desc.plant.puffshroom,个头小、射程短的蘑菇——目前只是占位：功能尚未实现。,A tiny short-range mushroom — placeholder only: not implemented yet.
+desc.plant.pumpkin,罩住同一格里的另一株植物，替它挨啃。,Shells another plant in the same tile and takes the bites.
+desc.plant.repeater,一次性发射两颗豌豆。比一颗还要再多一颗！,Fires two peas at a time — double the peashooter's output.
+desc.plant.scaredyshroom,僵尸靠近就会缩起来——目前只是占位：功能尚未实现。,Hides when zombies come close — placeholder only: not implemented yet.
+desc.plant.snowpea,发射冰豌豆，造成伤害并减缓目标的行动。冷酷无情！,Its peas chill zombies — they walk and bite much slower.
+desc.plant.spikeweed,踩上去就会一直掉血——目前只是占位：功能尚未实现。,Hurts anything that walks over it — placeholder only: not implemented yet.
+desc.plant.squash,压扁靠得太近的僵尸——目前只是占位：功能尚未实现。,Squashes the nearest zombie — placeholder only: not implemented yet.
+desc.plant.starfruit,朝五个方向各打出一颗星星，四面八方都是火力。,Fires a star in five directions — nothing gets close for free.
+desc.plant.sunflower,为你生产额外的阳光。笑容永远灿烂！,Produces extra sun at regular intervals — the root of your economy.
+desc.plant.sunshroom,会慢慢长大的阳光蘑菇——目前只是占位：功能尚未实现。,Grows into a bigger sun producer — placeholder only: not implemented yet.
+desc.plant.tallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
+desc.plant.tanglekelp,把水里的僵尸拖下去——目前只是占位：功能尚未实现。,Drags zombies under water — placeholder only: not implemented yet.
+desc.plant.threepeater,同时打三条横行的僵尸，一人守三路。,Covers three lanes at once — one plant holds three rows.
+desc.plant.torchwood,把穿过去的豌豆点燃——目前只是占位：功能尚未实现。,Sets passing peas on fire — placeholder only: not implemented yet.
+desc.plant.wallnut,防御型植物，擅长承受啃食伤害。绝非纸皮核桃！,Tough shell that soaks up bites for the plants behind it.
+desc.zombie.bucketheadzombie,头上扣着一只铁桶——打掉铁桶之前伤不到它的本体。,A bucket on its head——lots of punishment before you can touch the zombie itself.
+desc.zombie.coneheadzombie,头戴路障锥，耐打程度是普通僵尸的两倍多。,Wears a traffic cone — much harder to put down than a plain zombie.
+desc.zombie.flagzombie,举着旗帜快步走在前方，带领一大波僵尸来进攻你的房子。,Carries the flag at the head of the horde — its arrival means a big wave.
+desc.zombie.imp,个子很小、走得又快的小鬼。血不多——但会很快咬穿你的植物。,Tiny and quick——low health but it chews through your plants fast.
+desc.zombie.newspaperzombie,报纸被打掉之后会暴怒——走得更快、咬得更狠。,Destroy the newspaper and it flies into a rage——faster and bites much harder.
+desc.zombie.screendoorzombie,举着一扇铁丝网门——只有正面能挡住攻击，门被打爆之前正面伤不到本体。,Carries a screen door——it only guards the front and nothing reaches the zombie until the door breaks.
+desc.zombie.skateboardimp,踩着滑板冲进来——碰到植物会跳过去，跳跃在空中时平射子弹打不到它。,Rolls in on a skateboard——it jumps over your plants and straight shots miss while it is airborne.
+desc.zombie.zombie,朝你的房子直挺挺地前进，并尝试吃掉任何挡路的植物。,The ordinary walking dead — it just keeps coming and chews your plants.
+name.armor.bucket,铁桶,Bucket
 name.armor.cone,路障,Cone
+name.armor.newspaper,报纸,Newspaper
+name.armor.screendoor,铁丝网门,Screen Door
+name.armor.sportshelmet,运动头盔,Sports Helmet
 name.bullet.cabbage,卷心菜,Cabbage
 name.bullet.ice_pea,冰豌豆,Snow Pea
 name.bullet.pea,豌豆,Pea
 name.bullet.star,星星,Star
+name.campaign.adventure,冒险模式,Adventure
 name.condition.chilled,寒冷,Chilled
+name.condition.floating,浮空,Floating
 name.condition.frozen,冻结,Froze
 name.condition.invulnerable,无敌,Invulnerable
-ui.combat.immune,免疫,Immunized
-ui.debug.legend.1,ESC/空格: 暂停　F1: 调试视图（含爆炸范围）　F2: 阳光数值　F3: 占位样例　F5: 分辨率,
-ui.debug.legend.2,J/K/L: 放大 3/4/5 倍　-: 一键冷却　Z: +阳光进度　X: +1 阳光,
-ui.debug.legend.3,F6: 每行一只僵尸/清场　F7: 一对僵尸,
-ui.debug.legend.4,F9: 生命值显示　F10: 伤害数字　F11: 卡牌冷却,
-ui.debug.legend.5,1~9: 选卡（主键盘/小键盘）　再点一次卡或右键: 取消选中,
-ui.defeat.quit,退出游戏,Quit Game
-ui.defeat.restart,重玩本关,Restart Level
-ui.defeat.title,僵尸吃掉了你的脑子！,THE ZOMBIES ATE YOUR BRAINS!
-ui.pause.quit,退出游戏,Quit Game
-ui.pause.restart,重玩本关,Restart Level
-ui.pause.resume,继续游戏,Resume
-ui.pause.title,游戏已暂停,Game Paused
-ui.speed.fast,加速,Speed Up
-ui.speed.pause,暂停,Pause
-ui.speed.slow,慢动作,Slow Motion
-ui.difficulty.easy,简单,Easy
-ui.difficulty.hard,困难,Hard
-ui.difficulty.normal,普通,Normal
-ui.lifecycle.plant,种！,PLANT!
-ui.lifecycle.ready,各就位……,Ready...
-ui.lifecycle.set,预备……,Set...
-ui.wave.flag_warning,一大波僵尸正在接近！,A HUGE WAVE OF ZOMBIES IS APPROACHING!
-ui.wave.label,第 %d / %d 波,Wave %d / %d
-ui.wave.legend,空格/鼠标: 跳过开局动画,
+name.condition.plant_food,叶绿素时间,Plant Food
+name.condition.uncrushable,无法被碾压,Uncrushable
+name.condition.unshovelable,无法被铲除,Unshovelable
 name.damage_type.bludgeoning,钝击,Bludgeoning
 name.damage_type.cold,冰霜,Cold
 name.damage_type.corrosion,腐蚀,Corrosion
@@ -48,245 +70,223 @@ name.damage_type.sonic,音波,Sonic
 name.damage_type.typeless,无类型,Typeless
 name.level.level_1,第 1 关,Level 1
 name.mower.lawn_mower,割草机,Lawn Mower
+name.plant.bambooshoots,竹筒炮手,Bamboo Shoots
+name.plant.buttercup,[T] 黄油毛茛,[T] Butter Cup
 name.plant.cabbagepult,卷心菜投手,Cabbage-Pult
+name.plant.cherrybomb,樱桃炸弹,Cherry Bomb
+name.plant.chomper,[T] 大嘴花,[T] Chomper
+name.plant.doomshroom,[T] 毁灭菇,[T] Doom-shroom
+name.plant.fumeshroom,[T] 大喷菇,[T] Fume-shroom
+name.plant.gravebuster,[T] 墓碑吞噬者,[T] Grave Buster
+name.plant.hypnoshroom,[T] 催眠菇,[T] Hypno-shroom
 name.plant.iceberglettuce,冰冻生菜,Iceberg Lettuce
+name.plant.iceshroom,[T] 寒冰菇,[T] Ice-shroom
+name.plant.lightningreed,[T] 闪电芦苇,[T] Lightning Reed
+name.plant.lilypad,[T] 莲叶,[T] Lily Pad
 name.plant.peashooter,豌豆射手,Peashooter
 name.plant.potatomine,土豆地雷,Potato Mine
+name.plant.puffshroom,[T] 小喷菇,[T] Puff-shroom
 name.plant.pumpkin,南瓜头,Pumpkin
 name.plant.repeater,双发射手,Repeater
+name.plant.scaredyshroom,[T] 胆小菇,[T] Scaredy-shroom
 name.plant.snowpea,寒冰射手,Snow Pea
+name.plant.spikeweed,[T] 地刺,[T] Spikeweed
+name.plant.squash,[T] 窝瓜,[T] Squash
 name.plant.starfruit,星星果,Starfruit
 name.plant.sunflower,向日葵,Sunflower
+name.plant.sunshroom,[T] 阳光菇,[T] Sun-shroom
 name.plant.tallnut,高坚果,Tall-Nut
+name.plant.tanglekelp,[T] 缠绕海草,[T] Tangle Kelp
 name.plant.threepeater,三线射手,Threepeater
+name.plant.torchwood,[T] 火炬树桩,[T] Torchwood
 name.plant.wallnut,坚果墙,Wall-Nut
+name.zombie.bucketheadzombie,铁桶僵尸,Buckethead Zombie
 name.zombie.coneheadzombie,路障僵尸,Conehead Zombie
 name.zombie.flagzombie,旗帜僵尸,Flag Zombie
+name.zombie.imp,小鬼僵尸,Imp
+name.zombie.newspaperzombie,报纸僵尸,Newspaper Zombie
+name.zombie.screendoorzombie,铁丝网门僵尸,Screen Door Zombie
+name.zombie.skateboardimp,滑板小鬼僵尸,Skateboard Imp
 name.zombie.zombie,普通僵尸,Zombie
 ui.attack_form.area,范围穿透,Area
 ui.attack_form.lob,投掷,Lob
 ui.attack_form.melee,近战,Melee
 ui.attack_form.none,无,None
 ui.attack_form.straight,平射,Straight
-ui.bullet.on_hit.vanish,消失,Vanish
-ui.bullet.on_hit.pierce,穿透,Pierce
 ui.bullet.on_hit.explode,爆炸,Explode
+ui.bullet.on_hit.pierce,穿透,Pierce
+ui.bullet.on_hit.vanish,消失,Vanish
+ui.codex.not_ready,图鉴功能还没做，敬请期待,The almanac is not built yet — coming soon
+ui.combat.immune,免疫,Immunized
+ui.cooldown.fast,快（5 秒）,Fast (5 s)
+ui.cooldown.medium,中（10 秒）,Medium (10 s)
+ui.cooldown.none,不受冷却限制,No cooldown
+ui.cooldown.slow,慢（20 秒）,Slow (20 s)
+ui.cooldown.very_slow,很慢（40 秒）,Very slow (40 s)
+ui.debug.legend.1,ESC/空格: 暂停　F1: 调试视图（含爆炸范围）　F2: 阳光数值　F3: 占位样例　F5: 分辨率,
+ui.debug.legend.2,J/K/L: 放大 3/4/5 倍　-: 一键冷却　Z: +阳光进度　X: +1 阳光,
+ui.debug.legend.3,F6: 每行一只僵尸/清场　F7: 一对僵尸,
+ui.debug.legend.4,F9: 生命值显示　F10: 伤害数字　F11: 卡牌冷却,
+ui.debug.legend.5,1~9: 选卡（主键盘/小键盘）　再点一次卡或右键: 取消选中,
+ui.debug.legend.6,D: 铲子　右键: 取消选中,D: Shovel　RMB: Deselect
+ui.debug.legend.7,F/鼠标中键: 叶绿素（选中后点植物 / 中键直接喂）　再按一次/右键: 取消,F/Middle mouse: Plant food (select then click a plant / or middle-click)　again/RMB: cancel
+ui.defeat.quit,退出游戏,Quit Game
+ui.defeat.restart,重玩本关,Restart Level
+ui.defeat.title,僵尸吃掉了你的脑子！,THE ZOMBIES ATE YOUR BRAINS!
+ui.description.none,暂无简介,No description yet
+ui.difficulty.easy,简单,Easy
+ui.difficulty.hard,困难,Hard
+ui.difficulty.normal,普通,Normal
+ui.flow.back_to_menu,返回主菜单,Back to title
+ui.flow.next_level,下一关,Next level
 ui.hud.plant_food,叶绿素 %d,Plant Food: %d
 ui.hud.plant_food.empty,没有叶绿素,No plant food
 ui.hud.sun,阳光 %d,Sun: %d
+ui.language.button,中/En,中/En
+ui.language.en_US,英语 (English),English
+ui.language.zh_CN,简体中文,Simplified Chinese (简体中文)
+ui.level_intro.house,%s 的房子,%s's House
+ui.lifecycle.plant,种！,PLANT!
+ui.lifecycle.ready,各就位……,Ready...
+ui.lifecycle.set,预备……,Set...
+ui.map_type.lawn,草坪,Lawn
+ui.menu.achievement,成就,Achievements
+ui.menu.challenge,挑战,Challenge
+ui.menu.codex,图鉴,Almanac
+ui.menu.coming_soon,这个功能还在做，敬请期待,Coming soon
+ui.menu.continue_adventure,继续冒险,Continue Adventure
+ui.menu.data_error,工程数据有问题：%s,Data error: %s
+ui.menu.level_select_soon,选关界面还没做（下一轮）——这次仍然直接继续,Level select is not built yet - continuing directly
+ui.menu.locked,未开放,Locked
+ui.menu.locked_message,该模式尚未开放,This mode is not available yet
+ui.menu.minigame,小游戏,Minigames
+ui.menu.more,更多,More
+ui.menu.no_campaign,找不到关卡表（工程数据有问题）,Level list missing (data error)
+ui.menu.no_profile,（没有档案）,(No profile)
+ui.menu.player_line,%s · 已通关 %d / %d 关,%s · Cleared %d / %d
+ui.menu.quit,退出,Quit
+ui.menu.quit_cancel,取消,Cancel
+ui.menu.quit_confirm,确定要退出游戏吗？,Quit the game?
+ui.menu.quit_yes,确认退出,Quit
+ui.menu.settings,设置,Settings
+ui.menu.shop,商店,Shop
+ui.menu.start_adventure,开始冒险,Start Adventure
+ui.menu.survival,生存,Survival
+ui.menu.version_line,版本 %s · 点击管理档案,Version %s · Click to manage saves
+ui.pause.quit,退出游戏,Quit Game
+ui.pause.restart,重玩本关,Restart Level
+ui.pause.resume,继续游戏,Resume
+ui.pause.save_quit,退出关卡,Exit level
+ui.pause.title,游戏已暂停,Game Paused
+ui.plant_type.fusional,融合植物,Fusion
+ui.plant_type.ordinary,普通植物,Ordinary
+ui.plant_type.special,奇兵植物,Special
 ui.planting.cell_occupied,该格已被占用,Cell occupied
 ui.planting.cooling,冷却中,Cooling
 ui.planting.invalid_cell,超出草坪范围,Invalid cell
 ui.planting.invalid_plant,植物数据无效,Invalid plant
+ui.planting.no_plant_food_target,这一格没有可以喂叶绿素的植物,No plant here can take plant food
+ui.planting.no_uses_left,这一关的次数已用完,No uses left this level
+ui.planting.not_enough_plant_food,叶绿素不足,More plant food required
 ui.planting.not_enough_sun,阳光不足,More sun required
+ui.profile.cleared,已通关,Cleared
+ui.profile.close,关闭,Close
+ui.profile.continue_run,继续这条进度,Continue this run
+ui.profile.create,新建,New
+ui.profile.delete,删除档案,Delete profile
+ui.profile.delete_confirm,确认删除,Confirm delete
+ui.profile.delete_hint,再次「确认删除」以将其永久删除（不可恢复！）,[Confirm] once more to delete it (PERMANENTLY!)
+ui.profile.delete_run,删除进度,Delete run
+ui.profile.in_progress,进行中,In progress
+ui.profile.name_hint,输入名字,Type a name
+ui.profile.no_runs,尚无游戏进度,No progress yet
+ui.profile.profiles,玩家档案,Profiles
+ui.profile.rename,改名,Rename
+ui.profile.runs,游戏进度,Progress
+ui.profile.title,玩家档案与进度,Profiles and progress
+ui.rounding.ceil,向上取整,Round up
+ui.rounding.floor,向下取整,Round down
+ui.rounding.round,四舍五入取整,Round
 ui.seedpack.no_selection,未选择植物,Select a plant first
+ui.seedselect.auto_all,已解锁的植物不超过卡槽数，全部自动带上,Everything unlocked fits in your slots — all brought along
+ui.seedselect.banned_hint,当前关卡不能使用%s,Not available in this level: %s
+ui.seedselect.clear,清空,Clear
+ui.seedselect.codex,查看图鉴,Almanac
+ui.seedselect.empty,上一次的选卡在这一关一株都用不上,None of your last picks are available here
+ui.seedselect.full,%s 的卡槽已经满了,%s's slots are full
+ui.seedselect.hint,点卡片把它加进来，再点一次拿掉,Click a card to add it — click again to remove it
+ui.seedselect.last,重选上次,Last Choice
+ui.seedselect.lawn,预览战场,Preview Battlefield
+ui.seedselect.need_plant,至少带一株常规植物才能开始,Take at least one plant to start
+ui.seedselect.no_special,本关没有奇兵植物,No special plants in this level
+ui.seedselect.no_zombies,本关没有僵尸,No zombies here
+ui.seedselect.pause,暂停,Pause
+ui.seedselect.slot_hint,点一下卡槽可以把它拿掉,Click a slot to remove that plant
+ui.seedselect.slots,%d / %d,%d / %d
+ui.seedselect.start,开始游戏,Start
+ui.seedselect.tab.plants,常规植物,Plants
+ui.seedselect.tab.special,奇兵植物,Special Plants
+ui.seedselect.title,选择你的植物卡,Choose Your Seeds
+ui.seedselect.zombies,本关会出的僵尸,Zombies in this level
+ui.settings.cancel,取消,Cancel
+ui.settings.close,关闭,Close
+ui.settings.confirm,确认变动,Apply change
+ui.settings.continue_to_select,继续冒险时...,When continuing adventure...
+ui.settings.continue_to_select.direct,直接开始下一关,Go to next level
+ui.settings.continue_to_select.select,进入选关界面,Select level
+ui.settings.countdown,确定（%d）,OK (%d)
+ui.settings.difficulty,难度,Difficulty
+ui.settings.gui_scale,用户界面缩放,User interface scale
+ui.settings.gui_scale.too_large,界面缩放 %d%% 会让设置面板与左侧卡牌被切出屏幕\n（建议不超过 %d%%）。\n确定要改吗？,Scaling the UI to %d%% will push the settings panel and the left card column off screen (max %d%% is recommended).\nApply anyway?
+ui.settings.gui_scale.too_small,界面缩放只有 %d%% 时，界面上的字可能小到看不清。\n确定要改吗？,At %d%% the UI text may be too small to read.\nApply anyway?
+ui.settings.hidden_confirm,你想把显示设置恢复为默认吗？\n如果 5 秒内不操作，会自动确认。,Restore the display settings to their defaults?\nIf you do nothing it will be confirmed automatically in 5 seconds.
+ui.settings.hidden_hint,提示：界面太大导致点不到按钮时，\n按住标题 5 秒即可恢复显示设置。,Tip: if the UI gets too big to click —\nhold the title for 5 seconds to restore display settings.
+ui.settings.language,语言 | Language | Язык,Language | 语言 | Язык
+ui.settings.music,音乐音量,Music volume
+ui.settings.off,关,OFF
+ui.settings.ok,确定,OK
+ui.settings.on,开,ON
+ui.settings.repeat_seed_selection,自动重复上次的选卡,Repeat last seed choice
+ui.settings.reset,恢复默认,Reset
+ui.settings.reset_all,恢复全部,Everything
+ui.settings.reset_ask,要把「%s」的设置恢复为默认吗？,Restore defaults for the [%s] page?
+ui.settings.reset_this_page,恢复这一页,This page
+ui.settings.sfx,音效音量,SFX volume
+ui.settings.show_cooldown,植物卡冷却显示,Show seed cooldowns
+ui.settings.show_damage,伤害显示,Show damage numbers
+ui.settings.show_health,生命值显示,Show health
+ui.settings.speed_up,倍速按钮的倍速,Speed-up rate
+ui.settings.speed_up.value,%s 倍,%sx
+ui.settings.tab.access,辅助功能,Accessibility
+ui.settings.tab.audio,音频选项,Audio
+ui.settings.tab.game,游戏选项,Game
+ui.settings.tab.video,视频选项,Video
+ui.settings.title,常规设置,Settings
+ui.settings.undo,撤销变动,Undo change
+ui.settings.volume_toggle,开关这一路声音,Enable or mute this channel
+ui.settings.window_mode,全屏模式,Fullscreen mode
+ui.settings.window_mode.borderless,无边框,Borderless
+ui.settings.window_mode.exclusive,独占全屏,Exclusive fullscreen
+ui.settings.window_mode.windowed,关,Off
+ui.settings.window_resolution,窗口分辨率,Window resolution
+ui.settings.window_resolution.auto,自动,Auto
+ui.settings.window_resolution.custom,自定义 (%s),Custom (%s)
+ui.settings.world_zoom,游戏画面缩放,Game display zoom
+ui.settings.world_zoom.auto,自动,Auto
+ui.settings.world_zoom.factor,%d 倍,%dx
+ui.settings.zoom.too_large,此设备不支持 %d 倍放大。已为您改为 %d 倍。,This device does not support %dx. We changed it to %dx.
+ui.settings.zoom.too_small,画面放大到 %d 倍可能显得过小。确定要改吗？,The game may look too small if zoomed to %dx. Apply?
+ui.shovel.label,铲子,Shovel
 ui.size.huge,巨型,Huge
 ui.size.large,大型,Large
 ui.size.medium,中型,Medium
 ui.size.small,小型,Small
 ui.size.tiny,微型,Tiny
-ui.shovel.label,铲子,Shovel
-ui.debug.legend.6,D: 铲子　右键: 取消选中,D: Shovel　RMB: Deselect
-name.campaign.adventure,冒险模式,Adventure
-ui.menu.settings,设置,Settings
-ui.menu.quit,退出,Quit
-ui.menu.shop,商店,Shop
-ui.menu.codex,图鉴,Almanac
-ui.menu.achievement,成就,Achievements
-ui.menu.more,更多,More
-ui.menu.survival,生存,Survival
-ui.menu.minigame,小游戏,Minigames
-ui.menu.challenge,挑战,Challenge
-ui.menu.start_adventure,开始冒险,Start Adventure
-ui.menu.continue_adventure,继续冒险,Continue Adventure
-ui.menu.locked,未开放,Locked
-ui.menu.locked_message,该模式尚未开放,This mode is not available yet
-ui.menu.coming_soon,这个功能还在做，敬请期待,Coming soon
-ui.menu.player_line,%s · 已通关 %d / %d 关,%s · Cleared %d / %d
-ui.menu.version_line,版本 %s · 点击管理档案,Version %s · Click to manage saves
-ui.menu.no_profile,（没有档案）,(No profile)
-ui.menu.no_campaign,找不到关卡表（工程数据有问题）,Level list missing (data error)
-ui.menu.data_error,工程数据有问题：%s,Data error: %s
-ui.menu.level_select_soon,选关界面还没做（下一轮）——这次仍然直接继续,Level select is not built yet - continuing directly
-ui.settings.title,常规设置,Settings
-ui.settings.tab.audio,音频选项,Audio
-ui.settings.tab.video,视频选项,Video
-ui.settings.tab.game,游戏选项,Game
-ui.settings.tab.access,辅助功能,Accessibility
-ui.settings.music,音乐音量,Music volume
-ui.settings.sfx,音效音量,SFX volume
-ui.settings.volume_toggle,开关这一路声音,Enable or mute this channel
-ui.settings.on,开,ON
-ui.settings.off,关,OFF
-ui.settings.gui_scale,用户界面缩放,User interface scale
-ui.settings.world_zoom,游戏画面缩放,Game display zoom
-ui.settings.window_resolution,窗口分辨率,Window resolution
-ui.settings.window_resolution.auto,自动,Auto
-ui.settings.window_resolution.custom,自定义 (%s),Custom (%s)
-ui.settings.zoom.too_large,此设备不支持 %d 倍放大。已为您改为 %d 倍。,This device does not support %dx. We changed it to %dx.
-ui.settings.zoom.too_small,画面放大到 %d 倍可能显得过小。确定要改吗？,The game may look too small if zoomed to %dx. Apply?
-ui.settings.ok,确定,OK
-ui.settings.confirm,确认变动,Apply change
-ui.settings.undo,撤销变动,Undo change
-ui.settings.window_mode,全屏模式,Fullscreen mode
-ui.settings.window_mode.windowed,关,Off
-ui.settings.window_mode.borderless,无边框,Borderless
-ui.settings.window_mode.exclusive,独占全屏,Exclusive fullscreen
-ui.settings.show_health,生命值显示,Show health
-ui.settings.show_damage,伤害显示,Show damage numbers
-ui.settings.show_cooldown,植物卡冷却显示,Show seed cooldowns
-ui.settings.difficulty,难度,Difficulty
-ui.settings.continue_to_select,继续冒险时...,When continuing adventure...
-ui.settings.continue_to_select.direct,直接开始下一关,Go to next level
-ui.settings.continue_to_select.select,进入选关界面,Select level
-ui.settings.close,关闭,Close
-ui.pause.save_quit,退出关卡,Exit level
-ui.flow.back_to_menu,返回主菜单,Back to title
-ui.flow.next_level,下一关,Next level
-ui.victory.title,关卡完成！,LEVEL CLEARED!
+ui.speed.fast,加速,Speed Up
+ui.speed.pause,暂停,Pause
+ui.speed.slow,慢动作,Slow Motion
 ui.victory.summary,已通关 %d / %d 关 · 本关是第 %d 关,Cleared %d / %d · This is level %d
-ui.profile.title,玩家档案与进度,Profiles and progress
-ui.profile.profiles,玩家档案,Profiles
-ui.profile.runs,游戏进度,Progress
-ui.profile.name_hint,输入名字,Type a name
-ui.profile.create,新建,New
-ui.profile.rename,改名,Rename
-ui.profile.delete,删除档案,Delete profile
-ui.profile.delete_confirm,确认删除,Confirm delete
-ui.profile.delete_hint,再次「确认删除」以将其永久删除（不可恢复！）,[Confirm] once more to delete it (PERMANENTLY!)
-ui.profile.continue_run,继续这条进度,Continue this run
-ui.profile.delete_run,删除进度,Delete run
-ui.profile.cleared,已通关,Cleared
-ui.profile.in_progress,进行中,In progress
-ui.profile.no_runs,尚无游戏进度,No progress yet
-ui.profile.close,关闭,Close
-name.condition.plant_food,叶绿素时间,Plant Food
-name.condition.unshovelable,无法被铲除,Unshovelable
-name.condition.uncrushable,无法被碾压,Uncrushable
-name.plant.cherrybomb,樱桃炸弹,Cherry Bomb
-name.plant.chomper,[T] 大嘴花,[T] Chomper
-name.plant.puffshroom,[T] 小喷菇,[T] Puff-shroom
-name.plant.sunshroom,[T] 阳光菇,[T] Sun-shroom
-name.plant.fumeshroom,[T] 大喷菇,[T] Fume-shroom
-name.plant.gravebuster,[T] 墓碑吞噬者,[T] Grave Buster
-name.plant.hypnoshroom,[T] 催眠菇,[T] Hypno-shroom
-name.plant.scaredyshroom,[T] 胆小菇,[T] Scaredy-shroom
-name.plant.iceshroom,[T] 寒冰菇,[T] Ice-shroom
-name.plant.doomshroom,[T] 毁灭菇,[T] Doom-shroom
-name.plant.lilypad,[T] 莲叶,[T] Lily Pad
-name.plant.squash,[T] 窝瓜,[T] Squash
-name.plant.tanglekelp,[T] 缠绕海草,[T] Tangle Kelp
-name.plant.spikeweed,[T] 地刺,[T] Spikeweed
-name.plant.torchwood,[T] 火炬树桩,[T] Torchwood
-name.plant.lightningreed,[T] 闪电芦苇,[T] Lightning Reed
-name.plant.bambooshoots,竹笋,Bamboo Shoot
-name.plant.buttercup,[T] 金凤花,[T] Buttercup
-ui.plant_type.ordinary,普通植物,Ordinary
-ui.plant_type.fusional,融合植物,Fusion
-ui.plant_type.special,奇兵植物,Special
-ui.rounding.round,四舍五入取整,Round
-ui.rounding.floor,向下取整,Round down
-ui.rounding.ceil,向上取整,Round up
-ui.cooldown.none,不受冷却限制,No cooldown
-ui.cooldown.fast,快（5 秒）,Fast (5 s)
-ui.cooldown.medium,中（10 秒）,Medium (10 s)
-ui.cooldown.slow,慢（20 秒）,Slow (20 s)
-ui.cooldown.very_slow,很慢（40 秒）,Very slow (40 s)
-ui.planting.no_uses_left,这一关的次数已用完,No uses left this level
-ui.planting.not_enough_plant_food,叶绿素不足,More plant food required
-ui.planting.no_plant_food_target,这一格没有可以喂叶绿素的植物,No plant here can take plant food
-ui.debug.legend.7,F/鼠标中键: 叶绿素（选中后点植物 / 中键直接喂）　再按一次/右键: 取消,F/Middle mouse: Plant food (select then click a plant / or middle-click)　again/RMB: cancel
-ui.language.button,中/En,中/En
-ui.language.zh_CN,简体中文,Simplified Chinese (简体中文)
-ui.language.en_US,英语 (English),English
-ui.settings.language,语言 | Language | Язык,Language | 语言 | Язык
-ui.settings.world_zoom.auto,自动,Auto
-ui.settings.world_zoom.factor,%d 倍,%dx
-ui.settings.speed_up,倍速按钮的倍速,Speed-up rate
-ui.settings.speed_up.value,%s 倍,%sx
-ui.settings.gui_scale.too_large,界面缩放 %d%% 会让设置面板与左侧卡牌被切出屏幕\n（建议不超过 %d%%）。\n确定要改吗？,Scaling the UI to %d%% will push the settings panel and the left card column off screen (max %d%% is recommended).\nApply anyway?
-ui.settings.gui_scale.too_small,界面缩放只有 %d%% 时，界面上的字可能小到看不清。\n确定要改吗？,At %d%% the UI text may be too small to read.\nApply anyway?
-ui.settings.hidden_hint,提示：界面太大导致点不到按钮时，\n按住标题 5 秒即可恢复显示设置。,Tip: if the UI gets too big to click —\nhold the title for 5 seconds to restore display settings.
-ui.settings.hidden_confirm,你想把显示设置恢复为默认吗？\n如果 5 秒内不操作，会自动确认。,Restore the display settings to their defaults?\nIf you do nothing it will be confirmed automatically in 5 seconds.
-ui.settings.countdown,确定（%d）,OK (%d)
-ui.settings.cancel,取消,Cancel
-ui.settings.reset,恢复默认,Reset
-ui.settings.reset_ask,要把「%s」的设置恢复为默认吗？,Restore defaults for the [%s] page?
-ui.settings.reset_this_page,恢复这一页,This page
-ui.settings.reset_all,恢复全部,Everything
-ui.menu.quit_confirm,确定要退出游戏吗？,Quit the game?
-ui.menu.quit_yes,确认退出,Quit
-ui.menu.quit_cancel,取消,Cancel
-ui.map_type.lawn,草坪,Lawn
-ui.level_intro.house,%s 的房子,%s's House
-ui.description.none,暂无简介,No description yet
-desc.plant.peashooter,直线发射豌豆，攻击前方的僵尸。勇往“直”前！,Pummels the undead with peas — the classic ranged plant.
-desc.plant.sunflower,为你生产额外的阳光。笑容永远灿烂！,Produces extra sun at regular intervals — the root of your economy.
-desc.plant.wallnut,防御型植物，擅长承受啃食伤害。绝非纸皮核桃！,Tough shell that soaks up bites for the plants behind it.
-desc.plant.tallnut,皮糙肉厚，站在前面替别人挨啃。,Tough shell that soaks up bites for the plants behind it.
-desc.plant.potatomine,炸飞踩到它的僵尸，但需要时间提前准备。土豆爆炸！,Needs time to arm — then anything that steps on it is gone.
-desc.plant.iceberglettuce,冻住踩到它的僵尸，并造成少量伤害。让他们冷静冷静！,Freezes nearby zombies when it is eaten or triggered.
-desc.plant.snowpea,发射冰豌豆，造成伤害并减缓目标的行动。冷酷无情！,Its peas chill zombies — they walk and bite much slower.
-desc.plant.repeater,一次打出两颗豌豆，火力是豌豆射手的两倍。,Fires two peas at a time — double the peashooter's output.
-desc.plant.cabbagepult,把卷心菜抛过前排，直接砸在后方的僵尸头上。,Lobs cabbages over the front line onto distant zombies.
-desc.plant.starfruit,朝五个方向各打出一颗星星，四面八方都是火力。,Fires a star in five directions — nothing gets close for free.
-desc.plant.threepeater,同时打三条横行的僵尸，一人守三路。,Covers three lanes at once — one plant holds three rows.
-desc.plant.pumpkin,罩住同一格里的另一株植物，替它挨啃。,Shells another plant in the same tile and takes the bites.
-desc.plant.cherrybomb,立即爆炸，对周围的僵尸造成巨大伤害。炸裂美味！,Lights its fuse the moment it is planted — everything nearby goes up.
-desc.plant.chomper,一口吞掉整只僵尸——目前只是占位：功能尚未实现。,Swallows a zombie whole — placeholder only: not implemented yet.
-desc.plant.puffshroom,个头小、射程短的蘑菇——目前只是占位：功能尚未实现。,A tiny short-range mushroom — placeholder only: not implemented yet.
-desc.plant.sunshroom,会慢慢长大的阳光蘑菇——目前只是占位：功能尚未实现。,Grows into a bigger sun producer — placeholder only: not implemented yet.
-desc.plant.fumeshroom,喷出的孢子能穿过铁丝网门——目前只是占位：功能尚未实现。,Its spores pierce screen doors — placeholder only: not implemented yet.
-desc.plant.gravebuster,用来吃掉墓碑——目前只是占位：功能尚未实现。,Eats gravestones — placeholder only: not implemented yet.
-desc.plant.hypnoshroom,被吃掉的僵尸会替你作战——目前只是占位：功能尚未实现。,Zombies that eat it fight for you — placeholder only: not implemented yet.
-desc.plant.scaredyshroom,僵尸靠近就会缩起来——目前只是占位：功能尚未实现。,Hides when zombies come close — placeholder only: not implemented yet.
-desc.plant.iceshroom,冻住全场僵尸——目前只是占位：功能尚未实现。,Freezes every zombie on screen — placeholder only: not implemented yet.
-desc.plant.doomshroom,炸出一大片焦土——目前只是占位：功能尚未实现。,Leaves a smoking crater — placeholder only: not implemented yet.
-desc.plant.lilypad,让别的植物种在水上——目前只是占位：功能尚未实现。,Lets other plants grow on water — placeholder only: not implemented yet.
-desc.plant.squash,压扁靠得太近的僵尸——目前只是占位：功能尚未实现。,Squashes the nearest zombie — placeholder only: not implemented yet.
-desc.plant.tanglekelp,把水里的僵尸拖下去——目前只是占位：功能尚未实现。,Drags zombies under water — placeholder only: not implemented yet.
-desc.plant.spikeweed,踩上去就会一直掉血——目前只是占位：功能尚未实现。,Hurts anything that walks over it — placeholder only: not implemented yet.
-desc.plant.torchwood,把穿过去的豌豆点燃——目前只是占位：功能尚未实现。,Sets passing peas on fire — placeholder only: not implemented yet.
-desc.plant.lightningreed,朝附近的僵尸放电——目前只是占位：功能尚未实现。,Zaps nearby zombies — placeholder only: not implemented yet.
-desc.plant.bambooshoots,直线发射竹笋炮弹。⚠ 目前只实现了普通弹道，命中后的爆炸与击退尚未实现。,Fires bamboo shoots in a straight line. Its on-hit explosion and knock-back are not implemented yet.
-desc.plant.buttercup,花朵类植物——目前只是占位：功能尚未实现。,A flower — placeholder only: not implemented yet.
-desc.zombie.zombie,朝你的房子直挺挺地前进，并尝试吃掉任何挡路的植物。,The ordinary walking dead — it just keeps coming and chews your plants.
-desc.zombie.coneheadzombie,头戴路障锥，耐打程度是普通僵尸的两倍多。,Wears a traffic cone — much harder to put down than a plain zombie.
-desc.zombie.flagzombie,举着旗帜快步走在前方，带领一大波僵尸来进攻你的房子。,Carries the flag at the head of the horde — its arrival means a big wave.
-ui.seedselect.title,选择你的植物卡,Choose Your Seeds
-ui.seedselect.tab.plants,常规植物,Plants
-ui.seedselect.tab.special,奇兵植物,Special Plants
-ui.seedselect.slots,%d / %d,%d / %d
-ui.seedselect.hint,点卡片把它加进来，再点一次拿掉,Click a card to add it — click again to remove it
-ui.seedselect.last,重选上次,Last Choice
-ui.seedselect.clear,清空,Clear
-ui.seedselect.codex,查看图鉴,Almanac
-ui.seedselect.lawn,预览战场,Preview Battlefield
-ui.seedselect.pause,暂停,Pause
-ui.seedselect.start,开始游戏,Start
-ui.seedselect.need_plant,至少带一株常规植物才能开始,Take at least one plant to start
-ui.seedselect.full,%s 的卡槽已经满了,%s's slots are full
-ui.seedselect.empty,上一次的选卡在这一关一株都用不上,None of your last picks are available here
-ui.seedselect.auto_all,已解锁的植物不超过卡槽数，全部自动带上,Everything unlocked fits in your slots — all brought along
-ui.seedselect.no_special,本关没有奇兵植物,No special plants in this level
-ui.codex.not_ready,图鉴功能还没做，敬请期待,The almanac is not built yet — coming soon
-ui.settings.repeat_seed_selection,自动重复上次的选卡,Repeat last seed choice
-ui.seedselect.slot_hint,点一下卡槽可以把它拿掉,Click a slot to remove that plant
-ui.seedselect.zombies,本关会出的僵尸,Zombies in this level
-ui.seedselect.no_zombies,本关没有僵尸,No zombies here
-ui.seedselect.banned_hint,当前关卡不能使用%s,Not available in this level: %s
-name.armor.bucket,铁桶,Bucket
-name.armor.sportshelmet,运动头盔,Sports Helmet
-name.armor.screendoor,铁丝网门,Screen Door
-name.armor.newspaper,报纸,Newspaper
-name.zombie.bucketheadzombie,铁桶僵尸,Buckethead Zombie
-name.zombie.imp,小鬼僵尸,Imp
-name.zombie.skateboardimp,滑板小鬼僵尸,Skateboard Imp
-name.zombie.screendoorzombie,铁丝网门僵尸,Screen Door Zombie
-name.zombie.newspaperzombie,报纸僵尸,Newspaper Zombie
-desc.zombie.bucketheadzombie,头上扣着一只铁桶——打掉铁桶之前伤不到它的本体。,A bucket on its head——lots of punishment before you can touch the zombie itself.
-desc.zombie.imp,个子很小、走得又快的小鬼。血不多——但会很快咬穿你的植物。,Tiny and quick——low health but it chews through your plants fast.
-desc.zombie.skateboardimp,踩着滑板冲进来——碰到植物会跳过去，跳跃在空中时平射子弹打不到它。,Rolls in on a skateboard——it jumps over your plants and straight shots miss while it is airborne.
-desc.zombie.screendoorzombie,举着一扇铁丝网门——只有正面能挡住攻击，门被打爆之前正面伤不到本体。,Carries a screen door——it only guards the front and nothing reaches the zombie until the door breaks.
-desc.zombie.newspaperzombie,报纸被打掉之后会暴怒——走得更快、咬得更狠。,Destroy the newspaper and it flies into a rage——faster and bites much harder.
-name.condition.floating,浮空,Floating
+ui.victory.title,关卡完成！,LEVEL CLEARED!
+ui.wave.flag_warning,一大波僵尸正在接近！,A HUGE WAVE OF ZOMBIES IS APPROACHING!
+ui.wave.label,第 %d / %d 波,Wave %d / %d
+ui.wave.legend,空格/鼠标: 跳过开局动画,

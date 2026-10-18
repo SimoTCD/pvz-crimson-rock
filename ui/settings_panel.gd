@@ -10,6 +10,12 @@ extends Control
 ##   | 主菜单的"设置"按钮 | `MODE_MENU` | 难度选择、"继续冒险时是否进入选关"下拉、"关闭" |
 ##   | 暂停界面 | `MODE_PAUSE` | **重玩当前关卡 / 保存并退出当前关卡 / 回到游戏** |
 ##
+##   ⚠ **游戏选项页两种模式都有**（业主第 46 轮），但其中的**难度那一行只在主菜单建**：
+##     局中途改难度对本局无效，因此暂停界面里它**被隐藏、也改不了**
+##     （`_difficulty_option` 恒为 `null`，刷新时的 `if != null` 自然跳过）。
+##     该页其余三项（继续冒险时 / 自动重复选卡 / 倍速）暂停时照常可改：
+##     倍速立刻作用于本局（`battle.gd` 的 `FIELD_SPEED`），另两项落盘后下次进关生效。
+##
 ##   "写一份、用两处"是有意的：设置项一旦有两份实现，迟早出现"暂停里调了音量、
 ##   主菜单里显示的却是另一个值"。
 ##
@@ -95,7 +101,8 @@ const FIELD_RESET := &"reset"
 ##   * `TAB_AUDIO`   音频选项（音乐音量、音效音量）；
 ##   * `TAB_VIDEO`   视频选项（用户界面缩放、游戏画面缩放、窗口分辨率、全屏模式、语言）；
 ##   * `TAB_GAME`    游戏选项（难度、继续冒险时进入选关、**倍速按钮的倍速**（第 40 轮））
-##                   —— **只有主菜单模式有**（暂停时改难度与倍速对本局无效）；
+##                   —— **两种模式都有**（第 46 轮）；其中**难度只有主菜单模式显示**
+##                     （暂停时改难度对本局无效，因此在暂停界面里隐藏且不可改）；
 ##   * `TAB_ACCESS`  辅助功能（生命值显示、伤害显示、植物卡冷却显示 + 隐藏功能提示）。
 const TAB_AUDIO := 0
 const TAB_VIDEO := 1
@@ -189,7 +196,7 @@ var _repeat_seed_check: Button = null
 
 ## ── 分类页签（第 38 轮）──────────────────────────────────────
 ## `_tab_ids` / `_page_boxes` / `_tab_buttons` **同一个下标对应同一页**；
-## 页签 id 只有 `TAB_*` 四种，但暂停模式没有游戏页，因此数组长度可能小于 4。
+## 页签 id 只有 `TAB_*` 四种，因此两种模式下数组长度都是 4（第 46 轮起暂停也有游戏页）。
 var _tab_bar: HBoxContainer = null
 var _pages: VBoxContainer = null
 var _tab_ids: Array[int] = []
@@ -419,25 +426,29 @@ func _build_rows() -> void:
 		func(value: int): _on_language_selected(value),
 		func(value: int) -> String: return _language_label(value))
 
-	# ── 游戏选项页（**只有主菜单模式**）──────────────────────
+	# ── 游戏选项页（**两种模式都有**，第 46 轮）─────────────────
+	var game := _add_page(TAB_GAME, "ui.settings.tab.game")
+	# ⚠ **难度只在主菜单模式建这一行**（业主第 46 轮）：局中途改难度对本局无效，
+	#   因此暂停界面里它**被隐藏、也改不了**（`_difficulty_option` 保持 null）。
+	# ⚠ 第 40 轮修：难度原来用 `Difficulty.describe()`（返回 `easy`/`normal`/`hard`
+	#   这种**英文记号**，那是给调试读数用的），于是中文界面里显示 `normal`。
+	#   现在走 `display_name()`（国际化键 `ui.difficulty.*`）。
 	if _mode == MODE_MENU:
-		var game := _add_page(TAB_GAME, "ui.settings.tab.game")
-		# ⚠ 第 40 轮修：难度原来用 `Difficulty.describe()`（返回 `easy`/`normal`/`hard`
-		#   这种**英文记号**，那是给调试读数用的），于是中文界面里显示 `normal`。
-		#   现在走 `display_name()`（国际化键 `ui.difficulty.*`）。
 		_difficulty_option = _add_choice_row(game, "ui.settings.difficulty", _difficulty_options(),
 			func(value: int): _emit(FIELD_DIFFICULTY), func(value: int) -> String:
 				return Difficulty.display_name(Difficulty.ALL[clampi(value, 0, 2)]))
-		_continue_option = _add_choice_row(game, "ui.settings.continue_to_select",
-			CONTINUE_OPTIONS,
-			func(value: int): _emit(FIELD_CONTINUE_TO_SELECT),
-			func(value: int) -> String: return _continue_label(value))
-		# **自动重复上一次的选卡**（第 42 轮业主新增，缺省开）：
-		# 放在游戏页（与难度、继续冒险、倍速同一页），因为它是"进关行为的偏好"。
-		_repeat_seed_check = _add_toggle_row(game, "ui.settings.repeat_seed_selection",
-			FIELD_REPEAT_SEED_SELECTION)
-		# **倍速按钮的倍速**（第 40 轮业主新增）：固定刻度的滑块
-		_speed_slider = _add_speed_row(game)
+	# 该页其余三项**暂停时照常可改**：倍速立刻作用于本局（`battle.gd` 的 `FIELD_SPEED`），
+	# "继续冒险时"与"自动重复选卡"落盘后下次进关生效。
+	_continue_option = _add_choice_row(game, "ui.settings.continue_to_select",
+		CONTINUE_OPTIONS,
+		func(value: int): _emit(FIELD_CONTINUE_TO_SELECT),
+		func(value: int) -> String: return _continue_label(value))
+	# **自动重复上一次的选卡**（第 42 轮业主新增，缺省开）：
+	# 放在游戏页（与难度、继续冒险、倍速同一页），因为它是"进关行为的偏好"。
+	_repeat_seed_check = _add_toggle_row(game, "ui.settings.repeat_seed_selection",
+		FIELD_REPEAT_SEED_SELECTION)
+	# **倍速按钮的倍速**（第 40 轮业主新增）：固定刻度的滑块
+	_speed_slider = _add_speed_row(game)
 
 	# ── 辅助功能页 ────────────────────────────────────────
 	var access := _add_page(TAB_ACCESS, "ui.settings.tab.access")
@@ -503,7 +514,7 @@ func _select_tab(index: int) -> void:
 	_layout()
 
 
-## 切到某个 `TAB_*`；它不存在（例如暂停模式下的游戏页）时退回第一页
+## 切到某个 `TAB_*`；它不存在时退回第一页（两种模式四个页签都在，实际退不到）
 func _select_tab_if_available(tab_id: int) -> void:
 	var index := _tab_ids.find(tab_id)
 	_select_tab(index if index >= 0 else 0)
@@ -532,6 +543,7 @@ func _clear_refs() -> void:
 	_hidden_hint_lines.clear()
 	_difficulty_option = null
 	_continue_option = null
+	_repeat_seed_check = null
 	_tab_bar = null
 	_pages = null
 	_tab_ids.clear()
@@ -674,8 +686,8 @@ func _add_choice_row(parent: VBoxContainer, label_key: String, options: Array,
 ## 因此滑块是**整数刻度**（0 … 7），值 = `GameSettings.SPEED_OPTIONS[刻度]`，
 ## 右边那个数字显示实际的倍率（"2.5 倍"）—— 玩家看到的不是刻度号。
 ##
-## ⚠ 它只出现在**游戏选项页**（主菜单模式）：暂停时改它对本局没有意义，
-##   而右上角那两个按钮（`>>` / `«`）就在手边。
+## ⚠ 它在**游戏选项页**，两种模式都有（第 46 轮起含暂停）：暂停里改它立刻作用于
+##   本局（见 `battle.gd` 的 `FIELD_SPEED`，下一帧的推进就用新倍率）。
 func _add_speed_row(parent: VBoxContainer) -> HSlider:
 	var k := _k()
 	var row := _make_row(parent, "ui.settings.speed_up")
@@ -1342,12 +1354,29 @@ func _tab_label_key(tab_id: int) -> String:
 ## 只把**当前这一页**的设置恢复为默认
 func _reset_current_page() -> void:
 	var groups: Array = TAB_GROUPS.get(_active_tab, [])
-	_apply_reset(groups)
+	_apply_reset_fields(_fields_of_groups(groups))
+
+
+## 分组清单 -> 字段清单，并**剔除"暂停模式下不可改"的那几项**。
+##
+## ⚠ 难度（业主第 46 轮）：它在暂停界面里**整行都不显示**，因此任何"恢复默认"
+##   （本页 / 全部）都不该偷偷把它改掉 —— 改难度只有主菜单一条路。
+func _fields_of_groups(groups: Array) -> Array:
+	# ⚠ 统一转成 `String` 再比：分组表里存的是字符串，而 `FIELD_*` 是 StringName
+	var skipped: Array[String] = []
+	if _mode == MODE_PAUSE:
+		skipped.append(String(FIELD_DIFFICULTY))
+	var fields: Array = []
+	for group in groups:
+		for field in GameSettings.fields_of(group):
+			if not skipped.has(String(field)):
+				fields.append(field)
+	return fields
 
 
 ## 全部恢复默认
 func _reset_all_settings() -> void:
-	_apply_reset(GameSettings.GROUPS.keys())
+	_apply_reset_fields(_fields_of_groups(GameSettings.GROUPS.keys()))
 
 
 ## 隐藏功能用：**只恢复显示设置**（界面缩放 / 画面倍数 / 全屏模式 / 窗口分辨率）
@@ -1355,13 +1384,24 @@ func _reset_display_settings() -> void:
 	_apply_reset([GameSettings.GROUP_DISPLAY])
 
 
-## 走一遍"恢复默认 + 通知调用方"
+## 走一遍"恢复默认 + 通知调用方"（按**分组**；隐藏功能的"只恢复显示设置"用它）
+func _apply_reset(groups: Array) -> void:
+	GameSettings.reset_groups(groups)
+	_finish_reset()
+
+
+## 同上，但按**字段**（暂停模式要剔除难度时用它，见 `_fields_of_groups()`）
+func _apply_reset_fields(fields: Array) -> void:
+	GameSettings.reset_fields(fields)
+	_finish_reset()
+
+
+## "恢复默认"的共同收尾：对齐面板值 + 界面重建 + 通知调用方。
 ##
 ## ⚠ 只发**一个** `FIELD_RESET`：恢复默认可能同时改动界面缩放、画面倍数、窗口模式、
 ##   语言这四样必须重新应用的东西，逐个发信号会让调用方"应用一半、界面还是旧的"。
 ##   调用方收到之后走一遍 `GameSettings.apply_all()` + 重建面板即可（见 16.40 ⑤）。
-func _apply_reset(groups: Array) -> void:
-	GameSettings.reset_groups(groups)
+func _finish_reset() -> void:
 	_close_popup()
 	# 面板自己先把"值"对齐（语言 / 缩放 / 下拉的选中项），界面重建由调用方做
 	_title = tr("ui.settings.title")

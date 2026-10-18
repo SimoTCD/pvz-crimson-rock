@@ -118,6 +118,7 @@ const FAMILIES := {
 		"zh_CN": [
 			"Burbank Big Regular",  # 本机 = Burbank Big Regular Light
 			"Burbank Big",          # 本机 = Burbank Big Wide（业主指定）
+			"Burbank Big Rg Bd",
 			"Burbank Small",        # 本机 = Burbank Small Medium
 			"Roboto Slab",          # ↓ 一路回滚到基础字体（业主指定）
 			"Roboto",
@@ -137,6 +138,7 @@ const FAMILIES := {
 		"en_US": [
 			"Burbank Big Regular",  # 本机 = Burbank Big Regular Light
 			"Burbank Big",          # 本机 = Burbank Big Wide（业主指定）
+			"Burbank Big Rg Bd",
 			"Burbank Small",        # 本机 = Burbank Small Medium
 			"Roboto Slab",          # ↓ 一路回滚到基础字体（业主指定）
 			"Roboto",
@@ -156,7 +158,6 @@ const FAMILIES := {
 			"Roboto",
 			"华康POP2体Std W9",
 			"方正艺黑简体",
-			"万事全兴体",
 			"HarmonyOS Sans SC",    # 中文（鸿蒙黑体，可变字重）
 			"Noto Sans SC",         # 中文兜底（Android / Linux 常见）
 			"Noto Sans S Chinese",  # 同上的另一种家族名

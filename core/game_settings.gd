@@ -309,9 +309,20 @@ static func fields_of(group: StringName) -> Array:
 ##   `GameSettings.apply_all()` 与"重建面板"，因为恢复默认可能同时改动
 ##   界面缩放、画面倍数、窗口模式、语言这四样**必须重新应用**的东西。
 static func reset_groups(groups: Array) -> void:
+	var fields: Array = []
 	for group in groups:
-		for field in fields_of(group):
-			_apply_field_default(String(field))
+		fields.append_array(fields_of(group))
+	reset_fields(fields)
+
+
+## **把若干个字段**恢复成缺省值（`reset_groups()` 的"逐字段"版）。
+##
+## 什么时候用它：调用方要**跳过其中某几项** —— 例如暂停界面的游戏选项页里没有
+## 难度那一行（业主第 46 轮：难度只有主菜单能显示与更改），整页 / 全部恢复默认时
+## 就不能偷偷把难度改掉，见 `ui/settings_panel.gd::_fields_of_groups()`。
+static func reset_fields(fields: Array) -> void:
+	for field in fields:
+		_apply_field_default(String(field))
 
 
 ## 全部恢复默认

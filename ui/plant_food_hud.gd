@@ -79,6 +79,29 @@ const HINT_GAP := 1.0
 ## 提示的字号（设计像素；比正文小一号，与卡槽下方那行提示同级）
 const HINT_FONT_SIZE := 6
 
+# ---------------------------------------------------------------------------
+# 局前模式（第 47 轮：选卡界面直接复用这一个 HUD）
+# ---------------------------------------------------------------------------
+#
+# 业主：*"选卡界面左上角的阳光显示和左侧卡槽，直接使用和实际进入关卡时的同一个卡槽和
+# 阳光（同一批节点、同一套外观/位置/行为）。"*；奇兵页签时左侧要显示**叶绿素**，
+# 因此这一行 HUD 需要能临时"停靠"到左上角。
+#
+# ⚠ 两条边界：
+#   1. **正式战斗的位置算法一个字都不改** —— `DOCK_RIGHT` 那一支就是第 34 轮原来的算式；
+#   2. 局前模式只由演出层（`gameplay/battle/level_intro.gd`）写入，
+#      退出时 `clear_prebattle()` 把它还原成 `DOCK_RIGHT` + 滑动量 0。
+
+## 停靠：贴屏幕**右侧**、在右上角预留区之下（= 正式战斗的位置）
+const DOCK_RIGHT := 0
+## 停靠：**左上角**（第 47 轮：奇兵页签把叶绿素数挪到左列顶上，与阳光 HUD 同一个位置）
+const DOCK_TOP_LEFT := 1
+
+## 局前模式的停靠方式（正式战斗恒为 `DOCK_RIGHT`）
+var _prebattle_dock: int = DOCK_RIGHT
+## 局前模式的纵向滑动量（0 = 就位，1 = 整屏之外）；正式战斗恒为 0
+var _prebattle_slide: float = 0.0
+
 var _screen_ui = null
 var _label: Label = null
 ## 当前显示的数量
@@ -232,8 +255,18 @@ func _layout() -> void:
 	var row_height := ROW_HEIGHT * k
 	var content_width := dot_radius * 2.0 + DOT_TEXT_GAP * k + text_size.x
 	var row_width := content_width + pad_x * 2.0
-	var left := roundf(visible_rect.end.x - MARGIN * k - row_width)
-	var top := roundf(visible_rect.position.y + TOP_RESERVED_PX * k)
+	# 第 47 轮：局前模式可以停到左上角（奇兵页签的"叶绿素"就在阳光 HUD 原来的位置）。
+	# ⚠ 两个分支的坐标都来自本文件自己的常量；`DOCK_RIGHT` 那一支与第 34 轮逐像素一致。
+	var left := 0.0
+	var top := 0.0
+	if _prebattle_dock == DOCK_TOP_LEFT:
+		left = roundf(visible_rect.position.x + MARGIN * k)
+		top = roundf(visible_rect.position.y + MARGIN * k)
+	else:
+		left = roundf(visible_rect.end.x - MARGIN * k - row_width)
+		top = roundf(visible_rect.position.y + TOP_RESERVED_PX * k)
+	# 局前模式的滑动量只在算完之后叠一个 y 偏移（0 时与第 34 轮逐像素一致）
+	top += _prebattle_slide * visible_rect.size.y
 	position = Vector2(left, top)
 	size = Vector2(row_width, row_height)
 	_row_rect = Rect2(position, size)
@@ -248,6 +281,46 @@ func _layout() -> void:
 ## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）
 func on_gui_scale_changed() -> void:
 	_layout()
+
+
+# ---------------------------------------------------------------------------
+# 局前模式（第 47 轮：选卡界面直接复用这一行 HUD）
+# ---------------------------------------------------------------------------
+
+## 临时停靠到别处（`DOCK_RIGHT` = 正式战斗位置 / `DOCK_TOP_LEFT` = 左上角）
+func set_prebattle_dock(dock: int) -> void:
+	if _prebattle_dock == dock:
+		return
+	_prebattle_dock = dock
+	_layout()
+
+
+func prebattle_dock() -> int:
+	return _prebattle_dock
+
+
+## 局前模式的纵向滑动量（0 = 就位，1 = 整屏之外）
+func set_prebattle_slide(value: float) -> void:
+	var clamped := clampf(value, 0.0, 1.0)
+	# ⚠ 精确比较（理由同 `ui/sun_hud.gd::set_prebattle_slide()`：终点必须精确落地，
+	#   否则"接近 0 的残量"会留下一丝偏移）
+	if clamped == _prebattle_slide:
+		return
+	_prebattle_slide = clamped
+	_layout()
+
+
+func prebattle_slide() -> float:
+	return _prebattle_slide
+
+
+## **退出局前模式**：位置回到正式战斗的算式、滑动量归零（看到的状态与战斗里逐像素一致）
+func clear_prebattle() -> void:
+	_prebattle_dock = DOCK_RIGHT
+	_prebattle_slide = 0.0
+	visible = true
+	_layout()
+	queue_redraw()
 
 
 ## 圆点自己画（文字用 Label，圆点用 `_draw()`：一个圆没必要单开一个 Control）

@@ -52,6 +52,24 @@ var _count_label: Label = null
 var _numbers_label: Label = null
 var _bar_pos := Vector2.ZERO
 
+## ── 局前模式（第 47 轮：选卡界面直接复用这一个 HUD）────────────
+##
+## 业主：*"选卡界面左上角的阳光显示……直接使用和实际进入关卡时的同一个卡槽和阳光
+## （同一批节点、同一套外观/位置/行为）。"*
+##
+## 因此 HUD 多了一个**临时**的纵向滑动量：0 = 正式位置（战斗里恒为 0），
+## 1 = 整屏之外（选卡面板入场 / 页签切换时逐项错峰滑入滑出）。
+## ⚠ **正式位置算法一个字都没改**：它仍然是"可见矩形左上角 + `MARGIN`"，
+##   滑动量只是在算完之后叠一个 y 偏移。
+var _prebattle_slide: float = 0.0
+## 局前模式下要不要收起那行**调试读数**（进度 / 速率 / 种子）。
+##
+## ⚠ 为什么必须收：选卡界面左侧只有屏宽的 15%（480 画布下 72 像素），而这一行读数
+##   宽一百多像素，会横穿中间那一段的预览块。它本来就不是 HUD 的"正式外观"
+##   （见本文件头：*"正式版本必须把这一块与调试按键一起删掉"*），因此局前模式不画它。
+##   **玩家的 F2 开关没有被改写** —— 退出局前后一切照旧。
+var _prebattle_compact: bool = false
+
 
 ## 必须在 add_child() 之前调用（_ready() 里要用到 _screen_ui）。
 func setup(energy, screen_ui_layer) -> void:
@@ -68,7 +86,7 @@ func _ready() -> void:
 
 	_numbers_label = _screen_ui.make_label(ScreenUiLayer.FONT_SIZE_SMALL)
 	_numbers_label.name = "SunNumbers"
-	_numbers_label.visible = show_numbers
+	_numbers_label.visible = show_numbers and not _prebattle_compact
 	add_child(_numbers_label)
 
 	_layout()
@@ -80,7 +98,11 @@ func _process(_delta: float) -> void:
 	var count_text := tr(KEY_SUN) % sun_energy.sun
 	if _count_label.text != count_text:
 		_count_label.text = count_text
-	if show_numbers:
+	# 局前模式会临时收起调试读数（见 `_prebattle_compact` 的说明）；`show_numbers` 本身不被改写
+	var numbers_visible: bool = show_numbers and not _prebattle_compact
+	if _numbers_label.visible != numbers_visible:
+		_numbers_label.visible = numbers_visible
+	if numbers_visible:
 		var numbers_text := "进度 %d/%d  速率 +%d/厘秒  已产出 %d  种子 %d" % [
 			sun_energy.progress, sun_energy.progress_max,
 			sun_energy.rate, sun_energy.produced, sun_energy.random_seed,
@@ -110,10 +132,52 @@ func _layout() -> void:
 	# 位置：屏幕**左上角**。可见虚拟范围会随窗口比例与基准分辨率变化
 	#（甚至可能出现负的原点），所以取"可见矩形的左上角 + 边距"，不写死坐标。
 	# 绘制位置取整，保证像素完美（见 scenes/main.gd 的说明）。
+	#
+	# ⚠ 第 47 轮：局前模式的滑动量只是**算完之后**叠的 y 偏移（`_prebattle_slide = 0`
+	#   时与第 46 轮逐像素一致）—— 正式位置算法本身没有被改。
 	var visible_rect := get_viewport().get_visible_rect()
+	var slide_dy := _prebattle_slide * visible_rect.size.y
 	position = Vector2(
 		roundf(visible_rect.position.x + MARGIN * k),
-		roundf(visible_rect.position.y + MARGIN * k))
+		roundf(visible_rect.position.y + MARGIN * k + slide_dy))
+
+
+## **局前模式的纵向滑动量**（0 = 正式位置，1 = 整屏之外；由演出层每厘秒推一格）
+func set_prebattle_slide(value: float) -> void:
+	var clamped := clampf(value, 0.0, 1.0)
+	# ⚠ 用**精确比较**而不是 `is_equal_approx`：后者对"接近 0 的残量"（约 1e-5）
+	#   也判等，于是"收尾时设回 0"会被跳过，屏幕上就留下不到 1 像素但**确实存在**的偏移 ——
+	#   而"战斗开始那一刻逐像素一致"这条不变量要求终点必须精确落地。
+	if clamped == _prebattle_slide:
+		return
+	_prebattle_slide = clamped
+	_layout()
+
+
+func prebattle_slide() -> float:
+	return _prebattle_slide
+
+
+## **局前模式要不要收起调试读数那一行**（见 `_prebattle_compact` 的说明）。
+func set_prebattle_compact(value: bool) -> void:
+	if _prebattle_compact == value:
+		return
+	_prebattle_compact = value
+	if _numbers_label != null:
+		_numbers_label.visible = show_numbers and not _prebattle_compact
+	_layout()
+	queue_redraw()
+
+
+## **退出局前模式**：回到正式战斗的缺省外观（可见、就位、调试读数照旧跟着 F2）。
+func clear_prebattle() -> void:
+	_prebattle_slide = 0.0
+	_prebattle_compact = false
+	if _numbers_label != null:
+		_numbers_label.visible = show_numbers
+	visible = true
+	_layout()
+	queue_redraw()
 
 
 ## **用户界面缩放变了**（由 `ui/screen_ui_layer.gd::set_gui_scale()` 广播）

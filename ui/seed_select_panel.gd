@@ -42,24 +42,43 @@ extends Control
 ##      **留空 = 全部在册植物**，因此这一屏现在经常有 20 张以上的卡 —— 滚动条不是
 ##      可选项而是必需品。
 ##
+## ── 第 47 轮：左侧 15% **不再由本类自己画**（业主：直接复用战斗里的同一批节点）──
+##
+## 业主原话要点：
+##   *"选卡界面左上角的阳光显示和左侧卡槽，直接使用和实际进入关卡时的同一个卡槽和
+##   阳光（同一批节点、同一套外观/位置/行为）。"*
+##   *"toggle 常规/奇兵页签时，左侧照旧换成奇兵卡槽 + 叶绿素，但换的过程要有依序
+##   错峰滑入滑出的动画。"*
+##
+## 因此本类**删掉了**旧的 `_draw_resource_block()` / `_draw_slots()` 与它们的几何/命中
+## 判定（`resource_block_rect()` / `slot_rect()` / `slot_label_rect()` / `_slot_at()`）：
+## 左侧显示的从此是 `Battle.seed_pack` / `Battle.special_pack` / `Battle.sun_hud` /
+## `Battle.plant_food_hud` 这**同一批节点**（唯一的一份卡牌画法仍然是 `ui/seed_pack.gd`）。
+## 本类只留下左侧那块**底板**（它属于"面板"，退场时照旧滑走，而卡槽与资源组件不动）。
+##
+## 于是本类与左侧那一列只有三条联系：
+##   1. 页签切换 -> `tab_changed` 信号（演出层去播左列的错峰动画）；
+##   2. 名单变化 -> `lineup_changed` 信号（演出层把名单推给真实卡槽显示）；
+##   3. 左侧卡槽被点 -> `remove_carried()`（"点已携带的卡 = 取消携带"这条规则
+##      的落点仍在**本类**，因为只有它认识名单与预览块）。
+##
 ## ── 三段式的坐标（`layout()` 是**纯静态算式**，自测直接喂一个矩形断言）──────
 ##   ```
 ##   ┌──────────┬───────────────────────────────────────┬──────────────┐
 ##   │ 左侧 15% │ 中间 65%                              │ 右侧 20%     │
-##   │ ┌──────┐ │ ┌─────────────────────────────────┐   │ （留空 10%） │
-##   │ │☀ 3   │ │ │ 页签行（常规 / 奇兵 / 重选 / 清空）│  │ ┌──────────┐ │
-##   │ ├──────┤ │ ├─────────────────────────────────┤   │ │小标题     │ │
-##   │ │常规  │ │ │ 预览块：名字 / 空框 / 简介      │   │ ├──────────┤ │
-##   │ │卡槽  │ │ │            （查看图鉴在右下角） │   │ │僵尸列表   │ │
-##   │ │5 个  │ │ ├─────────────────────────────────┤   │ │（可滚动） │ │
-##   │ │（点  │ │ │ 植物卡网格（可滚动）             │   │ ├──────────┤ │
-##   │ │一下  │ │ │                                 │   │ │开始游戏   │ │
-##   │ │取消）│ │ │                                 │   │ └──────────┘ │
-##   │ └──────┘ │ └─────────────────────────────────┘   │              │
+##   │（真 UI： │ ┌─────────────────────────────────┐   │ （留空 10%） │
+##   │  ☀ 阳光  │ │ 页签行（常规 / 奇兵 / 重选 / 清空）│  │ ┌──────────┐ │
+##   │  + 卡槽）│ ├─────────────────────────────────┤   │ │小标题     │ │
+##   │  ← 只有 │ │ 预览块：名字 / 空框 / 简介      │   │ ├──────────┤ │
+##   │  底板是 │ │            （查看图鉴在右下角） │   │ │僵尸列表   │ │
+##   │  本类画 │ ├─────────────────────────────────┤   │ │（可滚动） │ │
+##   │         │ │ 植物卡网格（可滚动）             │   │ ├──────────┤ │
+##   │         │ │                                 │   │ │开始游戏   │ │
+##   │         │ └─────────────────────────────────┘   │ └──────────┘ │
 ##   └──────────┴───────────────────────────────────────┴──────────────┘
 ##   ```
-##   ⚠ 左侧那一叠卡槽**跟着页签走**（常规 5 槽 / 奇兵 3 槽），因此切页签时左边的
-##     高度会变 —— 这是业主第 43 轮续明确要求的形状。
+##   ⚠ 第 47 轮起左侧那 15% 的**内容**不归本类；底板仍然跟着 `layout()` 的滑动偏移走
+##     （面板退场时整块滑走），而真实卡槽/资源组件的滑动由 `level_intro` 单独驱动。
 ##
 ## ── 它不做什么 ──────────────────────────────────────────────
 ##   不认识存档、不认识关卡表、不认识"当前关卡会出哪些僵尸"的**推导规则**：
@@ -89,6 +108,16 @@ signal lineup_confirmed(plants: Array, special_plants: Array)
 ## 玩家点了某个"外围动作"（查看图鉴）——本界面管不了它们，
 ## 由 `gameplay/battle/level_intro.gd` 接手。
 signal action_requested(action: StringName)
+## **两个页签之间切换了**（第 47 轮）。
+##
+## 左侧那 15% 现在是**真实战斗 UI**（`Battle.seed_pack` / `special_pack` /
+## `sun_hud` / `plant_food_hud`），本界面管不到它们 —— 因此这里只报信，
+## 由 `gameplay/battle/level_intro.gd` 去播"旧列逐卡滑出 -> 新列逐卡滑入"的动画。
+signal tab_changed(group: StringName)
+## **玩家携带的名单变了**（第 47 轮：加卡 / 取消携带 / 清空 / 重选上次）。
+##
+## 左侧那一列显示的就是这个名单，因此每次变化都要让演出层把它推进真实卡槽。
+signal lineup_changed
 
 const ACTION_CODEX := &"codex"
 
@@ -172,16 +201,13 @@ const SLIDE_SPAN := 0.44
 # ---------------------------------------------------------------------------
 # 尺寸（**设计像素**，第 39 轮口径：绘制/命中时统一乘 GUI 缩放）
 # ---------------------------------------------------------------------------
+#
+# ⚠⚠ **第 47 轮删掉了左侧那一列的尺寸常量**（`SLOT_SIZE` / `SLOT_GAP` /
+#   `SLOT_MARGIN_X` / `SLOT_LABEL_HEIGHT` / `SLOT_BLOCK_TOP_RATIO` /
+#   `RESOURCE_ICON_RADIUS` / `COLOR_SLOT_EMPTY`）：左列现在是真实战斗 UI
+#   （`ui/seed_pack.gd` 与 `ui/sun_hud.gd` / `ui/plant_food_hud.gd`），
+#   它们的尺寸/坐标只由那三个文件自己定义 —— 本类再写一份就是第二个数据源。
 
-## 卡槽里一张卡的尺寸（与游戏里左侧卡槽的观感一致）
-const SLOT_SIZE := Vector2(52.0, 26.0)
-const SLOT_GAP := 3.0
-## 卡槽区距左边缘 / 距上边缘
-const SLOT_MARGIN_X := 5.0
-## 两列卡槽之间的小标题高度
-const SLOT_LABEL_HEIGHT := 11.0
-## 卡槽区里"左侧那段的上方留白"占左段高度的比例（= 资源数那一块的高度）
-const SLOT_BLOCK_TOP_RATIO := 0.14
 ## 植物卡网格
 const GRID_COLS := 4
 const GRID_GAP := 4.0
@@ -207,8 +233,6 @@ const ZOMBIE_INFO_TITLE_GAP := 7.0
 ## "查看图鉴"按钮（第 44 轮起在**预览块的右下角**）的高度与宽度
 const INFO_BUTTON_HEIGHT := 13.0
 const CODEX_BUTTON_WIDTH := 54.0
-## 左上角那个资源图标（阳光 / 叶绿素）的半径
-const RESOURCE_ICON_RADIUS := 7.5
 
 ## ── 滚动（第 44 轮新增）────────────────────────────────────
 ## 滚动条：宽度 / 距视口右边缘的空隙 / 滑块的**最小**高度
@@ -259,7 +283,6 @@ const COLOR_ART_FILL := Color(0.20, 0.24, 0.23, 1.0)
 const COLOR_START := Color(0.24, 0.62, 0.26, 1.0)
 const COLOR_START_DISABLED := Color(0.26, 0.28, 0.26, 1.0)
 const COLOR_BUTTON := Color(0.24, 0.27, 0.31, 1.0)
-const COLOR_SLOT_EMPTY := Color(0.17, 0.20, 0.19, 0.85)
 const COLOR_ZOMBIE_ROW := Color(0.15, 0.13, 0.18, 0.92)
 const COLOR_ZOMBIE_ROW_HOVER := Color(0.22, 0.19, 0.26, 0.95)
 ## 阳光 / 叶绿素消耗圆的颜色（与 `ui/seed_pack.gd` 同一套）
@@ -293,8 +316,6 @@ var _available: Array = []
 var _banned: Array = []
 ## 本关会出的僵尸名单（`[{"zombie": Resource, "count": N}]`，由调用方注入）
 var _zombies: Array = []
-## **本关开局时玩家拥有的资源数**：`{TAB_PLANTS: 阳光, TAB_SPECIAL: 叶绿素}`
-var _resources: Dictionary = {}
 ## 玩家**已经选中的**两组（元素是植物数据，顺序 = 加进来的顺序）
 var _chosen_plants: Array = []
 var _chosen_specials: Array = []
@@ -360,15 +381,17 @@ var _overlay: Control = null
 ## `available` 是本关可用的植物（第 44 轮起 = `LevelData.available_plant_list()` 的结果，
 ## **不要**在这里过滤，本类会按类型自己分组）；`slots` 是字典
 ## `{TAB_PLANTS: 5, TAB_SPECIAL: 3}`；`banned` 是本关禁用携带的植物；
-## `zombies` 是本关会出的僵尸名单（`[{"zombie":..,"count":N}]`）；
-## `resources` 是两组各自"开局时玩家拥有的资源数"。
+## `zombies` 是本关会出的僵尸名单（`[{"zombie":..,"count":N}]`）。
+##
+## ⚠ **第 47 轮删掉了 `resources` 参数**：左上角的阳光 / 叶绿素数现在由**真实战斗 UI**
+##   （`Battle.sun_hud` / `Battle.plant_food_hud`）显示，那是同一个资源系统的唯一落点。
+##   本类再收一份数字就是第二个数据源（业主：*"直接使用……同一个卡槽和阳光"*）。
 func setup(screen_ui_layer, available: Array, slots: Dictionary,
-		banned: Array = [], zombies: Array = [], resources: Dictionary = {}) -> void:
+		banned: Array = [], zombies: Array = []) -> void:
 	_screen_ui = screen_ui_layer
 	_available = available
 	_banned = banned
 	_zombies = zombies
-	_resources = resources
 	_slots_plants = maxi(1, int(slots.get(TAB_PLANTS, 1)))
 	_slots_specials = maxi(0, int(slots.get(TAB_SPECIAL, 0)))
 	if ResourceLoader.exists(DEFAULT_PREVIEW_PATH):
@@ -670,6 +693,8 @@ func add_plant(group: StringName, plant: Resource, silent := false) -> bool:
 	if not silent:
 		_toast.clear()
 	_refresh()
+	# 第 47 轮：左侧真实卡槽显示的就是这份名单 —— 一变就要推过去
+	_notify_lineup_changed()
 	return true
 
 
@@ -709,13 +734,14 @@ func remove_plant(group: StringName, plant: Resource) -> bool:
 ##
 ## ⚠ 预览块**不在这里**改：业主的规则是"预览块跟着**玩家最后一次操作**走"，
 ##   而"取消携带"这一下要显示的正是**被拿掉的那一株**（不是"剩下的第一株"）。
-##   因此由调用方（`_click()`）在动手之前 `note_operation()`。
+##   因此由调用方（`remove_carried()`）在动手之前 `note_operation()`。
 func remove_at(group: StringName, index: int) -> bool:
 	var list := chosen_of(group)
 	if index < 0 or index >= list.size():
 		return false
 	list.remove_at(index)
 	_refresh()
+	_notify_lineup_changed()
 	return true
 
 
@@ -725,6 +751,7 @@ func clear_all() -> void:
 	_chosen_specials.clear()
 	_toast.clear()
 	_refresh()
+	_notify_lineup_changed()
 
 
 ## **一键重选上次的选择**（`ids` = 玩家档案里存的两组植物 id）。
@@ -778,48 +805,30 @@ func _needs_plants() -> bool:
 # ---------------------------------------------------------------------------
 # 布局（三段式的具体控件矩形）
 # ---------------------------------------------------------------------------
+#
+# ⚠⚠ **第 47 轮：左列那一叠卡槽的几何算式全删了**（`slot_block_origin()` /
+#   `resource_block_rect()` / `slot_rect()` / `slot_label_rect()`）。
+#   左列现在是真实战斗 UI：位置由 `ui/seed_pack.gd` 的 `CARD_LEFT` / `CARD_TOP`
+#   与两个 HUD 自己的 `_layout()` 决定 —— 本类不许再算第二份（业主：*"直接使用和
+#   实际进入关卡时的同一个卡槽和阳光"*）。下面保留的只有"本类自己画的那几块"。
 
-## **左侧卡槽那一叠的起点 y** —— 只有**当前页签**那一叠。
+## **左列的整块矩形**（面板的左侧底板；第 47 轮起它只是**背景**，内容归真实 UI）。
 ##
-## 业主第 43 轮续：*"奇兵植物的卡槽列表应当和常规植物一样位于左侧，玩家在常规植物和
-## 奇兵植物页面之间互相切换时，左侧的卡槽随之在常规植物和奇兵植物的卡槽之间切换。"*
-##
-## 因此起点的算式里**没有"组"这个变量**：两叠用的是同一个位置，同一时刻只画一叠。
-func slot_block_origin() -> Vector2:
-	var left: Rect2 = sections()["left"]
-	var k := _k()
-	var y := left.position.y + left.size.y * SLOT_BLOCK_TOP_RATIO
-	return Vector2(left.position.x + SLOT_MARGIN_X * k, roundf(y))
-
-
-## **左上角那块留白**（= 卡槽上方；业主："可以看到本关开局时玩家拥有的阳光数……
-## 或叶绿素数"）。它同时也是卡槽区起点以上的全部空间。
-func resource_block_rect() -> Rect2:
-	var left: Rect2 = sections()["left"]
-	return Rect2(left.position, Vector2(left.size.x, left.size.y * SLOT_BLOCK_TOP_RATIO))
-
-
-## 左侧卡槽里第 `index` 个槽的矩形（**含滑动偏移**）
-func slot_rect(index: int) -> Rect2:
-	var k := _k()
-	var origin := slot_block_origin()
-	var step := SLOT_SIZE.y * k + SLOT_GAP * k
-	return Rect2(Vector2(origin.x, roundf(origin.y + SLOT_LABEL_HEIGHT * k
-		+ float(index) * step)), SLOT_SIZE * k)
-
-
-## 左侧那个小标题的矩形（"常规植物 3/5" 之类；跟着当前页签走）
-func slot_label_rect() -> Rect2:
-	var k := _k()
-	var origin := slot_block_origin()
-	var left: Rect2 = sections()["left"]
-	return Rect2(origin, Vector2(left.size.x - SLOT_MARGIN_X * 2.0 * k,
-		SLOT_LABEL_HEIGHT * k))
+## ⚠ 用 `progress = 1.0` 算，也就是**不含滑动偏移**的固定区域 —— 它回答的是
+##   "屏幕左边这 15% 在哪"，而不是"面板现在画到哪"。演出层用它判断
+##   "这次点击是不是落在真 UI 的地盘上"。
+func left_column_rect() -> Rect2:
+	return layout(visible_bounds(), _k(), 1.0)["left"]
 
 
 ## 当前页签里显示出来的那些植物（网格里的顺序 = 显示顺序）
 func visible_plants() -> Array:
 	return group_plants(_tab)
+
+
+## **当前页签**（第 47 轮：演出层要按它决定左列显示常规还是奇兵）
+func current_tab() -> StringName:
+	return _tab
 
 
 ## 植物卡网格的**可滚动视口**（页签行之下到中间那一段的底部）
@@ -1128,16 +1137,9 @@ func _card_index_at(point: Vector2) -> int:
 	return -1
 
 
-## 点在了左侧哪个卡槽上（返回 `{"group": .., "index": ..}`；没点到返回 `{}`）。
-##
-## ⚠ 只认**当前页签**那一叠：第 43 轮续之后左边同时只画一叠，若还把另一组的槽算进来，
-##   就会出现"点在一个看不见的槽上"（那些槽的矩形与当前这一叠**完全重合**）。
-func _slot_at(point: Vector2) -> Dictionary:
-	for index in slots_of(_tab):
-		if slot_rect(index).has_point(point):
-			return {"group": _tab, "index": index}
-	return {}
-
+## 点在了左侧哪个卡槽上 —— **第 47 轮删掉了**：左侧是真实战斗 UI（`Battle.seed_pack`
+## / `Battle.special_pack`），它自己用 `handle_prebattle_click()` 命中后回调本类的
+## `remove_carried()`。本类不再认识"槽"这个东西，因此也不再有第二份命中判定。
 
 func _zombie_at(point: Vector2) -> int:
 	if not zombie_view_rect().has_point(point):
@@ -1223,22 +1225,16 @@ func _gui_input(event: InputEvent) -> void:
 
 ## **一次点击**（在第 44 轮起是"松开且没有拖曳"才算）。
 ##
-## 顺序有意：左边卡槽 -> 页签 -> 重选上次 / 清空 -> 查看图鉴 -> 开始游戏 -> 中间卡片。
+## 顺序有意：页签 -> 重选上次 / 清空 -> 查看图鉴 -> 开始游戏 -> 中间卡片。
 ## 前四个都在自己那一块里，互相不重叠；"中间卡片"放最后是因为它是唯一会有
 ## "点空白处什么都不做"的一项。
+##
+## ⚠ **第 47 轮删掉了"点左侧卡槽取消携带"那一支**：左侧不再是本类画的槽，而是
+##   `Battle.seed_pack` / `Battle.special_pack`（真 UI）。点它上面的卡会走
+##   "Battle._input -> level_intro.handle_screen_click -> 卡槽 -> remove_carried()"
+##   那条路 —— 取消携带的规则本身没有变，只是**画卡与点卡的实现搬回了唯一的卡槽**。
 func _click(point: Vector2) -> void:
-	# 1) 左侧卡槽：点一下取消选择（后面的顺延）—— 这是**两条**取消携带的路之一
-	var slot := _slot_at(point)
-	if not slot.is_empty():
-		var group: StringName = slot["group"]
-		var index: int = int(slot["index"])
-		# 预览块先记下"玩家这一下碰的是哪一株"（哪怕这一下是取消携带）
-		var list := chosen_of(group)
-		if index >= 0 and index < list.size():
-			note_operation(list[index])
-		remove_at(group, index)
-		return
-	# 2) 顶部那一行：页签 + 重选上次 / 清空
+	# 1) 顶部那一行：页签 + 重选上次 / 清空
 	var tabs := tab_rects()
 	for group in [TAB_PLANTS, TAB_SPECIAL]:
 		if has_tab(group) and (tabs[group] as Rect2).has_point(point):
@@ -1250,15 +1246,15 @@ func _click(point: Vector2) -> void:
 	if (tabs[&"clear"] as Rect2).has_point(point):
 		clear_all()
 		return
-	# 3) 预览块右下角的"查看图鉴"
+	# 2) 预览块右下角的"查看图鉴"
 	if codex_button_rect().has_point(point):
 		action_requested.emit(ACTION_CODEX)
 		return
-	# 4) 右段底部的"开始游戏"
+	# 3) 右段底部的"开始游戏"
 	if start_rect().has_point(point):
 		_confirm()
 		return
-	# 5) 植物卡：预览块先换成它，再**只尝试携带**（第 44 轮：点卡片不再取消携带）
+	# 4) 植物卡：预览块先换成它，再**只尝试携带**（第 44 轮：点卡片不再取消携带）
 	#
 	# ⚠ 顺序有意：`note_operation()` 在 `add_plant()` **之前**，因此"点了一株带不进去的
 	#   植物（被禁用 / 卡槽满了）"也会更新预览块 —— 业主：*"无论玩家是把一个植物携带进了
@@ -1273,6 +1269,11 @@ func _click(point: Vector2) -> void:
 		return
 
 
+## 切换页签（**唯一的入口**：点页签走它，自测也走它）。
+##
+## ⚠ 第 47 轮起它额外发一个 `tab_changed`：左侧那一列现在是真实战斗 UI，
+##   要由演出层播"旧列逐卡滑出 -> 新列逐卡滑入"的动画（业主："换的过程要有
+##   依序错峰滑入滑出的动画，而不是生硬直接切换"）。
 func _set_tab(group: StringName) -> void:
 	if _tab == group or not has_tab(group):
 		return
@@ -1282,6 +1283,24 @@ func _set_tab(group: StringName) -> void:
 	_scroll_plants = clampf(_scroll_plants, 0.0, max_scroll_plants())
 	_place_areas()
 	_refresh()
+	tab_changed.emit(group)
+
+
+## **玩家携带的名单变了**（第 47 轮）：左侧那一列显示的就是这份名单，
+## 因此每次变化都要让演出层把它推进真实卡槽（否则左列会停在旧名单上）。
+func _notify_lineup_changed() -> void:
+	lineup_changed.emit()
+
+
+## **左侧真实卡槽被点了一下**（第 47 轮；由演出层从 `SeedPack.prebattle_remove_requested`
+## 转发进来）。落在本类是因为"取消携带"这条规则的两半只有它知道：
+##   ① 预览块要跟着**玩家最后一次操作**走（业主第 43 轮续的规格）；
+##   ② 从**哪一组**里移除（页签 -> 组）。
+func remove_carried(group: StringName, plant: Resource) -> bool:
+	if plant == null:
+		return false
+	note_operation(plant)
+	return remove_plant(group, plant)
 
 
 ## 玩家点了"开始游戏"。不满足条件时**只提示、不发信号**（静默无效是最糟的交互）。
@@ -1440,104 +1459,55 @@ func _draw() -> void:
 	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
 	var font_regular := Fonts.regular()
 	# 2) 三段底板
+	# ⚠ 第 47 轮：左侧那一块**只画底板**了 —— 它上面的阳光 / 卡槽由真实战斗 UI
+	#   （`Battle.sun_hud` / `Battle.seed_pack` / `Battle.special_pack` /
+	#   `Battle.plant_food_hud`）画，而那块底板仍然跟着滑动偏移一起退场
+	#   （业主："面板的中段/右段照旧滑出"；左侧的**组件**不滑出）。
 	var parts := sections()
 	for key in ["left", "middle", "right"]:
 		var rect: Rect2 = parts[key]
 		draw_rect(rect, COLOR_PANEL_BORDER, true)
 		draw_rect(rect.grow(-1.0 * k), COLOR_SECTION, true)
-	# 3) 左：资源数（卡槽上方那块留白）+ 卡槽现状（可点取消）
-	_draw_resource_block(font_bold)
-	_draw_slots(font_regular)
-	# 4) 中：页签行 + 预览块（查看图鉴在它的右下角）
+	# 2b) 左列底部那句**操作提示**（第 47 轮起左侧唯一由本类画的东西）。
+	#
+	# ⚠ 它是**一行字**，不是卡槽 / 资源块（那两样已经改用真实战斗 UI，见 `_draw_slots`
+	#   那一节被删掉的说明）。保留它是因为业主第 44 轮那条规则仍然生效 ——
+	#   *"玩家应当只能通过清空全部按钮或在左侧的已经被携带的植物卡列表中点击一个
+	#   已经被携带的植物卡来取消携带一个植物。"* —— 没有提示的话，玩家不会知道
+	#   真实的卡槽现在也能点（战斗里点卡是"选中去种"，这里点卡是"拿掉"）。
+	_draw_left_hint(parts["left"], font_regular)
+	# 3) 中：页签行 + 预览块（查看图鉴在它的右下角）
 	_draw_tabs(font_bold)
 	_draw_plant_block(preview_rect(), _preview, _name_font(), font_regular, true)
-	# 5) 右：小标题 + 开始游戏（僵尸列表由 `_zombie_area` 画）
+	# 4) 右：小标题 + 开始游戏（僵尸列表由 `_zombie_area` 画）
 	_draw_zombie_header(font_bold)
 	_draw_start(font_bold)
-	# 6) 三个子控件的位置**可能刚刚随滑动变了**：这里同步一次
+	# 5) 三个子控件的位置**可能刚刚随滑动变了**：这里同步一次
 	#    （自测里直接 `set_slide()` 之后没有别的时机重排）
 	_place_areas()
 
 
 # ---------------------------------------------------------------------------
-# 左上角：这份"开局资源数"（阳光 / 叶绿素）
+# 中：页签行 / 预览块
 # ---------------------------------------------------------------------------
 
-## 本页签对应的资源数（注入值；没注入时为 0）
-func resource_count(group: StringName) -> int:
-	return int(_resources.get(group, 0))
-
-
-## **左上角那块留白**：按当前页签画"阳光数"或"叶绿素数"。
+## 左列底部那句"点一下卡槽可以把它拿掉"（第 47 轮：**只**画这一行字）。
 ##
-## 业主第 43 轮续：*"屏幕左上角（植物卡槽上方）那块留白的位置应当可以看到本关开局时
-## 玩家拥有的阳光数（如果当前在常规植物页面，左侧是常规植物卡槽）或叶绿素数
-## （如果当前在奇兵植物页面，左侧是奇兵植物卡槽）。"*
-##
-## 画法与卡牌右下角那个"消耗圆"**完全一致**（黄圆黑字 = 阳光 / 紫圆白字 = 叶绿素）。
-func _draw_resource_block(font: Font) -> void:
-	if font == null:
+## ⚠ 位置仍然跟着 `sections()["left"]` 走（于是面板退场时它跟着左侧底板一起滑走，
+##   而真实卡槽与资源组件留在原地）。文案键与第 43 轮续同一个（`ui.seedselect.slot_hint`）。
+func _draw_left_hint(left: Rect2, font_regular: Font) -> void:
+	if font_regular == null:
 		return
 	var k := _k()
-	var rect := resource_block_rect()
-	var wants_sun: bool = _tab != TAB_SPECIAL
-	var radius := RESOURCE_ICON_RADIUS * k
-	var center := Vector2(rect.position.x + rect.size.x * 0.5 - 14.0 * k,
-		rect.get_center().y)
-	draw_circle(center, radius, SUN_COLOR if wants_sun else PLANT_FOOD_COST_COLOR)
-	draw_arc(center, radius, 0.0, TAU, 24, COLOR_PANEL_BORDER, maxf(1.0, k), true)
-	# 数量写在圆的**右边**（圆里塞得下的字太小；这一块比卡牌上的消耗圆大）
-	var text_rect := Rect2(Vector2(center.x + radius + 2.0 * k, rect.position.y),
-		Vector2(maxf(1.0, rect.end.x - center.x - radius - 3.0 * k), rect.size.y))
-	# 文案直接复用游戏内阳光 HUD 的那两条键：`阳光 %d` / `叶绿素 %d`（单一来源）
-	var key := "ui.hud.plant_food" if not wants_sun else "ui.hud.sun"
-	TextDraw.draw(self, font, tr(key) % resource_count(_tab),
-		Vector2(text_rect.position.x, roundf(text_rect.position.y
-			+ (text_rect.size.y - float(TextDraw.line_advance(_fs(LABEL_FONT_SIZE)))) * 0.5)),
-		_fs(LABEL_FONT_SIZE), COLOR_TEXT, maxi(1, int(round(k))), COLOR_OUTLINE)
-
-
-# ---------------------------------------------------------------------------
-# 左：卡槽现状
-# ---------------------------------------------------------------------------
-
-## 左侧那一叠卡槽：**只画当前页签那一组**（第 43 轮续）。
-func _draw_slots(name_font: Font) -> void:
-	# 小标题："常规植物 2 / 5" / "奇兵植物 0 / 3"
-	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
-	var label_rect := slot_label_rect()
-	var label := "%s %d / %d" % [tr(String(TAB_KEYS[_tab])),
-		chosen_of(_tab).size(), slots_of(_tab)]
-	TextDraw.draw_centered_in(self, font_bold, label, label_rect,
-		_fs(LABEL_FONT_SIZE), COLOR_TEXT)
-	for index in slots_of(_tab):
-		var rect := slot_rect(index)
-		var plant: Resource = null
-		if index < chosen_of(_tab).size():
-			plant = chosen_of(_tab)[index]
-		if plant == null:
-			# 空槽：只画一个暗色空框
-			draw_rect(rect, COLOR_PANEL_BORDER, true)
-			draw_rect(rect.grow(-1.0 * _k()), COLOR_SLOT_EMPTY, true)
-			continue
-		_draw_card_face(rect, plant, name_font, false, false)
-	# 底部一句提示：点卡槽可以取消
-	var font_regular := Fonts.regular()
-	var left: Rect2 = sections()["left"]
 	var hint := Rect2(
-		Vector2(left.position.x + 4.0 * _k(), left.end.y - 26.0 * _k()),
-		Vector2(left.size.x - 8.0 * _k(), 22.0 * _k()))
+		Vector2(left.position.x + 4.0 * k, left.end.y - 26.0 * k),
+		Vector2(maxf(1.0, left.size.x - 8.0 * k), 22.0 * k))
 	for line in _wrap(tr("ui.seedselect.slot_hint"), font_regular,
 			_fs(DESC_FONT_SIZE), hint.size.x):
 		TextDraw.draw(self, font_regular, line,
 			Vector2(hint.position.x, roundf(hint.position.y)), _fs(DESC_FONT_SIZE),
 			COLOR_TEXT_DIM, 0, Color(0, 0, 0, 0))
 		hint.position.y += float(TextDraw.line_advance(_fs(DESC_FONT_SIZE)))
-
-
-# ---------------------------------------------------------------------------
-# 中：页签行 / 预览块
-# ---------------------------------------------------------------------------
 
 func _draw_tabs(font: Font) -> void:
 	if font == null:
@@ -1803,8 +1773,8 @@ func _draw_zombie_info() -> void:
 
 ## 一张"植物卡"的脸：类型底色 + 名字（burbank）+ 消耗圆 + 选中 / 悬停态。
 ##
-## 左卡槽、网格都用它，因此"卡片长什么样"只有一份实现（宿主由 `canvas` 参数给：
-## 网格画在会被裁剪的 `_card_area` 上）。
+## ⚠ 第 47 轮之后只剩**中间网格**用它（左列卡槽改用 `ui/seed_pack.gd` 的唯一实现）。
+##   宿主由 `canvas` 参数给：网格画在会被裁剪的 `_card_area` 上。
 func _draw_card_face_local(canvas: CanvasItem, rect: Rect2, plant: Resource,
 		name_font: Font, selected: bool, hovered: bool) -> void:
 	if plant == null:
@@ -1824,12 +1794,6 @@ func _draw_card_face_local(canvas: CanvasItem, rect: Rect2, plant: Resource,
 			Vector2(6.0 * k, 6.0 * k)), COLOR_SELECTED, true)
 	elif hovered:
 		canvas.draw_rect(rect.grow(-0.5 * k), COLOR_TEXT, false, maxf(1.0, k))
-
-
-## 本控件自己画卡片时用的转发（左列卡槽）
-func _draw_card_face(rect: Rect2, plant: Resource, name_font: Font,
-		selected: bool, hovered: bool) -> void:
-	_draw_card_face_local(self, rect, plant, name_font, selected, hovered)
 
 
 ## 卡牌右下角的消耗圆：**阳光**黄色黑字 / **叶绿素**紫色白字
@@ -1959,11 +1923,10 @@ func scroll_area(name: String) -> Control:
 
 func describe() -> String:
 	return ("seed select tab=%s plants=%d/%d special=%d/%d banned=%d zombies=%d "
-		+ "sun/leaf=%d/%d can_start=%s slide=%.2f preview=%s "
+		+ "can_start=%s slide=%.2f preview=%s "
 		+ "scroll=(%.0f/%.0f, %.0f/%.0f)") % [
 		String(_tab), _chosen_plants.size(), _slots_plants,
 		_chosen_specials.size(), _slots_specials, _banned.size(), _zombies.size(),
-		resource_count(TAB_PLANTS), resource_count(TAB_SPECIAL),
 		str(can_start()), _slide,
 		String(_preview.id) if _preview != null else "none",
 		_scroll_plants, max_scroll_plants(), _scroll_zombies, max_scroll_zombies()]

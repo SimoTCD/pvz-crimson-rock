@@ -37,6 +37,33 @@ extends Node2D
 ##   ⚠ **玩法在整段期间完全冻结**：`Battle._tick_cs()` 在 `is_active()` 为 true 时直接返回
 ##     （阳光不涨、波次不动、僵尸不走）。`PHASE_STARTING` 也属于"期间"。
 ##
+## ── 第 47 轮：左侧那一列改用**真实战斗 UI**（业主：动画演出太生硬）──────
+##   业主原话要点：
+##     *"选卡界面左上角的阳光显示和左侧卡槽，直接使用和实际进入关卡时的同一个卡槽和
+##     阳光（同一批节点、同一套外观/位置/行为）。"*
+##     *"toggle 浏览战场时以及开始游戏时，左边的植物卡槽和阳光/叶绿素组件不应滑离页面
+##     （面板中/右段照旧滑走）。"*
+##     *"如果玩家当前选的是奇兵植物页，开始游戏时左侧应换回常规植物卡槽 + 阳光组件，
+##     叶绿素和奇兵植物回到右侧正常战斗位置。"*
+##     *"toggle 常规/奇兵页签时，左侧照旧换成奇兵卡槽 + 叶绿素，但换的过程要有依序
+##     错峰滑入滑出的动画（不是生硬直接切换）；开始游戏时自动换回。"*
+##
+##   因此本类多了一个**局前左列状态机**（`_pb_*`，见"局前左列"那一节）：
+##     * 左列显示的是 `Battle.seed_pack` / `Battle.special_pack` / `Battle.sun_hud` /
+##       `Battle.plant_food_hud` **这同一批节点**（卡牌画法仍然只有 `ui/seed_pack.gd` 一份）；
+##     * 常规页：`seed_pack`（左）+ `sun_hud`（左上）；奇兵页：`special_pack` **临时停到
+##       左列的位置** + `plant_food_hud` **临时停到左上角**（位置常量全部来自那两个组件自己）；
+##     * 切页签：旧列逐卡错峰滑出 -> 新列逐卡错峰滑入（整数厘秒推进，可被打断）；
+##     * 面板退场（预览战场 / 开始游戏）时左列**不动**（面板的左侧底板照旧滑走）；
+##     * 开始游戏的 1.5 秒过渡里把左列换回常规；过渡结束时四件 UI 与正式战斗**逐像素一致**
+##       （`_end_prebattle_left()` 清掉所有临时停靠/滑动/编辑态）。
+##
+##   ⚠ 面板的 `z_index` 必须**低于**那四件真实 UI（`PANEL_Z_INDEX`）：面板画一块
+##     全屏遮罩 + 三段底板，若它在上层，左侧的卡槽与阳光会被整个盖住。
+##   ⚠ 左列卡片的点击**不经 GUI 派发**（面板铺满整屏，GUI 只把事件交给最上层那棵树）：
+##     走已有的"`Battle._input` -> `LevelIntro.handle_screen_click()`"那条路，
+##     与"预览战场"按钮 / 铲子 / 叶绿素 HUD 的 `handle_click()` 是同一套做法。
+##
 ## ── 开场那批僵尸：**真实实体**（第 43 轮续）──────────────────
 ##   业主：*"应当在开场动画之前就已经被生成到场上，等到正式开始游戏、迷雾出现、
 ##   玩家看不到这些僵尸后再被瞬间直接移除。"*
@@ -89,6 +116,11 @@ const FadingMessage = preload("res://core/fading_message.gd")
 const SeedSelectPanel = preload("res://ui/seed_select_panel.gd")
 ## **内容注册表**（第 44 轮）：关卡里那些"写 id 的名单"（禁用植物 / 禁用僵尸）靠它解析
 const ContentRegistry = preload("res://core/content_registry.gd")
+## **真实卡槽**（第 47 轮）：局前左列显示的就是它，几何常量（`CARD_LEFT` / `CARD_TOP` /
+## `DOCK_*` / `reveal_item_progress()`）也只从它取 —— 本类不写死任何卡槽坐标。
+const SeedPackUI = preload("res://ui/seed_pack.gd")
+## **叶绿素 HUD**（第 47 轮）：奇兵页签时它临时停到左上角，停靠常量从它自己的 `DOCK_*` 取。
+const PlantFoodHudUI = preload("res://ui/plant_food_hud.gd")
 
 # ---------------------------------------------------------------------------
 # 阶段
@@ -202,6 +234,54 @@ const START_TRANSITION_CS := 150
 
 ## 开场那批僵尸离迷雾区左右边界的空隙（像素）
 const LINEUP_MARGIN_X := 2.0
+
+# ---------------------------------------------------------------------------
+# 第 47 轮：局前左列（真实战斗 UI 的入场 / 页签切换 / 开局换回）
+# ---------------------------------------------------------------------------
+#
+# ── 为什么要一个状态机 ──────────────────────────────────────
+#   业主："toggle 常规/奇兵页签时，左侧照旧换成奇兵卡槽 + 叶绿素，但换的过程要有
+#   依序错峰滑入滑出的动画（不是生硬直接切换）；开始游戏时自动换回。"
+#   因此左列的"换"是**两段**：旧列逐卡滑出（进度 1 -> 0）-> 新列逐卡滑入（0 -> 1）。
+#   一个进度数 `_pb_progress` + 一个状态（NONE / OUT / IN）就够，而且**可被打断**：
+#   滑到一半又点页签 = 同一个进度往回走（与选卡面板的镜像退场同一个做法）。
+
+## 左列没有在动（就位、可点卡）
+const PB_STATE_NONE := 0
+## 左列正在**滑出**（旧页签那一列逐卡往下走）
+const PB_STATE_OUT := 1
+## 左列正在**滑入**（新页签那一列逐卡往上到位）
+const PB_STATE_IN := 2
+
+## 旧列逐卡滑出用多少厘秒（0.20 秒）
+##
+## 业主对"生硬直接切换"的抱怨主要在于**换的那一下没有过程**，因此两段都要明显可辨、
+## 但不能慢到影响操作：合计 0.46 秒（`LEFT_OUT_CS + LEFT_IN_CS`），比面板退场的
+## 0.45 秒（`PANEL_SLIDE_CS`）略长一点，于是"页签切换"与"面板滑动"同一档节奏。
+const LEFT_OUT_CS := 20
+## 新列逐卡滑入用多少厘秒（0.26 秒）
+const LEFT_IN_CS := 26
+
+## **选卡面板的 `z_index`**：必须在真实战斗 UI（阳光 HUD / 两列卡槽 / 叶绿素 HUD）**之下**。
+##
+## ⚠ 面板会画一块**全屏遮罩**（55% 黑）+ 三段底板；第 47 轮之前左侧的内容是它自己画的，
+##   所以它在最上层没问题。现在左列是真实战斗 UI 的同一批节点 —— 面板若还在上面，
+##   就正好把它们整块盖住（"看到的是面板画的、不是同一批节点"）。
+const PANEL_Z_INDEX := -1
+
+## **局前左列的状态**（第 47 轮，见上面那一节）
+## 左列现在有没有参与演出（= 选卡阶段开始之后、开局过渡结束之前；没有面板时为 false）
+var _pb_active: bool = false
+## 状态机的当前状态（`PB_STATE_*`）
+var _pb_state: int = PB_STATE_NONE
+## **当前显示在左列的是哪一组**（`SeedSelectPanel.TAB_*`；滑出途中仍是旧的那一组）
+var _pb_tab: StringName = SeedSelectPanel.TAB_PLANTS
+## 滑出结束之后要换成哪一组（空 = 没有待换目标）
+var _pb_pending: StringName = &""
+## 状态机计时（厘秒；每物理步 +1）
+var _pb_timer: int = 0
+## **左列的总进度**：1 = 全部就位，0 = 全部在屏幕下方（逐卡错峰由 `SeedPackUI` 算）
+var _pb_progress: float = 1.0
 
 ## "预览战场"按钮的尺寸与它离暂停按钮的空隙（**设计像素**）
 const PREVIEW_BUTTON_SIZE := Vector2(54.0, 18.0)
@@ -715,8 +795,19 @@ func _apply_timeline(state: Dictionary) -> void:
 		_camera.position = _camera_position(state)
 	_set_lineup_alpha(float(state["lineup_alpha"]))
 	_set_text_alpha(float(state["text_alpha"]))
+	var slide := float(state["slide"])
 	if _panel != null:
-		_panel.set_slide(float(state["slide"]))
+		_panel.set_slide(slide)
+	# ── 第 47 轮：入场最后一段 = 左列真实 UI 逐卡错峰滑入 ─────────
+	# ⚠ 时段与面板三段滑入的**最后一段完全相同**（时间轴里 `slide` 从 1 走到 0 的那一段）：
+	#   业主对入场的规格是"所有的选卡组件应当从屏幕下方从左到右先后错峰同时向上滑入"，
+	#   左侧那一列现在也是"选卡组件"的一部分，因此必须和面板一起上来，而不是面板到位
+	#   之后单独冒出来。
+	if _pb_active:
+		_set_left_progress(1.0 - slide)
+	elif slide < 1.0 and _panel != null and is_instance_valid(_panel):
+		_begin_prebattle_left()
+		_set_left_progress(1.0 - slide)
 
 
 ## **只更新镜头**（选卡阶段用）。
@@ -771,11 +862,16 @@ func _physics_process(_delta: float) -> void:
 	#   PHASE_SELECT（时间轴只有 0~4 这几个阶段），从而把过渡一步抹掉。
 	if _phase == PHASE_STARTING:
 		_step_start_transition()
+		# 第 47 轮：开局的 1.5 秒里把左列从奇兵页换回常规页（若当前在奇兵页）。
+		# ⚠ 必须**每步都推**：过渡只有 150 厘秒，而换列要 46 厘秒；提前结束（玩家跳过）
+		#   时由 `_start_now()` 里的 `_end_prebattle_left()` 直接钉到终点。
+		_step_left_anim()
 		return
 	# ── 演出已经结束（选卡阶段）──────────────────────────────────
-	# 时间轴不再推进；这一步用来推进两件"每厘秒走一点"的事：
+	# 时间轴不再推进；这一步用来推进三件"每厘秒走一点"的事：
 	#   ① **选卡界面的滑出 / 滑回**（第 44 轮，业主："用滑入滑出的动画来对抗生硬切换"）；
-	#   ② "预览战场"那一次镜头平移（业主第 42 轮："镜头平移到和正式开始游戏时一样的位置"）。
+	#   ② **左列真实 UI 的页签切换**（第 47 轮：旧列逐卡滑出 -> 新列逐卡滑入）；
+	#   ③ "预览战场"那一次镜头平移（业主第 42 轮："镜头平移到和正式开始游戏时一样的位置"）。
 	if _phase == PHASE_SELECT:
 		var moved: bool = _step_panel_slide()
 		# ⚠ 第 45 轮：刚才那一步可能已经把面板滑到终点并进入了 `PHASE_STARTING`
@@ -784,6 +880,8 @@ func _physics_process(_delta: float) -> void:
 		#   （覆盖会把它拽回时间轴算出来的选卡机位，过渡的第一帧就会跳一下）。
 		if _phase == PHASE_STARTING:
 			return
+		if _step_left_anim():
+			moved = true
 		if _step_lawn_pan():
 			moved = true
 		if moved:
@@ -837,6 +935,13 @@ func _finish_intro() -> void:
 	# 面板就位、可交互
 	if _panel != null:
 		_panel.set_slide(0.0)
+	# 第 47 轮：左列的真实 UI 也必须**立刻就位**（跳过 / 播完入场时没有动画可看）。
+	# ⚠ `_apply_timeline()` 已经会在"最后一段"里调入本模式；这里是**跳过**那条路的兜底
+	#   （`skip()` 直接调本函数，不会经过逐帧的 slide）。
+	if _panel != null and is_instance_valid(_panel):
+		if not _pb_active:
+			_begin_prebattle_left()
+		_set_left_progress(1.0)
 	if _button_layer != null:
 		_button_layer.queue_redraw()
 	# **不需要玩家挑卡**（业主第 42 轮的规则：两组都 ≤ 卡槽数）-> 直接开打
@@ -1003,6 +1108,12 @@ func _begin_start_transition(pending: Dictionary) -> void:
 	_start_transition_cs = 0
 	_start_camera_from = _camera.position if _camera != null else gameplay_position()
 	_start_lineup_alpha = _lineup_alpha_now
+	# ── 第 47 轮：开始游戏时左列自动换回**常规卡槽 + 阳光** ──────────
+	# 业主："如果玩家当前选的是奇兵植物页，开始游戏时左侧应换回常规植物卡槽 + 阳光组件，
+	# 叶绿素和奇兵植物回到右侧的正式战斗位置。"
+	# ⚠ 从常规页开始游戏时这一句什么都不做（`_request_left_tab` 对"已经是当前页"是空操作），
+	#   因此常规页那条路与第 46 轮逐像素一致。
+	_request_left_tab(SeedSelectPanel.TAB_PLANTS)
 	# 面板那层的"预览战场"按钮只在 `PHASE_SELECT` 画：立刻重画一次让它消失
 	# （同一帧里 `_step_panel_slide()` 已经请求过一次，这里再保险一次）
 	if _button_layer != null and is_instance_valid(_button_layer):
@@ -1061,26 +1172,49 @@ func _build_panel() -> void:
 	# ⚠ 顺序：`setup()` 必须在 `add_child()` 之前（它会按类型分组、算"要不要玩家挑"）
 	_panel = SeedSelectPanel.new()
 	_panel.name = "SeedSelectPanel"
-	_panel.setup(_screen_ui, available_plants(), _slots, banned_plants(),
-		_lineup_data(), _starting_resources())
+	# ⚠⚠ 第 47 轮：面板必须画在**真实战斗 UI 之下**（见 `PANEL_Z_INDEX` 的说明）。
+	_panel.z_index = PANEL_Z_INDEX
+	# ⚠ 第 47 轮起不再注入"开局资源数"：左上角的阳光 / 叶绿素由真实 HUD 显示
+	#   （同一份资源系统的唯一落点，见 `Battle.seed_resource_count()` 的注释）。
+	_panel.setup(_screen_ui, available_plants(), _slots, banned_plants(), _lineup_data())
 	_panel.action_requested.connect(_on_panel_action)
+	# 第 47 轮：面板与"左列真实 UI"只有这两条联系（见 `ui/seed_select_panel.gd` 的说明）
+	_panel.tab_changed.connect(_on_panel_tab_changed)
+	_panel.lineup_changed.connect(_on_panel_lineup_changed)
 	_panel.set_slide(1.0)
 	# ⚠ 最后接 `lineup_confirmed`：它的回调会把本类拆掉，接早了会在建完之后立刻触发
 	_screen_ui.add_child(_panel)
 	_panel.lineup_confirmed.connect(_on_lineup_confirmed)
+	# 第 47 轮：左列卡槽的"点已携带的卡 = 取消携带"通过这两个信号回到面板
+	if _battle != null:
+		if _battle.seed_pack != null:
+			_battle.seed_pack.prebattle_remove_requested.connect(
+				_on_pack_remove_requested.bind(SeedSelectPanel.TAB_PLANTS))
+		if _battle.special_pack != null:
+			_battle.special_pack.prebattle_remove_requested.connect(
+				_on_pack_remove_requested.bind(SeedSelectPanel.TAB_SPECIAL))
 
 
-## 选卡界面左上角要显示的资源数（第 43 轮续）：常规页 = **阳光**、奇兵页 = **叶绿素**。
+## **左列真实卡槽上点了一张已携带的卡** -> 从面板的名单里移除（第 47 轮）。
 ##
-## ⚠ 两个页签的记号与 `PlantTypes.ORDINARY` / `PlantTypes.SPECIAL` 是同一套值
-##   （`SeedSelectPanel.TAB_*` 的注释里写了这一条），因此这里直接用页签记号去问战斗层。
-func _starting_resources() -> Dictionary:
-	var result := {}
-	if _battle == null or not _battle.has_method("seed_resource_count"):
-		return result
-	for group in [SeedSelectPanel.TAB_PLANTS, SeedSelectPanel.TAB_SPECIAL]:
-		result[group] = int(_battle.seed_resource_count(group))
-	return result
+## 规则本身仍是第 44 轮那一条（"只能通过清空全部按钮、或点左侧已携带的卡来取消携带"），
+## 只是**点哪一下**现在由真实卡槽判断；"从哪一组移除、预览块改成谁"仍然归面板。
+func _on_pack_remove_requested(plant: Resource, group: StringName) -> void:
+	if _panel == null or not is_instance_valid(_panel):
+		return
+	if _panel.has_method("remove_carried"):
+		_panel.remove_carried(group, plant)
+
+
+## **面板切了页签**（第 47 轮）-> 左列播"旧列逐卡滑出 -> 新列逐卡滑入"。
+func _on_panel_tab_changed(group: StringName) -> void:
+	_request_left_tab(group)
+
+
+## **面板里的名单变了**（第 47 轮）-> 把它推进真实卡槽（左列显示的就是这份名单）。
+func _on_panel_lineup_changed() -> void:
+	if _pb_active:
+		_push_lineup_to_packs()
 
 
 ## 给选卡界面右段用的名单（`[{"zombie":..,"count":N}]`，与开场舞台同一份）
@@ -1141,15 +1275,24 @@ func is_active() -> bool:
 ##   它由 `finish_setup()` 负责。
 func _hide_combat_ui() -> void:
 	_saved_visible.clear()
+	# ── 第 47 轮：**只藏铲子**（业主："左侧卡槽与阳光/叶绿素组件要复用战斗里的同一批节点"）
+	#
+	# 旧版把 `sun_hud` / `seed_pack` / `special_pack` / `plant_food_hud` 也一起
+	# `visible = false` 掉、再由 `_restore_combat_ui()` 恢复 —— 而第 47 轮起这四件
+	# 要在选卡阶段**一直在屏幕上**（左侧那 15%），因此它们的显隐由局前左列状态机
+	# （`_prepare_prebattle_hidden()` / `_begin_prebattle_left()` / `_end_prebattle_left()`）
+	# 统一负责。`_saved_visible` 里不再记它们，于是恢复时也不会把局前状态覆盖掉。
 	if _battle == null:
 		return
-	var managed: Array = [_battle.sun_hud, _battle.seed_pack, _battle.special_pack,
-		_battle.shovel_button, _battle.plant_food_hud]
+	var managed: Array = [_battle.shovel_button]
 	for node in managed:
 		if node == null or not is_instance_valid(node) or not (node is CanvasItem):
 			continue
 		_saved_visible.append({"node": node, "visible": (node as CanvasItem).visible})
 		(node as CanvasItem).visible = false
+	# 演出期间左列那四件先收起来（台词 / 名单那两段不该看到阳光与空卡槽）；
+	# 选卡阶段一开始 `_begin_prebattle_left()` 会把它们按页签重新摆出来。
+	_prepare_prebattle_hidden()
 	if _battle.speed_controls != null \
 			and _battle.speed_controls.has_method("set_compact"):
 		_battle.speed_controls.set_compact(true)
@@ -1199,6 +1342,261 @@ func _restore_combat_ui() -> void:
 	if _battle != null and _battle.speed_controls != null \
 			and _battle.speed_controls.has_method("set_compact"):
 		_battle.speed_controls.set_compact(false)
+
+
+# ---------------------------------------------------------------------------
+# 局前左列（第 47 轮）：真实战斗 UI 的入场 / 页签切换 / 开局换回常规
+# ---------------------------------------------------------------------------
+#
+# 这一节是"左侧那 15%"的**唯一**写入点：四件节点（`seed_pack` / `special_pack` /
+# `sun_hud` / `plant_food_hud`）的可见性、停靠、滑动量都只在这里改。
+# 面板（`ui/seed_select_panel.gd`）只发信号（`tab_changed` / `lineup_changed`），
+# 完全不认识这四件节点 —— 于是"左侧显示什么"只有一个出处。
+
+## 左列当前显示的是不是奇兵页
+func _pb_shows_special() -> bool:
+	return _pb_tab == SeedSelectPanel.TAB_SPECIAL
+
+
+## 左列现在显示的那一列卡槽（常规页 = `seed_pack`，奇兵页 = `special_pack`）
+func _pb_pack():
+	if _battle == null:
+		return null
+	return _battle.special_pack if _pb_shows_special() else _battle.seed_pack
+
+
+## 左列现在显示的那个资源组件（常规页 = 阳光 HUD，奇兵页 = 叶绿素 HUD）
+func _pb_hud():
+	if _battle == null:
+		return null
+	return _battle.plant_food_hud if _pb_shows_special() else _battle.sun_hud
+
+
+## **演出开始：把四件真实 UI 先收起来**（由 `_hide_combat_ui()` 调）。
+##
+## 台词 / 名单那两段里屏幕上不该出现阳光与空卡槽（第 42~46 轮它们本来也是藏着的），
+## 到了选卡阶段再由 `_begin_prebattle_left()` 按页签摆出来。
+func _prepare_prebattle_hidden() -> void:
+	_pb_active = false
+	_pb_state = PB_STATE_NONE
+	_pb_pending = &""
+	_pb_timer = 0
+	_pb_progress = 1.0
+	_pb_tab = SeedSelectPanel.TAB_PLANTS
+	if _battle == null:
+		return
+	for node in [_battle.sun_hud, _battle.seed_pack, _battle.special_pack,
+			_battle.plant_food_hud]:
+		if node != null and is_instance_valid(node) and node is CanvasItem:
+			(node as CanvasItem).visible = false
+
+
+## **进入局前左列模式**（选卡阶段开始时；`_apply_timeline()` / `_finish_intro()` 调）。
+##
+## 这一步做三件事：
+##   1. 把页面那份**当前名单**推进两列真实卡槽（`set_prebattle_lineup()`：显示名单、
+##      点卡 = 请求移除、不进"手"）；
+##   2. 按面板现在的页签决定左列显示常规还是奇兵；
+##   3. 以进度 0（全部在屏幕下方）摆好，随后由时间轴的 `slide` 推上来。
+##
+## ⚠ 没有面板（这一关不需要挑卡）时**不进入**本模式：那时左列四件保持"演出期间隐藏"，
+##   开局由 `_end_prebattle_left()` 直接还原成正式战斗的样子。
+func _begin_prebattle_left() -> void:
+	if _pb_active or _battle == null:
+		return
+	if _panel == null or not is_instance_valid(_panel):
+		return
+	_pb_active = true
+	_pb_state = PB_STATE_NONE
+	_pb_pending = &""
+	_pb_timer = 0
+	_pb_progress = 0.0
+	_pb_tab = SeedSelectPanel.TAB_PLANTS
+	if _panel.has_method("current_tab"):
+		_pb_tab = _panel.current_tab()
+	_push_lineup_to_packs()
+	_apply_prebattle_left()
+
+
+## 把面板里的名单推进两列真实卡槽（局前编辑模式）。
+##
+## ⚠ 这是"名单 -> 左列显示"的**唯一**通路（面板发 `lineup_changed` 时也走它）。
+func _push_lineup_to_packs() -> void:
+	if _battle == null or _panel == null or not is_instance_valid(_panel):
+		return
+	var plants: Array = []
+	var specials: Array = []
+	if _panel.has_method("chosen_of"):
+		plants = _panel.chosen_of(SeedSelectPanel.TAB_PLANTS)
+		specials = _panel.chosen_of(SeedSelectPanel.TAB_SPECIAL)
+	if _battle.seed_pack != null:
+		_battle.seed_pack.set_prebattle_lineup(plants)
+	if _battle.special_pack != null:
+		_battle.special_pack.set_prebattle_lineup(specials)
+	# 卡的数量变了 -> 逐卡错峰的"条目数"也变了，按当前进度重画一次
+	_apply_prebattle_left()
+
+
+## **左列的视觉状态**（唯一写入点）：可见性 / 停靠 / 逐卡错峰进度 / 能不能点。
+##
+## 常规页：`seed_pack` 按自己的锚点站左边、`sun_hud` 在左上；
+## 奇兵页：`special_pack` **临时停到左列**、`plant_food_hud` **临时停到左上角**。
+## 另一组的两件一律藏起来（同一时刻左列只有一组，与第 43 轮续"左边只画一叠"一致）。
+func _apply_prebattle_left() -> void:
+	if not _pb_active or _battle == null:
+		return
+	var ordinary := not _pb_shows_special()
+	var pack = _pb_pack()
+	var hud = _pb_hud()
+	# 1) 可见性 + 停靠
+	if ordinary:
+		if _battle.seed_pack != null:
+			_battle.seed_pack.set_prebattle_dock(SeedPackUI.DOCK_OFFICIAL)
+			_battle.seed_pack.visible = true
+		if _battle.special_pack != null:
+			_battle.special_pack.visible = false
+		if _battle.sun_hud != null:
+			# 选卡阶段左侧只有 15% 宽：阳光 HUD 的调试读数行会横穿中间那一段，
+			# 因此局前模式只显示它的正式外观（阳光数 + 进度条）。F2 开关不被改写。
+			_battle.sun_hud.set_prebattle_compact(true)
+			_battle.sun_hud.visible = true
+		if _battle.plant_food_hud != null:
+			_battle.plant_food_hud.visible = false
+	else:
+		if _battle.special_pack != null:
+			# 奇兵卡槽**临时停到左列**（位置来自 `ui/seed_pack.gd` 的 `CARD_LEFT/CARD_TOP`）
+			_battle.special_pack.set_prebattle_dock(SeedPackUI.DOCK_LEFT_COLUMN)
+			_battle.special_pack.visible = true
+		if _battle.seed_pack != null:
+			_battle.seed_pack.visible = false
+		if _battle.sun_hud != null:
+			_battle.sun_hud.visible = false
+		if _battle.plant_food_hud != null:
+			# 叶绿素 HUD **临时停到左上角**（= 阳光 HUD 原来的位置）
+			_battle.plant_food_hud.set_prebattle_dock(PlantFoodHudUI.DOCK_TOP_LEFT)
+			_battle.plant_food_hud.visible = true
+	# 2) 逐卡错峰：资源组件算第 0 个条目、卡从第 1 个起（与 `SeedPackUI` 的绘制一致）
+	var count: int = 1
+	if pack != null and pack.has_method("prebattle_item_count"):
+		count = int(pack.prebattle_item_count())
+	if pack != null:
+		pack.set_prebattle_reveal(_pb_progress)
+	if hud != null:
+		var shown := SeedPackUI.reveal_item_progress(_pb_progress, 0, count)
+		hud.set_prebattle_slide(1.0 - shown)
+	# 3) 动画期间不许点卡（业主："换的过程要有依序错峰滑入滑出的动画"）
+	var editable := _pb_state == PB_STATE_NONE and not _paused \
+		and _pending_start.is_empty()
+	if _battle.seed_pack != null:
+		_battle.seed_pack.set_prebattle_enabled(editable)
+	if _battle.special_pack != null:
+		_battle.special_pack.set_prebattle_enabled(editable)
+
+
+## 叶绿素 HUD 的"左上角停靠"值来自 `ui/plant_food_hud.gd::DOCK_TOP_LEFT`（见上面的 preload）。
+
+
+## **设置左列总进度**（0 = 全部在屏幕下方，1 = 就位）
+##
+## ⚠ 用**精确比较**做幂等判断：`is_equal_approx` 会把"接近 0 的残量"（约 1e-5）判等，
+##   于是收尾那一步"设回 1.0"可能被跳过，卡槽与 HUD 就留下不到 1 像素的偏移 ——
+##   而"战斗开始那一刻与正式战斗逐像素一致"要求终点必须精确落地。
+func _set_left_progress(value: float) -> void:
+	var clamped := clampf(value, 0.0, 1.0)
+	if clamped == _pb_progress:
+		return
+	_pb_progress = clamped
+	_apply_prebattle_left()
+
+
+## **每物理步推进页签切换动画**。返回这一步左列有没有动。
+##
+## ⚠ 全程整数厘秒推进（与时间轴 / `_step_panel_slide()` / `_step_lawn_pan()` 同一套风格），
+##   不用 Tween / await —— 于是"时长"永远可以直接用常量断言。
+## ⚠ 可被打断：`_request_left_tab()` 在动画中途只改状态与目标，进度本身连续，
+##   因此不会出现"卡在半路"或"跳一下"。
+func _step_left_anim() -> bool:
+	if not _pb_active or _pb_state == PB_STATE_NONE:
+		return false
+	_pb_timer += 1
+	if _pb_state == PB_STATE_OUT:
+		_pb_progress = maxf(0.0, _pb_progress - 1.0 / float(maxi(1, LEFT_OUT_CS)))
+		if _pb_progress <= 0.0:
+			# 旧列全部离开 -> 换列：新列以进度 0 出现，下一段再往上滑
+			_pb_progress = 0.0
+			if _pb_pending != &"":
+				_pb_tab = _pb_pending
+			_pb_pending = &""
+			_pb_state = PB_STATE_IN
+			_pb_timer = 0
+		_apply_prebattle_left()
+		return true
+	# PB_STATE_IN
+	_pb_progress = minf(1.0, _pb_progress + 1.0 / float(maxi(1, LEFT_IN_CS)))
+	if _pb_progress >= 1.0:
+		# 终点必须**精确**（浮点累加不一定恰好到 1.0）：否则卡槽会停在半个像素的偏移上
+		_pb_progress = 1.0
+		_pb_state = PB_STATE_NONE
+		_pb_timer = 0
+	_apply_prebattle_left()
+	return true
+
+
+## **请求把左列换成 `group` 那一组**（面板切页签 / 开局自动换回常规都走它）。
+##
+## 中断规则（三种情况都要有确定的答案）：
+##   * 正在**滑出**时又点页签：只改"待换目标"；若点的正是旧页签（= 玩家反悔了），
+##     立刻掉头滑回去 —— 与所有切换按钮的直觉一致；
+##   * 正在**滑入**时又点页签：从当前进度掉头滑出（`_pb_tab` 已经是新那一组了）；
+##   * 就位时点当前页签：什么都不做。
+func _request_left_tab(group: StringName) -> void:
+	if not _pb_active:
+		return
+	if group != SeedSelectPanel.TAB_PLANTS and group != SeedSelectPanel.TAB_SPECIAL:
+		return
+	if _pb_state == PB_STATE_OUT:
+		if group == _pb_tab:
+			_pb_pending = &""
+			_pb_state = PB_STATE_IN
+			_pb_timer = 0
+		else:
+			_pb_pending = group
+		return
+	if _pb_state == PB_STATE_IN:
+		if group == _pb_tab:
+			return
+		_pb_pending = group
+		_pb_state = PB_STATE_OUT
+		_pb_timer = 0
+		return
+	if group == _pb_tab:
+		return
+	_pb_pending = group
+	_pb_state = PB_STATE_OUT
+	_pb_timer = 0
+
+
+## **退出局前左列模式**：把四件 UI 还原成"正式战斗"的样子。
+##
+## ⚠ 这是"**战斗开始那一刻逐像素与正式战斗一致**"这条不变量的落点：
+##   清掉所有临时停靠 / 滑动量 / 编辑态 / 逐卡进度，位置与显隐由各组件自己的
+##   `_layout()` 算回正式战斗的坐标（这里不写任何坐标）。
+func _end_prebattle_left() -> void:
+	_pb_active = false
+	_pb_state = PB_STATE_NONE
+	_pb_pending = &""
+	_pb_timer = 0
+	_pb_progress = 1.0
+	if _battle == null:
+		return
+	if _battle.seed_pack != null:
+		_battle.seed_pack.clear_prebattle()
+	if _battle.special_pack != null:
+		_battle.special_pack.clear_prebattle()
+	if _battle.sun_hud != null:
+		_battle.sun_hud.clear_prebattle()
+	if _battle.plant_food_hud != null:
+		_battle.plant_food_hud.clear_prebattle()
 
 
 # ---------------------------------------------------------------------------
@@ -1372,13 +1770,40 @@ func preview_button_rect() -> Rect2:
 
 ## **屏幕级的点击**（由 `Battle` 在演出期间的鼠标那一支转发进来）：
 ## 返回是否吃掉了这次点击。
+##
+## ── 第 47 轮：多了一件事 —— 左列真实卡槽的点击 ──────────────────
+##   左侧那 15% 现在是 `Battle.seed_pack` / `Battle.special_pack`（真 UI），而选卡面板是
+##   一个**铺满整屏**的 `MOUSE_FILTER_STOP` 控件：GUI 派发只会把事件交给最上面那棵树，
+##   因此落在左列的点击会被面板先吃掉、永远到不了卡槽。于是演出期间统一走这条
+##   "`Battle._input` -> 本函数"的路（与"预览战场"按钮 / 铲子 / 叶绿素 HUD 的
+##   `handle_click()` 是同一套既有做法）。
 func handle_screen_click(position: Vector2) -> bool:
-	if not preview_button_clickable():
+	if preview_button_clickable() and preview_button_rect().has_point(position):
+		_toggle_lawn_view()
+		return true
+	return _handle_left_column_click(position)
+
+
+## 左列真实卡槽上的一次点击（返回是否吃掉了这次点击）。
+##
+## 只有"选卡阶段、面板在场且没收起、没有在换列动画中、没有在开局退场"时才认 ——
+## 因此**开局之后这个钩子彻底失效**（`_pb_active` 为 false，且面板已经被收掉）。
+func _handle_left_column_click(position: Vector2) -> bool:
+	if not _pb_active or _paused:
 		return false
-	if not preview_button_rect().has_point(position):
+	if not _pending_start.is_empty() or _phase != PHASE_SELECT:
 		return false
-	_toggle_lawn_view()
-	return true
+	if _panel == null or not is_instance_valid(_panel) or _panel.is_collapsed():
+		return false
+	if _pb_state != PB_STATE_NONE:
+		# 换列动画期间卡片不可点（业主："换的过程要有依序错峰滑入滑出的动画"）
+		return false
+	var pack = _pb_pack()
+	if pack == null or not is_instance_valid(pack):
+		return false
+	if not pack.has_method("handle_prebattle_click"):
+		return false
+	return bool(pack.handle_prebattle_click(position))
 
 
 func _draw_preview_button() -> void:
@@ -1464,6 +1889,13 @@ func _start_now(plants: Array, special_plants: Array, skipped: bool) -> void:
 	set_physics_process(false)
 	if _camera != null:
 		_camera.position = gameplay_position()
+	# ── 第 47 轮：**先把左列还原成正式战斗的样子，再交还界面** ─────────
+	# ⚠ 顺序有意：`_end_prebattle_left()` 清掉局前模式的临时停靠 / 滑动 / 编辑态，
+	#   四件 UI 回到各自 `_layout()` 算出的正式战斗坐标；随后 `_restore_combat_ui()`
+	#   恢复演出期间藏起来的东西（现在只剩铲子），最后 `_teardown_ui()` 收掉面板。
+	#   于是"战斗开始那一刻四件 UI 与正式战斗逐像素一致"由**顺序**保证，
+	#   而不是靠两处各写一遍坐标。
+	_end_prebattle_left()
 	_restore_combat_ui()
 	_teardown_ui()
 	if _battle == null:
@@ -1626,6 +2058,31 @@ func lawn_pan() -> float:
 	return _lawn_pan
 
 
+## **局前左列现在在做什么**（第 47 轮；自测 / 离屏探针用）
+func left_anim_state() -> String:
+	match _pb_state:
+		PB_STATE_OUT:
+			return "out"
+		PB_STATE_IN:
+			return "in"
+	return "none"
+
+
+## 局前左列的总进度（1 = 就位、0 = 全部在屏幕下方；第 47 轮）
+func left_progress() -> float:
+	return _pb_progress
+
+
+## 局前左列现在显示的是哪一组（`SeedSelectPanel.TAB_PLANTS` / `TAB_SPECIAL`；第 47 轮）
+func left_tab() -> StringName:
+	return _pb_tab
+
+
+## 局前左列模式有没有开启（开局之后必须为 false；第 47 轮）
+func left_mode_active() -> bool:
+	return _pb_active
+
+
 ## 名字（调试读数用）
 func phase_name() -> String:
 	match _phase:
@@ -1644,10 +2101,11 @@ func phase_name() -> String:
 
 func describe() -> String:
 	return ("level intro phase=%s elapsed=%d lineup=%d panel=%s lawn_pan=%.2f"
-		+ " start_transition=%d/%d lineup_alpha=%.2f") % [
+		+ " start_transition=%d/%d lineup_alpha=%.2f left=%s/%s/%.2f") % [
 		phase_name(), _elapsed_cs, _lineup.size(),
 		"none" if _panel == null else "built", _lawn_pan,
-		_start_transition_cs, START_TRANSITION_CS, _lineup_alpha_now]
+		_start_transition_cs, START_TRANSITION_CS, _lineup_alpha_now,
+		String(_pb_tab), left_anim_state(), _pb_progress]
 
 
 func _arg_present(flag: String) -> bool:

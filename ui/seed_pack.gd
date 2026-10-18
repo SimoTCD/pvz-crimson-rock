@@ -79,6 +79,42 @@ const LAYOUT_HORIZONTAL := 1
 const ANCHOR_LEFT := 0
 const ANCHOR_RIGHT := 1
 
+# ---------------------------------------------------------------------------
+# 局前"携带编辑模式"（第 47 轮：选卡界面直接复用战斗里的这一列卡槽）
+# ---------------------------------------------------------------------------
+#
+# ── 业主第 47 轮的原话要点 ──────────────────────────────────
+#   *"选卡界面左上角的阳光显示和左侧卡槽，直接使用和实际进入关卡时的同一个卡槽和
+#   阳光（同一批节点、同一套外观/位置/行为）。"*
+#   *"toggle 常规/奇兵页签时，左侧照旧换成奇兵卡槽 + 叶绿素，但换的过程要有
+#   依序错峰滑入滑出的动画。"*
+#
+# 因此本类多了三件只服务于"关卡开始之前"的能力，**正式战斗时它们全部是缺省值**：
+#   1. `prebattle_edit`：显示面板里那份**当前名单**（可以为空），点卡 = 请求移除，
+#      不把卡放进"手"（战斗里点卡是"选中去种"，语义完全不同）；
+#   2. `prebattle_dock`：把**奇兵那一列**临时停到左列的位置上（页签切换时用）——
+#      坐标只从本类自己的 `CARD_LEFT` / `CARD_TOP` 来，别处不许写死新坐标；
+#   3. `set_prebattle_reveal()`：逐卡错峰从屏幕下方滑入 / 滑出（入场与页签切换共用）。
+
+## 停靠方式：按自己的 `anchor` 站（= 正式战斗的位置）
+const DOCK_OFFICIAL := 0
+## 停靠方式：永远站**左列**的位置（第 47 轮：奇兵卡槽在奇兵页签时临时挪到左边）
+const DOCK_LEFT_COLUMN := 1
+
+## **局前逐卡错峰**里"一张卡自己走完"占整段的比例。
+##
+## 第 i 张卡的窗口是 `[i * step, i * step + REVEAL_SPAN]`，其中
+## `step = (1 - REVEAL_SPAN) / max(1, 张数 - 1)` —— 于是**最后一张恰好在进度 1.0 收尾**
+## （张数怎么变都不会"滑完了还空等"）。退场就是把同一个进度往回走：
+## 最后一张先滑走、第一张最后走，正好是入场的镜像（与选卡面板三段滑动的做法一致）。
+const REVEAL_SPAN := 0.55
+
+## **局前携带编辑模式**下玩家点了某张已经携带的卡 = 请求把它从名单里拿掉（第 47 轮）。
+##
+## ⚠ 本类**不认识名单**（名单、预览块、页签都在 `ui/seed_select_panel.gd` 里，那是
+##   唯一的数据源），因此这里只报信，由面板决定"从哪一组里移除、预览块改成谁"。
+signal prebattle_remove_requested(plant: Resource)
+
 ## **全局卡槽序号的基数**（第 34 轮）。
 ##
 ## ── 为什么需要它 ────────────────────────────────────────────
@@ -183,6 +219,17 @@ var slots: int = GameConstants.CARD_SLOTS_DEFAULT
 ## 空数组（缺省）= 老行为：从关卡的 `available_plants` 里按类型筛、取前 `slots` 张。
 var prebuilt: Array = []
 
+## ── 局前携带编辑模式（第 47 轮，见上面那一段说明）──────────────
+## 为 true 时：`prebuilt` 就是**全部卡**（即使是空数组也不回退到"关卡前 N 张"），
+## 点卡 = 发 `prebattle_remove_requested`、**不**进"手"。
+var prebattle_edit: bool = false
+## 局前模式下"现在能不能点卡"（页签切换动画期间置 false，见 `set_prebattle_enabled()`）
+var prebattle_enabled: bool = true
+## 局前模式下停在哪（`DOCK_OFFICIAL` / `DOCK_LEFT_COLUMN`）
+var prebattle_dock: int = DOCK_OFFICIAL
+## 局前逐卡错峰的**总**进度：1 = 全部就位，0 = 全部在屏幕下方（见 `REVEAL_SPAN`）
+var _prebattle_reveal: float = 1.0
+
 var _planting = null
 var _level = null
 var _sun_energy = null
@@ -267,6 +314,128 @@ func set_carried(plants_list: Array) -> void:
 	queue_redraw()
 
 
+# ---------------------------------------------------------------------------
+# 局前携带编辑模式（第 47 轮：选卡界面直接复用这一列卡槽）
+# ---------------------------------------------------------------------------
+
+## **进入局前携带编辑模式并显示这份名单**（由 `gameplay/battle/level_intro.gd` 调）。
+##
+## 名单来自选卡界面（**唯一**数据源），本类只负责画出来；玩家点卡时发
+## `prebattle_remove_requested`，**不改**名单、**不**碰"手"。
+##
+## ⚠ 这里必须**复制**一份：`prebuilt` 会被 `_rebuild_cards()` 再复制一次，但
+##   面板的数组是它的活数据，任何一处持有引用都可能让"界面显示的名单"与
+##   "玩家实际携带的名单"在某一帧对不上。
+func set_prebattle_lineup(plants_list: Array) -> void:
+	prebattle_edit = true
+	prebattle_enabled = true
+	visible = true
+	set_carried(plants_list.duplicate())
+
+
+## 局前动画期间**禁止点卡**（业主："换的过程要有依序错峰滑入滑出的动画" ——
+## 动画中途点到一张正在飞的卡会把名单改掉，观感与语义都乱）。
+func set_prebattle_enabled(value: bool) -> void:
+	prebattle_enabled = value
+
+
+## 现在能不能被局前的那一次点击命中（动画中、非编辑模式都返回 false）
+func prebattle_clickable() -> bool:
+	return prebattle_edit and prebattle_enabled and visible
+
+
+## **临时停靠**：`DOCK_LEFT_COLUMN` = 站到左列的位置上（奇兵页签），
+## `DOCK_OFFICIAL` = 回到自己的 `anchor`（= 正式战斗的位置）。
+##
+## ⚠ 位置算式只有本类自己的 `CARD_LEFT` / `CARD_TOP` 与 `RIGHT_MARGIN` / `RIGHT_TOP`
+##   两套 —— 调用方（面板 / 演出层）**不许**写死任何新坐标。
+func set_prebattle_dock(dock: int) -> void:
+	if prebattle_dock == dock:
+		return
+	prebattle_dock = dock
+	_layout()
+	queue_redraw()
+
+
+## **局前逐卡错峰的总进度**：1 = 全部就位、0 = 全部在屏幕下方。
+##
+## 每张卡自己的窗口由 `reveal_item_progress()` 算（纯静态，可断言）；
+## 入场与页签切换都用这**一个**数：把进度往回推就是镜像的滑出。
+func set_prebattle_reveal(progress: float) -> void:
+	var clamped := clampf(progress, 0.0, 1.0)
+	# ⚠ 精确比较（理由同 `ui/sun_hud.gd::set_prebattle_slide()`：收尾必须精确落地）
+	if clamped == _prebattle_reveal:
+		return
+	_prebattle_reveal = clamped
+	queue_redraw()
+
+
+func prebattle_reveal() -> float:
+	return _prebattle_reveal
+
+
+## **退出局前模式**：一切回到"正式战斗"的缺省状态（可见、按 anchor 站、全部就位）。
+##
+## ⚠ 卡组**不在这里重建**：名单由 `Battle.begin_after_lineup()` 用 `set_carried()`
+##   再写一次（那是"玩家真正带了哪几张"的唯一落点）。这里只负责外观收尾，
+##   于是"战斗开始那一刻逐像素与正式战斗一致"这条不变量不与名单逻辑纠缠。
+func clear_prebattle() -> void:
+	prebattle_edit = false
+	prebattle_enabled = true
+	prebattle_dock = DOCK_OFFICIAL
+	_prebattle_reveal = 1.0
+	visible = true
+	_layout()
+	queue_redraw()
+
+
+## **局前左列的一次点击**（第 47 轮；由 `Battle._input()` 在演出期间转发进来）。
+##
+## 为什么不走 `_gui_input()`：选卡面板是一个**铺满整屏**的 `MOUSE_FILTER_STOP` 控件，
+## 而 GUI 派发只找"最上面那一棵控件树"—— 左侧这 15% 的点击会被面板先吃掉。
+## 因此演出期间统一走"战斗层 `_input` -> 演出层 -> 本类"这条路（与 `shovel_button` /
+## `plant_food_hud` 的 `handle_click()` 是同一套既有做法）。
+##
+## 返回是否吃掉了这次点击。
+func handle_prebattle_click(global_pos: Vector2) -> bool:
+	if not prebattle_clickable():
+		return false
+	var local := global_pos - position
+	var index := _card_index_at(local)
+	if index < 0:
+		return false
+	var data := card_data(index)
+	if data == null:
+		return false
+	prebattle_remove_requested.emit(data)
+	return true
+
+
+## **局前逐卡错峰的纯算式**（第 47 轮；静态，自测可以直接喂数字断言）。
+##
+## 返回**第 `index` 张卡自己**在本刻的"就位程度"（0 = 完全在屏幕下方，1 = 到位）。
+## `count` 是这一列的**全部条目数**（第 0 个位置留给上方的资源组件 ——
+## 阳光 HUD / 叶绿素 HUD 也是"依序错峰"里的一员，见 `level_intro` 的 `_apply_prebattle_left()`）。
+##
+## ⚠ 缓动取 `1 - (1-t)³`（缓出）：与 `ui/seed_select_panel.gd::section_slide_offset()`
+##   同一套手感 —— "起步快、收尾稳"，业主对入场动画的描述就是这个观感。
+static func reveal_item_progress(progress: float, index: int, count: int) -> float:
+	var total := maxi(1, count)
+	var start := 0.0
+	var span := 1.0
+	if total > 1:
+		var step := (1.0 - REVEAL_SPAN) / float(total - 1)
+		start = float(maxi(0, index)) * step
+		span = REVEAL_SPAN
+	var local := clampf((clampf(progress, 0.0, 1.0) - start) / maxf(0.0001, span), 0.0, 1.0)
+	return 1.0 - pow(1.0 - local, 3.0)
+
+
+## 局前模式下一共几个"条目"（1 个资源组件 + N 张卡；错峰算式的 `count`）
+func prebattle_item_count() -> int:
+	return card_count() + 1
+
+
 ## 没有注入 Hand 时自建一个（**只为了无头自测能独立实例化本控件**）。
 func _ensure_hand() -> void:
 	if _hand == null:
@@ -290,7 +459,10 @@ func hand():
 ## 因此"双发射手是融合植物"这件事的表现就是"它不再出现在左边的卡槽里"。
 func _rebuild_cards() -> void:
 	_cards = []
-	if not prebuilt.is_empty():
+	# ⚠ 第 47 轮：局前携带编辑模式下 `prebuilt` **即使为空也是权威的** ——
+	#   玩家在选卡界面把卡全清掉时，左列必须真的空掉，而不是回退到"关卡前 N 张"
+	#   （那会凭空冒出他没选的卡）。正式战斗里这个分支与第 42 轮的行为完全一致。
+	if prebattle_edit or not prebuilt.is_empty():
 		_cards = prebuilt.duplicate()
 		return
 	if _level == null:
@@ -347,7 +519,7 @@ func available_count() -> int:
 ##
 ## ⚠ 两列的携带名额是**各自独立**的（普通 5 / 奇兵 3，第 42 轮由选卡界面注入）。
 func card_count() -> int:
-	if not prebuilt.is_empty():
+	if prebattle_edit or not prebuilt.is_empty():
 		return _cards.size()
 	return mini(available_count(), maxi(0, slots))
 
@@ -420,6 +592,9 @@ func message_alpha() -> float:
 
 ## 选中第 `index` 张卡（本地下标）。返回是否真的选中了。
 func select(index: int) -> bool:
+	if prebattle_edit:
+		# 局前模式下"选中一张卡"这个动作不存在（点卡 = 从名单移除，见 `_on_card_clicked`）
+		return false
 	if index < 0 or index >= card_count():
 		return false
 	_ensure_hand()
@@ -485,6 +660,11 @@ func _layout() -> void:
 	var visible_rect := get_viewport().get_visible_rect()
 	var card := CARD_SIZE * _k()
 	size = _column_size() + Vector2(0.0, _px(MESSAGE_AREA_HEIGHT))
+	# 第 47 轮：局前模式下可以临时停到**左列**的位置（奇兵页签时奇兵卡槽挪到左边）。
+	# ⚠ 位置仍然只从本类的 `CARD_LEFT` / `CARD_TOP` 来 —— 调用方不写死新坐标。
+	if prebattle_dock == DOCK_LEFT_COLUMN:
+		position = visible_rect.position + Vector2(_px(CARD_LEFT), _px(CARD_TOP))
+		return
 	if anchor == ANCHOR_RIGHT:
 		position = Vector2(
 			roundf(visible_rect.end.x - _px(RIGHT_MARGIN) - card.x),
@@ -528,6 +708,12 @@ func _gui_input(event: InputEvent) -> void:
 ##   植物卡，或者鼠标右击游戏内的任意位置，那么当前的植物卡会被取消选中。"*
 ##   第 34 轮起这条规则住在 `Hand.select_card()` 里（卡 / 铲子 / 叶绿素共用一份）。
 func _on_card_clicked(index: int) -> void:
+	# ⚠ 第 47 轮：局前携带编辑模式下**绝不**把卡放进"手" —— 那时点卡的含义是
+	#   "把这张从名单里拿掉"（走 `handle_prebattle_click()` -> 面板）。
+	#   这里再挡一道是因为面板铺满整屏、GUI 派发偶尔仍会落到本控件上（例如面板
+	#   正在收起的动画里已经 `visible = false`），那时点一下绝不能凭空选中一张卡。
+	if prebattle_edit:
+		return
 	var data := card_data(index)
 	if data == null:
 		return
@@ -629,9 +815,34 @@ func _draw() -> void:
 	#   字重 = 这里的第二个参数，字号仍然是 `COST_FONT_SIZE`。
 	#   （`.tres` / 界面里换样式只改这一行；样式本身在 `core/fonts.gd` 的 FAMILIES 里）
 	var cost_font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	# ── 局前逐卡错峰（第 47 轮）──────────────────────────────────
+	# ⚠ 只有局前那几个入口会把这个进度推离 1.0（正式战斗恒为 1.0，因此下面这一支
+	#   在战斗里等价于"每张卡都画在原位"，绘制结果逐像素不变）。
+	var items := prebattle_item_count()
 	for i in card_count():
-		_draw_card(i, _card_rect(i), regular, cost_font)
+		var shown := 1.0
+		if _prebattle_reveal < 1.0:
+			# 第 0 个窗口留给上方的资源组件（阳光 / 叶绿素 HUD），卡从第 1 个起
+			shown = reveal_item_progress(_prebattle_reveal, i + 1, items)
+			if shown <= 0.0:
+				continue
+		var rect := _card_rect(i)
+		if shown < 1.0:
+			rect.position.y += _reveal_offset(shown)
+		_draw_card(i, rect, regular, cost_font)
 	_draw_message(regular)
+
+
+## 局前滑入时"藏到屏幕下方"的距离（**画布像素**）：整屏高。
+##
+## ⚠ 用整屏高而不是卡高：业主对入场动画的描述是"从屏幕下方滑入"（与选卡面板三段
+##   同一个观感）。取整屏高意味着进度 0 时卡片**完全在屏幕外**，不会留半张卡在边上。
+func _reveal_offset(shown: float) -> float:
+	var viewport := get_viewport()
+	var height := 270.0
+	if viewport != null:
+		height = viewport.get_visible_rect().size.y
+	return (1.0 - clampf(shown, 0.0, 1.0)) * maxf(0.0, height)
 
 
 func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void:
@@ -845,7 +1056,10 @@ func _draw_message(font: Font) -> void:
 
 ## 调试读数
 func describe() -> String:
-	return "pack anchor=%s base=%d types=%s cards=%d shown=%d hand=%s msg=%s" % [
+	return "pack anchor=%s base=%d types=%s cards=%d shown=%d hand=%s msg=%s prebattle=%s" % [
 		"right" if anchor == ANCHOR_RIGHT else "left", slot_base,
 		str(allowed_types), _cards.size(), card_count(),
-		hand().describe(), _message.describe()]
+		hand().describe(), _message.describe(),
+		("dock=%s reveal=%.2f enabled=%s" % [
+			"left" if prebattle_dock == DOCK_LEFT_COLUMN else "official",
+			_prebattle_reveal, str(prebattle_enabled)]) if prebattle_edit else "off"]

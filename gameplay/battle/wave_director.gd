@@ -19,7 +19,8 @@ extends Node
 ##     这样"什么时候出怪、出几只、出在哪一行"这套逻辑可以完全无头验证。
 ##   - **不做失败判定**：僵尸进家的那条路在 `ZombieManager.zombie_reached_house`
 ##     （7.2 的接入点），属于 E4。
-##   - **不画任何东西**：预警横幅由 `ui/wave_banner.gd` 画，本类只发 `flag_warning`。
+##   - **不画任何东西**：预警横幅由 `ui/wave_banner.gd` 画，本类只发
+##     `flag_warning`（旗帜波）与 `final_wave`（最后一波的第一只僵尸落地，第 48 轮）。
 ##
 ## ── 时间单位 ────────────────────────────────────────────────
 ##   全程**厘秒**、全程整数（1 物理步 = 1 厘秒，见 4.8）。
@@ -55,6 +56,15 @@ signal first_wave_scheduled(wait_cs: int)
 signal wave_started(wave_number: int, is_flag: bool)
 ## 旗帜波的预警窗口开始（参数：多少厘秒之后出怪）。
 signal flag_warning(hint_cs: int)
+## **最后一波的第一只僵尸真的落地了**（第 48 轮新增，不带参数）。
+##
+## 业主的规格："当游戏的最后一个波的第一个僵尸被生成的那一刻，播放这个最后一波预警横幅"。
+## 本类只发信号（不画任何东西，见文件头）；接线在 `Battle._on_final_wave()`。
+##
+## ⚠ 判据是"**最后**一波 + **第一只真的生成出来的**僵尸"：
+##   · 不是"最后一波开始的那一刻"（业主要的是僵尸落地那一刻）；
+##   · 生成失败（`spawn_handler` 返回空）不算落地，因此不会触发它。
+signal final_wave
 ## 一波的僵尸开始出场（参数：波次序号、这一波出多少只）。
 ## ⚠ 它比 `wave_started` **晚**（普通波晚 0 厘秒、旗帜波晚一个预警窗口）。
 signal wave_deployed(wave_number: int, count: int)
@@ -144,6 +154,8 @@ var _wave_spawned_total: int = 0
 var _wave_spawned_count: int = 0
 ## 已经发过 `wave_cleared` 的那一波（避免重复发）
 var _cleared_reported_for: int = -1
+## "最后一波的第一只僵尸"有没有报过（一关只报一次，见 `final_wave` 信号）
+var _final_wave_announced: bool = false
 ## 结束原因（`phase == PHASE_DONE` 之后有效）
 var _result: StringName = &""
 ## 本关的随机数发生器（固定种子，见文件头）
@@ -325,6 +337,7 @@ func _start_wave(index: int) -> void:
 	_wave_zombies.clear()
 	_wave_spawned_count = 0
 	_cleared_reported_for = -1
+	_final_wave_announced = false
 	var wave: Resource = level.waves[index] if index < level.waves.size() else null
 	var is_flag: bool = wave != null and wave.is_flag_wave
 	wave_started.emit(index + 1, is_flag)
@@ -444,6 +457,12 @@ func _spawn_entry(entry: Dictionary) -> void:
 		zombie = spawn_handler.call(data, row)
 	_wave_spawned_count += 1
 	if zombie != null and is_instance_valid(zombie):
+		# 最后一波的第一只僵尸落地 -> 通知外面播"最后一波！"预警横幅（第 48 轮）。
+		# ⚠ 必须在这里（僵尸**真的生成出来**的那一刻）而不是"最后一波开始的那一刻"——
+		#   业主的规格逐字如此；生成失败（回调返回空）不会触发它。
+		if _is_last_wave() and not _final_wave_announced:
+			_final_wave_announced = true
+			final_wave.emit()
 		# 叶绿素标记：队列里就算好了"这一只带不带"，生成之后立刻打上去
 		if carries_plant_food and zombie.has_method("set_carries_plant_food"):
 			zombie.set_carries_plant_food(true)

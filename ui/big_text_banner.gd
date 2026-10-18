@@ -9,18 +9,25 @@ extends Node
 ## ── 第 41 轮（续 3）：四个横幅**各自独立** ────────────────────
 ##   以前只有"正文档 / 加大档"两档，于是 READY / SET / 大波预警**被迫共用**同一档，
 ##   想单独调其中一个做不到。现在改成**一张表**（下面 `SPECS`）：
-##   四个横幅各占一条，各自的**字号 / 描边 / 颜色 / 字重 / 字体样式 / 位置**
+##   每个横幅各占一条，各自的**字号 / 描边 / 颜色 / 字重 / 字体样式 / 位置**
 ##   全部可以单独改，互不影响。
 ##
-##   四个横幅的代号（就是表里的"名字"）：
-##     · `READY` —— 开局第一个词 "READY"
-##     · `SET`   —— 开局第二个词 "SET"
-##     · `PLANT` —— 开局第三个词 "PLANT!"（业主：这个更大）
-##     · `WAVE`  —— 旗帜波预警 "一大波僵尸正在接近！"
+## ── 第 48 轮：更名 + 第五条 ─────────────────────────────────
+##   ① 旗帜波预警的代号 `WAVE` **安全更名**为 `HUGE_WAVE`（字符串值 `wave` -> `huge_wave`），
+##      为的是给新的"最后一波"腾出一个不混淆的名字；
+##   ② 新增第五条 `FINAL_WAVE`（最后一波预警"最后一波！"）——**外观与 `PLANT` 一致**，
+##      但它是**独立的一条**：想单独改它，改 `SPECS[FINAL_WAVE]` 即可，不会牵动别人。
+##
+##   五个横幅的代号（就是表里的"名字"）：
+##     · `READY`     —— 开局第一个词 "READY"
+##     · `SET`       —— 开局第二个词 "SET"
+##     · `PLANT`     —— 开局第三个词 "PLANT!"（业主：这个更大）
+##     · `HUGE_WAVE` —— 旗帜波预警 "一大波僵尸正在接近！"
+##     · `FINAL_WAVE`—— 最后一波预警 "最后一波！"（第 48 轮新增）
 ##
 ## ── 为什么单独一个文件 ──────────────────────────────────────
-##   四个动画的**时间轴与运镜完全不同**（三个词是硬切、横幅是飞入飞出），
-##   但**外观**必须放在一处、一眼能对比 —— 否则四种"大字号演出"会像四个游戏。
+##   两类演出的**时间轴与运镜完全不同**（三个词是硬切、两条预警横幅是飞入飞出），
+##   但**外观**必须放在一处、一眼能对比 —— 否则几种"大字号演出"会像几个游戏。
 ##   因此把"外观（这张表）"收在这里，把"时间轴"留给各自的调用方
 ##   （`gameplay/battle/ready_set_plant.gd` / `ui/wave_banner.gd`）。
 ##
@@ -32,7 +39,7 @@ const Fonts = preload("res://core/fonts.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 
 # ---------------------------------------------------------------------------
-# 四个横幅的代号（就是外观表里的"名字"；调用方写这几个常量，不要写字面串）
+# 五个横幅的代号（就是外观表里的"名字"；调用方写这几个常量，不要写字面串）
 # ---------------------------------------------------------------------------
 
 ## 开局第一个词 "READY"
@@ -41,11 +48,13 @@ const READY := "ready"
 const SET := "set"
 ## 开局第三个词 "PLANT!"（业主：比 READY / SET 更大）
 const PLANT := "plant"
-## 旗帜波预警 "一大波僵尸正在接近！"
-const WAVE := "wave"
+## 旗帜波预警 "一大波僵尸正在接近！"（第 48 轮由 `WAVE` 安全更名而来）
+const HUGE_WAVE := "huge_wave"
+## 最后一波预警 "最后一波！"（第 48 轮新增；外观与 `PLANT` 一致，但各自独立）
+const FINAL_WAVE := "final_wave"
 
 ## 全部横幅（自测遍历、将来做"调参面板"时用）
-const ALL: Array[String] = [READY, SET, PLANT, WAVE]
+const ALL: Array[String] = [READY, SET, PLANT, HUGE_WAVE, FINAL_WAVE]
 
 # ---------------------------------------------------------------------------
 # ⭐ 想调整任何一个横幅的效果，只改下面这一段
@@ -53,12 +62,12 @@ const ALL: Array[String] = [READY, SET, PLANT, WAVE]
 #
 # 【怎么看这张表】
 #   · `SPECS` 是一个"字典"（Dictionary，GDScript 里的 `{ }` 写法）：
-#     里面一条一条写着 `"名字": 值`。本表有 4 条 = 上面那 4 个横幅。
+#     里面一条一条写着 `"名字": 值`。本表有 5 条 = 上面那 5 个横幅。
 #   · 每条横幅自己又是一个小字典，列出**这一条横幅**的全部可调项。
 #   · **每一项都写全了**，所以想改谁就改谁那一条，不会牵动别人。
 #     例如想让 SET 变成蓝色，只改 `SET` 这一条的 `"text_color"`。
 #
-# 【每一项是什么意思】（四条横幅的项完全一样）
+# 【每一项是什么意思】（五条横幅的项完全一样）
 #   "font_size"      字号（**设计像素**，整数）。数字越大字越大。
 #                    ⚠ 这是**虚拟画布**上的大小，屏幕上还要乘"界面缩放"，
 #                    所以它不一定等于你眼睛看到的物理像素。
@@ -84,22 +93,22 @@ const ALL: Array[String] = [READY, SET, PLANT, WAVE]
 #                    上面这条横幅自己的值。语言匹配顺序：
 #                      ① 先试**完整 locale**（如 `"en_US"`）；
 #                      ② 再试**语言前缀**（如 `"en"` —— 于是 `en_GB` 之类也吃得到）。
-#                    目前只有 `wave` 用到了它（英文的警示语太长，字号要单独调小）。
+#                    目前只有 `HUGE_WAVE` 用到了它（英文的警示语太长，字号要单独调小）。
 #
 #   最终位置 = 画面正中 + offset_ratio × 可见区域大小 + offset_px × 界面缩放。
 #
 # 【只改"某一个横幅的某一个效果"】
 #   找到那个横幅的名字，改它那一条里对应的那一项，保存、重新运行游戏即可。
 #
-# 【想"四个一起改"】
-#   四条里对应的项各改一次（本表刻意不共用，就是为了互不影响）。
-#   想恢复"四个完全一样"，把四条里对应的项都写成同一个值即可。
+# 【想"几个一起改"】
+#   每条里对应的项各改一次（本表刻意不共用，就是为了互不影响）。
+#   想恢复"几条完全一样"，把各条里对应的项都写成同一个值即可。
 
 ## 每一项的**兜底值**：哪条横幅漏写了一项，就用这里对应的值。
 ## （正常不需要改这里 —— 要改效果请直接改下面 `SPECS` 里对应横幅的那一项。）
 const DEFAULTS := {
 	"font_size": 28,
-	"outline_width": 6,
+	"outline_width": 8,
 	"weight": Fonts.WEIGHT_BLACK,
 	"style": Fonts.STYLE_TERROR,
 	"text_color": Color(1, 0, 0, 1),
@@ -110,14 +119,14 @@ const DEFAULTS := {
 	"label_height": 40.0,
 }
 
-## ⭐ **四个横幅各自的外观**（每个横幅一条，全部写出来，互不影响）
+## ⭐ **五个横幅各自的外观**（每个横幅一条，全部写出来，互不影响）
 ##
-## ⚠ 只改这里就够了：四个横幅在代码里都按"代号"取自己这一条。
+## ⚠ 只改这里就够了：五个横幅在代码里都按"代号"取自己这一条。
 const SPECS := {
 	# ── ① 开局的第一个词 "READY" ──────────────────────────────
 	READY: {
 		"font_size": 28,
-		"outline_width": 6,
+		"outline_width": 7,
 		"weight": Fonts.WEIGHT_BLACK,
 		"style": Fonts.STYLE_TERROR,
 		"text_color": Color(1, 0, 0, 1),
@@ -130,7 +139,7 @@ const SPECS := {
 	# ── ② 开局的第二个词 "SET" ────────────────────────────────
 	SET: {
 		"font_size": 28,
-		"outline_width": 6,
+		"outline_width": 7,
 		"weight": Fonts.WEIGHT_BLACK,
 		"style": Fonts.STYLE_TERROR,
 		"text_color": Color(1, 0, 0, 1),
@@ -144,7 +153,7 @@ const SPECS := {
 	# 业主："ready 和 set 的字号一样，plant 的字号更大一些" —— 所以这里字号更大。
 	PLANT: {
 		"font_size": 36,
-		"outline_width": 6,
+		"outline_width": 8,
 		"weight": Fonts.WEIGHT_BLACK,
 		"style": Fonts.STYLE_TERROR,
 		"text_color": Color(1, 0, 0, 1),
@@ -154,10 +163,10 @@ const SPECS := {
 		"width_ratio": 0.9,
 		"label_height": 40.0,
 	},
-	# ── ④ 旗帜波预警 "一大波僵尸正在接近！" ───────────────────
-	WAVE: {
+	# ── ④ 旗帜波预警 "一大波僵尸正在接近！"（第 48 轮起代号 `HUGE_WAVE`）──
+	HUGE_WAVE: {
 		"font_size": 28,
-		"outline_width": 6,
+		"outline_width": 8,
 		"weight": Fonts.WEIGHT_BLACK,
 		"style": Fonts.STYLE_TERROR,
 		"text_color": Color(1, 0, 0, 1),
@@ -179,8 +188,24 @@ const SPECS := {
 		#   （+ 12 = 382，占标签宽度 88%），仍比中文（280）宽 1.32 倍 —— 英文本来就长，
 		#   但不再顶满屏幕。只覆写 `font_size`，颜色 / 描边 / 字重 / 位置全部沿用上面。
 		"per_locale": {
-			"en_US": {"font_size": 24},
+			"en_US": {"font_size": 20, "outline_width": 7},
 		},
+	},
+	# ── ⑤ 最后一波预警 "最后一波！"（第 48 轮新增）───────────────
+	# 业主第 48 轮："字号、字重、样式等等都可以被独立于上述内容被分别指定，
+	# 目前先采用和 plant 一致的数值" —— 因此下面逐项抄的是 `PLANT` 那一条。
+	# ⚠ 它是**独立的一条**：想让最后一波与 PLANT! 长得不一样，只改这里即可。
+	FINAL_WAVE: {
+		"font_size": 36,
+		"outline_width": 8,
+		"weight": Fonts.WEIGHT_BLACK,
+		"style": Fonts.STYLE_TERROR,
+		"text_color": Color(1, 0, 0, 1),
+		"outline_color": Color(0, 0, 0, 1),
+		"offset_ratio": Vector2(0, 0),
+		"offset_px": Vector2(0, 0),
+		"width_ratio": 0.9,
+		"label_height": 40.0,
 	},
 }
 

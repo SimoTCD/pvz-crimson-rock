@@ -288,6 +288,7 @@ ui.speed.pause,暂停,Pause
 ui.speed.slow,慢动作,Slow Motion
 ui.victory.summary,已通关 %d / %d 关 · 本关是第 %d 关,Cleared %d / %d · This is level %d
 ui.victory.title,关卡完成！,LEVEL CLEARED!
+ui.wave.final_wave,最后一波！,FINAL WAVE!
 ui.wave.flag_warning,一大波僵尸正在接近！,A HUGE WAVE OF ZOMBIES IS APPROACHING!
 ui.wave.label,第 %d / %d 波,Wave %d / %d
 ui.wave.legend,空格/鼠标: 跳过开局动画,

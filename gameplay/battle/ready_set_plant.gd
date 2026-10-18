@@ -21,6 +21,11 @@ extends Node
 ##   区间之外**根本不显示**（不是透明度渐变）。这样也顺带满足了
 ##   "突变/消失"的观感要求。
 ##
+##   ⭐ 第 48 轮起，每个词的"显示多久 / 隐藏多久"**各自独立**（业主的规格：
+##   ready 显示 45 / 隐藏 20，set 显示 40 / 隐藏 20，plant 显示 70 / 隐藏 0），
+##   总时长**由这些数自己推出来**（最后一个词显示结束 = 动画结束），
+##   不再有 `TOTAL_CS` 这样的总时长常量。改时长只改下面那两张逐词的表。
+##
 ## ── 玩家怎么跳过（第 31 轮改成"只认鼠标"，第 32 轮修好）──────
 ##   业主第 31 轮明确：*"把目前的空格键的功能从跳过开场的 ready set plant 动画
 ##   改成暂停游戏，跳过 ready set plant 动画不再受键盘控制，而是玩家点击屏幕任意位置时跳过。"*
@@ -54,26 +59,58 @@ const WORD_KEYS: Array[String] = [
 ]
 
 # ---------------------------------------------------------------------------
-# 时间轴（⭐ 业主想改"每个词停留多久"就改这一段）
+# 时间轴（⭐ 业主想改"每个词停留多久 / 词与词之间空多久"就改这一段）
 # ---------------------------------------------------------------------------
 #
 # 单位一律**厘秒**（1 物理步 = 1 厘秒，见 4.8）。
 #
-#   0        30        60        90        120       150
-#   | READY  |         | SET     |         | PLANT!  |
-#   |<30cs>  |<30cs>   |<30cs>   |<30cs>   |<30cs>   |
+# 第 48 轮起，**每个词的显示 / 隐藏时长各自独立**（业主的规格）：
+# 不再是"三个词共用一对常量"，而是各写各的。
 #
-# 三个词各显示 30 厘秒、各消失 30 厘秒，合计 150 厘秒 = 业主说的"大约 1.5 秒"。
+#   0            45          65          105         125                 195
+#   |   READY    |           |    SET    |           |      PLANT!       |
+#   |<  显示 45  >|< 隐藏 20 >|< 显示 40  >|< 隐藏 20 >|<     显示 70      >|
+#
+# 总时长 = **最后一个词显示结束的那一刻** = 195 厘秒（见 `total_cs()`）。
+# 业主明确："当最后一个词（plant）显示的时间结束后，这个演出动画结束"
+# —— 因此最后一个词后面的"隐藏"时长（0）**不计入**总时长。
 
-## 整个动画的总时长（厘秒）。业主："总共持续大约 1.5 秒"。
-const TOTAL_CS := 150
-## 每个词的**显示**时长
-const WORD_SHOW_CS := 30
-## 每个词的**隐藏**时长（两个词之间的空白）
-const WORD_HIDE_CS := 30
-## 每个词从第几厘秒开始显示（= 下标 × (显示 + 隐藏)）
+## 每个词的**显示**时长（下标 = 第几个词，顺序同 `WORD_KEYS`）。
+## 业主第 48 轮：ready 45 / set 40 / plant 70。
+const WORD_SHOW_CS: Array[int] = [45, 40, 70]
+## 每个词的**隐藏**时长（两个词之间的空白；最后一个词的隐藏时长**不计入总时长**）。
+## 业主第 48 轮：ready 后 20 / set 后 20 / plant 后 0。
+const WORD_HIDE_CS: Array[int] = [20, 20, 0]
+
+## 每个词从第几厘秒开始显示（= 前面所有词的"显示 + 隐藏"之和）
 static func word_start_cs(index: int) -> int:
-	return index * (WORD_SHOW_CS + WORD_HIDE_CS)
+	var start := 0
+	for i in maxi(0, index):
+		start += _show_cs_of(i) + _hide_cs_of(i)
+	return start
+
+
+## 整个动画的总时长（厘秒）= 最后一个词**显示结束**的那一刻。
+##
+## ⚠ 这里刻意**不再有** `TOTAL_CS` 常量（业主第 48 轮）：总时长由上面两张表
+##   自己推出来，改任何一个词的时长都会自动改总时长。
+static func total_cs() -> int:
+	var last := WORD_KEYS.size() - 1
+	return word_start_cs(last) + _show_cs_of(last)
+
+
+## 第 `index` 个词的显示时长（越界时按 0 处理，避免手工改表写短了就崩）
+static func _show_cs_of(index: int) -> int:
+	if index < 0 or index >= WORD_SHOW_CS.size():
+		return 0
+	return WORD_SHOW_CS[index]
+
+
+## 第 `index` 个词的隐藏时长（同上）
+static func _hide_cs_of(index: int) -> int:
+	if index < 0 or index >= WORD_HIDE_CS.size():
+		return 0
+	return WORD_HIDE_CS[index]
 
 ## 每个词用**哪一条外观**（代号见 `ui/big_text_banner.gd` 的 `SPECS` 表）。
 ##
@@ -134,7 +171,7 @@ func _physics_process(_delta: float) -> void:
 	if _elapsed_cs < 0:
 		return
 	_elapsed_cs += 1
-	if _elapsed_cs >= TOTAL_CS:
+	if _elapsed_cs >= total_cs():
 		skip()
 		return
 	_refresh_visible_word()
@@ -153,10 +190,13 @@ func _refresh_visible_word() -> void:
 
 
 ## 第 `cs` 厘秒时该显示第几个词（没有则返回 -1）。抽成静态函数便于自测直接验时间轴。
+##
+## ⚠ 第 48 轮起每个词的显示时长**各不相同**（`WORD_SHOW_CS` 一张逐词的表），
+##   因此这里不再有"显示时长"这个统一量 —— 只问"这一厘秒落没落在第几个词的区间里"。
 static func _visible_index_at(cs: int) -> int:
 	for index in WORD_KEYS.size():
 		var start := word_start_cs(index)
-		if cs >= start and cs < start + WORD_SHOW_CS:
+		if cs >= start and cs < start + _show_cs_of(index):
 			return index
 	return -1
 

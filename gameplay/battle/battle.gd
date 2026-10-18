@@ -39,6 +39,8 @@ const WaveDirector = preload("res://gameplay/battle/wave_director.gd")
 const ReadySetPlant = preload("res://gameplay/battle/ready_set_plant.gd")
 ## 旗帜波的"一大波僵尸正在接近"横幅（第 29 轮）
 const WaveBanner = preload("res://ui/wave_banner.gd")
+## 大字号演出横幅的**外观表**（第 48 轮：建"最后一波"横幅时要把外观代号传给它）
+const BigTextBanner = preload("res://ui/big_text_banner.gd")
 ## 叶绿素计数 HUD（第 29 轮）：贴屏幕右侧，给右上角的倍速/暂停按钮留位
 const PlantFoodHud = preload("res://ui/plant_food_hud.gd")
 ## 右上角三个按钮：慢动作 / 加速 / 暂停（第 31 轮）
@@ -200,6 +202,9 @@ var wave_director = null
 var ready_set_plant = null
 ## 旗帜波的预警横幅（第 29 轮）
 var wave_banner = null
+## **最后一波**的预警横幅（第 48 轮新增；与旗帜波共用同一个控件类
+## `ui/wave_banner.gd`，只是外观代号 / 文案 / 动画时长不同）
+var final_wave_banner = null
 ## 叶绿素计数 HUD（第 29 轮）
 var plant_food_hud = null
 ## 小推车（第 31 轮，见 gameplay/battle/mower_manager.gd）
@@ -518,6 +523,8 @@ func _build_nodes() -> void:
 	wave_director.name = "WaveDirector"
 	wave_director.setup(level, grid_manager.grid, _spawn_wave_zombie)
 	wave_director.flag_warning.connect(_on_flag_warning)
+	# "最后一波的第一只僵尸落地" -> 播"最后一波！"横幅（第 48 轮）
+	wave_director.final_wave.connect(_on_final_wave)
 	wave_director.finished.connect(_on_wave_finished)
 	# 叶绿素计数（第 29 轮）：波次管理器是唯一的**来源**方，HUD 只显示它报的数
 	wave_director.plant_food_gained.connect(_on_plant_food_gained)
@@ -533,12 +540,22 @@ func _build_nodes() -> void:
 	if debug_zombie_spawner != null:
 		debug_zombie_spawner.apply_wave_demo_timings(wave_director, level)
 
-	# 旗帜波的预警横幅（画在屏幕 UI 层上）—— 必须在 `wave_director` 的
-	# `flag_warning` 信号接上之前建好，否则第一批预警会没有横幅可显示。
+	# 旗帜波的预警横幅（画在屏幕 UI 层上）—— 必须在 `wave_director` **真的发出**
+	# `flag_warning` / `final_wave` 信号之前建好，否则第一批预警会没有横幅可显示。
 	wave_banner = WaveBanner.new()
 	wave_banner.name = "WaveBanner"
+	# 缺省的 setup 参数就是"旗帜波"这一条（`HUGE_WAVE` 外观 + 500 厘秒）
 	wave_banner.setup(screen_ui_layer)
 	screen_ui_layer.add_child(wave_banner)
+
+	# **最后一波**的预警横幅（第 48 轮新增）：与旗帜波共用 `ui/wave_banner.gd`
+	# 这个控件类与同一套运镜，只是三条参数不同 —— 外观 `FINAL_WAVE`（与 PLANT! 一致）、
+	# 文案 `ui.wave.final_wave`、动画总时长 300 厘秒（比旗帜波的 500 更短）。
+	final_wave_banner = WaveBanner.new()
+	final_wave_banner.name = "FinalWaveBanner"
+	final_wave_banner.setup(screen_ui_layer, BigTextBanner.FINAL_WAVE,
+		WaveBanner.FINAL_TEXT_KEY, WaveBanner.FINAL_WAVE_ANIMATION_CS)
+	screen_ui_layer.add_child(final_wave_banner)
 
 	# 开场动画 "READY... SET... PLANT!"（第 29 轮）**不在这里建**：
 	# ⚠ 第 42 轮起它要等玩家在选卡界面按下"开始游戏"之后才播（见 `begin_after_lineup()`）。
@@ -994,6 +1011,21 @@ func _on_plant_food_gained(total: int) -> void:
 func _on_flag_warning(hint_cs: int) -> void:
 	if wave_banner != null:
 		wave_banner.show_for(wave_banner.duration_for(hint_cs))
+
+
+## **最后一波的第一只僵尸落地了** -> 播"最后一波！"的横幅（第 48 轮）。
+##
+## 业主的规格："当游戏的最后一个波的第一个僵尸被生成的那一刻，播放这个最后一波预警横幅"。
+##
+## ⚠ 与旗帜波的两点不同：
+##   1. **触发时机**：旗帜波是"进入旗帜波的那一刻"（僵尸还没出，先预警）；
+##      最后一波是"第一只僵尸**真的落地**的那一刻"（信号来自 `WaveDirector.final_wave`）。
+##   2. **时长**：它没有"出怪倒计时"可对齐，直接飘横幅自己的总时长
+##      （`WaveBanner.FINAL_WAVE_ANIMATION_CS` = 300 厘秒，比旗帜波的 500 更短）。
+##   运镜完全共用 `ui/wave_banner.gd` 的那一套（左入 -> 停留 -> 右出）。
+func _on_final_wave() -> void:
+	if final_wave_banner != null:
+		final_wave_banner.show_banner()
 
 
 ## 整关结束（第 29 轮只实现**胜利**；失败流程属于 E4）。

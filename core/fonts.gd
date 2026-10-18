@@ -70,11 +70,14 @@ const STYLE_BURBANK_BIG := &"burbank_big"
 ## **terror**（恐怖风标题字体）：用在**开局 READY/SET/PLANT!** 与
 ## **大波僵尸来袭预警**这两种"大字号演出"上（见 `ui/big_text_banner.gd`）。
 const STYLE_TERROR := &"terror"
+## 因为西文比中文更占空间，所以需要用一种更“瘦”的西文字体，
+## Cafeteria，用在一些需要控制西文字的宽度的地方。
+const STYLE_CAFETERIA := &"cafeteria"
 
 ## 全部已知样式（校验 / 遍历 / 将来的下拉框用）。
-const STYLES: Array[StringName] = [STYLE_DEFAULT, STYLE_BURBANK_BIG, STYLE_TERROR]
+const STYLES: Array[StringName] = [STYLE_DEFAULT, STYLE_CAFETERIA, STYLE_BURBANK_BIG, STYLE_TERROR]
 ## `@export_custom(PROPERTY_HINT_ENUM, ...)` 要的提示串（加样式时同步加一个）
-const STYLE_HINT := "default,burbank_big,terror"
+const STYLE_HINT := "default,cafeteria,burbank_big,terror"
 
 ## **默认语言**（业主指定）：某个语言没有定义某个样式时，用这个语言的那一份。
 const DEFAULT_LOCALE := "zh_CN"
@@ -107,6 +110,38 @@ const FAMILIES := {
 			"Roboto",
 			"Segoe UI",
 			"Arial",
+			"Noto Sans SC",
+			"sans-serif",
+		],
+	},
+	STYLE_CAFETERIA: {
+		"zh_CN": [
+			"Cafeteria",
+			"Cafeteria Bold",
+			"Roboto Slab",
+			"Roboto",
+			"华康POP2体Std W9",
+			"华康POP2体W9",
+			"华康POP1体W5",
+			"华康POP1体W5(P)",
+			"MyuppyGB-Medium",
+			"HarmonyOS Sans SC",    # 中文（鸿蒙黑体，可变字重）
+			"Noto Sans SC",         # 中文兜底（Android / Linux 常见）
+			"Noto Sans S Chinese",  # 同上的另一种家族名
+			"Microsoft YaHei UI",   # Windows 中文兜底
+			"PingFang SC",          # macOS 中文兜底
+			"Hiragino Sans GB",     # macOS 中文兜底（旧名）
+			"Arial",
+			"Segoe UI",             # Windows 西文兜底
+			"sans-serif",
+		],
+		"en_US": [
+			"Cafeteria",
+			"Cafeteria Bold",
+			"Roboto Slab",
+			"Roboto",
+			"Arial",
+			"Segoe UI",
 			"Noto Sans SC",
 			"sans-serif",
 		],
@@ -156,8 +191,9 @@ const FAMILIES := {
 			"House of Terror",
 			"Roboto Slab",
 			"Roboto",
-			"华康POP2体Std W9",
-			"方正艺黑简体",
+			"仓耳与墨 W04",
+			"TsangerYuMo W04",
+			"方正剪纸简体",
 			"HarmonyOS Sans SC",    # 中文（鸿蒙黑体，可变字重）
 			"Noto Sans SC",         # 中文兜底（Android / Linux 常见）
 			"Noto Sans S Chinese",  # 同上的另一种家族名

@@ -44,6 +44,7 @@ const CLASSES: Array = [
 	["波次 WaveData", "res://core/data/wave_data.gd"],
 	["关卡表 CampaignData", "res://core/data/campaign_data.gd"],
 	["融合配方 FusionRecipe", "res://core/data/fusion_recipe.gd"],
+	["预制爆炸范围 ExplosionRange（第 47 轮）", "res://core/data/explosion_range.gd"],
 ]
 
 ## 缺省值里这些"空"的写法统一成中文，读起来比 `[]` / `{}` 清楚

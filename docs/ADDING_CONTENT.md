@@ -280,12 +280,24 @@ armors = Array[Resource]([ExtResource("2_armor")])
 
 ---
 
-## 5. 顺带：子弹与融合配方
+## 5. 顺带：子弹、融合配方与预制爆炸范围
 
 - **子弹** `data/bullets/<id>.tres`（脚本 `res://core/data/bullet_data.gd`）：
   伤害写在 `damages` 数组里（一项一种伤害），命中行为由 `on_hit`
   （`vanish` 消失 / `pierce` 穿透 / `explode` 爆炸）与 `on_hit_effects` 决定。
   植物发什么子弹由植物自己的 `projectile_attack.bullet` 指定（不写 = 缺省豌豆）。
+  **占位形状**（第 47 轮）由 `shape` 决定：`rect`（缺省）/ `circle` / `star` / `bamboo`
+  （星星每步自转、竹笋朝速度方向，见设计文档 **2.5.2**）。⚠ 写错一个字母会**静默退回矩形**，
+  `-- --verify` 会报出来。
+- **爆炸的命中效应**（子弹或植物亡语里的 `type = "explosion"`）第 47 轮起可以：
+  ① 用 `"range": &"<id>"` 引用**预制爆炸范围**（见下一条；`potatomine` / `cherrybomb` /
+  `doomshroom` / `row` / `column` / `screen`）；② 用 `"knockbacks": [{direction, distance_px,
+  duration_cs}]` 附带**击退**（子弹命中效应里 `direction` 可写 `&"travel"` = 沿这发子弹的
+  飞行方向；其它地方必须写 `Vector2`）。规则见设计文档 **2.18 / 3.13 / 3.14**。
+- **预制爆炸范围** `data/explosions/<id>.tres`（脚本 `res://core/data/explosion_range.gd`）：
+  只写"几何 + 波及行"—— `id` / `shape`（`rectangle` / `circle` / `screen`）/ `width_px` /
+  `height_px` / `radius_px`（**存半径**，业主给直径时除以 2）/ `row_scope`
+  （`same` / `adjacent` / `any`）/ `design_note`。**文件名约定 = id**。加一份见第 **9.8** 节。
 - **融合配方** `data/fusion_recipes/<产物id>.tres`（脚本 `res://core/data/fusion_recipe.gd`）：
   **只写三个 id 字符串** —— `plant_a_id` + `plant_b_id` → `result_id`（外加 `enabled` 与
   `design_note`）。**配方无序**（A+B 与 B+A 是同一条）；**文件名约定 = 产物 id**。
@@ -455,6 +467,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `on_hit` | StringName | `&"vanish"` | 枚举：`vanish` / `pierce` / `explode` |
 | `pierce_count` | int | `1` |  |
 | `on_hit_effects` | Array | （空数组） |  |
+| `shape` | StringName | `&"rect"` | 枚举：`rect` / `circle` / `star` / `bamboo` |
 | `body_size` | Vector2 | `(6.0, 6.0)` |  |
 | `display_color` | Color | `(1.0, 0.9, 0.3, 1.0)` |  |
 | `show_name` | bool | `false` |  |
@@ -549,6 +562,20 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `enabled` | bool | `true` |  |
 | `design_note` | String | （空字符串） |  |
 
+### 预制爆炸范围 ExplosionRange（第 47 轮）
+
+`res://core/data/explosion_range.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `id` | StringName | `&""` |  |
+| `shape` | StringName | `&"rectangle"` | 枚举：`rectangle` / `circle` / `screen` |
+| `width_px` | float | `0.0` |  |
+| `height_px` | float | `0.0` |  |
+| `radius_px` | float | `0.0` |  |
+| `row_scope` | StringName | `&"any"` | 枚举：`same` / `adjacent` / `any` |
+| `design_note` | String | （空字符串） |  |
+
 <!-- FIELDS:END -->
 
 ---
@@ -556,7 +583,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 ## 7. `--verify` 能抓到什么（以及它抓不到什么）
 
 跑一次 `-- --verify` 会看到 `[verify] OK —— N 项检查全部通过`，或者一份问题清单。
-它覆盖（当前 **20** 项，加检查时这个数字会变）：
+它覆盖（当前 **21** 项，加检查时这个数字会变）：
 
 - **全工程每一个 `.tres` / `.tscn` 都加载得出来吗**（第 35 轮新增）。
   加载失败会**分清"根因"与"波及"**：先说"这个文件自己有问题"，
@@ -599,6 +626,18 @@ armors = Array[Resource]([ExtResource("2_armor")])
   同一对原料没有"重复启用"（只警告）、并且**真的调一次运行时入口** `Fusion.result_for()`
   核对"数据里写的产物"就是"实际会种出来的"。⚠ 旧的 `plant_a = ExtResource(...)` 写法会被
   报成"配方不完整"（引擎对不认识的属性是静默忽略的）。
+- **预制爆炸范围**（第 47 轮新增）：六份范围**逐个核对业主给的形状 / 尺寸 / 波及行**
+  （`potatomine` 64×32 same、`cherrybomb` 圆半径 50 adjacent、`doomshroom` 圆半径 120 any、
+  `row` 500×32 same、`column` 32×500 any、`screen` 全屏）—— 因为这些数字是**共享**的
+  （地雷 / 生菜 / 竹笋火箭弹共用 `potatomine`），改错一个数会同时影响三处；
+  还查文件名 = id、注册表扫描 0 问题、以及**植物与子弹里引用的 `range` id 都真的存在**。
+  ⚠ 爆炸效应校验会走**运行时同一个** `Effects.resolved_range()`，因此"有 range 时用范围几何、
+  显式字段逐项覆盖"这条规则不会在自检与运行时之间分叉。
+- **子弹占位形状**（第 47 轮）：`shape` 必须是 `rect` / `circle` / `star` / `bamboo` 之一；
+  写错会**静默退回矩形**（玩家只看到"星星还是方块"）。
+- **爆炸的击退**（第 47 轮）：`knockbacks` 每条必须有**非零方向**（或子弹命中效应里的
+  `&"travel"`）、`distance_px > 0`（缺省 0 = 不击退，写出来没有意义）、`duration_cs >= 0`
+  （0 = 瞬时，合法）；并且把允许的键钉死（`.tres` 里写错的键会被静默忽略）。
 - 翻译：`strings.csv` 里没有重复键；**代码里用到**的每个 `tr("...")` 键都存在。
 - 资源 `id` 不重复。
 
@@ -627,6 +666,9 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | 融合"点了没反应"（植物没种上、格子被占提示） | ① 配方里三个 id 拼错 / 写成旧的 `plant_a = ExtResource(...)`（引擎静默忽略）；② 产物被本关 `banned_plants` 禁用或玩家没解锁 —— 这两种都按"格子已占"处理、**不消耗**；③ 同一对原料有多条"产物不同且都启用"的配方（现在按不能融合处理）。跑 `-- --verify` 能一次看到前两种 |
 | 融合产物出现了，但**旧的 B 死了 / 掉叶绿素 / 播了死亡演出** | 不该发生：B 走的是 `Plant.leave_scene_as_fusion_material()`（不算死亡、不结算亡语）。若真看到，检查是不是有人改回 `_die()` |
 | 选卡界面"收起面板看战场"之后再点回来，三个板块不见了 / 只有卡片浮着 | 绘制判据用了"动画已经跑完"的标志（`_collapsed`）而不是"当前滑动进度"。第 45 轮修法：`SeedSelectPanel.draws_content()` = `_slide < 1.0`（见设计文档 16.50 ①） |
+| 爆炸"范围看着对，但打不到人 / 打到了不该打的" | ① 爆炸 spec 里 `"range"` 的 id 拼错（不报错，会 `push_warning` 并退回显式字段；`--verify` 会报）；② 忘了范围自己带 `row_scope`（`same` = 只同行、`adjacent` = 同行 + 上下各一行、`any` = 任意行）；③ 写了显式 `width_px`/`radius_px`，它们会**逐项覆盖**预制范围 |
+| 子弹占位形状"写了 star / bamboo 却还是方块" | `shape` 拼错（只认 `rect` / `circle` / `star` / `bamboo`；写错静默退回矩形）。`--verify` 会报 |
+| 竹笋火箭弹"打了但没有击退" | ① 击退方向写了零向量（会被 `push_warning` 跳过）；② 子弹命中效应里写的是 `"travel"` 而不是 `&"travel"`（字符串也认，但必须是**字符串**）；③ `distance_px` 缺省 0 = 不击退 |
 
 ## 9. ★ 第 44 轮起：加内容只要三步（**不用再动关卡文件**）
 
@@ -723,6 +765,45 @@ zombie_lineup = [{"zombie_id": &"zombie", "count": 5}]   # 开场展示名单
    （`plant_type = &"fusional"` 就表示"只能靠融合拿到、不能携带"）。
 3. 跑一次 `-- --verify`：它会核对三个 id 都在册、`matches()` 双向等价、文件名 = 产物 id、
    同一对原料没有重复启用，并**真的调一次** `Fusion.result_for()` 核对产物。
+
+### 9.8 加一份预制爆炸范围 / 给爆炸加击退（第 47 轮起）
+
+**加一份范围**：
+
+1. **写一个文件**：`data/explosions/<id>.tres`（脚本 `res://core/data/explosion_range.gd`）：
+   ```
+   id = &"myrange"
+   shape = &"rectangle"     # rectangle / circle / screen
+   width_px = 64.0          # shape = rectangle 时
+   height_px = 32.0
+   radius_px = 0.0          # shape = circle 时填**半径**（业主给直径时除以 2）
+   row_scope = &"same"      # same / adjacent / any
+   design_note = "……"
+   ```
+   ⚠ 文件名必须 = `id`（`--verify` 会查）；`screen` 不需要尺寸（固定等于整个虚拟画布）。
+2. **在爆炸里引用它**（植物亡语 `on_death_effects` 或子弹命中效应 `on_hit_effects`）：
+   ```
+   "type": "explosion",
+   "range": &"myrange",
+   "center": &"cell",             # 中心仍然由这场爆炸自己决定
+   "damage": 100, "damage_type": &"explosion", "statuses": []
+   ```
+   显式写 `shape` / `width_px` / `height_px` / `radius_px` / `row_scope` 会**逐项覆盖**范围。
+3. 跑一次 `-- --verify`：它会核对六份**业主给定**的范围数字、文件名 = id、以及你引用的
+   `range` 真的存在。
+
+**给爆炸加击退**（爆炸 spec 里加一项；`resolve_explosion` 会在伤害 / 状态之后对每个目标施加）：
+
+```
+"knockbacks": [{
+    "direction": Vector2(1, 0),   # 必填、非零；子弹命中效应里可以写 &"travel"
+    "distance_px": 8.0,           # 缺省 0 = 不击退
+    "duration_cs": 4,             # 缺省 0 = 瞬时（下一步一次走完）
+}]
+```
+
+有多条就会**叠加**（同一只僵尸同时被两条推 = 位移相加）。目前只有僵尸实现了
+`apply_knockback()`；植物被波及会被静默跳过。
 
 融合的语义（详见设计文档 5.1~5.4）：
 

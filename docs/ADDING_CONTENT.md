@@ -740,7 +740,7 @@ zombie_lineup = [{"zombie_id": &"zombie", "count": 5}]   # 开场展示名单
 | **玩家解锁了什么** | `core/player_profile.gd` 的 `unlocked_plants`（空 = 全部已解锁） |
 | 某一关**能带哪些 / 出哪些** | 那一关的 `banned_plants` / `banned_zombies`（以及显式名单 `available_plants`） |
 | **融合配方** | `data/fusion_recipes/*.tres`（目录即登记处；查找层 `core/fusion.gd`） |
-| **四个横幅（READY/SET/PLANT!/大波僵尸）的字号/字重/位置/按语言覆写** | `ui/big_text_banner.gd` 的 `SPECS`（每条横幅一条，`per_locale` 见设计文档 16.43 ⑧） |
+| **五个横幅（READY/SET/PLANT!/大波僵尸/最后一波）的字号/字重/位置/按语言覆写** | `ui/big_text_banner.gd` 的 `SPECS`（每条横幅一条，`per_locale` 见设计文档 16.43 ⑧；代号 `ready`/`set`/`plant`/`huge_wave`/`final_wave`，第 48 轮起旧 `WAVE` 改名 `HUGE_WAVE`） |
 
 ### 9.6 本轮新增的事故速查两行
 

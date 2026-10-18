@@ -3482,6 +3482,8 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 第 46 轮 | **暂停界面的设置面板也有「游戏选项」页（难度除外）**（业主）。第 38 轮拆页签时"游戏选项页"整块只在 `MODE_MENU` 里建，于是暂停里只有三个页签。本轮改为：**页签两处都有**，只有**难度那一行**留在主菜单 —— 暂停里它整行不建（`_difficulty_option` 恒为 `null`），"隐藏且不可改"由**结构**保证。该页其余三项两种模式都能改：**倍速立刻作用于本局**（`battle.gd` 的 `FIELD_SPEED`）、"继续冒险时"与"自动重复选卡"落盘后下次进关生效。⚠ **"恢复默认"也守这条**：新增 `GameSettings.reset_fields()` + 面板的 `_fields_of_groups()`，暂停模式的"仅本页 / 全部"恢复都**跳过难度**（否则会把玩家看不见的设置悄悄改掉）；顺带补上 `_clear_refs()` 漏清的 `_repeat_seed_check`。实测：无头探针 **13 项断言 / 0 失败**（两种模式四个页签、暂停无难度、主菜单有难度、暂停恢复不改难度、主菜单恢复改难度）；两个改过的 `.gd` `--check-only` 通过；`-- --verify` **20 项**通过。规则见 **11.8.2** 与 **16.51**。 |
 | 第 47 轮 | **★ 预制爆炸范围 + 子弹占位形状 / 竹笋火箭弹 + 击退 + 选卡左列直接复用战斗 UI**（业主给了 4 件事）。① ★★ **预制爆炸范围**（2.18 / 3.13）：新增数据类 `core/data/explosion_range.gd` + 注册表 `core/explosion_ranges.gd` + 六份 `data/explosions/*.tres`（土豆地雷 64×32 same / 樱桃炸弹 圆 d100 adjacent / 末日菇 圆 d240 any / 行 500×32 same / 列 32×500 any / 全屏）；`core/effects.gd` 新增 `resolved_range()`（**唯一合并点**：预制范围提供缺省、显式字段逐项覆盖、旧 `same_row_only` 兼容）与 `SHAPE_SCREEN`（固定等于整个虚拟画布）；行波及升级成 `same / adjacent / any` 三值。土豆地雷 / 冰冻生菜改用 `potatomine`、樱桃炸弹改用 `cherrybomb`（半径 48→50、行限制改成显式 adjacent）。顺带修掉 `Plant._spec_reaches_enemy()` 里"`int(形状字符串)` 恒为 0 → 圆形触发判定退化成矩形"的隐含 bug。② ★ **击退**（3.14）：新增 `core/knockback.gd`（账本：方向必填 / 距离缺省 0 / 耗时缺省 0 = 瞬时；**可叠加**；最后一步走精确余额），僵尸实现 `apply_knockback()` 并在 `advance()` 里每步应用（**冻结也照样被推** —— 外力不是行动）；爆炸 spec 支持 `knockbacks`，子弹命中效应里方向可写 `&"travel"`（由 `Projectile` 传入自己的速度方向）。③ ★ **子弹占位形状**（2.5.2）：`BulletData.shape` = `rect / circle / star / bamboo`；豌豆 / 冰豌豆改圆、卷心菜保持矩形、星星改五角星并**每步自转 1.5 度**、竹笋火箭弹改**朝速度方向的三角形**（10×8，面积大于豌豆）。④ ★★ **竹筒炮手的竹笋火箭弹实装**：新增 `data/bullets/bamboo_rocket.tres`（100 穿刺 + 命中点 `potatomine` 范围 50 爆炸 + 沿弹道 40 毫秒 / 8 像素击退），`bambooshoots.tres` 换弹。⑤ ★★ **选卡界面的左列直接复用战斗 UI**（11.13.10）：删掉 `SeedSelectPanel` 自绘的资源块与卡槽，左侧 15% 改由 `Battle.sun_hud` / `seed_pack` / `special_pack` / `plant_food_hud` **同一批节点**摆放（面板 `z_index = -1`，点击走 `Battle._input` 转发）；页签切换 = **旧列逐卡错峰滑出 -> 新列逐卡错峰滑入**（`LEFT_OUT_CS 20` + `LEFT_IN_CS 26`，可打断）；预览战场 / 开始游戏时左列不滑走；从奇兵页开始时在 1.5 秒过渡里**自动换回常规页**，开局那一刻四件 UI 精确回到正式坐标。⑥ 实测：Lead 集成自测 **99 项断言 / 0 失败**（真实 battle.tscn：左列 = 正式坐标、点已携带卡移除、页签动画、预览不滑走、奇兵页开局换回、竹笋火箭弹 150 伤害 + 8px 击退 + 叠加 16px、六种范围的行波及）；三个 teammate 各自自测 73 / 102 / 123 项断言全过；`-- --verify` **21 项**通过；`--check-only` 15 个脚本全过；`check_tres_quotes.ps1` OK（63 文件）；离屏探针逐张看过（选卡常态 / 页签切换 / 开局过渡 / 四种子弹形状 ×4 放大）。 |
 
+| 第 48 轮 | **★ 开场逐词时长 + `WAVE` 更名 `HUGE_WAVE` + 新横幅「最后一波！」**（业主给了 3 件事）。① ★★ **READY/SET/PLANT 逐词时长**：`WORD_SHOW_CS` / `WORD_HIDE_CS` 从单值改成**逐词数组**（`[45,40,70]` / `[20,20,0]`，厘秒）；`TOTAL_CS` 常量**删除**，总时长 = `total_cs()` = 最后一个词（plant）的显示结束 = **195 厘秒**自动推导；`_visible_index_at()` / `_show_cs_of()` / `_hide_cs_of()` 全部改成按词索引、越界安全。② ★ **代号安全更名**：`BigTextBanner.WAVE` -> `HUGE_WAVE`，字符串值 `"wave"` -> `"huge_wave"`（`SPECS` / `ALL` / `layout_for` 调用点、`wave_banner.gd`、自检、文档全部跟着改；**没有**残留旧名）。③ ★★ **新增第五个横幅「最后一波！」**（`BigTextBanner.FINAL_WAVE`，字符串 `"final_wave"`，外观 = 照抄 PLANT 一条）：`ui/wave_banner.gd` 泛化成**两个横幅共用**（`setup()` / `show_banner()` 带 `banner_id` / `key` / `animation_cs`；`motion_at(age_cs, animation_cs, ...)` 纯函数按总时长缩放停留段；巨型波 500 厘秒不变、最后一波 **300 厘秒**）；出现时机 = `wave_director.gd` 新增 `final_wave` 信号，在**最后一波第一个僵尸真正生成**时发（`_spawn_entry()` 拿到有效僵尸节点后、只发一次），`battle.gd` 第二个 `WaveBanner` 实例接住并 `show_banner()`。文案键 `ui.wave.final_wave` = `最后一波！` / `FINAL WAVE!`（改完 `--import` 重编翻译）。实测：临时自测 **39 项断言 / 0 失败**（逐词时间轴、SPECS 改名与新条目、500/300 两套 motion_at 数学、真实 battle 集成 —— level_1 最后一波是旗帜波）；`-- --verify` **21 项**通过；`--check-only` 5 个脚本全过。规则见 **6.1 / 6.2 / 6.3**（STYLE_GUIDE），实现与实测见 **16.53**。 |
+
 ---
 
 ## 16. 当前实现状态
@@ -6921,9 +6923,9 @@ zombie_roster = [...ExtResource("12_zombie")]   ← 引用的是旧 id
 
 | 想改 | 文件 | 常量 |
 |---|---|---|
-| 字体样式 / 文字颜色 / 描边粗细 / 字重 / 字号 / 位置 | `ui/big_text_banner.gd` | `SPECS` 表（四个横幅各一条；⚠ 第 41 轮续 3 起，旧的 `FONT_STYLE` / `COLOR_TEXT` / `OUTLINE_WIDTH_*` / `FONT_WEIGHT` / `FONT_SIZE_*` 已合并进 `SPECS` + `DEFAULTS`，见 16.43） |
-| 每个词停留多久 | `gameplay/battle/ready_set_plant.gd` | `WORD_SHOW_CS` / `WORD_HIDE_CS` |
-| 横幅飞多快、停多久 | `ui/wave_banner.gd` | `SLIDE_IN_CS` / `SLIDE_OUT_CS` / `ANIMATION_CS` |
+| 字体样式 / 文字颜色 / 描边粗细 / 字重 / 字号 / 位置 | `ui/big_text_banner.gd` | `SPECS` 表（**五个横幅**各一条：`ready`/`set`/`plant`/`huge_wave`/`final_wave`；⚠ 第 41 轮续 3 起，旧的 `FONT_STYLE` / `COLOR_TEXT` / `OUTLINE_WIDTH_*` / `FONT_WEIGHT` / `FONT_SIZE_*` 已合并进 `SPECS` + `DEFAULTS`，见 16.43；⚠ 第 48 轮起旧代号 `WAVE` 改名 `HUGE_WAVE`，并新增 `final_wave` 一条） |
+| 每个词停留多久 | `gameplay/battle/ready_set_plant.gd` | `WORD_SHOW_CS` / `WORD_HIDE_CS`（**逐词数组** `[45,40,70]` / `[20,20,0]`；旧 `TOTAL_CS` 已删，总时长 = `total_cs()` = 195 厘秒自动推导） |
+| 横幅飞多快、停多久 | `ui/wave_banner.gd` | `SLIDE_IN_CS` / `SLIDE_OUT_CS` / `ANIMATION_CS`（巨型波 500）/ `FINAL_WAVE_ANIMATION_CS`（最后一波 300）；停留 = `hold_cs(总时长)` 自动算 |
 | 闪光颜色 / 快慢 | `placeholder_visual.gd` / `zombie.gd` | `PLANT_FOOD_GLOW_COLOR` / `PLANT_FOOD_GLOW_PERIOD_CS` |
 | 右上角给按钮留多高 | `ui/plant_food_hud.gd` | `TOP_RESERVED_PX` |
 
@@ -9209,4 +9211,71 @@ torchwood / lightningreed`：显示名带 `[T]` 前缀（**写在国际化文件
 7. ⚠ 左列进度语义是 **1 = 就位、0 = 全部在屏幕下方**，而面板自己的 `slide` 是
    **1 = 收起、0 = 就位** —— 两套方向相反。它们各自内部一致、不影响玩家，但将来若有人
    把两个进度混用会出错（已在代码注释里写清；14.4 第 62 项）。
+
+### 16.53 开场逐词时长 + `HUGE_WAVE` 更名 + 「最后一波！」横幅（第 48 轮）
+
+业主这一轮给了三件事：① 开场三个词各自独立的显示/隐藏时长；② 旗帜波预警的代号
+`WAVE` 安全更名成 `HUGE_WAVE`；③ 新增「最后一波！」横幅（在最后一波的**第一个僵尸
+生成时**出现，动画比巨型波短，共 300 厘秒）。
+
+#### ① READY/SET/PLANT 逐词时长（`gameplay/battle/ready_set_plant.gd`）
+
+* `WORD_SHOW_CS` / `WORD_HIDE_CS` 从单值改成 **`Array[int]`**（逐词）：
+  `WORD_SHOW_CS = [45, 40, 70]`（ready 45 / set 40 / plant 70 厘秒）、
+  `WORD_HIDE_CS = [20, 20, 0]`（ready 与 set 各有 20 厘秒换词空白；plant 不隐藏 = 0）。
+* **旧 `TOTAL_CS := 200` 常量删除**：总时长由 `total_cs()` 推导 = 最后一个词的显示结束
+  = 45+20+40+20+70 = **195 厘秒**。词数变了总时长自动跟着变，不会再出现"表与代码各说
+  各话"。
+* 累计起点用 `word_start_cs(i)`（前 i 个词的 show+hide 之和）；`_visible_index_at()` 与
+  `_show_cs_of()` / `_hide_cs_of()` 都按词索引、**越界安全**（未来加第四个词不会崩）。
+* 与业主规格逐条对齐：ready 45 显示 + 20 空白、set 40 显示 + 20 空白、plant 70 显示后
+  **动画当场结束**（不淡出、不额外等待）。
+
+#### ② `WAVE` -> `HUGE_WAVE`（`ui/big_text_banner.gd` 等）
+
+* 常量名与字符串值一起改：`WAVE := "wave"` -> `HUGE_WAVE := "huge_wave"`；`SPECS` 表键、
+  `ALL` 清单、`wave_banner.gd`、`battle.gd`、自检脚本、四份文档全部跟着改，改完全局
+  grep **没有残留**旧名。这是"安全更名"的样板：先全局搜字符串值，再搜常量名，
+  一处不落。
+
+#### ③ 「最后一波！」横幅（`BigTextBanner.FINAL_WAVE` + `ui/wave_banner.gd` + `wave_director.gd`）
+
+* `big_text_banner.gd` 新增 `FINAL_WAVE := "final_wave"`；`SPECS[FINAL_WAVE]` 目前**照抄
+  PLANT 一条**（业主："样式独立于其它横幅，但具体值你按 PLANT 的来"），将来单独调只改
+  这一条，不影响其它四个。
+* `strings.csv` 新增 `ui.wave.final_wave,最后一波！,FINAL WAVE!`（改完**跑了
+  `--headless --import`**，否则屏幕上会显示键名 —— 第 44 轮的教训）。
+* `ui/wave_banner.gd` **泛化成两个横幅共用**：`setup(screen_ui_layer, banner_id, key,
+  animation_cs)` + `show_banner()` + `animation_cs()`；位移纯函数改成
+  `motion_at(age_cs, animation_cs, from_dx, to_dx)` —— 飞入 / 淡入 / 淡出 / 飞出
+  （`SLIDE_IN_CS 12` / `SLIDE_OUT_CS 12` / `FADE_* 8`）**两者共用**，只有总时长不同：
+  巨型波 `ANIMATION_CS = 500`（不变）、最后一波 `FINAL_WAVE_ANIMATION_CS = 300`；
+  停留段 = 总时长 − 12 − 12（`hold_cs()` 自动算，476 / 276）。
+* `wave_director.gd` 新增信号 `final_wave`：在 `_spawn_entry()` 里**拿到有效僵尸节点之后**
+  才发（保证是"真的出怪"而不是空名单），判据 = `wave_index == 最后一波` 且
+  `_final_wave_announced` 还没置位（发过就不再发）；`_start_wave()` 重置标记。
+* `battle.gd` 建**第二个** `WaveBanner` 实例（`final_wave_banner`，传
+  `BigTextBanner.FINAL_WAVE` / `WaveBanner.FINAL_TEXT_KEY` /
+  `WaveBanner.FINAL_WAVE_ANIMATION_CS`），接 `wave_director.final_wave` ->
+  `_on_final_wave()` -> `final_wave_banner.show_banner()`。两个实例互不干扰
+  （巨型波那面照旧）。
+
+#### ④ 实测
+
+| 测试 | 结果 |
+|---|---|
+| 临时集成自测 `verify_round48.gd`（真实 battle.tscn） | **39 项断言 / 0 失败**（跑完即删）：逐词时间轴（45/20/40/20/70、total=195、边界）、SPECS 改名与新条目（5 条、`huge_wave` 键、final 外观 = plant）、`motion_at()` 对 500 与 300 两套总时长的数学（入场段一致、停留段各自、出场在总时长处收尾）、真实关卡集成（level_1 最后一波是旗帜波：`final_wave` 信号发一次、横幅可见、总时长读数 300） |
+| `-- --verify` | **OK —— 21 项检查全部通过**（exit 0） |
+| `--check-only` | 5 个改动脚本全部 exit 0 |
+
+#### ⑤ 本轮**没有**做 / 需要业主知道的
+
+1. **最后一波横幅的外观目前 = PLANT**（白字 + 同字号同描边）；要独立调只改
+   `SPECS[final_wave]` 那一条（STYLE_GUIDE 6.1）。
+2. **"最后一波"的判定 = 波次表的最后一波**（`wave_index == waves.size()-1`）；关卡还没
+   打完就退出、或将来出现"最后一波之后还有隐藏波"的结构时，这个判据要重新确认。
+3. 巨型波与最后一波**同时在场**（最后一波恰好是旗帜波时会前后脚出现）：两个实例
+   各画各的，位置相同会短暂叠字 —— 业主没有否掉这种时序，实机觉得晃眼可以给
+   `final_wave` 的触发加一点延迟。
+
 

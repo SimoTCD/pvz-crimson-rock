@@ -17,7 +17,20 @@ projectile_attack = {
 "speed_px_per_cs": 0.96
 }
 behaviors = Array[StringName]([&"projectile_attack"])
+plant_food_duration_cs = 200
+plant_food_behavior = &"plant_food_freeze_volley"
+plant_food_action_cs = 25
+plant_food_volley_start_cs = 50
+plant_food_shot_count = 30
+plant_food_effects = Array[Dictionary]([{
+"type": "explosion",
+"range": &"row",
+"damage": 20,
+"damage_type": &"cold",
+"resistance_penetration": 0,
+"conditions": [{"condition": &"frozen", "duration_cs": 200}, {"condition": &"chilled", "duration_cs": 600}]
+}])
 id = &"snowpea"
 name_key = "name.plant.snowpea"
-design_note = "寒冰射手（第 34 轮更新）：`cost` 改名为 `sun_cost`，并**显式写上 `cooldown_cs = &\"fast\"`**（冷却的字段缺省值在第 34 轮从 500 改成了 0 = 不受冷却限制，因此原来靠缺省拿到的 5 秒冷却必须写出来）。植物类型用缺省（ordinary）。"
+design_note = "寒冰射手（第 34 轮更新）：`cost` 改名为 `sun_cost`，并**显式写上 `cooldown_cs = &\"fast\"`**（冷却的字段缺省值在第 34 轮从 500 改成了 0 = 不受冷却限制，因此原来靠缺省拿到的 5 秒冷却必须写出来）。植物类型用缺省（ordinary）。⚠ 第 50 轮：叶绿素效果 = **200 厘秒**的叶绿素时间；第 **25** 厘秒制造一场矩形冰冻爆炸（plant_food_effects 里那一条：`range = row`（500x32、只波及同行）+ 20 冰霜伤害 + 冻结 200 厘秒 + 寒冷 600 厘秒），中心由 plant_food_freeze_volley.gd 右移 234 像素（= 500/2 − 32/2），使行爆炸的最左端正好覆盖自己那一格的左边缘 —— 于是这一场爆炸覆盖的就是「自己所在格 + 正前方 468 像素」，**不是两场爆炸**；从第 **50** 厘秒起直至叶绿素时间结束，匀速射出 **30** 颗冰豌豆（plant_food_volley_start_cs = 50、plant_food_shot_count = 30，与豌豆射手共用同一份齐射实现 volley_runner.gd）。"
 description_key = "desc.plant.snowpea"

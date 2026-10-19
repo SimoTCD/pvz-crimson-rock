@@ -534,6 +534,30 @@ const BEHAVIOR_TOKENS: Array[StringName] = [
 ##   （而且那段时间普通行为是被冻结的）。混在一个目录里会让人以为它们同源。
 const PLANT_FOOD_BEHAVIOR_DIR := "res://gameplay/plant_food_behaviors/"
 
+## ── 已实现的叶绿素效果行为（第 50 轮把"只有豌豆射手"扩成六株）──────
+##
+## 判据仍然是"**取值名 = 文件名**"，下面这几个常量只是让 `--verify` 与调试读数
+## 不必到处写裸字符串。`PLANT_FOOD_BEHAVIOR_TOKENS` 必须与目录里的文件一一对应
+## （自测里有一条断言检查这件事，与普通行为的 `BEHAVIOR_TOKENS` 同一个做法）。
+##   1. `plant_food_volley`       匀速齐射（豌豆射手）
+##   2. `plant_food_sun`          在给定的几个时刻各产一次阳光（向日葵）
+##   3. `plant_food_armor`        立刻回满血 + 获得护甲（坚果墙 / 高坚果）
+##   4. `plant_food_mine_toss`    立刻准备好 + 朝一个格子扔出地雷土豆（土豆地雷）
+##   5. `plant_food_freeze_volley`矩形冰冻爆炸 + 延迟齐射（寒冰射手）
+const PLANT_FOOD_BEHAVIOR_VOLLEY := &"plant_food_volley"
+const PLANT_FOOD_BEHAVIOR_SUN := &"plant_food_sun"
+const PLANT_FOOD_BEHAVIOR_ARMOR := &"plant_food_armor"
+const PLANT_FOOD_BEHAVIOR_MINE_TOSS := &"plant_food_mine_toss"
+const PLANT_FOOD_BEHAVIOR_FREEZE_VOLLEY := &"plant_food_freeze_volley"
+
+const PLANT_FOOD_BEHAVIOR_TOKENS: Array[StringName] = [
+	PLANT_FOOD_BEHAVIOR_VOLLEY,
+	PLANT_FOOD_BEHAVIOR_SUN,
+	PLANT_FOOD_BEHAVIOR_ARMOR,
+	PLANT_FOOD_BEHAVIOR_MINE_TOSS,
+	PLANT_FOOD_BEHAVIOR_FREEZE_VOLLEY,
+]
+
 ## 前摇结束后是否**杀死自己**（业主：土豆地雷与冰冻生菜都是"前摇后杀死自身"，
 ## 然后由亡语炸开）。false = 前摇结束后做别的事（将来可能的"蓄力攻击"）。
 @export var kill_self_on_pre_cast: bool = true
@@ -748,6 +772,63 @@ const PLANT_FOOD_BEHAVIOR_DIR := "res://gameplay/plant_food_behaviors/"
 ## 但不应当实际上或看上去足以飘到其他行去。"*
 ## 一行高 32 像素、半行 16 像素，因此 2 像素远不足以换行 —— 与业主的措辞一致。
 @export var plant_food_spread_px: float = 2.0
+
+## **叶绿素效果里"关键动作"发生在第几厘秒**（第 50 轮新增；缺省 0 = 一开始就做）。
+##
+## 目前两个使用者：
+##   * 土豆地雷：第 25 厘秒投掷地雷土豆（业主："在叶绿素时间的第 25 厘秒……"）；
+##   * 寒冰射手：第 25 厘秒制造那场矩形冰冻爆炸。
+## ⚠ 语义是"**这一次**叶绿素时间开始后的第几厘秒"，与 `pre_cast_cs` 那种"触发后等多久"
+##   不是同一个东西（前者是绝对时刻、后者是相对延迟）。
+@export var plant_food_action_cs: int = 0
+
+## **齐射从叶绿素时间的第几厘秒开始**（第 50 轮新增；缺省 0 = 一进入就开始）。
+##
+## 豌豆射手用缺省（30 颗铺满整个 150 厘秒）；寒冰射手写 50
+## （业主："从叶绿素时间的第 50 厘秒起直至叶绿素时间结束……匀速射出 30 颗冰豌豆"）。
+@export var plant_food_volley_start_cs: int = 0
+
+## **地雷土豆落地后，隔多少厘秒在那个格子上生成新的土豆地雷**（第 50 轮新增）。
+##
+## 业主："一颗地雷土豆在落地后会立即消失，并在延迟 25 秒后……生成一个新的土豆地雷"。
+## 25 秒 = **2500 厘秒**（第 34 轮把时间单位用法重申过：界面显示秒，数据里一律厘秒）。
+@export var plant_food_spawn_delay_cs: int = 0
+
+## **叶绿素效果投掷物的"命中快慢"**（第 50 轮新增；缺省 1.0，语义同 `impact_haste`）。
+##
+## 业主对土豆地雷的地雷土豆：*"初速度比卷心菜投手投掷卷心菜的初速度略微快一点点
+## （参考数值：`\"impact_haste\": 1.25`）"*。数值原样落在这里，业主可以自己调。
+@export var plant_food_impact_haste: float = 1.0
+
+## **在叶绿素时间里、第 `plant_food_action_cs` 厘秒时结算的效应列表**（第 50 轮新增）。
+##
+## 结构与 `on_death_effects` / `on_plant_effects` 完全同构（每项是一场爆炸），
+## 由 `Plant.resolve_effects()` 结算 —— 因此"伤害 / 状态 / 波及行 / 预制范围"
+## 都只有一份实现，寒冰射手的冰冻爆炸只是**一条数据**。
+##
+## 使用者：寒冰射手（`range = &"row"` 的 500×32 行爆炸 + 20 冰霜伤害 +
+## 冻结 2 秒 + 寒冷 6 秒，见 `data/plants/snowpea.tres`）。
+## ⚠ 寒冰射手的气场**不是"两场爆炸的并集"**：业主明确"不要将其拆分成两个不同的爆炸，
+##   而是合并成一次爆炸"。落地方式是**把行爆炸的中心右移**，让它的最左端与自己那一格
+##   的左边缘对齐（详见 `gameplay/plant_food_behaviors/plant_food_freeze_volley.gd`）。
+@export var plant_food_effects: Array[Dictionary] = []
+
+## **在叶绿素时间里、指定的几个时刻各产一次阳光**（第 50 轮新增）。
+##
+## 业主对向日葵：*"期间，它会在第 40 厘秒时和第 60 厘秒时各产出一个阳光
+## （直接加到玩家的 sun bank 里），这两次生产阳光的行为都不影响它正常的生产阳光的
+## 进度和周期。"* —— 因此这里是"**厘秒时刻**的列表"，而不是"间隔"：
+## 写成 `[40, 60]` 就是"进入叶绿素时间后的第 40 / 60 厘秒各产一次"。
+## 每次产出几个阳光沿用 `sun_produce_amount`（向日葵 = 1）。
+@export var plant_food_sun_times_cs: Array[int] = []
+
+## **叶绿素时间里获得的护甲**（第 50 轮新增；指向一份 `ArmorData`）。
+##
+## 业主对坚果墙 / 高坚果：*"在叶绿素时间开始的那一刻就将它自己的生命值恢复至满，
+## 并且获得护甲。坚果墙的护甲的机制和僵尸的全身防具是一样的，护甲会保护坚果墙的全身。"*
+## 两份护甲的数据（生命值 1500 / 2500、对穿刺伤害 10 防御）在 `data/armors/` 里，
+## 代码里没有任何"坚果墙专用的数值"。
+@export var plant_food_armor: Resource = null
 
 
 # ---------------------------------------------------------------------------
@@ -1188,6 +1269,22 @@ func describe_behavior() -> String:
 		parts.append("pf %s %dcs x%d" % [
 			str(plant_food_behavior), plant_food_duration_cs,
 			plant_food_shots(0)])
+		# 第 50 轮：把"关键时刻 / 齐射起点 / 投掷参数 / 护甲"也打出来 ——
+		# 否则调试读数里六株植物的叶绿素效果看起来全一样。
+		if plant_food_action_cs > 0:
+			parts.append("pf@%dcs" % plant_food_action_cs)
+		if plant_food_volley_start_cs > 0:
+			parts.append("pf_volley@%dcs" % plant_food_volley_start_cs)
+		if plant_food_spawn_delay_cs > 0:
+			parts.append("pf_spawn+%dcs" % plant_food_spawn_delay_cs)
+		if not is_equal_approx(plant_food_impact_haste, 1.0):
+			parts.append("pf_haste=%.2f" % plant_food_impact_haste)
+		if plant_food_armor != null:
+			parts.append("pf_armor=%s" % str(plant_food_armor.id))
+		if not plant_food_sun_times_cs.is_empty():
+			parts.append("pf_sun=%s" % str(plant_food_sun_times_cs))
+		if not plant_food_effects.is_empty():
+			parts.append("pf_fx x%d" % plant_food_effects.size())
 	if parts.is_empty():
 		return "none"
 	return ",".join(parts)

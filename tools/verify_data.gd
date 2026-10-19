@@ -428,6 +428,9 @@ func _check_plant(plant: Resource, translations: Dictionary) -> void:
 		_check_explosion(effect, "%s 的亡语" % where)
 	for effect in plant.on_plant_effects:
 		_check_explosion(effect, "%s 的种下效应" % where)
+	# 第 50 轮：叶绿素效果里的效应（目前只有寒冰射手的冰冻爆炸）
+	for effect in plant.plant_food_effects:
+		_check_explosion(effect, "%s 的叶绿素效应" % where)
 
 	# 矛盾组合：没配武装却要求"准备好才亡语"
 	if plant.deathrattle_requires_ready and not plant.has_arming():
@@ -503,13 +506,21 @@ func _check_free_planting(plant: Resource, where: String) -> void:
 			% [where, value])
 
 
-## **叶绿素效果的自检**（第 34 轮新增）。
+## **叶绿素效果的自检**（第 34 轮新增；第 50 轮扩成"每种效果各自要的参数"）。
 ##
-## 三条，每条都对应业主第 34 轮的一句话：
+## 三条基础（每条都对应业主第 34 轮的一句话）：
 ##   1. 时长与行为**要么都有、要么都没有** —— 只写一半的数据在运行期表现为
 ##      "叶绿素喂不下去"，而玩家只会觉得"这个功能坏了"；
-##   2. 行为名必须有同名脚本（与普通行为开关同一条检查）；
-##   3. 齐射类效果的颗数与偏移必须非负（负数会让"一共几颗"变成负数）。
+##   2. 行为名必须有同名脚本；
+##   3. 齐射类效果的颗数与偏移必须非负。
+##
+## 第 50 轮新增的检查针对的是**同一类静默失败**：选了某种效果、却没给它的参数
+## （或者给了越界的时刻），运行时的表现是"叶绿素被扣了，但什么都没发生 / 少做了一件事"：
+##   * `plant_food_sun`         -> 时刻表非空、每个时刻落在 (0, 时长) 内、产量 > 0；
+##   * `plant_food_armor`       -> 必须引用一份有生命值的 ArmorData；
+##   * `plant_food_mine_toss`   -> 关键时刻 / 生成延迟为正、`impact_haste` > 0；
+##   * `plant_food_freeze_volley` -> 有时效、关键时刻与齐射起点都落在时长内、颗数 > 0；
+##   * 通用 -> `plant_food_action_cs` / `plant_food_volley_start_cs` 不得越界。
 func _check_plant_food(plant: Resource, where: String) -> void:
 	var has_duration: bool = plant.plant_food_duration_cs > 0
 	var has_behavior: bool = plant.plant_food_behavior != &""
@@ -518,17 +529,129 @@ func _check_plant_food(plant: Resource, where: String) -> void:
 			% [where, plant.plant_food_duration_cs]
 			+ "plant_food_behavior = %s）—— 两者必须同时有或同时没有"
 			% str(plant.plant_food_behavior))
-	if has_behavior:
-		var script_path: String = plant.plant_food_behavior_path()
-		if not ResourceLoader.exists(script_path):
-			_problem("%s：叶绿素效果行为「%s」没有同名脚本 %s"
-				% [where, plant.plant_food_behavior, script_path])
+	if not has_behavior:
+		# 没有叶绿素效果的植物不该带"效果专用参数"（写了也不会有人读，是数据写歪的信号）
+		if plant.plant_food_armor != null or not plant.plant_food_effects.is_empty() \
+				or not plant.plant_food_sun_times_cs.is_empty():
+			_warn("%s：没写叶绿素效果，却写了效果专用参数（护甲 / 效应 / 产阳光时刻）"
+				% where)
+		return
+	if not PlantData.PLANT_FOOD_BEHAVIOR_TOKENS.has(plant.plant_food_behavior):
+		_problem("%s：叶绿素效果行为「%s」不在已登记清单里（%s）—— 新加效果时请同步"
+			% [where, plant.plant_food_behavior, str(PlantData.PLANT_FOOD_BEHAVIOR_TOKENS)]
+			+ " PlantData.PLANT_FOOD_BEHAVIOR_TOKENS")
+	var path: String = plant.plant_food_behavior_path()
+	if not ResourceLoader.exists(path):
+		_problem("%s：叶绿素效果行为「%s」没有同名脚本 %s"
+			% [where, plant.plant_food_behavior, path])
 	if plant.plant_food_shot_count < 0:
 		_problem("%s：plant_food_shot_count = %d（不能为负）"
 			% [where, plant.plant_food_shot_count])
 	if plant.plant_food_spread_px < 0.0:
 		_problem("%s：plant_food_spread_px = %.1f（不能为负）"
 			% [where, plant.plant_food_spread_px])
+	# ── 通用区间 ────────────────────────────────────────────────
+	var duration: int = plant.plant_food_duration_cs
+	if plant.plant_food_action_cs < 0:
+		_problem("%s：plant_food_action_cs = %d（不能为负）"
+			% [where, plant.plant_food_action_cs])
+	elif plant.plant_food_action_cs >= duration:
+		_problem("%s：plant_food_action_cs = %d 不小于叶绿素时长 %d（那一刻不会到来）"
+			% [where, plant.plant_food_action_cs, duration])
+	if plant.plant_food_volley_start_cs < 0:
+		_problem("%s：plant_food_volley_start_cs = %d（不能为负）"
+			% [where, plant.plant_food_volley_start_cs])
+	elif plant.plant_food_volley_start_cs >= duration:
+		_problem("%s：plant_food_volley_start_cs = %d 不小于叶绿素时长 %d"
+			% [where, plant.plant_food_volley_start_cs, duration]
+			+ "（齐射永远不会开始）")
+	# ── 逐种效果 ────────────────────────────────────────────────
+	match plant.plant_food_behavior:
+		PlantData.PLANT_FOOD_BEHAVIOR_SUN:
+			_check_plant_food_sun(plant, where, duration)
+		PlantData.PLANT_FOOD_BEHAVIOR_ARMOR:
+			_check_plant_food_armor(plant, where)
+		PlantData.PLANT_FOOD_BEHAVIOR_MINE_TOSS:
+			_check_plant_food_mine_toss(plant, where)
+		PlantData.PLANT_FOOD_BEHAVIOR_FREEZE_VOLLEY:
+			_check_plant_food_freeze_volley(plant, where, duration)
+		PlantData.PLANT_FOOD_BEHAVIOR_VOLLEY:
+			if plant.plant_food_shots(0) <= 0:
+				_problem("%s：齐射类叶绿素效果没有颗数（plant_food_shot_count = %d）"
+					% [where, plant.plant_food_shot_count])
+
+
+## 向日葵的叶绿素效果：时刻表的每一项都要真的会到来
+func _check_plant_food_sun(plant: Resource, where: String, duration: int) -> void:
+	var times: Array = plant.plant_food_sun_times_cs
+	if times.is_empty():
+		_problem("%s：选了植物叶绿素效果「产阳光」，但 plant_food_sun_times_cs 是空的"
+			% where + "（叶绿素时间会什么都不产）")
+	if plant.sun_produce_amount <= 0:
+		_problem("%s：产阳光的叶绿素效果，但 sun_produce_amount = %d"
+			% [where, plant.sun_produce_amount])
+	var previous: int = -1
+	for raw in times:
+		if not (raw is int) and not (raw is float):
+			_problem("%s：plant_food_sun_times_cs 里有一项不是整数（%s）"
+				% [where, str(raw)])
+			continue
+		var value: int = int(raw)
+		if value <= 0 or value >= duration:
+			_problem("%s：plant_food_sun_times_cs 里的 %d 不在 (0, %d) 内"
+				% [where, value, duration])
+		if value <= previous:
+			_problem("%s：plant_food_sun_times_cs 必须从小到大且不重复（%s）"
+				% [where, str(times)])
+		previous = value
+
+
+## 坚果墙 / 高坚果的叶绿素效果：必须有一份能用的护甲数据
+func _check_plant_food_armor(plant: Resource, where: String) -> void:
+	var armor = plant.plant_food_armor
+	if armor == null:
+		_problem("%s：选了叶绿素效果「获得护甲」，但 plant_food_armor 是空的"
+			% where + "（叶绿素时间只会回满血）")
+		return
+	if not (armor is Resource) or not _has_property(armor, "health"):
+		_problem("%s：plant_food_armor 必须是一份 ArmorData（实际是 %s）"
+			% [where, str(armor)])
+		return
+	if int(armor.health) <= 0:
+		_problem("%s：plant_food_armor「%s」的生命值上限是 %d（护甲一出现就是碎的）"
+			% [where, str(armor.id), int(armor.health)])
+
+
+## 土豆地雷的叶绿素效果：投掷与生成延迟都必须真的会发生
+func _check_plant_food_mine_toss(plant: Resource, where: String) -> void:
+	if plant.plant_food_action_cs <= 0:
+		_problem("%s：选了叶绿素效果「扔地雷土豆」，但 plant_food_action_cs = 0"
+			% where + "（第 0 厘秒就扔是合法设计；但业主给的规格是第 25 厘秒 ——"
+			+ "若确有此意请忽略本提示）")
+	if plant.plant_food_spawn_delay_cs <= 0:
+		_problem("%s：plant_food_spawn_delay_cs = %d（地雷土豆落地后不会生成新土豆地雷）"
+			% [where, plant.plant_food_spawn_delay_cs])
+	if plant.plant_food_impact_haste <= 0.0:
+		_problem("%s：plant_food_impact_haste = %.2f（必须为正；投掷弹道会除零）"
+			% [where, plant.plant_food_impact_haste])
+
+
+## 寒冰射手的叶绿素效果：爆炸与齐射都要有时效
+func _check_plant_food_freeze_volley(plant: Resource, where: String,
+		duration: int) -> void:
+	if plant.plant_food_effects.is_empty():
+		_problem("%s：选了叶绿素效果「冰冻爆炸 + 齐射」，但 plant_food_effects 是空的"
+			% where + "（那场冰冻爆炸不会发生）")
+	if plant.plant_food_action_cs <= 0:
+		_problem("%s：plant_food_action_cs = 0（冰冻爆炸会在进入叶绿素时间的同一刻发生）"
+			% where)
+	if plant.plant_food_volley_start_cs <= 0:
+		_problem("%s：plant_food_volley_start_cs = 0（齐射不会延迟到爆炸之后）" % where)
+	if plant.plant_food_volley_start_cs >= duration:
+		return          # 通用区间已经报过；这里不再重复
+	if plant.plant_food_shots(0) <= 0:
+		_problem("%s：plant_food_shot_count = %d（齐射一颗都不打）"
+			% [where, plant.plant_food_shot_count])
 
 
 ## 平射形态的配置自洽性
@@ -1808,6 +1931,8 @@ func _check_range_references(plants: Array, bullets: Array) -> void:
 		var plant_id := String(_id_of(plant))
 		_check_effect_range_refs(plant.on_death_effects, "植物 %s 的亡语" % plant_id)
 		_check_effect_range_refs(plant.on_plant_effects, "植物 %s 的种下效应" % plant_id)
+		# 第 50 轮：叶绿素效果里的爆炸（寒冰射手的行爆炸）也引用预制范围
+		_check_effect_range_refs(plant.plant_food_effects, "植物 %s 的叶绿素效应" % plant_id)
 	for bullet in bullets:
 		_check_effect_range_refs(bullet.on_hit_effects, "子弹 %s 的命中效应" % String(_id_of(bullet)))
 

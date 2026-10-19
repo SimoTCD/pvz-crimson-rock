@@ -1,6 +1,7 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
+[ext_resource type="Resource" path="res://data/armors/tallnut_plant_food.tres" id="2_armor"]
 
 [resource]
 script = ExtResource("1_plant_data")
@@ -14,7 +15,10 @@ defenses = {
 &"puncturing": 10
 }
 air_block = true
+plant_food_duration_cs = 50
+plant_food_behavior = &"plant_food_armor"
+plant_food_armor = ExtResource("2_armor")
 id = &"tallnut"
 name_key = "name.plant.tallnut"
-design_note = "⚠ 第 43 轮续：plant_type 从 &\"fusional\" 改成 &\"ordinary\" —— 业主新增高坚果之后报「它在选卡界面里不出现」，根因就是**融合植物不能被携带**（core/plant_types.gd 的 is_carriable()），因此它既不在常规卡槽也不在奇兵卡槽里。`--verify` 现在会拦住「available_plants 里列了融合植物」这一类事故。后业主声明自己的确希望高坚果是融合植物，只是他自己忘记了自己的这个游戏设计，所以业主已经将植物类型自行改回融合植物。第 43 轮业主规格：air_block = true —— 植物字段表里新增的「拦空」（缺省 false，全项目目前只有高坚果为 true）：滑板小鬼的跳跃若撞上拦空植物会被拦下、它停在植物前面（见 gameplay/entities/zombie.gd 的 `_try_start_skate_jump()`）。⚠ 第 45 轮：与坚果墙同一批改动 —— 加 **10 点穿刺减算防御**（`defenses` 里写 `puncturing` = 10），并且业主把 health 从 8000 改成 5000。"
+design_note = "⚠ 第 43 轮续：plant_type 从 &\"fusional\" 改成 &\"ordinary\" —— 业主新增高坚果之后报「它在选卡界面里不出现」，根因就是**融合植物不能被携带**（core/plant_types.gd 的 is_carriable()），因此它既不在常规卡槽也不在奇兵卡槽里。`--verify` 现在会拦住「available_plants 里列了融合植物」这一类事故。后业主声明自己的确希望高坚果是融合植物，只是他自己忘记了自己的这个游戏设计，所以业主已经将植物类型自行改回融合植物。第 43 轮业主规格：air_block = true —— 植物字段表里新增的「拦空」（缺省 false，全项目目前只有高坚果为 true）：滑板小鬼的跳跃若撞上拦空植物会被拦下、它停在植物前面（见 gameplay/entities/zombie.gd 的 `_try_start_skate_jump()`）。⚠ 第 45 轮：与坚果墙同一批改动 —— 加 **10 点穿刺减算防御**（`defenses` 里写 `puncturing` = 10），并且业主把 health 从 8000 改成 5000。⚠ 第 50 轮：叶绿素效果 = **50 厘秒**的叶绿素时间，开始那一刻**回满血 + 获得护甲**（plant_food_armor 指向 data/armors/tallnut_plant_food.tres：生命 2500、穿刺减算防御 10；业主：除生命值外一切机制与坚果墙的护甲相同）。"
 description_key = "desc.plant.tallnut"

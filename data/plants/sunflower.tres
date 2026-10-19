@@ -11,7 +11,10 @@ cooldown_initial_progress = 1.0
 sun_produce_amount = 1
 sun_produce_interval_cs = 2400
 sun_produce_initial_progress = 0.666667
+plant_food_duration_cs = 75
+plant_food_behavior = &"plant_food_sun"
+plant_food_sun_times_cs = Array[int]([40, 60])
 id = &"sunflower"
 name_key = "name.plant.sunflower"
-design_note = "第 17 轮按业主的新阳光机制重做。① **一个完整生产周期 15 秒**（sun_produce_interval_cs = 1500），**每次生产 1 阳光**（sun_produce_amount = 1，直接加到 sun bank，不需要手动收集）；② 种下时**不从周期的 0 开始计时**，而是从 sun_produce_initial_progress（缺省 0.5）开始 —— 因此第一次在 **7.5 秒**后产出，之后每 15 秒一次。③ 阳光数量用 int 直接指定，将来「阳光菇」长大后可以把它改成 2。数值：50 阳光（本作 2，按「原版 25 = 本作 1」的比例）。没有攻击，attack_form 保持缺省 none。业主：我已将生产间隔等数值自行更改。⚠ 第 34 轮更新：`cost` 改名 `sun_cost`，并**显式写上 `cooldown_cs = &\"fast\"`**（冷却缺省值改成了 0 = 不受限制）。"
+design_note = "第 17 轮按业主的新阳光机制重做。① **一个完整生产周期 15 秒**（sun_produce_interval_cs = 1500），**每次生产 1 阳光**（sun_produce_amount = 1，直接加到 sun bank，不需要手动收集）；② 种下时**不从周期的 0 开始计时**，而是从 sun_produce_initial_progress（缺省 0.5）开始 —— 因此第一次在 **7.5 秒**后产出，之后每 15 秒一次。③ 阳光数量用 int 直接指定，将来「阳光菇」长大后可以把它改成 2。数值：50 阳光（本作 2，按「原版 25 = 本作 1」的比例）。没有攻击，attack_form 保持缺省 none。业主：我已将生产间隔等数值自行更改。⚠ 第 34 轮更新：`cost` 改名 `sun_cost`，并**显式写上 `cooldown_cs = &\"fast\"`**（冷却缺省值改成了 0 = 不受限制）。⚠ 第 50 轮：叶绿素效果 = **75 厘秒**的叶绿素时间，期间在**第 40 / 60 厘秒各产 1 阳光**（plant_food_sun_times_cs = [40, 60]，数量沿用 sun_produce_amount）—— 这两次产出**不影响**平时的生产进度（Plant.tick 在叶绿素时间里整块跳过 _tick_sun_produce，进度原样保留）。"
 description_key = "desc.plant.sunflower"

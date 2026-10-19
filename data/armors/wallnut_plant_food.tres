@@ -1,0 +1,13 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/armor_data.gd" id="1_armor_data"]
+
+[resource]
+script = ExtResource("1_armor_data")
+id = &"wallnut_plant_food"
+name_key = "name.armor.wallnut_plant_food"
+health = 1500
+defenses = {
+&"puncturing": 10
+}
+design_note = "第 50 轮新增：坚果墙的叶绿素护甲（业主原话：护甲的生命值和生命值上限都是 1500，且对穿刺伤害拥有 10 防御；机制和僵尸的全身防具一样、保护全身）。⚠ 它不是任何僵尸的装备，而是由 data/plants/wallnut.tres 的 plant_food_armor 引用、在叶绿素时间开始时授予植物的一份护甲实例（见 gameplay/entities/plant.gd 的 grant_armor() 与 gameplay/plant_food_behaviors/plant_food_armor.gd）。防护方向用缺省 all（保护全身）；独立性、磁性、分段外观都用缺省 —— 植物护甲的溢出一律不转移（Plant.take_damage() 的护甲分支），因此不需要 independent 这个开关。"

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/armor_data.gd" id="1_armor_data"]
+
+[resource]
+script = ExtResource("1_armor_data")
+id = &"tallnut_plant_food"
+name_key = "name.armor.tallnut_plant_food"
+health = 2500
+defenses = {
+&"puncturing": 10
+}
+design_note = "第 50 轮新增：高坚果的叶绿素护甲（业主原话：生命值和生命值上限都是 2500，除此之外一切机制与属性数据都和坚果墙的护甲相同）。因此本文件与 wallnut_plant_food.tres 只有一个数字不同（health 2500 vs 1500），其余字段（防护全身、穿刺减算防御 10、免疫缺省）完全一致。"

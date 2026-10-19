@@ -562,6 +562,8 @@
 |---|---|---|
 | **三种植物类型的卡牌底色** | `PlantTypes.CARD_COLORS`（`core/plant_types.gd`） | 普通 `#50c6aa`（第 15 轮原色）/ 融合 `#d060e0` / 奇兵 = 叶绿素色 |
 | **叶绿素的颜色**（奇兵卡底色 + HUD 文字 + 消耗圆） | `PlantFoodBank.COLOR`（`core/plant_food_bank.gd`）**唯一来源** | `(0.62, 1.0, 0.20)` |
+| **植物本体在叶绿素时间里的底色**（第 50 轮） | `PlantTypes.PLANT_FOOD_BODY_COLOR`（`core/plant_types.gd`） | **亮白 `#ffffff`**（第 50 轮从"叶绿素的黄绿色"改来） |
+| **亮白底上的名字颜色**（第 50 轮） | `Plant.TEXT_COLOR_ON_BRIGHT_BODY`（`gameplay/entities/plant.gd`） | 近黑的深绿 `(0.06, 0.10, 0.06)`；没有叶绿素时是 `TEXT_COLOR_DEFAULT`（白） |
 | 单卡尺寸 / 间距 / 左列起始 y | `CARD_SIZE` / `CARD_GAP` / `CARD_TOP` | 48×28 / 2 / 32 |
 | **右列**（奇兵）距右边缘与起始 y | `RIGHT_MARGIN` / `RIGHT_TOP` | 4 / 46（要在右上角三按钮 + 叶绿素那一行**之下**） |
 | 阳光圆（黄） / 叶绿素圆（紫） | `SUN_COLOR` / `PLANT_FOOD_COST_COLOR` / `SUN_RADIUS` / `SUN_MARGIN` | `#f5d21a` / `#8b2fd6` / 5 / 3 |

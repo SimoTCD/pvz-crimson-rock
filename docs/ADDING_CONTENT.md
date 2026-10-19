@@ -149,10 +149,23 @@ description_key = "desc.plant.<id>"
 | 被啃时反击（黄油毛茛） | `behaviors` 里加 `counter_on_bite`；再写 `bite_counter_bullet`（一份 BulletData）+ `bite_counter_cooldown_cs`（厘秒） | 没写子弹 = 不能反击；写了冷却没写子弹 = `--verify` 报"写了一半"；反击是**瞬间命中**，伤害来源 `Damage.SOURCE_DIRECT`（绕过非全身防具） |
 
 
-**叶绿素效果**同理，但住在 `gameplay/plant_food_behaviors/`（只在叶绿素时间里跑）：
-现在只有 `plant_food_volley`（本行匀速齐射 N 颗）。要能被喂，
-`plant_food_duration_cs > 0` **且** `plant_food_behavior` 写了名字 —— 少一个就当"没有效果"，
-叶绿素不会被喂、也不会被扣。
+**叶绿素效果**同理，但住在 `gameplay/plant_food_behaviors/`（只在叶绿素时间里跑）。
+要能被喂，`plant_food_duration_cs > 0` **且** `plant_food_behavior` 写了名字 ——
+少一个就当"没有效果"，叶绿素不会被喂、也不会被扣。**第 50 轮起已有 5 种效果**：
+
+| 想要的效果 | `plant_food_behavior` 写 | 还要写哪些字段 |
+| --- | --- | --- |
+| 本行匀速齐射 N 颗（豌豆射手） | `&"plant_food_volley"` | `plant_food_shot_count`（颗数）、`plant_food_spread_px`（纵向偏移）、可选 `plant_food_volley_start_cs`（从第几厘秒开始） |
+| 在几个时刻各产一次阳光（向日葵） | `&"plant_food_sun"` | `plant_food_sun_times_cs`（**时刻**列表，不是间隔）；每次数量沿用 `sun_produce_amount` |
+| 回满血 + 获得护甲（坚果墙 / 高坚果） | `&"plant_food_armor"` | `plant_food_armor`（指向 `data/armors/*.tres` 的一份 ArmorData） |
+| 扔一颗地雷土豆、延迟生成新植物（土豆地雷） | `&"plant_food_mine_toss"` | `plant_food_action_cs`（第几厘秒扔）、`plant_food_spawn_delay_cs`（落地后多久生成，厘秒）、`plant_food_impact_haste`（投掷快慢） |
+| 并集行爆炸 + 延迟齐射（寒冰射手） | `&"plant_food_freeze_volley"` | `plant_food_action_cs`、`plant_food_volley_start_cs`、`plant_food_shot_count`、`plant_food_effects`（要结算的爆炸） |
+
+⚠ 所有"时刻"字段都是**厘秒**（界面显示秒）：25 秒 = **2500**。
+⚠ 新加一种效果 = 加一个 `.gd` + 在 `PlantData.PLANT_FOOD_BEHAVIOR_TOKENS` 里登记
+（`--verify` 会拦"名字不在清单里"与"脚本不存在"）；**不要**在 `Plant` 里加 `if id == ...`。
+"齐射"这种会被两株植物共用的部分请复用 `plant_food_behaviors/volley_runner.gd`。
+完整规则见设计文档 **6.2.6 / 16.55**。
 
 **冷却**（`cooldown_cs`）有两种写法，**推荐写常量名**：
 
@@ -221,6 +234,12 @@ armors = Array[Resource]([ExtResource("2_armor")])
 `slot`（`helmet` / `shield` / `special`）**不**决定防护方向，那是两个独立字段。
 ⚠ "防护全身"的防具会**替本体抵挡**（含溢出转移）；**不是全身**的防具在
 **范围效应**（爆炸）里与本体一起承受等量伤害（第 34 轮确立，见设计文档 3.12）。
+
+> **同一份 `ArmorData` 也被"植物护甲"复用**（第 50 轮）：坚果墙 / 高坚果的叶绿素效果
+> 引用 `data/armors/wallnut_plant_food.tres` / `tallnut_plant_food.tres`。
+> 植物护甲**不看** `independent` / `magnetic` / `slot`，并且**溢出一律不转移**、
+> 被碾压时改由护甲承受 1000 钝击（规则在 `Plant.take_damage()` 与 `Plant.crush()`，
+> 不在数据里）。新增一份植物护甲只需要写 `id` / `name_key` / `health` / `defenses`。
 
 **体型**：`size` 是记号（`tiny`/`small`/`medium`/`large`/`huge`），碰撞箱由
 `core/entity_size.gd` 的表格决定；要精确覆盖就写 `body_size_override`。
@@ -409,6 +428,13 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `plant_food_behavior` | StringName | `&""` |  |
 | `plant_food_shot_count` | int | `0` |  |
 | `plant_food_spread_px` | float | `2.0` |  |
+| `plant_food_action_cs` | int | `0` |  |
+| `plant_food_volley_start_cs` | int | `0` |  |
+| `plant_food_spawn_delay_cs` | int | `0` |  |
+| `plant_food_impact_haste` | float | `1.0` |  |
+| `plant_food_effects` | Array | （空数组） |  |
+| `plant_food_sun_times_cs` | Array | （空数组） |  |
+| `plant_food_armor` | Object | `null` |  |
 | `segments` | Array | （空数组） |  |
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |

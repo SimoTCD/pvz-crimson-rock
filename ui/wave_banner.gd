@@ -47,6 +47,18 @@ extends Node
 
 const BigTextBanner = preload("res://ui/big_text_banner.gd")
 
+## **横幅完全退场了**（第 52 轮新增；自然播完、或 `hide_banner()` 被调用）。
+##
+## 唯一用途：`Battle` 用它保证「最后一波」横幅在「一大波僵尸正在接近」横幅
+## **完全退场之后**才进场 —— 业主第 52 轮：*"final wave 横幅应当在 huge wave 横幅完全
+## 退场之后……才进场，而不应和 huge wave 横幅同时播放。"*
+##
+## ⚠ 不能靠"算一个固定时长差"来做这件事：横幅动画按**真实物理帧**推进，而波次倒计时
+##   按**被倍率缩放的厘秒**推进（加速 / 慢动作）。加速时倒计时先走完、大波横幅还在屏幕上，
+##   两者就真的会重叠。因此判据必须是"它现在还在不在播"（`is_showing()`），
+##   信号只在真正退场时发出。
+signal finished
+
 ## 旗帜波横幅文案的国际化键
 const TEXT_KEY := "ui.wave.flag_warning"
 ## 最后一波横幅文案的国际化键（第 48 轮新增）
@@ -184,11 +196,24 @@ func animation_cs() -> int:
 
 
 ## 提前收掉横幅（自测用；实机靠时长了结）
+##
+## ⚠ 第 52 轮起：**真的在播的时候**收掉要发 `finished` ——
+##   否则"等大波横幅退场再播最后一波"的等待方会永远等不到（例如自测里手动收横幅）。
 func hide_banner() -> void:
+	var was_showing := _age_cs >= 0
 	_age_cs = -1
 	if _label != null:
 		_label.visible = false
 	set_physics_process(false)
+	if was_showing:
+		finished.emit()
+
+
+## 还要多久才完全退场（厘秒；没在播时返回 0）。调试 / 自测用。
+func remaining_cs() -> int:
+	if _age_cs < 0:
+		return 0
+	return maxi(0, _animation_cs - _age_cs)
 
 
 func _physics_process(_delta: float) -> void:

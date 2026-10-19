@@ -89,12 +89,13 @@ const ANCHOR_RIGHT := 1
 #   *"toggle 常规/奇兵页签时，左侧照旧换成奇兵卡槽 + 叶绿素，但换的过程要有
 #   依序错峰滑入滑出的动画。"*
 #
-# 因此本类多了三件只服务于"关卡开始之前"的能力，**正式战斗时它们全部是缺省值**：
+# 因此本类多了几件只服务于"关卡开始之前"的能力，**正式战斗时它们全部是缺省值**：
 #   1. `prebattle_edit`：显示面板里那份**当前名单**（可以为空），点卡 = 请求移除，
 #      不把卡放进"手"（战斗里点卡是"选中去种"，语义完全不同）；
 #   2. `prebattle_dock`：把**奇兵那一列**临时停到左列的位置上（页签切换时用）——
 #      坐标只从本类自己的 `CARD_LEFT` / `CARD_TOP` 来，别处不许写死新坐标；
-#   3. `set_prebattle_reveal()`：逐卡错峰从屏幕下方滑入 / 滑出（入场与页签切换共用）。
+#   3. `set_prebattle_reveal()`：逐卡错峰从屏幕下方滑入 / 滑出（入场与页签切换共用）；
+#   4. `set_prebattle_empty_alpha()`（第 52 轮）：空卡槽跟着右侧的预览僵尸一起淡出。
 
 ## 停靠方式：按自己的 `anchor` 站（= 正式战斗的位置）
 const DOCK_OFFICIAL := 0
@@ -254,6 +255,15 @@ var prebattle_enabled: bool = true
 var prebattle_dock: int = DOCK_OFFICIAL
 ## 局前逐卡错峰的**总**进度：1 = 全部就位，0 = 全部在屏幕下方（见 `REVEAL_SPAN`）
 var _prebattle_reveal: float = 1.0
+## **局前空卡槽的不透明度**（第 52 轮）：1 = 正常，0 = 完全透明。
+##
+## 业主："开始游戏后，左侧的空卡槽应当和右侧的预览僵尸**同时**淡出。"
+## 因此这个值由 `gameplay/battle/level_intro.gd` 在 `PHASE_STARTING` 的过渡里
+## 用与名单僵尸**同一个**缓动进度推动（`1 - eased`），而不是各演各的。
+##
+## ⚠ 它**只影响空卡槽**（`_draw_empty_slot()`）：真实卡牌永远不透明 ——
+##   玩家选好的卡不该跟着空槽一起消失。
+var prebattle_empty_alpha: float = 1.0
 
 var _planting = null
 var _level = null
@@ -360,6 +370,8 @@ func set_carried(plants_list: Array) -> void:
 func set_prebattle_lineup(plants_list: Array, slot_limit: int = -1) -> void:
 	prebattle_edit = true
 	prebattle_enabled = true
+	# 第 52 轮：新的一次选卡从"空槽完全可见"开始（上一次的淡出不会残留）
+	prebattle_empty_alpha = 1.0
 	visible = true
 	if slot_limit >= 0:
 		slots = slot_limit
@@ -407,6 +419,23 @@ func prebattle_reveal() -> float:
 	return _prebattle_reveal
 
 
+## **设置空卡槽的不透明度**（第 52 轮；由开局过渡每厘秒推进）。
+##
+## ⚠ 精确比较做幂等判断（理由同 `set_prebattle_reveal()`）：过渡收尾必须精确落到 0，
+##   否则最后会留下一点点灰影。
+func set_prebattle_empty_alpha(value: float) -> void:
+	var clamped := clampf(value, 0.0, 1.0)
+	if clamped == prebattle_empty_alpha:
+		return
+	prebattle_empty_alpha = clamped
+	queue_redraw()
+
+
+## 空卡槽当前的不透明度（自测 / 探针读这个值）。
+func prebattle_empty_slot_alpha() -> float:
+	return prebattle_empty_alpha
+
+
 ## **退出局前模式**：一切回到"正式战斗"的缺省状态（可见、按 anchor 站、全部就位）。
 ##
 ## ⚠ 卡组**不在这里重建**：名单由 `Battle.begin_after_lineup()` 用 `set_carried()`
@@ -417,6 +446,7 @@ func clear_prebattle() -> void:
 	prebattle_enabled = true
 	prebattle_dock = DOCK_OFFICIAL
 	_prebattle_reveal = 1.0
+	prebattle_empty_alpha = 1.0
 	visible = true
 	_layout()
 	queue_redraw()
@@ -912,10 +942,18 @@ func _reveal_offset(shown: float) -> float:
 ## ⚠ 它**不是一张卡**：没有名字、没有消耗圆、不进命中判定、不占冷却 / 次数账户
 ##   （那些全都走 `card_count()`，而空槽只在 `card_count()` 之外多画几个矩形）。
 ## ⚠ 只在 `prebattle_edit` 为真时出现（见 `slot_count()`），开局后自然消失。
+## ⚠ 第 52 轮：开始游戏的过渡里它的不透明度跟着名单僵尸一起走（`prebattle_empty_alpha`）。
 func _draw_empty_slot(rect: Rect2) -> void:
+	var alpha := prebattle_empty_alpha
+	if alpha <= 0.0:
+		return
 	var k := _k()
-	draw_rect(rect, CARD_BORDER_COLOR, true)
-	draw_rect(rect.grow(-BORDER * k), EMPTY_SLOT_COLOR, true)
+	var border := CARD_BORDER_COLOR
+	var fill := EMPTY_SLOT_COLOR
+	border.a *= alpha
+	fill.a *= alpha
+	draw_rect(rect, border, true)
+	draw_rect(rect.grow(-BORDER * k), fill, true)
 
 
 ## **消耗数字的颜色**（第 51 轮抽出，`_draw_card()` 与自测共用同一份判据）。

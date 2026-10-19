@@ -502,6 +502,17 @@ var _start_camera_from: Vector2 = Vector2.ZERO
 var _start_lineup_alpha: float = 1.0
 ## 名单僵尸**当前**的不透明度（`_set_lineup_alpha()` 是唯一写入点）
 var _lineup_alpha_now: float = 0.0
+## **空卡槽当前的不透明度**（第 52 轮；`_set_empty_slot_alpha()` 是唯一写入点）。
+##
+## 业主：*"玩家确认携带卡片（点击开始游戏按钮）后，左侧板块的空卡槽应当随着战场右侧的
+## 预览僵尸的淡出消失而一起淡出消失。"*
+##
+## ⚠ "一起"是这一条的关键：空卡槽与名单僵尸**共用同一个过渡进度**（同一个 `_ease(t)`），
+##   因此两者每一帧的透明度都相等。若各算各的（例如空槽在过渡结束时一刀切没），
+##   玩家会看到两块内容各消失各的 —— 那正是业主说的"生硬"。
+var _empty_slot_alpha_now: float = 1.0
+## 过渡开始那一刻的空卡槽不透明度（从**实际值**出发，理由同 `_start_lineup_alpha`）
+var _start_empty_slot_alpha: float = 1.0
 var _codex_hint := FadingMessage.new()
 
 ## 名单里每一只的：节点 / 数据 / 中心点 / 尺寸
@@ -847,6 +858,32 @@ func _set_lineup_alpha(value: float) -> void:
 			visual.modulate.a = alpha
 
 
+## **设置左侧空卡槽的不透明度**（第 52 轮；`PHASE_STARTING` 每厘秒推一格）。
+##
+## 业主：*"空卡槽应当随着战场右侧的预览僵尸的淡出消失而一起淡出消失。"*
+## 因此调用方用与名单僵尸**同一个** `eased` 插值；本函数只负责把它下发到两列真实卡槽
+## （常规 / 奇兵都可能处在左列，取决于当前页签，因此两列都写一遍最省事且不会错）。
+##
+## ⚠ 卡槽自己只把 alpha 用在**空卡槽**上（`SeedPack._draw_empty_slot()`）：
+##   玩家真正携带的卡永远不透明 —— 它们不会跟着消失。
+func _set_empty_slot_alpha(value: float) -> void:
+	var alpha := clampf(value, 0.0, 1.0)
+	_empty_slot_alpha_now = alpha
+	if _battle == null:
+		return
+	if _battle.seed_pack != null \
+			and _battle.seed_pack.has_method("set_prebattle_empty_alpha"):
+		_battle.seed_pack.set_prebattle_empty_alpha(alpha)
+	if _battle.special_pack != null \
+			and _battle.special_pack.has_method("set_prebattle_empty_alpha"):
+		_battle.special_pack.set_prebattle_empty_alpha(alpha)
+
+
+## 左侧空卡槽当前的不透明度（第 52 轮；自测 / 离屏探针用）
+func empty_slot_alpha() -> float:
+	return _empty_slot_alpha_now
+
+
 # ---------------------------------------------------------------------------
 # 每个物理步：推进时间轴
 # ---------------------------------------------------------------------------
@@ -1108,6 +1145,11 @@ func _begin_start_transition(pending: Dictionary) -> void:
 	_start_transition_cs = 0
 	_start_camera_from = _camera.position if _camera != null else gameplay_position()
 	_start_lineup_alpha = _lineup_alpha_now
+	# 第 52 轮：空卡槽从**实际值**出发（正常是 1.0；与名单僵尸同一个起点）。
+	# ⚠ 业主的规格是"随预览僵尸一起淡出"，因此它的起点必须与 `_start_lineup_alpha`
+	#   同一个口径 —— 不能假设它一定是 1.0（虽然目前所有路径都会在选卡开始时置 1.0）。
+	_start_empty_slot_alpha = _empty_slot_alpha_now
+	_set_empty_slot_alpha(_start_empty_slot_alpha)
 	# ── 第 47 轮：开始游戏时左列自动换回**常规卡槽 + 阳光** ──────────
 	# 业主："如果玩家当前选的是奇兵植物页，开始游戏时左侧应换回常规植物卡槽 + 阳光组件，
 	# 叶绿素和奇兵植物回到右侧的正式战斗位置。"
@@ -1136,6 +1178,8 @@ func _step_start_transition() -> void:
 	if _camera != null:
 		_camera.position = _start_camera_from.lerp(gameplay_position(), eased)
 	_set_lineup_alpha(lerpf(_start_lineup_alpha, 0.0, eased))
+	# 第 52 轮：空卡槽与名单僵尸**共用同一个 eased 进度** —— 这就是"一起淡出"。
+	_set_empty_slot_alpha(lerpf(_start_empty_slot_alpha, 0.0, eased))
 	if _start_transition_cs >= START_TRANSITION_CS:
 		_finish_start_transition()
 
@@ -1151,6 +1195,8 @@ func _finish_start_transition() -> void:
 	if _camera != null:
 		_camera.position = gameplay_position()
 	_set_lineup_alpha(0.0)
+	# 第 52 轮：空卡槽也必须精确到 0（与名单僵尸同一个终点）
+	_set_empty_slot_alpha(0.0)
 	var pending: Dictionary = _pending_start
 	_pending_start = {}
 	_start_now(pending["plants"], pending["special_plants"], bool(pending["skipped"]))
@@ -1383,6 +1429,8 @@ func _prepare_prebattle_hidden() -> void:
 	_pb_timer = 0
 	_pb_progress = 1.0
 	_pb_tab = SeedSelectPanel.TAB_PLANTS
+	# 第 52 轮：新的一局从"空槽完全可见"开始（上一次过渡的淡出不会残留）
+	_set_empty_slot_alpha(1.0)
 	if _battle == null:
 		return
 	for node in [_battle.sun_hud, _battle.seed_pack, _battle.special_pack,
@@ -1415,6 +1463,9 @@ func _begin_prebattle_left() -> void:
 	if _panel.has_method("current_tab"):
 		_pb_tab = _panel.current_tab()
 	_push_lineup_to_packs()
+	# 第 52 轮：进入选卡阶段时空槽必须完全可见（`set_prebattle_lineup()` 也会重置，
+	# 这里再同步一次本类的读数，保证"过渡起点 = 实际值"）
+	_set_empty_slot_alpha(1.0)
 	_apply_prebattle_left()
 
 
@@ -1604,6 +1655,8 @@ func _end_prebattle_left() -> void:
 		_battle.sun_hud.clear_prebattle()
 	if _battle.plant_food_hud != null:
 		_battle.plant_food_hud.clear_prebattle()
+	# 第 52 轮：空槽读数回到缺省（正式战斗里不会再画空槽，但下一次选卡要能从 1.0 起）
+	_set_empty_slot_alpha(1.0)
 
 
 # ---------------------------------------------------------------------------

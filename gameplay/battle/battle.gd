@@ -200,11 +200,38 @@ var battle_ui = null
 var wave_director = null
 ## 开局动画 "READY... SET... PLANT!"（第 29 轮）
 var ready_set_plant = null
+## **READY... SET... PLANT! 还在播吗**（第 52 轮）。
+##
+## 业主：*"在 ready set plant 动画被完整播放完毕或被跳过之前（也就是游戏正式开始之前），
+## 阳光进度不应增加（即不应让阳光进度自然增长）。游戏应当在 ready set plant 动画被完整
+## 播放完毕或被跳过之后才正式开始。"*
+##
+## 因此它是"玩法是否已经开始"的**第二道闸门**（第一道是 `prebattle_active()` 的
+## 开场演出 + 选卡）：
+##   * 期间 `_tick_cs()` **整个不推进** —— 阳光进度 / 冷却 / 植物行为 / 波次全停；
+##   * 动画自己的 `_physics_process` 不受影响（它要真的播完 / 被点击跳过）；
+##   * 播完或跳过后由 `_on_ready_set_plant_finished()` 清掉，同一帧起游戏才算正式开始。
+##
+## ⚠ 为什么不能只冻结"阳光"：这条规格的措辞是"游戏……才正式开始"，
+##   而 `_tick_cs()` 正是"游戏世界往前走"的唯一入口（第 42 轮起把它收成了一处）。
+##   只冻结阳光的话，植物冷却会偷偷走、植物会在还没开始时攻击 —— 那更不像"没开始"。
+var _ready_animation_pending: bool = false
 ## 旗帜波的预警横幅（第 29 轮）
 var wave_banner = null
 ## **最后一波**的预警横幅（第 48 轮新增；与旗帜波共用同一个控件类
 ## `ui/wave_banner.gd`，只是外观代号 / 文案 / 动画时长不同）
 var final_wave_banner = null
+## **最后一波横幅在等"大波横幅"退场吗**（第 52 轮）。
+##
+## 业主：*"final wave 横幅应当在 huge wave 横幅完全退场之后、最后一波的第一个僵尸进场时
+## 才进场，而不应和 huge wave 横幅同时播放。"*
+##
+## 触发顺序天然是：最后一波（旗帜波）开始时先播"一大波僵尸"（500 厘秒）-> 出怪倒计时
+## 走完、第一只僵尸落地 -> 才轮到"最后一波"横幅。但**两个计时器不同步**：
+## 波次倒计时按"被倍率缩放的厘秒"走，横幅动画按真实物理帧走 —— 加速时先走完倒计时，
+## 大波横幅还在屏幕上。因此 `final_wave` 信号到来时若大波横幅还在播，就只记一个标记，
+## 等它发 `finished` 再真正播（见 `_on_huge_wave_banner_finished()`）。
+var _final_wave_pending: bool = false
 ## 叶绿素计数 HUD（第 29 轮）
 var plant_food_hud = null
 ## 小推车（第 31 轮，见 gameplay/battle/mower_manager.gd）
@@ -547,6 +574,10 @@ func _build_nodes() -> void:
 	# 缺省的 setup 参数就是"旗帜波"这一条（`HUGE_WAVE` 外观 + 500 厘秒）
 	wave_banner.setup(screen_ui_layer)
 	screen_ui_layer.add_child(wave_banner)
+	# 第 52 轮：大波横幅**完全退场**时通知一声 —— "最后一波"横幅要等它退场才进场
+	# （见 `final_wave_banner` 的说明）。连接放在 add_child 之后没有关系：
+	# 横幅只在被 `show_for()` 之后才会退场，那时信号早就接好了。
+	wave_banner.finished.connect(_on_huge_wave_banner_finished)
 
 	# **最后一波**的预警横幅（第 48 轮新增）：与旗帜波共用 `ui/wave_banner.gd`
 	# 这个控件类与同一套运镜，只是三条参数不同 —— 外观 `FINAL_WAVE`（与 PLANT! 一致）、
@@ -743,6 +774,12 @@ func begin_after_lineup(plants: Array, special_plants: Array) -> void:
 	# ⚠ 顺序有意：`add_child()` 会**立刻**触发 `_ready()`，而 `_ready()` 里就可能
 	#   因为"无头环境自动跳过"而当场发出 `finished`。因此必须**先接信号、再加节点**，
 	#   否则无头 / 快速跳过的那一帧会丢掉"开始"这件事（表现是首波永远不来）。
+	#
+	# ⚠ 第 52 轮：**先把"游戏还没正式开始"的闸门拉上**，再建动画 —— 无头自动跳过时
+	#   `finished` 会在 `add_child()` 里同步发出并立刻把闸门放下，因此两种路径都正确。
+	#   （若反过来"先 add_child 再拉闸门"，自动跳过那一路会在闸门拉上之前就跑完，
+	#     游戏会永远停在"没开始"的状态 —— 那是最糟糕的失败方式。）
+	_ready_animation_pending = true
 	ready_set_plant = ReadySetPlant.new()
 	ready_set_plant.name = "ReadySetPlant"
 	ready_set_plant.setup(screen_ui_layer)
@@ -989,6 +1026,10 @@ func _spawn_wave_zombie(data: Resource, row: int):
 ##   **当场**发 `finished`：先结算再挂节点的话，`seed_use_limits()` 会在
 ##   "那一刻起就算用过"的语义下把次数算错（樱桃炸弹会变成开局就用完了）。
 func _on_ready_set_plant_finished() -> void:
+	# 第 52 轮：动画播完 / 被跳过 -> **此刻**游戏才正式开始（下一帧起 `_tick_cs()` 会推进）。
+	# ⚠ 必须在本函数**最前面**清掉：下面的 `wave_director.begin()` 之后玩家就能操作，
+	#   而"正式开始的同一帧"就该开始走阳光进度。
+	_ready_animation_pending = false
 	var plants: Array = _pending_lineup.get("plants", [])
 	var specials: Array = _pending_lineup.get("special_plants", [])
 	_seed_card_accounts(plants, specials)
@@ -1017,15 +1058,57 @@ func _on_flag_warning(hint_cs: int) -> void:
 ##
 ## 业主的规格："当游戏的最后一个波的第一个僵尸被生成的那一刻，播放这个最后一波预警横幅"。
 ##
-## ⚠ 与旗帜波的两点不同：
+## ── 第 52 轮：**必须等"一大波僵尸"横幅完全退场**（业主）────────────
+##   业主：*"final wave 横幅应当在 huge wave 横幅完全退场之后、最后一波的第一个僵尸进场时
+##   才进场，而不应和 huge wave 横幅同时播放。"*
+##
+##   最后一波恰好是旗帜波时，"一大波僵尸正在接近"会在**这一波开始时**先播（500 厘秒），
+##   而最后一波横幅在"第一只僵尸落地"时触发 —— 两个计时器一个按真实物理帧（横幅动画）、
+##   一个按被倍率缩放的厘秒（波次倒计时），**加速时前者还没播完后者就走完了**，
+##   于是两条横幅会同时出现在屏幕上。
+##
+##   因此这里不直接播，而是先问 `wave_banner.is_showing()`（= 还在播吗）：
+##     * 还在播 -> 记一个标记，等它 `finished` 再播（`_on_huge_wave_banner_finished()`）；
+##     * 已经退场 / 本关没有大波横幅 -> 立刻播（正常速度下就是"僵尸落地那一刻"）。
+##
+## ⚠ 与旗帜波的两点不同（沿第 48 轮）：
 ##   1. **触发时机**：旗帜波是"进入旗帜波的那一刻"（僵尸还没出，先预警）；
 ##      最后一波是"第一只僵尸**真的落地**的那一刻"（信号来自 `WaveDirector.final_wave`）。
 ##   2. **时长**：它没有"出怪倒计时"可对齐，直接飘横幅自己的总时长
 ##      （`WaveBanner.FINAL_WAVE_ANIMATION_CS` = 300 厘秒，比旗帜波的 500 更短）。
 ##   运镜完全共用 `ui/wave_banner.gd` 的那一套（左入 -> 停留 -> 右出）。
 func _on_final_wave() -> void:
+	if final_wave_banner == null:
+		return
+	if wave_banner != null and wave_banner.is_showing():
+		# 大波横幅还在屏幕上：等它完全退场（`finished`）再进场。
+		_final_wave_pending = true
+		return
+	_final_wave_pending = false
+	final_wave_banner.show_banner()
+
+
+## **"一大波僵尸"横幅完全退场了**（第 52 轮）—— 如果最后一波横幅在等它，此刻进场。
+##
+## ⚠ 只在大波横幅**真的播过**之后才会被调到（`WaveBanner.finished` 只在从"在播"变成
+##   "没播"时发）。因此"本关没有旗帜波 / 大波横幅早就退场"那些情况下，最后一波横幅
+##   仍然按"第一只僵尸落地"立刻播（见 `_on_final_wave()` 里的直接分支）。
+func _on_huge_wave_banner_finished() -> void:
+	if not _final_wave_pending:
+		return
+	_final_wave_pending = false
 	if final_wave_banner != null:
 		final_wave_banner.show_banner()
+
+
+## **READY... SET... PLANT! 还在播吗**（第 52 轮；自测 / 调试读数用）
+func ready_animation_active() -> bool:
+	return _ready_animation_pending
+
+
+## **最后一波横幅是不是在等大波横幅退场**（第 52 轮；自测 / 调试读数用）
+func final_wave_banner_pending() -> bool:
+	return _final_wave_pending
 
 
 ## 整关结束（第 29 轮只实现**胜利**；失败流程属于 E4）。
@@ -1652,6 +1735,12 @@ func _tick_cs(cs: int) -> void:
 	# ⚠ 唯一的闸门（放在唯一推进入口上）：阳光不涨、波次不动、僵尸不走。
 	#   界面（暂停 / 选卡）自己有 `_process` / `_physics_process`，不受这里影响。
 	if prebattle_active():
+		return
+	# **READY... SET... PLANT! 期间玩法同样不推进**（第 52 轮，业主的规格）。
+	# ⚠ 与上面那道闸门分开写：`prebattle_active()` 是"选卡 / 开场演出"，
+	#   这个是"已经开始但开局动画没播完" —— 两者同时为真的情形不存在，
+	#   但语义不同（前者时期连面板都在，后者时期战场已经可见）。
+	if _ready_animation_pending:
 		return
 	if sun_energy != null:
 		sun_energy.tick(cs)

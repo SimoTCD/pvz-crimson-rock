@@ -2632,6 +2632,53 @@ Project Owner 已决定把 `physics_ticks_per_second` 从 60 改为 **100**，
 
 > ⚠ 两列**共用同一个"手"**（6.3），因此"同时只有一个东西被选中"在结构上不可能被违反。
 
+#### 11.9.1 选卡阶段的空卡槽 / "一律可用" / 更细的描边（第 51 轮）
+
+业主第 51 轮的三条要求（原话）：
+
+> *"让选卡界面左侧板块用空卡槽提示玩家拥有的常规、奇兵卡槽数量，这些空槽随选卡界面退场；
+> 开局前左侧所有植物卡一律显示为可用（不置灰、阳光数字不变红）；并把所有植物卡及其
+> 阳光 / 叶绿素消耗圆的黑色描边略微变细。"*
+
+**① 空卡槽 = 卡槽数 − 已携带张数，只在局前出现**
+
+| 规则 | 实现 |
+|---|---|
+| 每一列按**自己的卡槽数**补足 | `SeedPack.set_prebattle_lineup(plants_list, slot_limit)` 新增第二个参数；`LevelIntro._push_lineup_to_packs()` 从 `_slots` 取（常规 5 / 奇兵 3），**不写第二份数字** |
+| 画几个槽 = `slot_count()` | 局前 = `maxi(card_count(), slots)`；**战斗 = `card_count()`**。`_draw()` / `_column_size()` / `prebattle_item_count()` 全部改走它 |
+| 开局自然消失 | `_start_now()` -> `_end_prebattle_left()` -> `clear_prebattle()` 把 `prebattle_edit` 关掉，`slot_count()` 立刻退回 `card_count()`，空槽**不可能**留到战斗里 |
+| 空槽不是卡 | 只画矩形（近黑外框 + `EMPTY_SLOT_COLOR` 灰绿内底），不进 `_card_index_at()`，`handle_prebattle_click()` 不响应；不占冷却 / 次数账户 |
+| 参与错峰动画 | `prebattle_item_count() = slot_count() + 1`，否则补出来的空槽会在滑入中途凭空出现 |
+
+> ⚠ 两列的 `slots` 缺省值都是 5，奇兵列**必须**把 3 传进去，否则会多画两个空槽。
+> 传负数 = 不改字段现值（向后兼容旧调用）。
+
+**② 局前"一律可用"集中在 `SeedPack` 的两个判据上**
+
+以前"买不起变红 / 冷却与次数盖灰"散在 `_draw_card()` 的三处；第 51 轮把它们收成两个
+可被自测直接调用的函数：
+
+* `cost_text_color(data)`：阳光圆买得起黑 / 买不起红；叶绿素圆恒白；**`prebattle_edit` 时
+  阳光恒黑**（业主："阳光数字也不变红"）；
+* `card_available(index)`：`prebattle_edit` 时恒 `true`（业主："不置灰"），战斗里仍走
+  `Planting.card_ready()`。
+
+冷却遮罩、`×N` 次数、不可种植遮罩在局前**一律不画**（那时冷却 / 次数 / 资源都还没开始记账，
+`×0` 会让玩家误以为这张卡不能带）。开局 `clear_prebattle()` 之后三处立刻恢复原规则。
+
+**③ 描边变细（只动黑色，不动选中态）**
+
+| 位置 | 常量 | 第 50 轮 | **第 51 轮** |
+|---|---|---|---|
+| 左列卡牌黑边框 | `SeedPack.BORDER` | 2.0 | **1.5** |
+| 左列消耗圆黑描边 | 新增 `SeedPack.CIRCLE_BORDER` | `maxf(1.0, k)` | **`maxf(0.5, 0.8 × k)`** |
+| 选中态亮黄边框 | 新增 `SeedPack.SELECTED_BORDER` | 跟 `BORDER` 走（2.0） | **2.0（不变）** |
+| 中间网格卡牌黑边框 | 新增 `SeedSelectPanel.CARD_BORDER` | 1.0 | **0.8** |
+| 中间网格消耗圆黑描边 | 新增 `SeedSelectPanel.CIRCLE_BORDER` | `maxf(1.0, k)` | **`maxf(0.5, 0.8 × k)`** |
+
+> 中间网格的卡片**本来就比卡槽卡更细**（它更大，1 像素已经够重），因此取 0.8 而不是照抄
+> 1.5。选中态那圈亮黄是"选中"的记号，业主这一轮只说黑色描边，**不跟着变细**。
+
 ### 11.12 地图类型（第 42 轮确立）
 
 业主第 42 轮：*"为此需要声明一个适用于 level 的新变量：地图类型 `map_type`。目前暂时只枚举
@@ -3038,6 +3085,15 @@ lawn 为默认的 5 横行、9 竖列，这样只需要在关卡中声明一个�
 - 入场时左列"没有卡"是**正确**的：真卡槽只显示玩家已经携带的卡，而开局默认名单来自"上一次
   的选卡"（设置里关掉它时就是空）。旧 UI 画的是空格子，因此看起来"入场时有几张小卡"——
   那是仿制品，第 47 轮起不再存在。
+- **第 51 轮起，空卡槽回来了，但由真卡槽自己画**（`SeedPack.slot_count()` / `_draw_empty_slot()`，
+  见 **11.9.1**）：仍只有 `ui/seed_pack.gd` 一份实现，且只在 `prebattle_edit` 为真时出现 ——
+  `_end_prebattle_left()` -> `clear_prebattle()` 一关掉编辑态，空槽与"一律可用"同时退场。
+  它与第 47 轮之前那份"仿制品"的区别是：**位置 / 尺寸 / 描边都跟真卡槽同一套常量**，
+  因此永远不会和正式战斗的卡槽对不上。
+- **局前名单即使是空数组也是权威的**（`SeedPack._carried_explicit`，第 51 轮）：`set_carried()`
+  被调用过（含空数组）之后，`prebuilt` 不再回退到"关卡前 N 张"。修掉的是"玩家一张奇兵植物
+  都没带、开局后右列却凭空出现关卡里的奇兵植物"——那些卡还没有冷却 / 次数账户，因为
+  `_seed_card_accounts()` 收到的是空名单。
 
 ---
 
@@ -3613,6 +3669,7 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 68 | **谁有碾压能力**（第 50 轮续）：`Plant.crush()` 已经是唯一入口，规则也定好了（护甲吃 1000 钝击 / 无护甲即死 / `uncrushable` 免疫），但**本工程仍然没有任何东西会调它**。要做"巨型僵尸踩过去"时只需在它的推进里对格子上的植物调 `crush()`；判定几何与"被碾压是否触发亡语"仍按 14.4 第 35 项待定。 |
 | 69 | **土豆地雷的地雷土豆要不要受"阳光 / 冷却 / 次数"限制**（第 50 轮）：它是**效果产物**，目前走 `Planting.spawn_free_plant()`（什么都不扣、不计次数），合法性只查草坪范围 / 分层 / 每格 4 株。若业主认为"这一关樱桃炸弹式的一次性植物不该被效果复制"，可以先在 `spawn_free_plant()` 里加一条"这一关次数已用完就不生成"的判据 —— **我倾向保持现在这样**（效果产物不是玩家种植）。 |
 | 70 | **寒冰射手行爆炸覆盖到草坪之外**（第 50 轮）：`row` 是 500×32、而草坪只有 288 宽，因此爆炸矩形会伸出草坪左右两侧（那里没有僵尸，无害；第 41 轮的爆炸调试框也会画到草坪外）。若希望"只在草坪内波及"，把 `plant_food_effects` 的 `width_px` 覆盖成草坪宽度即可（数据改动，不改代码）；但那样"正前方 468 像素"的说法就不成立了。**我按业主给的 500−32 原话实现**，登记备查。 |
+| 71 | **空卡槽的观感与中间网格描边的比例**（第 51 轮）：空槽目前是"近黑外框 + 灰绿内底"（沿用第 47 轮之前面板自绘空槽的配色，与真卡同尺寸），中间网格的卡牌描边从 1.0 调到 0.8 是**按比例估计**的（它比卡槽卡大）。实机若觉得空槽太实 / 太淡、或网格卡仍偏粗偏细，改 `SeedPack.EMPTY_SLOT_COLOR` / `_draw_empty_slot()` 与 `SeedSelectPanel.CARD_BORDER` 即可，左列与网格互不影响。**已登记待业主验收。** |
 
 ---
 
@@ -3695,6 +3752,8 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 第 49 轮 | **★ 实体状态更名 `condition` + 黄油糊脸 `buttered` + 玉米投手（两颗新子弹）+ 黄油毛茛的反击**（业主给了"安全更名"与两株植物 / 一个状态的规格）。① ★★ **`EntityStatus` -> `EntityCondition` 安全更名**：`core/entity_status.gd` -> `core/entity_condition.gd`，类名 / 实体字段（`Plant` / `Zombie` 的 `status` -> `.conditions`）/ API（`apply_status` -> `apply_condition`、`has_status` -> `has_condition`、`_refresh_status_visual` -> `_refresh_condition_visual`、`on_hit_statuses` -> `on_hit_conditions`、`BulletData.status_effects()` -> `condition_effects()`）/ 数据键（`statuses` -> `conditions`）/ 效应 `type`（`status` -> `condition`）**同轮全部改完**；`--verify` 新增**旧名字拦截**（旧 `statuses` 键、旧 `status` 效应类型都会报错 = 防"静默失效"）。② ★★ **新状态「黄油糊脸」`buttered`**：与冻结**共用全部规则**（`can_act()` 为 false、移动 ×0、生产进度 ×0、攻击间隔 ×∞、周期进度保留），**唯一区别是火焰伤害不解除**（故意不在 `REMOVED_BY_DAMAGE_TYPES` 里）；面部一块黄油作为视觉提示（3.9.7）。③ ★★ **玉米投手 `kernelpult`**：行为 / 攻击 / 索敌 / 属性与卷心菜投手相同，只有两点不同 —— 阳光消耗 **3**（卷心菜 4）、**每次发射 25% 概率改投黄油**；新增 `kernel.tres`（5×5、`#f6ee44`、20 钝击）与 `butter.tres`（8×10、`#f8e8aa`、50 钝击 + 命中给 6 秒 `buttered` + `skip_if_armor_absorbed`）；随机规则唯一实现 `PlantData.bullet_for_shot(roll)`（平射与投掷共用），`projectile_attack` 新增**必须成对**的 `alternate_bullet` / `alternate_chance`，`--verify` 三条新检查。④ ★★ **黄油毛茛 `buttercup`**：被僵尸啃一口**且没被这一口啃死** -> **立即反击**，黄油**直接命中那只僵尸**（伤害来源新种类 **`Damage.SOURCE_DIRECT`**：只有**防护全身**的防具参与承伤，非全身防具**完全不参与**）；冷却 **150 厘秒**；**不主动攻击**；冻结 / buttered 期间不反击、冷却在冻结期间冻结；触发链 `Zombie._eat()` -> `Plant.take_eaten(source)` -> 行为模块 `on_eaten(source)`（`source` 缺省 null，向后兼容）；新行为开关 `counter_on_bite` + `bite_counter_bullet` / `bite_counter_cooldown_cs`。⑤ **滑板小鬼检查结论**：冻结 / buttered 期间**不能起跳**（闸门就是 `can_act()`），已起跳的跳跃被冻住 / 糊脸时**暂停在当前位置、进度保留**，解冻后继续 —— **本轮没有改滑板代码**，只加了回归断言。⑥ 实测：`-- --verify` **21 项**通过；**两份临时自测（提交前删除）全过** —— `verify_round49.gd` **144 项断言 / 0 失败**、真实 Battle 集成 `verify_round49_battle.gd` **16 项断言 / 0 失败**（真实 `Planting` + `ProjectileManager` 下 0% / 100% 换弹分别实际打出 `kernel` / `butter`、投掷的黄油真的上 `buttered`、真实僵尸啃黄油毛茛触发反击并被糊脸）；480×270 离屏渲染探针确认黄油块位置（植物 bbox 中心 x = 129.5 / 植物中心 130；僵尸色块完全在朝向前方一侧，bbox 263~269 / 中心 270）与两颗子弹的颜色尺寸；`--check-only` **96 个脚本 0 问题**、引号门禁 **66 份 0 问题**。规则见 **2.5.3 / 3.9.7 / 3.12.1**，实现与实测见 **16.54**。 |
 
 | 第 50 轮 | **★ 六种植物的叶绿素效果 + 植物护甲 + 碾压入口**（业主："我希望你实现一部分植物的叶绿素功能"，随后逐株给了五份规格 + 四条叶绿素时间通则）。① ★★ **五个叶绿素效果模块**（`gameplay/plant_food_behaviors/`）：`plant_food_sun`（向日葵：75 厘秒、第 40/60 厘秒各产 1 阳光、**不碰**平时周期）、`plant_food_armor`（坚果墙 / 高坚果：回满 + 护甲 1500 / 2500）、`plant_food_mine_toss`（土豆地雷：立即准备好 + 第 25 厘秒扔地雷土豆 + 落地 25 秒后生成一株立刻准备好的新地雷）、`plant_food_freeze_volley`（寒冰射手：第 25 厘秒"当格 + 前方 468 像素"**并集**行爆炸 + 第 50 厘秒起 30 颗冰豌豆）；齐射逻辑抽成 `volley_runner.gd` 由两株植物共用，豌豆射手行为逐字不变。② ★★ **植物护甲**：复用 `ArmorData`（`data/armors/{wallnut,tallnut}_plant_food.tres`）+ `Plant.PlantArmor` 实例；`Plant.take_damage()` 新增护甲分支（**只有护甲防御生效 / 溢出不转移** / 在无敌检查之后）、`Plant.health_entry_rows()` 两行血条；**护甲不随叶绿素时间消失**。③ ★★ **`Plant.crush(damage = 1000)`**：本工程第一个碾压入口（有护甲 -> 护甲吃 1000 钝击本体不死；无护甲 -> 死亡；`uncrushable` -> 忽略）—— 第 34 轮预留的 `uncrushable` 状态**首次有读取方**。④ ★★ **"不能重复喂"提前到候选集**：以前是"先扣再退"（结论正确但 UI 误报可喂），现在 `_plant_food_targets()` 直接跳过正在叶绿素时间里的植物，第二次喂**一个都不扣**、`plant_food_feedability()` 直接报喂不了。⑤ ★ **地雷土豆不是子弹**：新增 `gameplay/entities/tossed_object.gd`（直径 10 的圆 + 黑描边 + `#d7c18b`；无命中判定），弹道复用 `projectile_ballistics.lobbed_spec()`（`impact_haste = 1.25` -> 96 厘秒），由 `ProjectileManager.register_extra()` 逐厘秒推进（顺带随草坪平移 / 清场清掉）；生成新植物走新增的 `Planting.spawn_free_plant()`（不扣资源 / 不进冷却 / 不计次数，但仍走同一个 `cell_accepts()`）。⑥ **选格子规则**写成不碰节点的纯函数（最右列随机 / 生命值总和最大 / 并列取最左 / 再并列随机）；**行爆炸对齐** = 中心右移 234（500/2 − 32/2，宽度从预制范围读）。⑦ **底色改成亮白**（业主本轮原话）：新增 `PlantTypes.PLANT_FOOD_BODY_COLOR`，奇兵卡 / 数量文字的 `PLANT_FOOD_COLOR` 不动；亮白底上名字改深色（`Plant._wanted_text_color()`，与填充色同一个去重入口）。⑧ 数据：`PlantData` 新增 **7 个字段**（`plant_food_action_cs` / `volley_start_cs` / `spawn_delay_cs` / `impact_haste` / `effects` / `sun_times_cs` / `armor`）+ 5 个行为常量清单；`--verify` 的 `_check_plant_food()` 从 3 条扩成"通用区间 + 每种效果各自参数"，并对 `plant_food_effects` 做爆炸 / 预制范围检查。⑨ 实测：`-- --verify` **21 项通过**（负面对照：故意埋 5 个数据问题 -> 6 条全部报出）；临时自测 `verify_round50.gd` **169 项断言 / 0 失败**；离屏探针 `probes/round50_visual.png`（GUI 版 exe）逐像素确认亮白底 / 绿底 / 地雷土豆颜色与描边；`--check-only` **104 个脚本** 0 问题；引号门禁 **68 份** 0 问题；无头冒烟退出码 0。规则见 **6.2.6 / 3.6.1**，实现与实测见 **16.55**。 |
+
+| 第 51 轮 | **★ 选卡左列的空卡槽 + 局前一律可用 + 植物卡描边变细**（业主三条：*"让选卡界面左侧板块用空卡槽提示玩家拥有的常规、奇兵卡槽数量，这些空槽随选卡界面退场；开局前左侧所有植物卡一律显示为可用状态（不置灰、阳光数字不变红）；并把所有植物卡及其阳光 / 叶绿素消耗圆的黑色描边略微变细"*）。① ★★ **空卡槽由真卡槽自己画**（11.9.1）：`SeedPack.set_prebattle_lineup()` 新增 `slot_limit`，由 `LevelIntro._push_lineup_to_packs()` 从 `_slots` 传入（常规 5 / 奇兵 3，不写第二份数字）；新增 `slot_count()`（局前 = `maxi(card_count(), slots)`、**战斗恒 = `card_count()`**），`_draw()` / `_column_size()` / `prebattle_item_count()` 全部改走它 —— 因此开局 `clear_prebattle()` 一关掉 `prebattle_edit`，空槽就自然消失、不可能留到战斗里。空槽只画矩形（`CARD_BORDER_COLOR` 外框 + `EMPTY_SLOT_COLOR` 灰绿内底），不进 `_card_index_at()` / `handle_prebattle_click()`，不占冷却与次数账户。② ★★ **局前"一律可用"收成两个判据**：`cost_text_color()`（局前阳光数字恒黑、叶绿素圆恒白）与 `card_available()`（局前恒 true），冷却遮罩 / `×N` 次数 / 不可种植遮罩在局前一律不画；开局立刻恢复 `Planting.card_ready()` 的原规则。③ ★ **描边变细**：`SeedPack.BORDER` 2.0 -> **1.5**、新增 `CIRCLE_BORDER = 0.8`（消耗圆由 `maxf(1.0, k)` 改成 `maxf(0.5, 0.8 × k)`）、选中态亮黄边框拆出 `SELECTED_BORDER = 2.0` **不受影响**；中间网格 `SeedSelectPanel` 新增 `CARD_BORDER = 0.8` / `CIRCLE_BORDER = 0.8`（它本来就更细）。④ ★ **`_carried_explicit`**：`set_carried()` 被显式调用过（**含空数组**）之后 `prebuilt` 即权威值，正式战斗不再回退到"关卡前 N 张"—— 修掉"玩家一张奇兵植物都没带、开局后右列却凭空出现关卡里的奇兵植物"（那些卡还没有冷却 / 次数账户）。⑤ 实测：临时自测 `tmp_round51.gd` **23 项断言 / 0 失败**（空槽数、错峰条目数、列高、空槽不可点、局前黑字 / 白字、开局恢复红色、奇兵 3 槽、空名单仍画满槽、战斗空名单不回退、四个描边常量）；`--check-only` 三个改动脚本通过；`-- --verify` **21 项**通过；无头冒烟 `-- --quit-after-cs 50` 退出码 0、无 `SCRIPT ERROR`。规则见 **11.9.1 / 11.13.10**，实现与实测见 **16.56**。 |
 
 ---
 
@@ -9852,4 +9911,86 @@ UI 也直接报 `no_plant_food_target`。同一格有两株植物时筛选是**�
    那里没有敌人，且调试框会画到草坪外（第 41 轮的爆炸调试图形本来就这么画）。
 7. **叶绿素"亮白色"与第 34 轮"黄绿色"的取舍**：本轮按业主最新的原话实现为亮白；
    若其实想要黄绿，改 `PlantTypes.PLANT_FOOD_BODY_COLOR` 一个常量即可（名片色不受影响）。
+
+### 16.56 第 51 轮：选卡左列的空卡槽 / 局前一律可用 / 植物卡描边变细（2026-10-19）
+
+业主这一轮的三条要求都不大，但都落在"**左列是真实战斗 UI**"这条第 47 轮的结构上 ——
+因此三件事都只需要改 `ui/seed_pack.gd` 一处，选卡面板只负责传卡槽数。规则见 **11.9.1**。
+
+#### ① 空卡槽：`slot_count()` 是唯一判据
+
+| 场景 | `card_count()` | `slot_count()` |
+|---|---|---|
+| 选卡阶段（`prebattle_edit = true`），常规列带 4 张 / 5 槽 | 4 | **5** |
+| 选卡阶段，奇兵列一张没带 / 3 槽 | 0 | **3** |
+| 正式战斗 | N | **N**（恒等） |
+
+`_draw()`、`_column_size()`、`prebattle_item_count()` 全部改走 `slot_count()`：
+
+* 画：`i < card_count()` 走 `_draw_card()`，否则走 `_draw_empty_slot()`（近黑外框 + 灰绿内底，
+  与第 47 轮之前面板自绘的空槽同色）；
+* 布局：列高按卡槽数算，因此空槽不会把卡槽列撑到屏幕外（3 个奇兵空槽 + 2 张卡 = 5 个位置）；
+* 动画：错峰条目数 = `slot_count() + 1`，空槽与真卡**同一套**滑入 / 滑出窗口。
+
+开局链路：`_start_now()` -> `_end_prebattle_left()` -> `SeedPack.clear_prebattle()`
+（`prebattle_edit = false`）-> `slot_count()` 立刻等于 `card_count()` -> 空槽消失。
+**没有第二处"记得把空槽收起来"的代码**，因此不可能漏。
+
+> ⚠ 空槽**不是卡**：`_card_index_at()` 只认 `i < card_count()`，`handle_prebattle_click()`
+> 对空槽返回 false，`global_slot()` / 冷却 / 次数账户都不会看到它。
+
+#### ② 局前"一律可用"：两个可被自测直接调用的判据
+
+以前"阳光不够变红 / 冷却与次数盖灰"写死在 `_draw_card()` 的三处 `if` 里。第 51 轮抽成：
+
+* `cost_text_color(data) -> Color`：`prebattle_edit` 时阳光圆恒 `COST_COLOR_OK`（黑）；
+  叶绿素圆恒 `COST_COLOR_PLANT_FOOD`（白）；战斗里仍是"买得起黑 / 买不起红"。
+* `card_available(index) -> bool`：`prebattle_edit` 时恒 `true`；战斗里仍走
+  `Planting.card_ready(data, global_slot(index))`。
+
+局前**不画**的三样：冷却轮辐、右上角 `×N`、不可种植整卡遮罩。
+理由不只是业主的要求：选卡阶段冷却 / 次数 / 资源都还没开始记账，`×0`（"这一关已经用完了"）
+会让玩家误以为这张卡不能带。
+
+#### ③ 描边：四个新常量，选中态拆开
+
+见 **11.9.1 ③** 的表。要点：
+
+* `BORDER` 2.0 -> **1.5** 只管**黑色**卡牌边框；
+* 消耗圆从 `maxf(1.0, k)` 改成 `maxf(0.5, CIRCLE_BORDER * k)`（`CIRCLE_BORDER = 0.8`）——
+  100% 下 0.8 像素、放大后按 GUI 缩放走，下限 0.5 防止细到看不见；
+* 选中态亮黄边框拆出 `SELECTED_BORDER = 2.0`：它是"选中"的记号，业主只说黑色描边，
+  不应该跟着变细；
+* 中间网格 `SeedSelectPanel.CARD_BORDER / CIRCLE_BORDER = 0.8`：那张卡比卡槽卡大，
+  1 像素已经够重，照抄 1.5 会显得糊。
+
+#### ④ 顺手修掉：空名单不再回退成"关卡前 N 张"
+
+`SeedPack.prebuilt` 为空有两种含义 —— "还没人设过"（旧入口）与"玩家一张都没带"（空名单）。
+第 47 轮起 `prebattle_edit` 已经让后者在**局前**成立，但正式战斗里 `_rebuild_cards()` 仍会
+回退到"关卡里前 N 张"。症状：玩家**一张奇兵植物都没带**，开局后右列却凭空出现关卡里的
+奇兵植物 —— 而那些卡**没有冷却 / 次数账户**（`Battle._seed_card_accounts()` 收到的是空名单）。
+
+修法：新增 `_carried_explicit`，`set_carried()` 被调用过（**含空数组**）即置 true，
+`_rebuild_cards()` 的判据变成 `prebattle_edit or _carried_explicit or not prebuilt.is_empty()`。
+旧的无头自测 / 调试入口仍然走"从关卡取前 N 张"那条路（它们从不调 `set_carried()`）。
+
+#### ⑤ 实测证据（最终门禁数字）
+
+| 测试 | 结果 |
+|---|---|
+| 临时自测 `tmp_round51.gd`（**提交前删除**） | **23 项断言 / 0 失败**：常规 5 槽 / 奇兵 3 槽的空槽数、`prebattle_item_count()`、`_column_size()`、空槽不可点、局前阳光黑字 / 叶绿素白字、开局后恢复红字、奇兵空名单仍画满 3 槽、正式战斗空名单不回退、四个描边常量值 |
+| `--check-only` | `ui/seed_pack.gd` / `ui/seed_select_panel.gd` / `gameplay/battle/level_intro.gd` 三个脚本通过 |
+| `-- --verify` | **21 项通过** |
+| 无头冒烟 | `-- --quit-after-cs 50` 退出码 0、无 `SCRIPT ERROR` |
+
+#### ⑥ 本轮**没有**做 / 需要业主知道的
+
+1. **空槽的观感**（近黑外框 + 灰绿内底、与真卡同尺寸）沿用第 47 轮之前面板自绘空槽的配色；
+   若想要"虚线框 / 加号 / 更淡"，改 `SeedPack.EMPTY_SLOT_COLOR` 与 `_draw_empty_slot()` 两行即可。
+2. **中间网格的卡牌描边**从 1.0 调到 0.8 是**按比例估计**的（它比卡槽卡大）；实机若觉得
+   仍然偏粗 / 偏细，只改 `SeedSelectPanel.CARD_BORDER` 一个常量，左列不受影响。
+3. **卡槽数量仍然写死在 `GameConstants`**（常规 5 / 奇兵 3），本轮只是让界面**如实显示**
+   玩家拥有的数量；"卡槽上限 / 两列是否共用名额"仍是 14.4 第 46 项待业主裁。
+
 

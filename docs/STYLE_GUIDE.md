@@ -233,7 +233,10 @@
 | 血条描边**颜色** | 同上 | `BODY_OUTLINE_COLOR` / `ARMOR_OUTLINE_COLOR` | 黑 `#000000` / 纯蓝 `#0000ff` |
 | 伤害数字描边 | `gameplay/battle_ui.gd` | `OUTLINE_WIDTH` / `OUTLINE_COLOR` | 2 / 黑 |
 | 卡牌冷却秒数描边 | `ui/seed_pack.gd` | `COOLDOWN_OUTLINE` / `COOLDOWN_OUTLINE_COLOR` | 2 / 黑 |
-| 卡牌边框 | 同上 | `BORDER` / `CARD_BORDER_COLOR` | 2 / 近黑 |
+| 卡牌边框 | 同上 | `BORDER` / `CARD_BORDER_COLOR` | **1.5** / 近黑（第 51 轮 2.0 -> 1.5） |
+| 卡牌消耗圆的黑描边 | 同上 | `CIRCLE_BORDER` / `CIRCLE_BORDER_COLOR` | **0.8**（`maxf(0.5, 0.8 × GUI 缩放)`；第 51 轮新增） |
+| 卡牌选中态的亮黄边框 | 同上 | `SELECTED_BORDER` / `SELECTED_COLOR` | **2.0** / 亮黄（第 51 轮拆出，不跟黑色描边变细） |
+| 选卡界面中间网格的卡牌 / 消耗圆描边 | `ui/seed_select_panel.gd` | `CARD_BORDER` / `CIRCLE_BORDER` | **0.8 / 0.8**（第 51 轮新增；网格卡更大，比卡槽卡更细） |
 | 屏幕 `Label`（HUD/调试读数）的描边 | `ui/screen_ui_layer.gd` | `make_label()` 里的 `outline_size = max(1, size/8)`、`COLOR_TEXT_OUTLINE` | 自动 / 黑 |
 
 > **第 28 轮的一处拆分**：`placeholder_visual.gd` 原来只有一个 `outline_color`，
@@ -569,12 +572,28 @@
 | 阳光圆（黄） / 叶绿素圆（紫） | `SUN_COLOR` / `PLANT_FOOD_COST_COLOR` / `SUN_RADIUS` / `SUN_MARGIN` | `#f5d21a` / `#8b2fd6` / 5 / 3 |
 | 消耗数字颜色 | `COST_COLOR_OK` / `COST_COLOR_POOR` / `COST_COLOR_PLANT_FOOD` | 黑 / 红 / **白**（业主指定叶绿素恒白） |
 | **剩余次数 `×N`**（右上角小字） | `USES_FONT_SIZE` / `USES_COLOR` / `USES_OUTLINE` | 6 / 深紫 / 1 |
-| 冷却秒数 / 选中边框 / 两种遮罩 | `COOLDOWN_*` / `SELECTED_COLOR` / `MASK_ALPHA` | 见文件头（与第 17 轮相同） |
+| **卡牌黑描边宽度**（第 51 轮 2.0 -> 1.5） | `BORDER` | **1.5**（设计像素，乘 GUI 缩放） |
+| **消耗圆黑描边宽度**（第 51 轮新增） | `CIRCLE_BORDER` | **0.8**（`maxf(0.5, CIRCLE_BORDER * k)`，下限 0.5） |
+| **选中态亮黄边框宽度**（第 51 轮从 `BORDER` 拆出） | `SELECTED_BORDER` | **2.0**（不跟黑色描边一起变细） |
+| **空卡槽**的内底色（第 51 轮，仅局前） | `EMPTY_SLOT_COLOR` | 灰绿 `(0.17, 0.20, 0.19, 0.85)`；外框用 `CARD_BORDER_COLOR`，尺寸 = 真卡 |
+| **中间网格卡牌 / 消耗圆描边**（第 51 轮新增，`ui/seed_select_panel.gd`） | `CARD_BORDER` / `CIRCLE_BORDER` | **0.8 / 0.8**（网格卡更大，比卡槽卡更细） |
+| 冷却秒数 / 两种遮罩 | `COOLDOWN_*` / `MASK_ALPHA` | 见文件头（与第 17 轮相同） |
 | 两列的卡槽序号基数 | `SLOT_BASE_LEFT` / `SLOT_BASE_RIGHT` | 0 / 100 |
 
 > ⚠ 上表的尺寸/间距**都是设计像素**：第 39 轮起它们会乘"用户界面缩放"（见 **6.13**），
 > 卡牌里的三个字号也一样。`ui/seed_pack.gd` 因此需要注入"屏幕 UI 层"
 > （`setup(..., screen_ui_ref)`，由 `battle.gd::_make_seed_pack()` 传）。
+
+> **第 51 轮：选卡阶段的空卡槽与"一律可用"**
+> * **空卡槽**只在局前出现（`SeedPack.slot_count()` = 局前 `maxi(card_count(), slots)` /
+>   战斗 `card_count()`），画法 = `CARD_BORDER_COLOR` 外框 + `EMPTY_SLOT_COLOR` 内底，
+>   尺寸与真卡完全一致（同一个 `CARD_SIZE × k`）。**它不进命中判定**，点空槽没有反应。
+> * **局前所有卡一律"可用"**：`cost_text_color()` 让阳光数字恒黑（叶绿素圆本来就恒白）、
+>   `card_available()` 恒 true，因此冷却轮辐 / `×N` / 不可种植遮罩都不画。
+>   开局 `clear_prebattle()` 之后三处立刻恢复原规则（见设计文档 **11.9.1**）。
+> * **描边**：`BORDER` = 1.5（黑色卡框）、`CIRCLE_BORDER` = 0.8（消耗圆）、
+>   `SELECTED_BORDER` = 2.0（选中态亮黄，**不跟着变细**）。中间网格那一份在
+>   `ui/seed_select_panel.gd`（`CARD_BORDER` / `CIRCLE_BORDER` = 0.8，网格卡更大所以更细）。
 
 > ⚠ **两列的序号必须错开**（冷却与每关使用次数都按 `"slot:N"` 记账）。
 > ⚠ 调试读数（F1 可关）画在右下角，会压在奇兵卡槽那一片上 —— 卡牌本身画在它**之上**

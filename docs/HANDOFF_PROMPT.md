@@ -7,7 +7,7 @@
 
 ## 0. 你的角色与工作方式
 
-你是这个项目的实现者（coding agent），我是 **Project Owner**。项目已有 **50 轮**迭代历史，
+你是这个项目的实现者（coding agent），我是 **Project Owner**。项目已有 **51 轮**迭代历史，
 所有已确认的规则、决策理由、踩过的坑都写在 `docs/GAME_DESIGN_DETAILED.md` 里
 （**约 7500 行，必须优先读它**，尤其第 2、3、16 节）。
 **要动手加东西（植物 / 僵尸 / 关卡）时先读 `docs/ADDING_CONTENT.md`** ——
@@ -799,6 +799,7 @@ func _lineup_x_right() -> float:
 | **选关界面** | ❌ **未实现**（"继续冒险进入选关"那个设置仍会给如实提示 `ui.menu.level_select_soon`）；**但选卡界面（choose your seeds）第 42 轮已经做完了** |
 | **预制爆炸范围 / 子弹占位形状 / 击退（第 47 轮）** | ✅ **做完**：`data/explosions/` 六份范围（土豆地雷 / 樱桃炸弹 / 末日菇 / 行 / 列 / 全屏）+ `core/explosion_ranges.gd` + `Effects.resolved_range()`（预制范围 + 显式字段逐项覆盖）；土豆地雷 / 冰冻生菜 / 樱桃炸弹 / 竹笋火箭弹的爆炸全部改用它。`BulletData.shape` = `rect/circle/star/bamboo`（星星自转、竹笋朝速度方向）+ 竹筒炮手的 `bamboo_rocket.tres`（100 穿刺 + 50 爆炸 + 40ms/8px 击退）。`core/knockback.gd` 击退账本（可叠加、冻结也推）。规则见设计文档 **2.18 / 2.5.2 / 3.13 / 3.14**，实现与实测见 **16.52** |
 | **选卡左列直接复用战斗 UI（第 47 轮）** | ✅ **做完**：左侧 15% 不再由选卡界面自绘，而是 `Battle.sun_hud` / `seed_pack` / `special_pack` / `plant_food_hud` **同一批节点**（面板 `z_index = -1`、点击走 `Battle._input` 转发）；页签切换 = **旧列逐卡错峰滑出 -> 新列逐卡错峰滑入**；预览战场 / 开始游戏时左列不滑走；从奇兵页开始时在 1.5 秒过渡里自动换回常规页，开局那一刻四件 UI 精确回到正式坐标。规则见设计文档 **11.13.10**，实测见 **16.52 ⑤** |
+| **选卡左列的空卡槽 / 局前一律可用 / 描边变细（第 51 轮）** | ✅ **做完**：① **空卡槽**由真卡槽自己画（`SeedPack.slot_count()` = 局前 `maxi(card_count(), slots)` / 战斗 `card_count()`），常规 5 / 奇兵 3 由 `LevelIntro._push_lineup_to_packs()` 从 `_slots` 传入 `set_prebattle_lineup(plants, slot_limit)`；空槽不进命中判定、不占冷却 / 次数账户，开局 `clear_prebattle()` 后自然消失（没有第二处"收空槽"的代码）。② **局前一律可用**：`cost_text_color()`（阳光数字恒黑）/ `card_available()`（恒 true），冷却轮辐 / `×N` / 不可种植遮罩都不画。③ **描边**：`BORDER` 2.0 -> **1.5**、`CIRCLE_BORDER = 0.8`、选中态拆出 `SELECTED_BORDER = 2.0`（不变）；中间网格 `SeedSelectPanel.CARD_BORDER / CIRCLE_BORDER = 0.8`。④ `_carried_explicit`：空名单也是权威值，修掉"没带奇兵却凭空出现奇兵卡"。规则见设计文档 **11.9.1**，实测见 **16.56** |
 | **五个大字号演出横幅** | ✅ **第 41 轮（续 3）起各横幅各自独立**，**第 48 轮扩到五个**（READY / SET / PLANT! / 大波预警 `huge_wave` / **最后一波 `final_wave`**；旧代号 `WAVE` 已安全改名 `HUGE_WAVE`）：外观全在 `ui/big_text_banner.gd` 的 **`SPECS` 表**（一条横幅一行，字段 = 字号 / 描边 / 颜色 / 字重 / 字体样式 / 位置 …），互不影响；位置也进表（`offset_ratio` 可见区域比例 + `offset_px` 设计像素）。开场 READY/SET/PLANT 仍是**硬切**，第 48 轮起**逐词时长**（`WORD_SHOW_CS=[45,45,70]` / `WORD_HIDE_CS=[20,20,0]`，`TOTAL_CS` 已删、总时长 `total_cs()`=200 自动推导）；两个横幅共用 `ui/wave_banner.gd`（巨型波 500 厘秒 / 最后一波 300 厘秒，`motion_at()` + `hold_cs()`），最后一波由 `wave_director.gd` 的 `final_wave` 信号在**最后一波第一个僵尸生成时**触发（`battle.gd::_on_final_wave()`）。定位算式是纯静态 `BigTextBanner.layout_for()`。可调项速查表见 `docs/STYLE_GUIDE.md` **6.1 / 6.2 / 6.3**，设计记录见 16.43 |
 | **新增内容的手册（第 35 轮）** | ✅ `docs/ADDING_CONTENT.md`：怎么加植物 / 僵尸 / 关卡（含波次与关卡表注册）、字段总表（由 `tools/update_doc_fields.gd` **自动生成**）、`.tres` 的三条铁律、自检能抓什么 |
 | **第 49 轮：状态更名 condition / buttered / 玉米投手 / 黄油毛茛 / 启动参数手册（2026-10-19）** | ✅ **做完**：① **实体"状态"的英文统一更名为 condition**：`core/entity_status.gd` -> `core/entity_condition.gd`、`EntityStatus` -> `EntityCondition`、`Plant/Zombie.status` -> `.conditions`、`apply_status(es)` -> `apply_condition(s)`、`has_status` -> `has_condition`、`_refresh_status_visual` -> `_refresh_condition_visual`、`on_hit_statuses` -> `on_hit_conditions`、`status_effects()` -> `condition_effects()`、数据键 `statuses` -> `conditions`、效应类型 `status` -> `condition`；`--verify` 新增"旧名字 `statuses` / `status` -> **明确报错**"的负向拦截（防静默失效）。② 新状态 **`buttered`（黄油糊脸）**：与冻结**完全一样**（不能行动、移动 ×0、生产进度 ×0、攻击间隔 ×∞、周期进度保留），唯一区别是**火焰伤害不解除**；外观 = 占位图形上缘一块 `#f8e8aa` 的黄油（植物居中、僵尸朝向前方）。③ **玉米投手**（`kernelpult`）：与卷心菜投手行为完全一样（投掷 / 300 厘秒 / 只打自己这一行 / 预判），阳光消耗 3、每次发射 **25%** 改投黄油（随机规则唯一实现 `PlantData.bullet_for_shot(roll)`，平射与投掷共用）。④ **黄油毛茛**（`buttercup`）：被僵尸啃食**且这一口没啃死** -> **立即瞬间反击**糊黄油（不生成飞行子弹；伤害来源 `Damage.SOURCE_DIRECT`，只有防护全身的防具参与承伤，非全身防具不挡也不陪本体掉血），冷却 **150 厘秒**、不主动攻击（`gameplay/plant_behaviors/counter_on_bite.gd` + `Zombie._eat()` -> `Plant.take_eaten(self)` -> 行为模块可选 `on_eaten(source)`）。⑤ 新子弹 `data/bullets/kernel.tres`（20 钝击 / 5×5）与 `butter.tres`（50 钝击 + 6 秒 `buttered` / 8×10）；两株新植物已登记进 `data/content_order.tres`。⑥ 新文档 **`docs/LAUNCH_ARGUMENTS.md`（35 项启动参数）**；根目录 5 个 `probe*` 文件夹搬进 `probes/`（`.import` 缓存删除后由 `--import` 重建）。⑦ 滑板小鬼**检查结论**：冻结 / buttered 期间不能起跳、跳到一半被冻住则**暂停在原位**（唯一闸门 `EntityCondition.can_act()`），**本轮没改滑板代码、只加回归断言**。**验证**：`-- --verify` **21 项通过**；临时自测 `verify_round49.gd` **144 项断言全过、0 失败** + 真实 Battle 集成自测 `verify_round49_battle.gd` **16 项断言全过**（真实种植玉米投手 / 投掷子弹真的在 kernel 与 butter 间切换 / 黄油命中给 buttered / 黄油毛茛被真实啃食后反击并使僵尸停步），两份临时脚本收尾删除；离屏渲染探针确认植物黄油 bbox 居中、僵尸黄油在朝向左半侧，玉米粒与黄油色块像素数正常；**最终门禁已复跑**：`--check-only` 96 个脚本 0 问题、`check_tres_quotes.ps1` 66 份 0 问题、搬进 `probes/` 的 `probe_damage/verify_damage_numbers.gd` 在新路径下 19 项断言全过。见设计文档 **16.54**，教训 **4.62 ~ 4.67** |
@@ -863,7 +864,26 @@ func _lineup_x_right() -> float:
 
 ## 8. ★ 下一步该干什么（这是你接手后的第一件事）
 
-> **最近一轮是第 49 轮（2026-10-19）**（设计文档 **16.54**；状态系统的规则见 **3.9**）。
+> **最近一轮是第 51 轮（2026-10-19）**（设计文档 **16.56**；规则见 **11.9.1**）。
+> 业主给了 **3 件事**，都已做完：① 选卡界面左侧板块用**空卡槽**提示玩家拥有的常规 / 奇兵
+> 卡槽数量，空槽随选卡界面退场（`SeedPack.slot_count()`，见 **4.73**）；② 开局前左侧所有植物卡
+> **一律显示为可用**（不置灰、阳光数字不变红，见 **4.74**）；③ 所有植物卡及其阳光 / 叶绿素
+> 消耗圆的**黑色描边略微变细**（`BORDER` 1.5 / `CIRCLE_BORDER` 0.8，选中态拆出
+> `SELECTED_BORDER` 不变，见 **4.75**）。顺带用 `_carried_explicit` 修掉"没带奇兵植物、
+> 开局后右列却凭空出现奇兵卡"（见 **4.76**）。
+>
+> **第 51 轮之后最该做的三件事**（按重要性）：
+> 1. **实机验收空卡槽与描边**：从主菜单进第 1 关的选卡界面 —— 常规页只带 4 株时看第 5 个
+>    空槽、切到奇兵页看 3 个空槽；再确认所有卡牌与消耗圆的黑边"细了但不虚"（125% / 150%
+>    界面缩放各看一次）。判的是观感，不是断言。
+> 2. **图鉴 / 选关界面**（老话题）：选关目前仍是 `ui.menu.level_select_soon` 的如实提示；
+>    图鉴可以直接用 `data/content_order.tres` 的顺序（`ContentRegistry.plants()` / `zombies()`）。
+> 3. **迷雾本体**（老话题）：`fog_layer` 还是空容器，开场名单僵尸与"正式开始游戏时瞬间收掉"
+>    那条链早已就位，往 `fog_layer` 里放图形即可，不需要改调用方。
+>
+> ---
+>
+> **第 49 轮（2026-10-19）**（设计文档 **16.54**；状态系统的规则见 **3.9**）。
 > 业主给了 **5 件事**，都已做完：① 实体"状态"的英文统一更名为 **condition**（文件 / 标识符 /
 > 数据键 / 效应类型四层一起改，旧名字由 `--verify` **负向拦截**，见 **4.62**）；② 新状态
 > **`buttered`（黄油糊脸）**：影响与冻结完全相同，唯一区别是**火焰伤害不解除**（见 **4.63**）；
@@ -872,16 +892,6 @@ func _lineup_x_right() -> float:
 > `Damage.SOURCE_DIRECT`，见 **4.64 / 4.66**）；⑤ 顺手新建 **`docs/LAUNCH_ARGUMENTS.md`**
 > （35 项启动参数）。另外把根目录 5 个 `probe*` 文件夹搬进 `probes/`，并**只加回归断言、
 > 不改代码**地确认了滑板小鬼的跳跃与状态闸门（见 **4.67**）。
->
-> **第 49 轮之后最该做的三件事**（按重要性）：
-> 1. **实机验收黄油毛茛 / 玉米投手的手感与视觉 —— 尤其"黄油糊脸"的观感**：从主菜单进第 1 关，
->    在选卡界面的植物网格里翻到 `kernelpult` / `buttercup` 带上它们（第 44 轮起关卡默认可带
->    全部在册植物），再让僵尸去啃黄油毛茛。⚠ **本轮没有专用演示开关**（见第 12 节的"待业主裁"）；
->    `-- --spawn-samples` / `-- --stage-demo` 只能用来对照占位图形与已有演示的手感。
-> 2. **图鉴 / 选关界面**（老话题）：选关目前仍是 `ui.menu.level_select_soon` 的如实提示；
->    图鉴可以直接用 `data/content_order.tres` 的顺序（`ContentRegistry.plants()` / `zombies()`）。
-> 3. **迷雾本体**（老话题）：`fog_layer` 还是空容器，开场名单僵尸与"正式开始游戏时瞬间收掉"
->    那条链早已就位，往 `fog_layer` 里放图形即可，不需要改调用方。
 >
 > ---
 >
@@ -1887,4 +1897,110 @@ E1~E3 已完成（波次数据 / 出怪队列 / 推进判定 / 出怪生成）�
    不要改 `Plant` 的分派表；`--verify` 会拦只写一半的数据。
 5. **老话题**：碾压规则、迷雾本体 / 选关界面、融合"多产物 + 图鉴启用"、
    植物悬停简介（`SHOW_PLANT_INFO = false`）、调试叠层遮挡伤害数字（14.4 第 53 项）。
+
+---
+
+## 14. 第 51 轮（2026-10-19）的交付状态
+
+> 业主这一轮的三条要求都落在"**选卡左列是真实战斗 UI**"（第 47 轮的结构）上：
+> *"让选卡界面左侧板块用空卡槽提示玩家拥有的常规、奇兵卡槽数量，这些空槽随选卡界面退场；
+> 开局前左侧所有植物卡一律显示为可用状态（不置灰、阳光数字不变红）；并把所有植物卡及其
+> 阳光 / 叶绿素消耗圆的黑色描边略微变细。"*
+> 规则见设计文档 **11.9.1**，实现与实测见 **16.56**。
+
+### 4.73 ★★ "只在某个阶段出现的东西" = 一个**判据函数**，不要散在绘制代码里（第 51 轮）
+
+空卡槽要"选卡阶段有、开局后没有"，最省事的写法是在 `_draw()` 里加一句
+`if prebattle_edit: 多画几个矩形`，然后在 `clear_prebattle()` 里再写一遍"记得别画"。
+第 51 轮没有这么做，而是把"这一列画几个槽"收成一个函数：
+
+```gdscript
+func slot_count() -> int:
+    if not prebattle_edit:
+        return card_count()          # 战斗恒等 —— 空槽在结构上不可能存在
+    return maxi(card_count(), maxi(0, slots))
+```
+
+然后 `_draw()` / `_column_size()` / `prebattle_item_count()` **全部改走它**。
+好处不只是"少写两处 if"：
+
+* **布局与绘制不可能分叉**（列高按卡槽数算，空槽不会被画出列外）；
+* **错峰动画自动包含空槽**（条目数 = `slot_count() + 1`）；
+* **"开局收起空槽"不需要任何代码** —— `clear_prebattle()` 只关一个 bool，
+  `slot_count()` 自己就退回 `card_count()`。
+
+⚠ 反过来（三处各写一遍 `if prebattle_edit`）一定会漏掉其中一处；这一轮的三处里
+任何一处漏了，症状都是"空槽留在战斗里"或"空槽在动画中途凭空出现"。
+
+### 4.74 ★ "局前一律可用"要抽成**可被自测直接调用**的函数（第 51 轮）
+
+`_draw_card()` 原来把"买不起变红 / 冷却与次数盖灰"写死在三个分支里。第 51 轮抽成
+`cost_text_color(data)` 与 `card_available(index)` 两个方法：绘制处只负责用它们的返回值，
+自测直接调它们断言"局前恒黑 / 恒可用、开局后恢复红字"。
+
+这条与第 47 轮的教训同源（**判据放在一个地方，绘制只是消费者**）：如果只在 `_draw()` 里
+写 `if prebattle_edit: 不画遮罩`，自测只能靠"渲染一帧再看像素"，而那是既慢又脆的验证方式。
+
+⚠ 另外别忘了**遮罩有三样**：冷却轮辐、右上角 `×N`、不可种植整卡遮罩 —— 少关一样，
+玩家仍会觉得"这张卡带不了"。选卡阶段这三样都没有意义（冷却 / 次数 / 资源都还没开始记账），
+`×0` 尤其会误导（看起来像"这一关已经用完了"）。
+
+### 4.75 ★ "描边调细"要分清**哪一圈**：黑色 vs 选中态（第 51 轮）
+
+业主说的是"**黑色**描边略微变细"。第 34 轮起选中态那圈亮黄边框**复用了 `BORDER`**，
+所以直接改 `BORDER` 会把它一起改细。第 51 轮把选中态拆成 `SELECTED_BORDER = 2.0`，
+`BORDER` 才降到 1.5；消耗圆另起 `CIRCLE_BORDER = 0.8`（原来是 `maxf(1.0, k)`）。
+
+⚠ 三处细节：
+
+1. **消耗圆要留下限**：`maxf(0.5, CIRCLE_BORDER * k)`，否则 GUI 缩放 50% 时 0.4 像素的
+   描边几乎看不见；
+2. **中间网格不是照抄 1.5**：`SeedSelectPanel` 的卡比卡槽卡更大，1 像素已经够重，取 **0.8**；
+3. **两个文件各有一套常量**是**有意**的（它们的大小与用途不同），但注释里互相指路 ——
+   以后调细/调粗时不要只改一处就以为全改了。
+
+### 4.76 ★ `prebuilt` 为空有**两种含义**，必须用显式标记区分（第 51 轮）
+
+`SeedPack` 的 `prebuilt` 为空既可能是"还没人设过名单"（旧入口：从关卡取前 N 张），
+也可能是"玩家这一次一张都没带"（空名单）。第 47 轮起 `prebattle_edit` 让后者在**局前**
+成立，但正式战斗里 `_rebuild_cards()` 仍会回退 —— 症状是"没带奇兵植物，开局后右列却
+凭空出现关卡里的奇兵植物"，而且那些卡**没有冷却 / 次数账户**（`_seed_card_accounts()`
+收到的是空名单），点下去会走到未定义路径。
+
+修法：`set_carried()` 被调用过（**含空数组**）就置 `_carried_explicit = true`，
+判据变成 `prebattle_edit or _carried_explicit or not prebuilt.is_empty()`。
+⚠ **不要**用 `prebuilt.is_empty()` 去猜意图 —— "空"本身没有意图，只有"谁写的"才有。
+
+### 第 51 轮交付状态
+
+| 项 | 状态 |
+|---|---|
+| 左侧板块用空卡槽补足到卡槽数 | ✅ `SeedPack.slot_count()`（局前 = `maxi(card_count(), slots)`）；常规 5 / 奇兵 3 由 `LevelIntro._push_lineup_to_packs()` 从 `_slots` 传入 `set_prebattle_lineup(plants, slot_limit)` |
+| 空槽随选卡界面退场 | ✅ `clear_prebattle()` 关掉 `prebattle_edit` -> `slot_count()` 退回 `card_count()`；**没有第二处"收空槽"的代码** |
+| 空槽不可点 / 不占账户 | ✅ `_card_index_at()` 只认 `i < card_count()`；冷却与次数走 `global_slot()`，空槽不参与 |
+| 空槽参与滑入动画 | ✅ `prebattle_item_count() = slot_count() + 1` |
+| 局前阳光数字不变红 | ✅ `cost_text_color()` 在 `prebattle_edit` 时恒黑（叶绿素圆本来就恒白） |
+| 局前不置灰 | ✅ `card_available()` 在 `prebattle_edit` 时恒 true；冷却轮辐 / `×N` / 不可种植遮罩都不画 |
+| 开局恢复可用性规则 | ✅ `clear_prebattle()` 之后立刻走 `Planting.card_ready()` / `cooldown_ratio()` / `uses_remaining()` |
+| 卡牌黑描边变细 | ✅ `BORDER` 2.0 -> **1.5**；选中态拆出 `SELECTED_BORDER = 2.0`（不受影响） |
+| 消耗圆黑描边变细 | ✅ `CIRCLE_BORDER = 0.8`，`maxf(0.5, 0.8 × k)`（原来是 `maxf(1.0, k)`） |
+| 中间网格卡牌 / 消耗圆描边 | ✅ `SeedSelectPanel.CARD_BORDER / CIRCLE_BORDER = 0.8`（网格卡更大，比卡槽卡更细） |
+| 空名单不再回退 | ✅ `_carried_explicit`：`set_carried()`（含空数组）之后 `prebuilt` 是权威值 |
+| 验证 | ✅ 临时自测 `tmp_round51.gd` **23 项断言 / 0 失败**（跑完即删）；`--check-only` 三个改动脚本通过；`-- --verify` **21 项**通过；无头冒烟 `-- --quit-after-cs 50` 退出码 0、无 `SCRIPT ERROR` |
+
+### 下一步（接手的人从这里开始）
+
+1. **实机验收空卡槽与描边**（最重要的一件）。实机路径：主菜单 -> 开始冒险 -> 第 1 关的
+   选卡界面。判的是**观感**：常规页只带 4 株时第 5 个空槽是否明显、切到奇兵页时
+   3 个空槽是否都在、空槽会不会被误认为"可点的卡"；以及所有卡牌与消耗圆的黑边是否
+   "细了但不虚"（125% / 150% 界面缩放下各看一次）。
+2. **待业主裁：空槽的观感**（14.4 第 71 项）—— 现在沿用第 47 轮之前面板自绘空槽的
+   "近黑外框 + 灰绿内底"，与真卡同尺寸。要改成虚线框 / 加号 / 更淡只动
+   `SeedPack.EMPTY_SLOT_COLOR` 与 `_draw_empty_slot()`。
+3. **待业主裁：中间网格描边的比例** —— 1.0 -> 0.8 是按比例估的（网格卡比卡槽卡大）。
+   若觉得仍偏粗 / 偏细，只改 `SeedSelectPanel.CARD_BORDER`，左列不受影响。
+4. **老话题**：卡槽数量上限 / 两列是否共用名额（14.4 第 46 项）、碾压规则、迷雾本体 /
+   选关界面、融合"多产物 + 图鉴启用"、植物悬停简介（`SHOW_PLANT_INFO = false`）、
+   调试叠层遮挡伤害数字（14.4 第 53 项）。
+
 

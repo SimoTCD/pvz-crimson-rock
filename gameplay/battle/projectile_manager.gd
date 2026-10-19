@@ -35,6 +35,17 @@ var projectile_layer: Node2D = null
 var zombie_manager = null
 
 var _projectiles: Array[Node] = []
+## **不是子弹、但活在子弹层里、需要逐厘秒推进的东西**（第 50 轮新增）。
+##
+## 第一个用户是土豆地雷的叶绿素效果扔出的**地雷土豆**：
+## 它按抛物线飞（与投手同一套弹道公式）、落地后隐藏起来再等 25 秒生成新地雷。
+## 它**不会击中任何东西**，因此绝不能塞进 `_projectiles`（那里每一步都会做命中判定）。
+##
+## 统一登记在这里的好处：
+##   · 它自动获得"每厘秒推进一次"（与子弹同一条时间线，快进 / 慢动作一致）；
+##   · 网格平移时一起被 `reflow_to_layout()` 挪走；
+##   · 换关 / 清场时一起被 `clear_all()` 清掉 —— 不需要第二个管理器。
+var _extras: Array[Node] = []
 var _counter: int = 0
 ## 上一次见到的草坪原点（与 ZombieManager 同一套做法，见 `reflow_to_layout()`）
 var _last_lawn_origin := Vector2.ZERO
@@ -73,6 +84,24 @@ func reflow_to_layout() -> void:
 	for bullet in _projectiles:
 		if is_instance_valid(bullet):
 			bullet.translate_with_lawn(delta)
+	for extra in _extras:
+		if is_instance_valid(extra) and extra.has_method("translate_with_lawn"):
+			extra.translate_with_lawn(delta)
+
+
+## **登记一个"不是子弹、但需要逐厘秒推进"的东西**（第 50 轮新增）。
+##
+## 调用方负责 `add_child()` 到 `projectile_layer`（它决定画在哪一层），
+## 本函数只负责"每一步推进它 + 清场时清掉它"。
+func register_extra(node: Node) -> void:
+	if node == null or _extras.has(node):
+		return
+	_extras.append(node)
+
+
+## 当前登记着的额外对象（调试 / 自测用；只读）
+func extras() -> Array[Node]:
+	return _extras
 
 
 # ---------------------------------------------------------------------------
@@ -111,14 +140,23 @@ func fire(row: int, x: float, y: float, bullet_data: Resource, spec: Dictionary 
 # ---------------------------------------------------------------------------
 
 func tick(cs: int = 1) -> void:
-	if cs <= 0 or _projectiles.is_empty():
+	if cs <= 0:
 		return
-	var lawn := Rect2(grid_manager.grid.origin, grid_manager.grid.pixel_size())
-	for projectile in _projectiles.duplicate():
-		if not is_instance_valid(projectile):
-			continue
-		projectile.advance(cs, _targets_for(projectile), lawn)
-	_prune()
+	if not _projectiles.is_empty():
+		var lawn := Rect2(grid_manager.grid.origin, grid_manager.grid.pixel_size())
+		for projectile in _projectiles.duplicate():
+			if not is_instance_valid(projectile):
+				continue
+			projectile.advance(cs, _targets_for(projectile), lawn)
+		_prune()
+	# 额外对象（第 50 轮：地雷土豆）走自己的 `tick()`，**不做任何命中判定**
+	if not _extras.is_empty():
+		for extra in _extras.duplicate():
+			if not is_instance_valid(extra):
+				continue
+			if extra.has_method("tick"):
+				extra.tick(cs)
+		_prune_extras()
 
 
 ## 这一发子弹可能打到的敌人列表。
@@ -149,6 +187,18 @@ func _prune() -> void:
 	_projectiles = alive
 
 
+## 清理已经完成 / 被释放的额外对象（判据是它们自己的 `is_alive()`）
+func _prune_extras() -> void:
+	var alive: Array[Node] = []
+	for extra in _extras:
+		if not is_instance_valid(extra):
+			continue
+		if extra.has_method("is_alive") and not extra.is_alive():
+			continue
+		alive.append(extra)
+	_extras = alive
+
+
 # ---------------------------------------------------------------------------
 # 查询与调试
 # ---------------------------------------------------------------------------
@@ -166,6 +216,12 @@ func clear_all() -> void:
 		if is_instance_valid(projectile):
 			projectile.queue_free()
 	_projectiles.clear()
+	# 额外对象（第 50 轮：地雷土豆）也要清 —— 否则换关之后旧地雷土豆
+	# 会在新关卡的草坪上生成一株植物
+	for extra in _extras.duplicate():
+		if is_instance_valid(extra):
+			extra.queue_free()
+	_extras.clear()
 
 
 func describe() -> String:

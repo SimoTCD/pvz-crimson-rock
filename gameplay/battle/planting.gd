@@ -507,6 +507,37 @@ func _create_plant(data: Resource, cell: Vector2i) -> Node:
 	return plant_instance
 
 
+## **不花任何资源、不进冷却、不计使用次数地在某一格生成一株植物**（第 50 轮新增）。
+##
+## ── 谁会用 ────────────────────────────────────────────────
+##   土豆地雷的叶绿素效果：地雷土豆落地 25 秒后"在那个格子上生成一个新的土豆地雷"
+##   （业主第 50 轮）。那株地雷是**效果产物**，不是玩家种的，因此不应该扣阳光 /
+##   叶绿素、不应该让卡牌进冷却、也不应该消耗这一关的使用次数。
+##
+## ── 为什么必须在本文件里 ────────────────────────────────────
+##   "格位规则"与"植物实体的诞生"都只有本文件知道（`_create_plant()` / `occupy()` /
+##   `_plants` / `planted` 信号）。效果那一侧只拿得到 `Plant.find_planting()`，
+##   因此这里给出一个**明确的、只做这一件事**的公共入口。
+##
+## 返回新植物；**格位不合法 / 放不下时返回 null**（业主："如果那个格子届时已经变得
+## 不合法，那就不生成新的土豆地雷"）。
+## ⚠ 合法性用的是与玩家种植**同一个** `cell_accepts()`：不存在"效果能种、玩家不能种"
+##   这一类分叉。
+func spawn_free_plant(data: Resource, cell: Vector2i) -> Node:
+	if data == null or _grid_manager == null:
+		return null
+	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
+		return null
+	if not cell_accepts(data, cell):
+		return null
+	var plant_instance := _create_plant(data, cell)
+	_grid_manager.occupy(cell.x, cell.y, plant_instance)
+	# 与普通种植一样补发 `planted`：Battle 靠它把 `damaged` 接到伤害数字上
+	# （第 44 轮那个"绕过种植流程生成的植物挨打不跳数字"的真 bug）。
+	planted.emit(plant_instance, data)
+	return plant_instance
+
+
 # ---------------------------------------------------------------------------
 # 融合（第 45 轮；设计文档 5.1 ~ 5.3）
 # ---------------------------------------------------------------------------
@@ -807,6 +838,15 @@ func _plant_food_targets(cell: Vector2i) -> Array:
 			continue
 		if occupant.has_method("is_fuse_active") and occupant.is_fuse_active():
 			continue          # 正在引信中的植物不喂（业主第 3 条）
+		# **已经在叶绿素时间里的植物不喂**（第 50 轮补上的闸门）。
+		# 业主第 50 轮："该植物无法被再次给予叶绿素，直至其叶绿素时间结束。"
+		# ⚠ 第 34~49 轮这条规则其实**已经成立**（`Plant.start_plant_food()` 会拒绝，
+		#   调用方随即把叶绿素退回去），但它走的是"先扣一个、再退一个"的路 ——
+		#   于是 `plant_food_feedability()`（UI 用它决定要不要接受点击）会误报"可以喂"。
+		#   现在把筛选放到**候选集**里：那一格没有任何可喂的植物 -> 直接报
+		#   `no_plant_food_target`、**一个叶绿素都不碰**，与业主的措辞完全一致。
+		if occupant.has_method("is_plant_food_active") and occupant.is_plant_food_active():
+			continue
 		if not occupant.has_plant_food_effect():
 			continue          # 没写叶绿素效果的植物不喂（业主第 5 条）
 		result.append(occupant)

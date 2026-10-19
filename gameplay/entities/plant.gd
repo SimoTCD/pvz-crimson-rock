@@ -62,6 +62,44 @@ const PlantLayers = preload("res://core/plant_layers.gd")
 ## 植物类型的唯一清单（第 34 轮）：奇兵植物的底色 = 叶绿素的黄绿色
 const PlantTypes = preload("res://core/plant_types.gd")
 
+## **碾压一次的基础伤害**（第 50 轮新增；业主对坚果墙护甲的那条规则）。
+##
+## 业主：*"当拥有护甲的坚果墙受到碾压时，坚果墙不会因此直接死亡，而是他的护甲受到
+## 1000 点钝击伤害作为代替。"*
+##
+## ⚠ 本工程目前**没有任何东西能碾压植物**（`EntityCondition.UNCRUSHABLE` 从第 34 轮起
+##   只是一个预留状态）。因此本常量与下面的 `crush()` 是**给将来的碾压机制准备的入口**：
+##   将来做"巨型僵尸踩过去"时，调用 `plant.crush()` 即可，规则不必再写一遍。
+##   放在这里而不是 `PlantData` 里，是因为它是"碾压"这条通用规则的一部分，
+##   而不是某一株植物的数据（业主给的两个护甲用的是同一个 1000）。
+const CRUSH_DAMAGE_BLUDGEONING := 1000
+
+## **植物护甲实例**（第 50 轮新增）。
+##
+## ── 为什么需要"实例"而不是直接用资源 ──────────────────────────
+##   护甲有**独立生命值**，而 `ArmorData` 是所有同类植物共享的资源
+##   （改一处就改了全部），因此授予护甲时按资源里的数值建一份实例。
+##   这与僵尸的 `Zombie.ArmorInstance` 是**同一个结构**（第 17 轮建立的写法）。
+##
+## ── 与僵尸防具的关系（业主的规格）─────────────────────────────
+##   业主：*"坚果墙的护甲的机制和僵尸的全身防具是一样的，护甲会保护坚果墙的全身。"*
+##   因此它直接复用 `core/data/armor_data.gd` 的字段（生命值 / 减算防御 / 免疫），
+##   结算走 `core/damage.gd`（**只有护甲的防御生效**，见 `Plant.take_damage()`），
+##   并且按"独立防具"的语义处理溢出（业主："过量的伤害不会转移给坚果墙"）。
+class PlantArmor:
+	extends RefCounted
+	## 对应的防具数据（ArmorData）
+	var data: Resource = null
+	var health: int = 0
+	var max_health: int = 0
+
+	func is_alive() -> bool:
+		return health > 0
+
+	## 血条文字（与本体 / 僵尸防具同一个格式）
+	func health_text() -> String:
+		return "%d/%d" % [health, max_health]
+
 ## 死亡时发出（参数是自己）。种植管理器收到后释放格位。
 ## 注意：本节点随后会 queue_free()，因此接收方必须在这一帧内读走需要的东西。
 signal died(plant)
@@ -96,6 +134,16 @@ const BEHAVIOR_DIR := "res://gameplay/plant_behaviors/"
 ## 只调这一个数就能换颜色（渐变起点永远是这株植物"本来那个颜色"，见 `_base_visual_color()`）。
 const PRE_CAST_TINT_COLOR := Color(1.0, 0.90, 0.10)
 
+## 占位图形名字的常规颜色（`PlaceholderVisual.text_color` 的缺省值）。
+## 之所以要在这里写一份：叶绿素时间里底色会变成亮白色，白字会看不见。
+const TEXT_COLOR_DEFAULT := Color(1, 1, 1)
+## **叶绿素时间里名字的颜色**（第 50 轮新增）。
+##
+## 底色变成亮白之后，原来的白字会与底色糊成一片 —— 因此这一段时间把名字改成深色
+## （第 41 轮定过"名字要可读"这条原则）。这是**表现层**的配套改动，
+## 业主给的规则只有"底色变亮白"这一条。
+const TEXT_COLOR_ON_BRIGHT_BODY := Color(0.06, 0.10, 0.06)
+
 ## 这一株植物用的数据（PlantData）
 var data: Resource = null
 ## 所在格位（地格坐标，见 1.1.1）
@@ -103,6 +151,14 @@ var cell := Vector2i(-1, -1)
 
 var health: int = 0
 var max_health: int = 0
+
+## **这一株身上的护甲**（第 50 轮；`null` = 没有护甲）。
+##
+## 目前唯一的来源是叶绿素效果（坚果墙 / 高坚果的 `plant_food_armor`），
+## 而它**不会随叶绿素时间结束而消失**（业主："坚果墙的护甲不会在坚果墙的叶绿素时间
+## 结束后自动消失"）。护甲被打爆之后本字段仍指向那个实例（`health = 0`），
+## 于是调试读数与血条都能看出"它曾经有一件护甲、现在碎了"。
+var armor = null
 
 ## 状态表（`core/entity_condition.gd`）：状态 -> 剩余厘秒
 var conditions: Dictionary = EntityCondition.new_conditions()
@@ -292,6 +348,18 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	if not EntityCondition.can_be_damaged(conditions):
 		return 0
 
+	# ── 第 50 轮：**护甲优先代为承受**（业主对坚果墙 / 高坚果的规格）──────
+	#
+	# 业主：*"当拥有护甲的坚果墙受到攻击时，他的护甲优先代为承受（只有护甲的防御会
+	# 生效，坚果墙本体的防御不和护甲的防御叠加生效），且如果这次伤害足以摧毁护甲
+	# （导致护甲的生命值降至 0 或更低），那么过量的伤害不会转移给坚果墙。"*
+	#
+	# 因此这一支里：免疫 / 减算防御 / 乘算抗性**全部只看护甲自己的数据**，
+	# 溢出不回流本体（`armor.health` 夹到 0，不回写 `health`）。
+	# 它在"无敌"之后：叶绿素时间里植物无敌，护甲自然也不该掉血。
+	if armor != null and armor.is_alive():
+		return _take_damage_on_armor(raw_damage, damage_type, resistance_penetration)
+
 	# **免疫该伤害类型**（数据层面的抗性，与"无敌"是两回事）：
 	# 业主第 20 轮要求给它一个可见提示。
 	if data != null and data.is_immune(damage_type):
@@ -326,6 +394,100 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	return actual
 
 
+## **护甲代为承受这一击**（第 50 轮；从 `take_damage()` 的唯一护甲分支进来）。
+##
+## 返回"这一击造成的伤害"（= 对**护甲数据**结算后的数值，与僵尸那边同一口径：
+## 玩家看到的伤害数字应当是它，而不是护甲实际掉的血 —— 第 20 轮的规则）。
+##
+## ⚠ 三点都必须写清：
+##   1. **只有护甲的防御生效**：这里只把 `armor.data` 交给 `Damage.resolve()`，
+##      本体的 `data` 一个字都不参与（业主原话）；
+##   2. **溢出不转移**：`armor.health -= taken` 里 `taken = min(结算值, 剩余生命值)`，
+##      本体的 `health` 一行都不改（业主原话）；
+##   3. 状态系统仍然要知道"受到了什么伤害"（第 17 轮：伤害不造成/解除状态，
+##      但"受到火焰伤害解除寒冷"是**状态自己**的规则）—— 因此照样调
+##      `EntityCondition.on_damage_taken()`。
+func _take_damage_on_armor(raw_damage: int, damage_type: StringName,
+		resistance_penetration: int) -> int:
+	var layered := Damage.resolve(
+		raw_damage, damage_type, resistance_penetration, armor.data)
+	# 受击闪烁与伤害显示无关：只要真的挨了一下就闪（第 20 轮，植物与僵尸一致）
+	flash_hit()
+	if layered <= 0:
+		return 0
+	EntityCondition.on_damage_taken(conditions, damage_type)
+	var taken: int = mini(layered, armor.health)
+	armor.health = maxi(0, armor.health - taken)
+	_report_hit(HitReport.damage(layered, damage_type))
+	_refresh_condition_visual()
+	# 护甲血条是"这一格血条那一叠"的一部分，必须单独请求重画
+	# （与第 23 轮修的本体血条同一个理由：状态没变时没人会重画）
+	_refresh_health_labels()
+	return layered
+
+
+## **这一株有护甲吗**（还活着的那一种）。调试读数 / 自测 / 将来的 UI 用。
+func has_armor() -> bool:
+	return armor != null and armor.is_alive()
+
+
+## **授予护甲**（第 50 轮；唯一的入口是 `plant_food_armor` 效果模块）。
+##
+## `armor_data` 是 `core/data/armor_data.gd` 的资源（生命值 / 减算防御 / 免疫都在里面）。
+## 返回是否真的授予了。
+##
+## ⚠ 已经有护甲时**重置为满**（而不是叠一件、也不是保持残血）：
+##   业主的规格是"获得护甲"，而同一株植物连着被喂两次叶绿素时，
+##   "刷新到满"是唯一不会产生两件护甲 / 也不会把残甲留在身上的解释。
+##   （这一条是第 50 轮的实现补充，业主尚未逐字确认。）
+func grant_armor(armor_data: Resource) -> bool:
+	if armor_data == null:
+		return false
+	var instance := PlantArmor.new()
+	instance.data = armor_data
+	instance.max_health = maxi(1, int(armor_data.health))
+	instance.health = instance.max_health
+	armor = instance
+	_refresh_health_labels()
+	_refresh_condition_visual()
+	return true
+
+
+## **受到一次碾压**（第 50 轮新增的入口；业主对护甲的那条规则）。
+##
+## ── 业主的规格 ──────────────────────────────────────────────
+##   *"当拥有护甲的坚果墙受到碾压时，坚果墙不会因此直接死亡，而是他的护甲受到
+##   1000 点钝击伤害作为代替。"*
+##
+## ── 落地形状 ────────────────────────────────────────────────
+##   1. **无法被碾压状态**（叶绿素时间自带）-> 直接忽略（第 34 轮预留的状态到这里
+##      终于有了第一个读取方；这是业主第 34 轮"以后会有碾压的"那句话的落点）；
+##   2. 有活着的护甲 -> 护甲吃 `damage` 点**钝击**伤害（走护甲自己的防御），
+##      **本体不死**；溢出不转移（与普通伤害同一条规则）；
+##   3. 没有护甲 -> 植物直接死亡（与其它即死效应一致，走正常死亡路径 -> 亡语结算）。
+##
+## 返回本体实际受到的碾压伤害（有护甲时为 0；无护甲时 = 这个即死效应造成的死亡）。
+## ⚠ 本工程**目前没有任何东西会调它**（碾压机制尚未实现），它是给将来准备的唯一入口。
+func crush(damage: int = CRUSH_DAMAGE_BLUDGEONING) -> int:
+	if not is_alive():
+		return 0
+	if has_condition(EntityCondition.UNCRUSHABLE):
+		return 0
+	if armor != null and armor.is_alive():
+		var layered := Damage.resolve(
+			damage, DamageTypes.BLUDGEONING, 0, armor.data)
+		armor.health = maxi(0, armor.health - mini(layered, armor.health))
+		flash_hit()
+		_report_hit(HitReport.damage(layered, DamageTypes.BLUDGEONING))
+		_refresh_condition_visual()
+		_refresh_health_labels()
+		return 0
+	# 没有护甲：碾压 = 即死（走正常死亡路径，亡语照常结算）
+	health = 0
+	_die()
+	return damage
+
+
 ## **赋予状态**（业主说的"可以反复调用的行为"）。
 ## 规则（不叠加、取较高值、时间到自动解除）全部在 `core/entity_condition.gd`。
 func apply_condition(condition: StringName, duration_cs: int) -> int:
@@ -350,6 +512,18 @@ func heal(amount: int) -> void:
 	health = mini(max_health, health + amount)
 	# 血量变了就要重画血条（第 24 轮：与 `take_damage()` 同一个理由 ——
 	# `_refresh_condition_visual()` 只在**状态**变化时才重画，而治疗不改状态）
+	_refresh_health_labels()
+
+
+## **把生命值恢复到满**（第 50 轮新增；坚果墙 / 高坚果的叶绿素效果用）。
+##
+## 业主：*"在叶绿素时间开始的那一刻就将它自己的生命值恢复至满"*。
+## 用 `heal(+∞)` 也行，但"回满"是一条独立的规则（将来可能有"回满但不能超过上限"、
+## "回满并清除某些状态"之类的扩展），因此给它一个明确的入口。
+func heal_to_full() -> void:
+	if not is_alive():
+		return
+	health = max_health
 	_refresh_health_labels()
 
 
@@ -513,6 +687,22 @@ func _tick_arm(cs: int) -> void:
 		_refresh_health_labels()
 
 
+## **立刻准备好**（第 50 轮新增；土豆地雷的叶绿素效果用）。
+##
+## 业主对土豆地雷：*"在叶绿素时间开始的那一刻，土豆地雷会立即准备完毕。"*
+## 以及"以此法生成的土豆地雷在被生成后会立刻准备完毕"。
+##
+## ⚠ 它只做"从没准备好变成准备好"这一件事，**不碰任何别的状态**
+##   （与 `_tick_arm()` 走完之后的结果逐字相同：`armed = true`、倒计时归零、重画）。
+func arm_immediately() -> void:
+	if armed and arm_remaining_cs == 0:
+		return
+	armed = true
+	arm_remaining_cs = 0
+	_sync_armed_visual()
+	_refresh_health_labels()
+
+
 ## 距离准备好还有多少厘秒（占位图形的倒计时显示用）
 func arm_remaining_display_cs() -> int:
 	return arm_remaining_cs
@@ -551,12 +741,27 @@ func _tick_sun_produce(cs: int) -> void:
 ##
 ## 阳光的唯一出口仍然是 `core/sun_energy.gd`（`gain()`）；
 ## 第 16 轮的"加进度"路径（`add_progress()`）**保留但无人使用**（业主的要求）。
-func _produce_sun() -> int:
+##
+## ⚠ 第 50 轮把它变成**公开入口**并加了 `amount` 参数：向日葵的叶绿素效果
+##   （`plant_food_sun`）要在第 40 / 60 厘秒各产一次阳光，而它必须走**同一个**
+##   `sun_energy.gain()` —— 于是"产阳光"只有这一份实现，不另开一条加阳光的路。
+##   （`amount < 0` = 用数据里的 `sun_produce_amount`，即原来的行为。）
+func produce_sun(amount: int = -1) -> int:
+	var value: int = amount
+	if value < 0:
+		value = data.sun_produce_amount if data != null else 0
+	if value <= 0:
+		return 0
 	if _sun_energy == null or not is_instance_valid(_sun_energy):
 		return 0
-	_sun_energy.gain(data.sun_produce_amount)
-	sun_produced.emit(self, data.sun_produce_amount)
-	return data.sun_produce_amount
+	_sun_energy.gain(value)
+	sun_produced.emit(self, value)
+	return value
+
+
+## 原来的私有入口（保留名字，内部转给公开的 `produce_sun()`）
+func _produce_sun() -> int:
+	return produce_sun()
 
 
 ## 距离下一次产阳光还有多少厘秒（调试显示 / 断言用）
@@ -665,6 +870,14 @@ func _tick_plant_food_behaviors(cs: int) -> void:
 	for behavior in _plant_food_behaviors:
 		if behavior != null and is_instance_valid(behavior):
 			behavior.tick(cs)
+
+
+## **已装配的叶绿素效果模块**（只读；调试读数与自测用）。
+##
+## 正常玩法里没有人需要它 —— 但"叶绿素效果到底有没有装、装了几个"是自测必须能问的，
+## 而 `_plant_food_behaviors` 是私有约定。因此给一个明确的只读入口。
+func plant_food_modules() -> Array:
+	return _plant_food_behaviors
 
 
 ## 调试显示用：叶绿素效果的一句话
@@ -978,8 +1191,11 @@ func _collect_enemies() -> Array:
 
 func describe() -> String:
 	var id_text := str(data.id) if data != null else "?"
-	return "%s @(%d,%d) hp=%d/%d ready=%s condition=%s" % [
-		id_text, cell.x, cell.y, health, max_health, str(armed),
+	var armor_text := ""
+	if armor != null:
+		armor_text = " armor=%s" % armor.health_text()
+	return "%s @(%d,%d) hp=%d/%d%s ready=%s condition=%s" % [
+		id_text, cell.x, cell.y, health, max_health, armor_text, str(armed),
 		EntityCondition.describe(conditions)]
 
 
@@ -1097,7 +1313,21 @@ func _sync_armed_visual() -> void:
 	if _visual == null:
 		return
 	_visual.fill_color = _wanted_visual_color()
+	# 第 50 轮：底色的"想要的值"里可能出现亮白色（叶绿素时间），
+	# 而名字的常规颜色也是白色 —— 两者一起同步，否则白底白字。
+	_visual.text_color = _wanted_text_color()
 	_visual.queue_redraw()
+
+
+## **名字现在该是什么颜色**（第 50 轮抽出；理由见 `TEXT_COLOR_ON_BRIGHT_BODY`）。
+##
+## 它必须与填充色**一起**在 `_sync_armed_visual()` 里写：
+## 叶绿素时间是"条件的组合在变"（剩余时间每步都在变），
+## 因此 `_refresh_condition_visual()` 每一步都会走到这里 —— 与填充色同一节奏。
+func _wanted_text_color() -> Color:
+	if is_plant_food_active():
+		return TEXT_COLOR_ON_BRIGHT_BODY
+	return TEXT_COLOR_DEFAULT
 
 
 ## **这株植物"现在应该是什么颜色"**（第 28 轮抽出）：
@@ -1115,17 +1345,18 @@ func _sync_armed_visual() -> void:
 ##   否则会被"状态变了就重写颜色"这条路悄悄抹掉。
 func _wanted_visual_color() -> Color:
 	var base: Color = PlaceholderVisual.style_for(PlaceholderVisual.CATEGORY_PLANT)["color"]
-	# **叶绿素时间：底色变成叶绿素的黄绿色**（第 34 轮）。
+	# **叶绿素时间：底色变成亮白色**（第 50 轮；业主：*"该植物的底色由常规的
+	# 青色变为亮白色。"*）。
 	#
-	# 业主：*"处于叶绿素时间内，一个植物……下面的青色底色会暂时变为和叶绿素相同的
-	# 黄绿色，直到叶绿素时间结束。"*
-	#
-	# ⚠ 换的是**底色那一层**（因此"是否准备好"的调暗、状态染色、前摇渐变
+	# ⚠ 第 34 轮这里用的是 `PlantTypes.PLANT_FOOD_COLOR`（黄绿色，与奇兵卡同色）；
+	#   第 50 轮业主把"植物本体在叶绿素时间里"的颜色改成了**亮白色**，
+	#   因此现在用的是 `PlantTypes.PLANT_FOOD_BODY_COLOR`。
+	#   换的仍然是**底色那一层**（因此"是否准备好"的调暗、状态染色、前摇渐变
 	#   照旧叠在它上面）—— 否则被冻住的豌豆射手在叶绿素时间里会看不出被冻住。
 	var ready_color := base if armed else base.darkened(0.55)
 	if is_plant_food_active():
-		ready_color = PlantTypes.PLANT_FOOD_COLOR if armed \
-			else PlantTypes.PLANT_FOOD_COLOR.darkened(0.55)
+		ready_color = PlantTypes.PLANT_FOOD_BODY_COLOR if armed \
+			else PlantTypes.PLANT_FOOD_BODY_COLOR.darkened(0.55)
 	# 状态染色叠在"是否准备好"之上（寒冷 / 冻结优先显示，否则玩家看不出状态）
 	var color := HealthLabels.color_for_condition(conditions, ready_color)
 	# 前摇期间：从上面那个颜色**匀速**渐变到黄色（业主第 28 轮的要求）
@@ -1342,10 +1573,7 @@ func _health_stack_top_y(stack: Array) -> float:
 func health_label_entries() -> Array:
 	var stack := cell_plant_stack()
 	if stack.size() <= 1:
-		return [{
-			"text": "%d/%d" % [health, max_health],
-			"outline": PlantLayers.health_outline_color(data.plant_layer) if data != null else HealthLabels.BODY_OUTLINE_COLOR,
-		}]
+		return health_entry_rows()
 	if stack[0] != self:
 		# 同格多株：由最先被啃的那一株统一画（它自己也在 stack 里）
 		return []
@@ -1353,10 +1581,27 @@ func health_label_entries() -> Array:
 	for plant in stack:
 		if not is_instance_valid(plant) or plant.data == null:
 			continue
+		# 第 50 轮：每一株都可能是"本体 + 护甲"两行（坚果墙 / 高坚果被喂过叶绿素）
+		entries.append_array(plant.health_entry_rows())
+	return entries
+
+
+## **这一株要画的血条行**（第 50 轮抽出；护甲在前、本体在后 —— 与僵尸同一口径）。
+##
+## 僵尸那边（`Zombie.health_label_entries()`）的顺序就是"先防具、后本体"，
+## 这里照抄，于是"一株带护甲的坚果墙"看起来与"一只带头盔的僵尸"是同一套表达。
+func health_entry_rows() -> Array:
+	var entries: Array = []
+	if armor != null and armor.is_alive():
 		entries.append({
-			"text": "%d/%d" % [plant.health, plant.max_health],
-			"outline": PlantLayers.health_outline_color(plant.data.plant_layer),
+			"text": armor.health_text(),
+			"outline": HealthLabels.ARMOR_OUTLINE_COLOR,
 		})
+	entries.append({
+		"text": "%d/%d" % [health, max_health],
+		"outline": PlantLayers.health_outline_color(data.plant_layer)
+			if data != null else HealthLabels.BODY_OUTLINE_COLOR,
+	})
 	return entries
 
 
@@ -1577,6 +1822,23 @@ func find_projectile_manager():
 ## 战斗场景里的 GridManager（格位换算用）
 func find_grid_host():
 	return BattleScene.find_owner(self, "grid_manager")
+
+
+## 战斗场景里的 Planting（第 50 轮新增：土豆地雷的叶绿素效果要
+## "这一格能不能种"/"在某格生成一株植物"，而这两件事只有种植管理器知道）。
+func find_planting():
+	return BattleScene.find_owner(self, "planting")
+
+
+## **自己所在格的中心**（世界坐标；找不到网格时退回自己的位置）。
+##
+## 爆炸的中心、投掷的落点、行爆炸的平移都要用到它 —— 抽成一个函数，
+## 免得每个叶绿素效果各写一遍 "grid.cell_center(cell.x, cell.y)" 与兜底。
+func cell_center() -> Vector2:
+	var grid_host = find_grid_host()
+	if grid_host == null:
+		return position
+	return grid_host.grid.cell_center(cell.x, cell.y)
 
 
 ## 当前场景是不是战斗场景（判据见 `gameplay/battle_scene.gd`）

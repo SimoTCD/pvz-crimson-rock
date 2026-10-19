@@ -140,13 +140,25 @@ const RIGHT_MARGIN := 4.0
 ## 业主说奇兵植物卡"位于画面的右侧（悬浮在战场上灰紫色的迷雾区域之上）"，
 ## 因此它**不能**压住那两样东西，只能从它们下面开始排。
 const RIGHT_TOP := 46.0
-## 描边宽度（画在卡内，不撑大尺寸）
-const BORDER := 2.0
+## 描边宽度（画在卡内，不撑大尺寸）。
+##
+## 第 51 轮：2.0 -> **1.5**（业主："所有植物卡……的黑色描边略微变细"）。
+const BORDER := 1.5
+## **消耗圆**的黑描边宽度（设计像素；第 51 轮与卡牌描边一起调细）。
+##
+## 以前是 `maxf(1.0, k)`（= 100% 下 1 像素），现在 100% 下 **0.8 像素**、
+## 放大后按 GUI 缩放走 —— 仍是"黑色描边"，只是不再显得笨重。
+const CIRCLE_BORDER := 0.8
 
 ## 植物名的颜色（在亮底色上用近黑色，读起来最清楚）
 const NAME_COLOR := Color(0.02, 0.12, 0.10)
 ## 卡牌描边（画在卡内，不撑大尺寸；与占位图形同一套审美）
 const CARD_BORDER_COLOR := Color(0.03, 0.13, 0.11, 0.95)
+## **空卡槽**的底色（第 51 轮：选卡阶段用空槽把"还能带几张"画出来）。
+##
+## 取自第 47 轮之前选卡界面自己画空槽时用的那个灰绿（`COLOR_SLOT_EMPTY`），
+## 于是"空槽长什么样"没有因为左列换成真实卡槽而改变。
+const EMPTY_SLOT_COLOR := Color(0.17, 0.20, 0.19, 0.85)
 ## **阳光**圆的颜色（黄色）—— 普通植物用
 const SUN_COLOR := Color("#f5d21a")
 ## **叶绿素**圆的颜色（紫色）—— 奇兵植物用。
@@ -162,6 +174,9 @@ const COST_COLOR_PLANT_FOOD := Color(1, 1, 1)
 const MASK_ALPHA := 0.25
 ## 选中态的边框
 const SELECTED_COLOR := Color(1, 0.97, 0.55)
+## 选中态边框的宽度（第 51 轮抽出：`BORDER` 调细只管**黑色**描边，
+## 选中态那圈亮黄保持原宽度 —— 业主这一轮没要求动它）
+const SELECTED_BORDER := 2.0
 
 const NAME_FONT_SIZE := 6
 const COST_FONT_SIZE := 7
@@ -218,6 +233,16 @@ var slots: int = GameConstants.CARD_SLOTS_DEFAULT
 ##
 ## 空数组（缺省）= 老行为：从关卡的 `available_plants` 里按类型筛、取前 `slots` 张。
 var prebuilt: Array = []
+## **`set_carried()` 是否被显式调用过**（第 51 轮）。
+##
+## `prebuilt` 为空有两种含义："还没人设过"（旧入口：从关卡里取前 N 张）与
+## "玩家这一次一张都没带"（选卡界面确认的空名单）。以前两者无法区分 —— 于是
+## 玩家**一张奇兵植物都没带**时，开局后右列会凭空出现关卡里的奇兵植物
+## （那些卡还没有冷却 / 次数账户，因为 `_seed_card_accounts()` 收到的是空名单）。
+##
+## 本标记把"显式传进来的空名单"也变成权威值：空槽随选卡界面退场之后，
+## 战斗里不会冒出玩家没选的卡。
+var _carried_explicit: bool = false
 
 ## ── 局前携带编辑模式（第 47 轮，见上面那一段说明）──────────────
 ## 为 true 时：`prebuilt` 就是**全部卡**（即使是空数组也不回退到"关卡前 N 张"），
@@ -309,6 +334,8 @@ func setup_battle_ui(battle_ui) -> void:
 ##   在 `setup()`（add_child 之前）里也可以直接写 `prebuilt` 字段。
 func set_carried(plants_list: Array) -> void:
 	prebuilt = plants_list
+	# 第 51 轮：显式传进来的名单（**包括空数组**）从此是权威值，见 `_carried_explicit`
+	_carried_explicit = true
 	_rebuild_cards()
 	_layout()
 	queue_redraw()
@@ -323,13 +350,19 @@ func set_carried(plants_list: Array) -> void:
 ## 名单来自选卡界面（**唯一**数据源），本类只负责画出来；玩家点卡时发
 ## `prebattle_remove_requested`，**不改**名单、**不**碰"手"。
 ##
+## `slot_limit` = 这一组**拥有的卡槽数**（常规 5 / 奇兵 3）。局前模式会用它补画
+## **空卡槽**（第 51 轮），因此必须传进来 —— 两列的 `slots` 缺省值都是 5，
+## 奇兵列不传就会多画两个空槽。传负数 = 不改（保持字段现值）。
+##
 ## ⚠ 这里必须**复制**一份：`prebuilt` 会被 `_rebuild_cards()` 再复制一次，但
 ##   面板的数组是它的活数据，任何一处持有引用都可能让"界面显示的名单"与
 ##   "玩家实际携带的名单"在某一帧对不上。
-func set_prebattle_lineup(plants_list: Array) -> void:
+func set_prebattle_lineup(plants_list: Array, slot_limit: int = -1) -> void:
 	prebattle_edit = true
 	prebattle_enabled = true
 	visible = true
+	if slot_limit >= 0:
+		slots = slot_limit
 	set_carried(plants_list.duplicate())
 
 
@@ -431,9 +464,12 @@ static func reveal_item_progress(progress: float, index: int, count: int) -> flo
 	return 1.0 - pow(1.0 - local, 3.0)
 
 
-## 局前模式下一共几个"条目"（1 个资源组件 + N 张卡；错峰算式的 `count`）
+## **局前模式下一共几个"条目"**（1 个资源组件 + N 个卡槽；错峰算式的 `count`）
+##
+## ⚠ 第 51 轮起 `N` 是**卡槽数**而不是"已携带的张数"：空卡槽也参加错峰动画，
+##   否则"补足到卡槽数"的那几个空槽会在动画中途凭空出现 / 消失。
 func prebattle_item_count() -> int:
-	return card_count() + 1
+	return slot_count() + 1
 
 
 ## 没有注入 Hand 时自建一个（**只为了无头自测能独立实例化本控件**）。
@@ -451,7 +487,8 @@ func hand():
 ## 这一列实际画出来的卡。
 ##
 ## ── 两个来源（第 42 轮）──────────────────────────────────────
-##   1. **`prebuilt` 非空** -> 就是它（玩家在选卡界面里挑好的那几张，顺序也照它）；
+##   1. **显式设过名单**（`set_carried()` / `prebuilt` 非空）-> 就是它
+##      （玩家在选卡界面里挑好的那几张，顺序也照它）；
 ##   2. 否则 -> 从关卡的 `available_plants` 里按 `allowed_types` 筛，
 ##      并取前 `slots` 张（第 34~41 轮的行为，无头自测与调试入口仍走这条路）。
 ##
@@ -461,8 +498,10 @@ func _rebuild_cards() -> void:
 	_cards = []
 	# ⚠ 第 47 轮：局前携带编辑模式下 `prebuilt` **即使为空也是权威的** ——
 	#   玩家在选卡界面把卡全清掉时，左列必须真的空掉，而不是回退到"关卡前 N 张"
-	#   （那会凭空冒出他没选的卡）。正式战斗里这个分支与第 42 轮的行为完全一致。
-	if prebattle_edit or not prebuilt.is_empty():
+	#   （那会凭空冒出他没选的卡）。
+	# ⚠ 第 51 轮：`_carried_explicit` 把这条规则**延伸到正式战斗** ——
+	#   选卡界面确认的空名单同样不许回退（见那个字段的说明）。
+	if prebattle_edit or _carried_explicit or not prebuilt.is_empty():
 		_cards = prebuilt.duplicate()
 		return
 	if _level == null:
@@ -522,6 +561,20 @@ func card_count() -> int:
 	if prebattle_edit or not prebuilt.is_empty():
 		return _cards.size()
 	return mini(available_count(), maxi(0, slots))
+
+
+## **这一列要画几个卡槽**（第 51 轮）。
+##
+## 局前编辑模式下 = 玩家拥有的卡槽数（`slots`）：名单不足时多出来的几个画成**空卡槽**，
+## 于是左侧板块一眼就能看出"还能再带几张"。
+##
+## ⚠ **正式战斗恒等于 `card_count()`** —— 空槽是选卡阶段专有的提示，
+##   开局时 `clear_prebattle()` 把 `prebattle_edit` 关掉，它们就自然消失，
+##   不会跟着卡槽留到战斗里。
+func slot_count() -> int:
+	if not prebattle_edit:
+		return card_count()
+	return maxi(card_count(), maxi(0, slots))
 
 
 func card_data(index: int) -> Resource:
@@ -644,7 +697,8 @@ func _card_rect(index: int) -> Rect2:
 
 
 func _column_size() -> Vector2:
-	var count := card_count()
+	# 第 51 轮：局前模式按**卡槽数**算高度（空槽也占位），战斗里 `slot_count()` == `card_count()`
+	var count := slot_count()
 	if count <= 0:
 		return Vector2.ZERO
 	var card := CARD_SIZE * _k()
@@ -819,7 +873,7 @@ func _draw() -> void:
 	# ⚠ 只有局前那几个入口会把这个进度推离 1.0（正式战斗恒为 1.0，因此下面这一支
 	#   在战斗里等价于"每张卡都画在原位"，绘制结果逐像素不变）。
 	var items := prebattle_item_count()
-	for i in card_count():
+	for i in slot_count():
 		var shown := 1.0
 		if _prebattle_reveal < 1.0:
 			# 第 0 个窗口留给上方的资源组件（阳光 / 叶绿素 HUD），卡从第 1 个起
@@ -829,7 +883,12 @@ func _draw() -> void:
 		var rect := _card_rect(i)
 		if shown < 1.0:
 			rect.position.y += _reveal_offset(shown)
-		_draw_card(i, rect, regular, cost_font)
+		if i < card_count():
+			_draw_card(i, rect, regular, cost_font)
+		else:
+			# 第 51 轮：局前模式下"还没带满"的那几个槽画成空卡槽
+			# （`slot_count() > card_count()` 只可能发生在 `prebattle_edit`）
+			_draw_empty_slot(rect)
 	_draw_message(regular)
 
 
@@ -843,6 +902,55 @@ func _reveal_offset(shown: float) -> float:
 	if viewport != null:
 		height = viewport.get_visible_rect().size.y
 	return (1.0 - clampf(shown, 0.0, 1.0)) * maxf(0.0, height)
+
+
+## **空卡槽**（第 51 轮）：选卡阶段用来提示"这一组还有几个槽没带满"。
+##
+## 外观与第 47 轮之前选卡界面自绘的空槽一致（近黑外框 + 灰绿内底），
+## 因此"左列换成真实卡槽"这件事没有改变空槽的观感。
+##
+## ⚠ 它**不是一张卡**：没有名字、没有消耗圆、不进命中判定、不占冷却 / 次数账户
+##   （那些全都走 `card_count()`，而空槽只在 `card_count()` 之外多画几个矩形）。
+## ⚠ 只在 `prebattle_edit` 为真时出现（见 `slot_count()`），开局后自然消失。
+func _draw_empty_slot(rect: Rect2) -> void:
+	var k := _k()
+	draw_rect(rect, CARD_BORDER_COLOR, true)
+	draw_rect(rect.grow(-BORDER * k), EMPTY_SLOT_COLOR, true)
+
+
+## **消耗数字的颜色**（第 51 轮抽出，`_draw_card()` 与自测共用同一份判据）。
+##
+## * 阳光圆：买得起黑 / 买不起红；
+## * 叶绿素圆：恒白（业主："上面以一个白色的居中数字"）。
+##
+## ⚠ **选卡阶段一律按"买得起"画**（业主："开局前左侧所有植物卡一律显示为可用状态：
+##   不置灰、阳光数字也不变红"）。开局时 `clear_prebattle()` 把 `prebattle_edit` 关掉，
+##   这里立刻恢复正常的红 / 黑规则。
+func cost_text_color(data: Resource) -> Color:
+	if data == null:
+		return COST_COLOR_OK
+	if not data.has_sun_cost():
+		return COST_COLOR_PLANT_FOOD
+	if prebattle_edit:
+		return COST_COLOR_OK
+	var amount: int = data.sun_cost
+	var affordable: bool = _sun_energy != null and _sun_energy.can_afford(amount)
+	return COST_COLOR_OK if affordable else COST_COLOR_POOR
+
+
+## **这张卡现在看起来是不是"可用"**（第 51 轮：选卡阶段恒为 true）。
+##
+## 判据与 `_draw_card()` 第 6 步的遮罩完全一致（"没有 `_planting`" 也算可用 ——
+## 那是无头自测里直接实例化本控件的情形）。
+func card_available(index: int) -> bool:
+	if prebattle_edit:
+		return true
+	if _planting == null:
+		return true
+	var data := card_data(index)
+	if data == null:
+		return false
+	return bool(_planting.card_ready(data, global_slot(index)))
 
 
 func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void:
@@ -882,16 +990,12 @@ func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void
 		sun_radius + sun_margin)
 	var circle_color := SUN_COLOR if wants_sun else PLANT_FOOD_COST_COLOR
 	draw_circle(circle_center, sun_radius, circle_color)
-	draw_arc(circle_center, sun_radius, 0.0, TAU, 24, CIRCLE_BORDER_COLOR, maxf(1.0, k), true)
+	# 第 51 轮：消耗圆的黑描边从 `maxf(1.0, k)` 调细成 `CIRCLE_BORDER * k`
+	# （100% 下 0.8 像素；业主："消耗圆的黑色描边略微变细"）。
+	draw_arc(circle_center, sun_radius, 0.0, TAU, 24, CIRCLE_BORDER_COLOR,
+		maxf(0.5, CIRCLE_BORDER * k), true)
 	var amount: int = data.sun_cost if wants_sun else data.plant_food_cost
-	var text_color := COST_COLOR_OK
-	if wants_sun:
-		var affordable: bool = _sun_energy != null and _sun_energy.can_afford(amount)
-		text_color = COST_COLOR_OK if affordable else COST_COLOR_POOR
-	else:
-		# 叶绿素圆的数字恒为**白**（业主："上面以一个白色的居中数字"）；
-		# "买不起"由整张卡的不可种植遮罩表达（见第 6 步），不靠数字变色。
-		text_color = COST_COLOR_PLANT_FOOD
+	var text_color := cost_text_color(data)
 	# 数字**按轮廓墨迹**居中，而不是按"行盒"（`draw_centered_in` 是后者）：
 	# Burbank Big 的字号盒比数字本身高不少，行盒居中会让数字整体偏低约 0.6 虚拟像素。
 	# 且**不取整**（`snap = false`）：圆里要的是"正中"，取整会再引入最多半个虚拟像素的偏。
@@ -905,7 +1009,9 @@ func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void
 	# ⚠ 第 42 轮：`_planting` 可能为 null（无头自测里直接实例化本控件，
 	#   用来验"携带几张卡"这种纯显示逻辑）。那种情况下既不画 `×N`、
 	#   也不画冷却遮罩 —— 而不是让 `_draw()` 每帧报一串 SCRIPT ERROR。
-	if _planting != null:
+	# ⚠ 第 51 轮：选卡阶段一律不画（那时"这一关用了几次"还没有意义，
+	#   而"×0"会让玩家误以为这张卡不能带）。
+	if _planting != null and not prebattle_edit:
 		var limit: int = _planting.effective_use_limit(data, global_slot(index))
 		if limit >= 0:
 			var remaining: int = _planting.uses_remaining(data, global_slot(index))
@@ -915,7 +1021,8 @@ func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void
 	#
 	# ⚠ 一律**带着全局卡槽序号**去问冷却（第 24 轮）：冷却按**卡槽**记录，
 	#   因此"同一株植物的两张卡"各自独立冷却（业主第 24 轮的要求）。
-	if _planting != null:
+	# ⚠ 第 51 轮：选卡阶段不画（开局前不存在冷却，画了就是凭空多一块灰）。
+	if _planting != null and not prebattle_edit:
 		var cooldown_ratio: float = _planting.cooldown_ratio(data, global_slot(index))
 		if cooldown_ratio > 0.0:
 			_draw_sector_mask(inner, cooldown_ratio, Color(0, 0, 0, MASK_ALPHA))
@@ -929,12 +1036,19 @@ func _draw_card(index: int, rect: Rect2, regular: Font, cost_font: Font) -> void
 	#
 	# ⚠ 第 34 轮起它同时表达"**这一关的次数用完了**"（`card_block_reason` 的新分支），
 	#   而右上角那个 `×N` 告诉玩家"是因为次数"。
-	if _planting != null and not _planting.card_ready(data, global_slot(index)):
+	#
+	# ⚠ 第 51 轮：**选卡阶段不画它**（业主："开局前左侧所有植物卡一律显示为可用状态：
+	#   不置灰"）。那时冷却 / 次数 / 资源都还没开始记账，盖一层灰只会让玩家以为带不了。
+	#   开局时 `clear_prebattle()` 把 `prebattle_edit` 关掉，这一支立刻恢复。
+	if not card_available(index):
 		draw_rect(inner, Color(0, 0, 0, MASK_ALPHA), true)
 
 	# 7) 选中态（画在最上层，保证看得见）—— "选中了哪一张"问的是**手**
+	#    ⚠ 第 51 轮：它的宽度不跟 `BORDER` 走（那一圈亮黄是"选中"的记号，
+	#      黑色描边变细不该让它也变细），因此单独一个 `SELECTED_BORDER`。
 	if selected_index() == index:
-		draw_rect(rect.grow(-BORDER * k * 0.5), SELECTED_COLOR, false, BORDER * k)
+		draw_rect(rect.grow(-SELECTED_BORDER * k * 0.5), SELECTED_COLOR, false,
+			SELECTED_BORDER * k)
 
 
 ## **右上角画"这一关还剩几次"**（第 34 轮）。

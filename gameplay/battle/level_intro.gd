@@ -1429,10 +1429,17 @@ func _push_lineup_to_packs() -> void:
 	if _panel.has_method("chosen_of"):
 		plants = _panel.chosen_of(SeedSelectPanel.TAB_PLANTS)
 		specials = _panel.chosen_of(SeedSelectPanel.TAB_SPECIAL)
+	# 第 51 轮：两列各自按**自己的卡槽数**补空槽（常规 5 / 奇兵 3）。
+	# ⚠ 数字只从 `_slots` 取（`Battle` 在 `setup()` 里注入的唯一一份），
+	#   不在本类写第二份"5 / 3"。
+	var ordinary_slots: int = int(_slots.get(SeedSelectPanel.TAB_PLANTS,
+		GameConstants.CARD_SLOTS_DEFAULT))
+	var special_slots: int = int(_slots.get(SeedSelectPanel.TAB_SPECIAL,
+		GameConstants.SPECIAL_CARD_SLOTS_DEFAULT))
 	if _battle.seed_pack != null:
-		_battle.seed_pack.set_prebattle_lineup(plants)
+		_battle.seed_pack.set_prebattle_lineup(plants, ordinary_slots)
 	if _battle.special_pack != null:
-		_battle.special_pack.set_prebattle_lineup(specials)
+		_battle.special_pack.set_prebattle_lineup(specials, special_slots)
 	# 卡的数量变了 -> 逐卡错峰的"条目数"也变了，按当前进度重画一次
 	_apply_prebattle_left()
 

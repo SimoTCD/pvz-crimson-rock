@@ -293,6 +293,14 @@ const COST_COLOR_OK := Color(0, 0, 0)
 const COST_COLOR_PLANT_FOOD := Color(1, 1, 1)
 const SUN_RADIUS := 5.0
 const SUN_MARGIN := 3.0
+## 卡片自身与消耗圆的**黑描边宽度**（设计像素，第 51 轮新增）。
+##
+## 业主："所有植物卡及其阳光 / 叶绿素消耗圆的黑色描边略微变细"。
+## 左列真实卡槽的对应常量在 `ui/seed_pack.gd`（`BORDER` / `CIRCLE_BORDER`）——
+## 两处都调细，但**中间网格的卡片本来就更细**（它比卡槽卡大，1 像素已经够重），
+## 因此这里取 0.8 而不是照抄 1.5。
+const CARD_BORDER := 0.8
+const CIRCLE_BORDER := 0.8
 
 ## 预览块里"缺省展示哪一株"（业主："如果玩家不曾选中任何植物，那么缺省值为向日葵"）
 const DEFAULT_PREVIEW_ID := &"sunflower"
@@ -1781,7 +1789,9 @@ func _draw_card_face_local(canvas: CanvasItem, rect: Rect2, plant: Resource,
 		return
 	var k := _k()
 	canvas.draw_rect(rect, COLOR_PANEL_BORDER, true)
-	canvas.draw_rect(rect.grow(-1.0 * k), PlantTypes.card_color(plant.plant_type), true)
+	# 第 51 轮：卡牌黑描边略微变细（1.0 -> `CARD_BORDER`，见常量处的说明）
+	canvas.draw_rect(rect.grow(-maxf(0.5, CARD_BORDER * k)),
+		PlantTypes.card_color(plant.plant_type), true)
 	var name_rect := Rect2(rect.position + Vector2(3.0 * k, 1.0 * k),
 		Vector2(rect.size.x - 6.0 * k, rect.size.y - 2.0 * k))
 	TextDraw.draw_centered_in(canvas, name_font, tr(plant.name_key), name_rect,
@@ -1807,7 +1817,9 @@ func _draw_cost(canvas: CanvasItem, rect: Rect2, plant: Resource) -> void:
 	var wants_sun: bool = plant.has_sun_cost()
 	canvas.draw_circle(center, radius,
 		SUN_COLOR if wants_sun else PLANT_FOOD_COST_COLOR)
-	canvas.draw_arc(center, radius, 0.0, TAU, 24, COLOR_PANEL_BORDER, maxf(1.0, k), true)
+	# 第 51 轮：消耗圆黑描边略微变细（与左列 `ui/seed_pack.gd` 的 `CIRCLE_BORDER` 同一口径）
+	canvas.draw_arc(center, radius, 0.0, TAU, 24, COLOR_PANEL_BORDER,
+		maxf(0.5, CIRCLE_BORDER * k), true)
 	var amount: int = plant.sun_cost if wants_sun else plant.plant_food_cost
 	TextDraw.draw_centered_in_ink(canvas, font, str(amount),
 		Rect2(center - Vector2(radius, radius), Vector2(radius * 2.0, radius * 2.0)),

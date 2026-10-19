@@ -800,7 +800,7 @@ func _lineup_x_right() -> float:
 | **预制爆炸范围 / 子弹占位形状 / 击退（第 47 轮）** | ✅ **做完**：`data/explosions/` 六份范围（土豆地雷 / 樱桃炸弹 / 末日菇 / 行 / 列 / 全屏）+ `core/explosion_ranges.gd` + `Effects.resolved_range()`（预制范围 + 显式字段逐项覆盖）；土豆地雷 / 冰冻生菜 / 樱桃炸弹 / 竹笋火箭弹的爆炸全部改用它。`BulletData.shape` = `rect/circle/star/bamboo`（星星自转、竹笋朝速度方向）+ 竹筒炮手的 `bamboo_rocket.tres`（100 穿刺 + 50 爆炸 + 40ms/8px 击退）。`core/knockback.gd` 击退账本（可叠加、冻结也推）。规则见设计文档 **2.18 / 2.5.2 / 3.13 / 3.14**，实现与实测见 **16.52** |
 | **选卡左列直接复用战斗 UI（第 47 轮）** | ✅ **做完**：左侧 15% 不再由选卡界面自绘，而是 `Battle.sun_hud` / `seed_pack` / `special_pack` / `plant_food_hud` **同一批节点**（面板 `z_index = -1`、点击走 `Battle._input` 转发）；页签切换 = **旧列逐卡错峰滑出 -> 新列逐卡错峰滑入**；预览战场 / 开始游戏时左列不滑走；从奇兵页开始时在 1.5 秒过渡里自动换回常规页，开局那一刻四件 UI 精确回到正式坐标。规则见设计文档 **11.13.10**，实测见 **16.52 ⑤** |
 | **选卡左列的空卡槽 / 局前一律可用 / 描边变细（第 51 轮）** | ✅ **做完**：① **空卡槽**由真卡槽自己画（`SeedPack.slot_count()` = 局前 `maxi(card_count(), slots)` / 战斗 `card_count()`），常规 5 / 奇兵 3 由 `LevelIntro._push_lineup_to_packs()` 从 `_slots` 传入 `set_prebattle_lineup(plants, slot_limit)`；空槽不进命中判定、不占冷却 / 次数账户，开局 `clear_prebattle()` 后自然消失（没有第二处"收空槽"的代码）。② **局前一律可用**：`cost_text_color()`（阳光数字恒黑）/ `card_available()`（恒 true），冷却轮辐 / `×N` / 不可种植遮罩都不画。③ **描边**：`BORDER` 2.0 -> **1.5**、`CIRCLE_BORDER = 0.8`、选中态拆出 `SELECTED_BORDER = 2.0`（不变）；中间网格 `SeedSelectPanel.CARD_BORDER / CIRCLE_BORDER = 0.8`。④ `_carried_explicit`：空名单也是权威值，修掉"没带奇兵却凭空出现奇兵卡"。规则见设计文档 **11.9.1**，实测见 **16.56** |
-| **五个大字号演出横幅** | ✅ **第 41 轮（续 3）起各横幅各自独立**，**第 48 轮扩到五个**（READY / SET / PLANT! / 大波预警 `huge_wave` / **最后一波 `final_wave`**；旧代号 `WAVE` 已安全改名 `HUGE_WAVE`）：外观全在 `ui/big_text_banner.gd` 的 **`SPECS` 表**（一条横幅一行，字段 = 字号 / 描边 / 颜色 / 字重 / 字体样式 / 位置 …），互不影响；位置也进表（`offset_ratio` 可见区域比例 + `offset_px` 设计像素）。开场 READY/SET/PLANT 仍是**硬切**，第 48 轮起**逐词时长**（`WORD_SHOW_CS=[45,45,70]` / `WORD_HIDE_CS=[20,20,0]`，`TOTAL_CS` 已删、总时长 `total_cs()`=200 自动推导）；两个横幅共用 `ui/wave_banner.gd`（巨型波 500 厘秒 / 最后一波 300 厘秒，`motion_at()` + `hold_cs()`），最后一波由 `wave_director.gd` 的 `final_wave` 信号在**最后一波第一个僵尸生成时**触发（`battle.gd::_on_final_wave()`）。定位算式是纯静态 `BigTextBanner.layout_for()`。可调项速查表见 `docs/STYLE_GUIDE.md` **6.1 / 6.2 / 6.3**，设计记录见 16.43 |
+| **五个大字号演出横幅** | ✅ **第 41 轮（续 3）起各横幅各自独立**，**第 48 轮扩到五个**（READY / SET / PLANT! / 大波预警 `huge_wave` / **最后一波 `final_wave`**；旧代号 `WAVE` 已安全改名 `HUGE_WAVE`）：外观全在 `ui/big_text_banner.gd` 的 **`SPECS` 表**（一条横幅一行，字段 = 字号 / 描边 / 颜色 / 字重 / 字体样式 / 位置 …），互不影响；位置也进表（`offset_ratio` 可见区域比例 + `offset_px` 设计像素）。开场 READY/SET/PLANT 仍是**硬切**，第 48 轮起**逐词时长**（`WORD_SHOW_CS=[45,45,70]` / `WORD_HIDE_CS=[20,20,0]`，`TOTAL_CS` 已删、总时长 `total_cs()`=200 自动推导）；两个横幅共用 `ui/wave_banner.gd`（巨型波 500 厘秒 / 最后一波 300 厘秒，`motion_at()` + `hold_cs()`），最后一波由 `wave_director.gd` 的 `final_wave` 信号在**最后一波第一个僵尸生成时**触发（`battle.gd::_on_final_wave()`）。**第 52 轮**：最后一波横幅会**等巨型波横幅完全退场**才进场（`wave_banner.finished` + `_final_wave_pending`）—— 因为波次倒计时按被倍率缩放的厘秒走、横幅动画按真实物理帧走，加速时两者会重叠（见 4.77 / 16.57 ②）。定位算式是纯静态 `BigTextBanner.layout_for()`。可调项速查表见 `docs/STYLE_GUIDE.md` **6.1 / 6.2 / 6.3**，设计记录见 16.43 |
 | **新增内容的手册（第 35 轮）** | ✅ `docs/ADDING_CONTENT.md`：怎么加植物 / 僵尸 / 关卡（含波次与关卡表注册）、字段总表（由 `tools/update_doc_fields.gd` **自动生成**）、`.tres` 的三条铁律、自检能抓什么 |
 | **第 49 轮：状态更名 condition / buttered / 玉米投手 / 黄油毛茛 / 启动参数手册（2026-10-19）** | ✅ **做完**：① **实体"状态"的英文统一更名为 condition**：`core/entity_status.gd` -> `core/entity_condition.gd`、`EntityStatus` -> `EntityCondition`、`Plant/Zombie.status` -> `.conditions`、`apply_status(es)` -> `apply_condition(s)`、`has_status` -> `has_condition`、`_refresh_status_visual` -> `_refresh_condition_visual`、`on_hit_statuses` -> `on_hit_conditions`、`status_effects()` -> `condition_effects()`、数据键 `statuses` -> `conditions`、效应类型 `status` -> `condition`；`--verify` 新增"旧名字 `statuses` / `status` -> **明确报错**"的负向拦截（防静默失效）。② 新状态 **`buttered`（黄油糊脸）**：与冻结**完全一样**（不能行动、移动 ×0、生产进度 ×0、攻击间隔 ×∞、周期进度保留），唯一区别是**火焰伤害不解除**；外观 = 占位图形上缘一块 `#f8e8aa` 的黄油（植物居中、僵尸朝向前方）。③ **玉米投手**（`kernelpult`）：与卷心菜投手行为完全一样（投掷 / 300 厘秒 / 只打自己这一行 / 预判），阳光消耗 3、每次发射 **25%** 改投黄油（随机规则唯一实现 `PlantData.bullet_for_shot(roll)`，平射与投掷共用）。④ **黄油毛茛**（`buttercup`）：被僵尸啃食**且这一口没啃死** -> **立即瞬间反击**糊黄油（不生成飞行子弹；伤害来源 `Damage.SOURCE_DIRECT`，只有防护全身的防具参与承伤，非全身防具不挡也不陪本体掉血），冷却 **150 厘秒**、不主动攻击（`gameplay/plant_behaviors/counter_on_bite.gd` + `Zombie._eat()` -> `Plant.take_eaten(self)` -> 行为模块可选 `on_eaten(source)`）。⑤ 新子弹 `data/bullets/kernel.tres`（20 钝击 / 5×5）与 `butter.tres`（50 钝击 + 6 秒 `buttered` / 8×10）；两株新植物已登记进 `data/content_order.tres`。⑥ 新文档 **`docs/LAUNCH_ARGUMENTS.md`（35 项启动参数）**；根目录 5 个 `probe*` 文件夹搬进 `probes/`（`.import` 缓存删除后由 `--import` 重建）。⑦ 滑板小鬼**检查结论**：冻结 / buttered 期间不能起跳、跳到一半被冻住则**暂停在原位**（唯一闸门 `EntityCondition.can_act()`），**本轮没改滑板代码、只加回归断言**。**验证**：`-- --verify` **21 项通过**；临时自测 `verify_round49.gd` **144 项断言全过、0 失败** + 真实 Battle 集成自测 `verify_round49_battle.gd` **16 项断言全过**（真实种植玉米投手 / 投掷子弹真的在 kernel 与 butter 间切换 / 黄油命中给 buttered / 黄油毛茛被真实啃食后反击并使僵尸停步），两份临时脚本收尾删除；离屏渲染探针确认植物黄油 bbox 居中、僵尸黄油在朝向左半侧，玉米粒与黄油色块像素数正常；**最终门禁已复跑**：`--check-only` 96 个脚本 0 问题、`check_tres_quotes.ps1` 66 份 0 问题、搬进 `probes/` 的 `probe_damage/verify_damage_numbers.gd` 在新路径下 19 项断言全过。见设计文档 **16.54**，教训 **4.62 ~ 4.67** |
 
@@ -2002,5 +2002,78 @@ func slot_count() -> int:
 4. **老话题**：卡槽数量上限 / 两列是否共用名额（14.4 第 46 项）、碾压规则、迷雾本体 /
    选关界面、融合"多产物 + 图鉴启用"、植物悬停简介（`SHOW_PLANT_INFO = false`）、
    调试叠层遮挡伤害数字（14.4 第 53 项）。
+
+## 15. 第 52 轮（2026-10-20）的补充教训与交付状态
+
+> 业主给了三条修改（空卡槽随预览僵尸淡出 / 最后一波横幅让位大波横幅 / READY 前游戏不开始）
+> + 一个"另一个 agent 写到一半被中断"的报错（`level_intro.gd` 第 1112 行调用了不存在的
+> `_set_empty_slot_alpha()`）。规则见设计文档 **11.9.1 / 11.13.9 / 16.57**。
+
+### 4.77 ★★ "等另一个演出结束"只能用**状态 / 信号**，不能用固定时长（第 52 轮）
+
+最后一波横幅原来在"第一只僵尸落地"那一刻直接播，而大波横幅的动画可能还没播完 —— 业主
+看到两条横幅同时出现在屏幕上。排时间轴会发现 1 倍速下两者都是 500 厘秒、**刚好前后脚**，
+真正的问题是**两个计时器的口径不同**：
+
+* 波次倒计时：`_tick_cs()` 里的厘秒，**被慢动作 / 加速倍率缩放**；
+* 横幅动画：`_physics_process()`，**按真实物理帧走**（横幅自己的表现层，不该跟着游戏变速）。
+
+于是 1.75× 加速时倒计时约 286 帧就走完、横幅还要 500 帧 → 必然重叠。修法只能是
+`WaveBanner.finished` 信号 + `Battle._final_wave_pending` 状态，**等它真的退场**再进场。
+⚠ 任何"给触发加一个固定延迟"的写法都会在别的倍速下出错（慢动作下时间差甚至是负的）。
+同一条教训适用于所有"等某个演出 / 动画结束"的需求。
+
+### 4.78 ★★ 半成品的典型症状：调用不存在的函数；而 `--check-only` **能**抓住它（第 52 轮）
+
+业主报的 `_set_empty_slot_alpha(1.0)` 是另一个 agent 写到一半被中断留下的：调用方写了、
+函数没写。**这类错误 `--check-only` 会当场报**（实测：`Function "_nonexistent_function()"
+not found in base self`，exit code 1）—— 所以它能落盘只说明那一步没跑。
+
+交付纪律（重申）：**每个改动的 `.gd` 都要 `--check-only`**；另外至少跑一条真实流程
+（本轮的 `tmp_r52_test.gd` 就走完"选卡 -> 确认 -> 过渡 -> READY"整条链）。只跑 `--verify`
+不够 —— 它只加载数据类，不加载战斗 / 界面脚本。
+
+### 4.79 ★ "一起淡出" = **同一个缓动进度**，不是两个各自计时的动画（第 52 轮）
+
+业主：*"空卡槽应当随着预览僵尸的淡出消失而一起淡出消失。"* 最直接的写法是给空槽也开一个
+Tween / 计时器，但那会让两者在中途错开一两帧（而且各自维护终点）。正确写法与第 44 轮
+"镜像动画"同源：**只算一个 `eased`**，两个东西都用它 —— 名单僵尸
+`lerpf(起点, 0, eased)`、空槽 alpha `lerpf(起点, 0, eased)`。自测因此能断言"两者误差 <= 0.02"，
+而不是只能靠肉眼说"看起来差不多"。
+
+### 4.80 ★ "游戏正式开始"的判据只能有**一处**：闸门要**先拉后建**（第 52 轮）
+
+原来 `begin_after_lineup()` 一加 `ReadySetPlant` 节点，`prebattle_active()` 就已经是 false，
+`_tick_cs()` 照常推进 —— READY 的 195 厘秒里阳光进度会涨、冷却会走。修法是在 `Battle` 里加
+`_ready_animation_pending`，在 `_tick_cs()` 里作为**第二道闸门**；关键是：
+
+* **先拉闸门、再 `add_child()`**：无头 / 快速跳过时 `ReadySetPlant._ready()` 会在 `add_child()`
+  里**同步**发 `finished`；先拉后建那一帧就放下了，两种路径都正确。反过来（先建后拉）会
+  永远卡在"没开始"。
+* **放闸门与 `wave_director.begin()` 同一帧**（`_on_ready_set_plant_finished()` 最前面）：
+  业主说的是"动画播完/被跳过之后才正式开始"，因此阳光与波次应当同一刻放开。
+
+### 第 52 轮交付状态
+
+| 项 | 状态 |
+|---|---|
+| 空卡槽随右侧预览僵尸一起淡出 | ✅ `SeedPack.prebattle_empty_alpha` + `LevelIntro._set_empty_slot_alpha()`；与名单僵尸**共用同一个 `_ease(t)`**（1→0），终点精确钉 0；真卡不透明 |
+| 第 1112 行 `_set_empty_slot_alpha(1.0)` 报错 | ✅ 已补函数（并改成"从实际值出发"）；`--check-only` 通过、真实流程自测全程无 SCRIPT ERROR |
+| 最后一波横幅等大波横幅完全退场 | ✅ `WaveBanner.finished` + `Battle._final_wave_pending` / `_on_huge_wave_banner_finished()`；大波在播时只等待、不进场；大波未播/已退场时仍在"第一只僵尸落地"那一刻进场 |
+| READY 前阳光进度不增长 / 游戏正式开始 | ✅ `Battle._ready_animation_pending` 第二道闸门：READY/SET/PLANT 期间 `_tick_cs()` 整个不推进（阳光 / 冷却 / 植物 / 波次全停），播完或被点击跳过的同一帧才放开；无头自动跳过路径也正确 |
+| 验证 | ✅ 临时集成自测 `tmp_r52_test.gd`（真实 battle.tscn）**42 项断言 / 0 失败**（`-- --wait-ready`，验证动画期间冻结 + 手动跳过）与 **36 项断言 / 0 失败**（不带参数，验证无头自动跳过 READY 的路径）；`--check-only` 4 脚本通过；`-- --verify` **21 项**；`-- --quit-after-cs 500` 冒烟 0 SCRIPT ERROR；引号门禁 OK |
+
+### 下一步（接手的人从这里开始）
+
+1. **实机验收**：从主菜单进第 1 关，带 2~3 株常规植物 -> 确认开始游戏：
+   ① 空卡槽是否与右侧预览僵尸**同步**变淡；② 大波横幅是否先完整退场、最后一波横幅
+   才出现（**开加速 1.75× 再试一次**，那里是原来的重叠场景）；③ READY 播放期间阳光
+   进度条是否一动不动，READY 结束 / 点击跳过后才开始涨。
+2. **可选**：READY 期间是否要连 `S` / `V` / `D` / `F` 这类快捷键也屏蔽（目前只冻结玩法推进，
+   跳过动画仍然是"点屏幕任意位置"）。若业主觉得"动画没播完就能切工具"不对，加一道输入闸门。
+3. **可选**：大波横幅退场与最后一波横幅进场之间要不要留一个短间隔（现在是无缝衔接）。
+   若要，改 `Battle._on_huge_wave_banner_finished()` 的等待常量即可。
+4. 老话题：14.4 第 46 项（卡槽上限 / 名额）、第 71 项（空槽观感）、迷雾本体、选关界面、
+   融合"多产物 + 图鉴启用"、植物悬停简介、调试叠层遮挡伤害数字（14.4 第 53 项）。
 
 

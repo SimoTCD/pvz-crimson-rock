@@ -2216,6 +2216,10 @@ Project Owner 已决定把 `physics_ticks_per_second` 从 60 改为 **100**，
 1. 玩家选完植物卡后播放 "READY... SET... PLANT!"（约 1.5 秒、**可跳过**）；
 2. 动画结束后游戏正式开始，再过 `next_wave_countdown_first_wave × (1 − 难度系数)` 厘秒进入第一波。
 
+> ⚠ **第 52 轮起第 2 条是"真的"**：动画（或被跳过之前的）期间 `Battle._tick_cs()` 整个冻结
+> （`_ready_animation_pending` 闸门）—— 阳光进度不增长、植物冷却不走、波次不开始；
+> 播完 / 被点击跳过的那一刻才放开。见 **16.57**。
+
 **波与波之间**
 
 存在下一波时，当"本波经历的时间 >= `next_wave_countdown_min`"**且**（A **或** 经历时间 >= B + C）为真，就进入下一波。其中：
@@ -2647,6 +2651,7 @@ Project Owner 已决定把 `physics_ticks_per_second` 从 60 改为 **100**，
 | 每一列按**自己的卡槽数**补足 | `SeedPack.set_prebattle_lineup(plants_list, slot_limit)` 新增第二个参数；`LevelIntro._push_lineup_to_packs()` 从 `_slots` 取（常规 5 / 奇兵 3），**不写第二份数字** |
 | 画几个槽 = `slot_count()` | 局前 = `maxi(card_count(), slots)`；**战斗 = `card_count()`**。`_draw()` / `_column_size()` / `prebattle_item_count()` 全部改走它 |
 | 开局自然消失 | `_start_now()` -> `_end_prebattle_left()` -> `clear_prebattle()` 把 `prebattle_edit` 关掉，`slot_count()` 立刻退回 `card_count()`，空槽**不可能**留到战斗里 |
+| **开局前与名单僵尸一起淡出**（第 52 轮） | 业主：*"玩家确认携带卡片（点击开始游戏按钮）后，左侧板块的空卡槽应当随着战场右侧的预览僵尸的淡出消失而一起淡出消失。"* -> `SeedPack.prebattle_empty_alpha` + `LevelIntro._set_empty_slot_alpha()`：在 `PHASE_STARTING` 的 150 厘秒过渡里，空槽透明度与名单僵尸**共用同一个 `_ease(t)`**（`1 → 0`）；真实卡牌不受影响（透明度只作用在 `_draw_empty_slot()`）。过渡收尾精确钉到 0，随后 `clear_prebattle()` 一关编辑态，空槽自然不再画 |
 | 空槽不是卡 | 只画矩形（近黑外框 + `EMPTY_SLOT_COLOR` 灰绿内底），不进 `_card_index_at()`，`handle_prebattle_click()` 不响应；不占冷却 / 次数账户 |
 | 参与错峰动画 | `prebattle_item_count() = slot_count() + 1`，否则补出来的空槽会在滑入中途凭空出现 |
 
@@ -2783,9 +2788,10 @@ lawn 为默认的 5 横行、9 竖列，这样只需要在关卡中声明一个�
 > **反馈环**（镜头被自己越拽越左）就是这么来的。第 43 轮续把名单范围进一步收敛成
 > "草坪矩形 + `FOG_WIDTH`"，**与视口和镜头都无关**，因此这类反馈在结构上不可能再出现。
 
-> ⚠ **演出与选卡期间玩法完全冻结**。闸门只有一处：`Battle._tick_cs()` 开头的
-> `prebattle_active()` 判断 —— 阳光不涨、波次不动、僵尸不走。因此"选卡时被偷走时间"
-> 在结构上不可能发生。
+> ⚠ **演出 / 选卡 / READY… SET… PLANT! 期间玩法完全冻结**。闸门都在 `Battle._tick_cs()` 开头：
+> `prebattle_active()`（开场演出 + 选卡）与 `_ready_animation_pending`（开局动画还没播完 /
+> 没被跳过，第 52 轮新增）—— 阳光不涨、波次不动、僵尸不走。因此"选卡时被偷走时间"与
+> "READY 期间阳光偷偷涨"在结构上都不可能发生。
 >
 > ⚠ **建立顺序（第 43 轮续又踩过一次）**：`level_intro.gd` **不用 `_ready()`**。
 > 它要藏的界面（阳光 HUD / 两列卡槽 / 铲子 / 叶绿素 / 右上角的慢动作与加速 / 调试叠层）
@@ -2995,15 +3001,22 @@ lawn 为默认的 5 横行、9 竖列，这样只需要在关卡中声明一个�
 |---|---|---|
 | ① 面板滑出 | 与"预览战场"完全同一套动画（45 厘秒、右 -> 中 -> 左） | `_step_panel_slide()` |
 | ② 进入 `PHASE_STARTING` | 记下**那一刻的实际**机位与名单透明度作为起点（玩家可能先点过"预览战场"，不能假设起点是哪个设计机位 / 必须是 1.0） | `_begin_start_transition()` |
-| ③ 150 厘秒的过渡 | 每厘秒一步：镜头 `from.lerp(gameplay_position(), _ease(t))`；名单僵尸透明度 `lerp(起点, 0, _ease(t))` | `_step_start_transition()` |
-| ④ 收尾 | 镜头与透明度**钉到终点**，然后才 `_start_now()` -> `Battle.begin_after_lineup()`（此时才收僵尸、开迷雾、播 READY/SET/PLANT!） | `_finish_start_transition()` |
+| ③ 150 厘秒的过渡 | 每厘秒一步：镜头 `from.lerp(gameplay_position(), _ease(t))`；名单僵尸透明度 `lerp(起点, 0, _ease(t))`；**左侧空卡槽的透明度用同一个 `_ease(t)`**（第 52 轮，见下） | `_step_start_transition()` |
+| ④ 收尾 | 镜头 / 透明度 / 空槽 alpha **钉到终点**，然后才 `_start_now()` -> `Battle.begin_after_lineup()`（此时才收僵尸、开迷雾、播 READY/SET/PLANT!） | `_finish_start_transition()` |
+
+> ⚠ **第 52 轮：空卡槽与名单僵尸一起淡出**（业主：*"左侧板块的空卡槽应当随着战场右侧的
+> 预览僵尸的淡出消失而一起淡出消失。"*）—— 两者用**同一个** `eased`，因此每一帧透明度
+> 都相等；空槽的 alpha 只作用在真卡槽的 `_draw_empty_slot()` 上，玩家真正携带的卡不会消失。
+> 过渡收尾精确钉到 0，随后 `clear_prebattle()` 一关编辑态，空槽在结构上不可能留到战斗里。
 
 * **可跳过**：过渡期间点击屏幕任意位置 = 立刻结束过渡并开打（`Battle._input()` 已有那条
   "演出期间点屏幕 = skip" 的转发，`LevelIntro.skip()` 按阶段分流到
   `_finish_start_transition()`）。正常跑完与被跳过走**同一条**收尾，因此最终状态一致。
 * **玩法仍然冻结**：`is_active()` 在 `PHASE_STARTING` 期间仍为 true -> `Battle._tick_cs()` 照旧
   不推进（阳光不涨、波次不动、僵尸不走）。"预览战场"按钮此时不画也不可点（它只在
-  `PHASE_SELECT` 可见）。
+  `PHASE_SELECT` 可见）。⚠ **第 52 轮起，READY/SET/PLANT! 播放期间同样冻结**（`_ready_animation_pending`）——
+  业主："在动画被完整播放完毕或被跳过之前，阳光进度不应增加；游戏应当在……之后才正式开始。"
+  因此过渡结束 ≠ 游戏开始：真正开始是 READY 动画结束 / 被点击跳过的那一刻。
 * **不含过渡的两条路**：① 这一关"不需要玩家挑卡"（两组都装得下）时根本没有面板，
   `_start_with()` 直接 `_start_now()`；② 面板不存在（同上）。当前第 1 关不会走这两条路。
 * ⚠ 过渡时长 `START_TRANSITION_CS = 150`（1.5 秒）是**我按业主"一两秒钟左右"定的**，
@@ -3754,6 +3767,7 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 第 50 轮 | **★ 六种植物的叶绿素效果 + 植物护甲 + 碾压入口**（业主："我希望你实现一部分植物的叶绿素功能"，随后逐株给了五份规格 + 四条叶绿素时间通则）。① ★★ **五个叶绿素效果模块**（`gameplay/plant_food_behaviors/`）：`plant_food_sun`（向日葵：75 厘秒、第 40/60 厘秒各产 1 阳光、**不碰**平时周期）、`plant_food_armor`（坚果墙 / 高坚果：回满 + 护甲 1500 / 2500）、`plant_food_mine_toss`（土豆地雷：立即准备好 + 第 25 厘秒扔地雷土豆 + 落地 25 秒后生成一株立刻准备好的新地雷）、`plant_food_freeze_volley`（寒冰射手：第 25 厘秒"当格 + 前方 468 像素"**并集**行爆炸 + 第 50 厘秒起 30 颗冰豌豆）；齐射逻辑抽成 `volley_runner.gd` 由两株植物共用，豌豆射手行为逐字不变。② ★★ **植物护甲**：复用 `ArmorData`（`data/armors/{wallnut,tallnut}_plant_food.tres`）+ `Plant.PlantArmor` 实例；`Plant.take_damage()` 新增护甲分支（**只有护甲防御生效 / 溢出不转移** / 在无敌检查之后）、`Plant.health_entry_rows()` 两行血条；**护甲不随叶绿素时间消失**。③ ★★ **`Plant.crush(damage = 1000)`**：本工程第一个碾压入口（有护甲 -> 护甲吃 1000 钝击本体不死；无护甲 -> 死亡；`uncrushable` -> 忽略）—— 第 34 轮预留的 `uncrushable` 状态**首次有读取方**。④ ★★ **"不能重复喂"提前到候选集**：以前是"先扣再退"（结论正确但 UI 误报可喂），现在 `_plant_food_targets()` 直接跳过正在叶绿素时间里的植物，第二次喂**一个都不扣**、`plant_food_feedability()` 直接报喂不了。⑤ ★ **地雷土豆不是子弹**：新增 `gameplay/entities/tossed_object.gd`（直径 10 的圆 + 黑描边 + `#d7c18b`；无命中判定），弹道复用 `projectile_ballistics.lobbed_spec()`（`impact_haste = 1.25` -> 96 厘秒），由 `ProjectileManager.register_extra()` 逐厘秒推进（顺带随草坪平移 / 清场清掉）；生成新植物走新增的 `Planting.spawn_free_plant()`（不扣资源 / 不进冷却 / 不计次数，但仍走同一个 `cell_accepts()`）。⑥ **选格子规则**写成不碰节点的纯函数（最右列随机 / 生命值总和最大 / 并列取最左 / 再并列随机）；**行爆炸对齐** = 中心右移 234（500/2 − 32/2，宽度从预制范围读）。⑦ **底色改成亮白**（业主本轮原话）：新增 `PlantTypes.PLANT_FOOD_BODY_COLOR`，奇兵卡 / 数量文字的 `PLANT_FOOD_COLOR` 不动；亮白底上名字改深色（`Plant._wanted_text_color()`，与填充色同一个去重入口）。⑧ 数据：`PlantData` 新增 **7 个字段**（`plant_food_action_cs` / `volley_start_cs` / `spawn_delay_cs` / `impact_haste` / `effects` / `sun_times_cs` / `armor`）+ 5 个行为常量清单；`--verify` 的 `_check_plant_food()` 从 3 条扩成"通用区间 + 每种效果各自参数"，并对 `plant_food_effects` 做爆炸 / 预制范围检查。⑨ 实测：`-- --verify` **21 项通过**（负面对照：故意埋 5 个数据问题 -> 6 条全部报出）；临时自测 `verify_round50.gd` **169 项断言 / 0 失败**；离屏探针 `probes/round50_visual.png`（GUI 版 exe）逐像素确认亮白底 / 绿底 / 地雷土豆颜色与描边；`--check-only` **104 个脚本** 0 问题；引号门禁 **68 份** 0 问题；无头冒烟退出码 0。规则见 **6.2.6 / 3.6.1**，实现与实测见 **16.55**。 |
 
 | 第 51 轮 | **★ 选卡左列的空卡槽 + 局前一律可用 + 植物卡描边变细**（业主三条：*"让选卡界面左侧板块用空卡槽提示玩家拥有的常规、奇兵卡槽数量，这些空槽随选卡界面退场；开局前左侧所有植物卡一律显示为可用状态（不置灰、阳光数字不变红）；并把所有植物卡及其阳光 / 叶绿素消耗圆的黑色描边略微变细"*）。① ★★ **空卡槽由真卡槽自己画**（11.9.1）：`SeedPack.set_prebattle_lineup()` 新增 `slot_limit`，由 `LevelIntro._push_lineup_to_packs()` 从 `_slots` 传入（常规 5 / 奇兵 3，不写第二份数字）；新增 `slot_count()`（局前 = `maxi(card_count(), slots)`、**战斗恒 = `card_count()`**），`_draw()` / `_column_size()` / `prebattle_item_count()` 全部改走它 —— 因此开局 `clear_prebattle()` 一关掉 `prebattle_edit`，空槽就自然消失、不可能留到战斗里。空槽只画矩形（`CARD_BORDER_COLOR` 外框 + `EMPTY_SLOT_COLOR` 灰绿内底），不进 `_card_index_at()` / `handle_prebattle_click()`，不占冷却与次数账户。② ★★ **局前"一律可用"收成两个判据**：`cost_text_color()`（局前阳光数字恒黑、叶绿素圆恒白）与 `card_available()`（局前恒 true），冷却遮罩 / `×N` 次数 / 不可种植遮罩在局前一律不画；开局立刻恢复 `Planting.card_ready()` 的原规则。③ ★ **描边变细**：`SeedPack.BORDER` 2.0 -> **1.5**、新增 `CIRCLE_BORDER = 0.8`（消耗圆由 `maxf(1.0, k)` 改成 `maxf(0.5, 0.8 × k)`）、选中态亮黄边框拆出 `SELECTED_BORDER = 2.0` **不受影响**；中间网格 `SeedSelectPanel` 新增 `CARD_BORDER = 0.8` / `CIRCLE_BORDER = 0.8`（它本来就更细）。④ ★ **`_carried_explicit`**：`set_carried()` 被显式调用过（**含空数组**）之后 `prebuilt` 即权威值，正式战斗不再回退到"关卡前 N 张"—— 修掉"玩家一张奇兵植物都没带、开局后右列却凭空出现关卡里的奇兵植物"（那些卡还没有冷却 / 次数账户）。⑤ 实测：临时自测 `tmp_round51.gd` **23 项断言 / 0 失败**（空槽数、错峰条目数、列高、空槽不可点、局前黑字 / 白字、开局恢复红色、奇兵 3 槽、空名单仍画满槽、战斗空名单不回退、四个描边常量）；`--check-only` 三个改动脚本通过；`-- --verify` **21 项**通过；无头冒烟 `-- --quit-after-cs 50` 退出码 0、无 `SCRIPT ERROR`。规则见 **11.9.1 / 11.13.10**，实现与实测见 **16.56**。 |
+| 第 52 轮 | **★ 空卡槽随预览僵尸淡出 + 最后一波横幅让位大波横幅 + READY 前游戏不开始**（业主三条 + 一个半成品报错）。① **空卡槽淡出**：`SeedPack.prebattle_empty_alpha`（第 51 轮 WIP 已有）+ `LevelIntro._set_empty_slot_alpha()`（本轮补上，同时写两列卡槽）；`PHASE_STARTING` 的 150 厘秒里与名单僵尸**共用同一个 `_ease(t)`**（1→0），终点精确钉 0；真卡不受影响。⚠ 开工时工作区里的半成品在 `level_intro.gd` 第 1112 行调用了**不存在的** `_set_empty_slot_alpha(1.0)`（另一个 agent 被中断），本轮补齐函数并按"实际值"起算。② **最后一波横幅让位**：根因是波次倒计时走"被倍率缩放的厘秒"、横幅动画走"真实物理帧"，**加速时倒计时先走完、大波横幅还在屏幕上**（1 倍速下只是刚好前后脚）。`ui/wave_banner.gd` 新增 `finished` 信号 + `remaining_cs()`；`Battle._on_final_wave()` 发现大波横幅还在播就只记 `_final_wave_pending`，等它 `finished`（`_on_huge_wave_banner_finished()`）再进场 —— **不能写固定延迟**（不同倍速下时间差不同，慢动作下甚至是负的）。③ **READY 闸门**：`Battle` 新增 `_ready_animation_pending`，`_tick_cs()` 在 `prebattle_active()` 之后再看它 —— READY/SET/PLANT 播放期间（或被点击跳过之前）**阳光进度 / 冷却 / 植物 / 波次全部不推进**，播完 / 跳过的同一帧才放开；闸门在 `ReadySetPlant` 的 `add_child()` **之前**拉上（无头自动跳过会在 `_ready()` 里同步发 `finished`）。④ 实测：临时集成自测 `tmp_r52_test.gd`（真实 battle.tscn，`-- --wait-ready`）**42 项断言 / 0 失败**（空槽与僵尸 alpha 同步、READY 期间阳光三字段全不变且波次仍 IDLE、跳过后恢复增长；大波横幅在播时最后一波横幅不进场、退场后下一帧进场）；`--check-only` 4 脚本全过；`-- --verify` **21 项**；冒烟 0 SCRIPT ERROR。规则见 **11.9.1 / 11.13.9 / 11.13.10**，实现与实测见 **16.57**。 |
 
 ---
 
@@ -8544,8 +8558,9 @@ HUD 的 `handle_click()` **原本不判鼠标按键**，于是"中键点在叶�
 5×3 卡牌网格、左侧常驻预览块、悬停卡片弹简介小框、底部"重选上次 / 清空 / 开始游戏"、
 标题栏"图鉴 / 查看草坪 / 暂停"。规则见 **11.13.4**。
 
-**⑥ 玩法冻结的唯一闸门**：`Battle._tick_cs()` 开头的 `prebattle_active()`。
-演出与选卡期间阳光不涨、波次不动；输入侧 `Battle._input()` 也不处理"点草坪 / 数字键选卡"。
+**⑥ 玩法开始前的两道闸门**：`Battle._tick_cs()` 开头的 `prebattle_active()`（开场演出 +
+选卡）与 `_ready_animation_pending`（READY… SET… PLANT! 动画还没播完 / 没被跳过，第 52 轮）。
+两者期间阳光不涨、波次不动；输入侧 `Battle._input()` 在演出期间不处理"点草坪 / 数字键选卡"。
 
 **⑦ 演出期间谁在屏幕上**：见 **11.13.6**（含"调试叠层要分两处收"）。
 
@@ -9545,9 +9560,11 @@ torchwood / lightningreed`：显示名带 `[T]` 前缀（**写在国际化文件
    `SPECS[final_wave]` 那一条（STYLE_GUIDE 6.1）。
 2. **"最后一波"的判定 = 波次表的最后一波**（`wave_index == waves.size()-1`）；关卡还没
    打完就退出、或将来出现"最后一波之后还有隐藏波"的结构时，这个判据要重新确认。
-3. 巨型波与最后一波**同时在场**（最后一波恰好是旗帜波时会前后脚出现）：两个实例
-   各画各的，位置相同会短暂叠字 —— 业主没有否掉这种时序，实机觉得晃眼可以给
-   `final_wave` 的触发加一点延迟。
+3. ~~巨型波与最后一波同时在场~~ **第 52 轮已改**：业主明确要求 *"final wave 横幅应当在
+   huge wave 横幅完全退场之后、最后一波的第一个僵尸进场时才进场，而不应和 huge wave 横幅
+   同时播放"*。实现见 **16.57 ③**：`final_wave` 到来时若大波横幅还在播，先记 `_final_wave_pending`，
+   等它 `finished` 再进场。**根因不是"前后脚"而是时间尺度不同步**：波次倒计时按被倍率缩放的
+   厘秒走，横幅动画按真实物理帧走 —— 加速时倒计时先走完、大波横幅还在屏幕上。
 
 ### 16.54 第 49 轮：实体状态更名 condition / 黄油糊脸 / 玉米投手 / 黄油毛茛（2026-10-19）
 
@@ -9992,5 +10009,117 @@ UI 也直接报 `no_plant_food_target`。同一格有两株植物时筛选是**�
    仍然偏粗 / 偏细，只改 `SeedSelectPanel.CARD_BORDER` 一个常量，左列不受影响。
 3. **卡槽数量仍然写死在 `GameConstants`**（常规 5 / 奇兵 3），本轮只是让界面**如实显示**
    玩家拥有的数量；"卡槽上限 / 两列是否共用名额"仍是 14.4 第 46 项待业主裁。
+
+
+### 16.57 第 52 轮：空卡槽随预览僵尸淡出 / 最后一波横幅让位 / READY 前游戏不开始（2026-10-20）
+
+业主这一轮给了三条修改 + 一个"另一个 agent 写到一半被中断"的报错。开工时工作区里已经有一套
+未提交的半成品（`SeedPack` 的空槽 alpha + `level_intro.gd` 里一行调用不存在的函数），
+本轮把它补完并与另外两条一起提交。
+
+#### ① 空卡槽随右侧预览僵尸一起淡出（业主第 1 条）
+
+业主：*"在玩家确认携带卡片（点击开始游戏按钮）后，左侧板块的空卡槽应当随着战场右侧的预览
+僵尸的淡出消失而一起淡出消失。"*
+
+第 51 轮的空槽是"`clear_prebattle()` 一关编辑态就**瞬间**消失"；第 52 轮改成**跟着过渡淡出**：
+
+| 落点 | 实现 |
+|---|---|
+| 空槽 alpha 的存放 | `SeedPack.prebattle_empty_alpha`（第 51 轮的 WIP 已加）；只作用在 `_draw_empty_slot()`，真卡永远不透明 |
+| 唯一的写入点 | `LevelIntro._set_empty_slot_alpha(value)`：同时写两列卡槽（左列可能是常规或奇兵） |
+| 与僵尸"一起" | `_step_start_transition()` 里两者**共用同一个 `eased`**：`lerpf(起点, 0, _ease(t))`；因此每一帧透明度相等（自测断言 <= 0.02 的误差） |
+| 起点 / 终点 | 起点 = **实际值**（`_empty_slot_alpha_now`，正常 1.0）；终点显式钉到 **0.0**（浮点残量会留下灰影） |
+| 之后 | `_start_now()` -> `_end_prebattle_left()` -> `clear_prebattle()` 关掉编辑态，空槽在结构上不可能留到战斗里 |
+
+> ⚠ 报错的那一行（`level_intro.gd` 第 1112 行 `_set_empty_slot_alpha(1.0)`）就是这套半成品
+> 留下的：调用方加了、函数没写。本轮补上函数并按"实际值"起算（不再假设一定是 1.0）。
+> 这也是"半成品落盘"的典型症状：**只有运行到开始游戏那一刻才会崩**。
+
+#### ② 「最后一波」横幅必须等「一大波僵尸」完全退场（业主第 2 条）
+
+业主：*"横幅 final wave 应当在 huge wave 横幅完全退场之后、最后一波的第一个僵尸进场时才进场，
+而不应和 huge wave 横幅同时播放（如果目前不修改设计就无法达成这个，可以适度修改目前的设计）。"*
+
+**根因不是"前后脚"，而是两个计时器的口径不同**：
+
+* 波次倒计时（`next_wave_countdown_flag_hint`）走**被倍率缩放的厘秒**（`Battle._tick_cs()`）；
+* 横幅动画（`WaveBanner._physics_process`）走**真实物理帧**。
+
+正常 1 倍速下两者都是 500 厘秒、刚好前后脚；**加速（1.75×）时倒计时先走完**，最后一波的
+第一只僵尸落地时大波横幅**还在屏幕上**，于是两条横幅真的重叠。第 48 轮把它记成"实机觉得
+晃眼可以加延迟"，本轮按业主的明确要求改成**结构性**的等待：
+
+| 落点 | 实现 |
+|---|---|
+| `ui/wave_banner.gd` | 新增 `signal finished`（真正从"在播"变成"没播"时发；`hide_banner()` 也算）+ `remaining_cs()` |
+| `battle.gd::_on_final_wave()` | 大波横幅**还在播** -> 只记 `_final_wave_pending = true`；否则立刻播（"第一只僵尸落地"那条正常路径不变） |
+| `battle.gd::_on_huge_wave_banner_finished()` | 有等待标记 -> 清掉并立刻播最后一波横幅；大波横幅的 `finished` 在 `_build_nodes()` 里接上 |
+
+> ⚠ 为什么**不能**"给 final_wave 加一个固定延迟"：延迟要覆盖的时间差取决于当前倍速
+> （1× 是 0、1.75× 约 214 帧、慢动作下反而是负的），写死任何一个数都会在别的倍速下出错。
+> 判据必须是"它现在还在不在播"。
+
+#### ③ READY… SET… PLANT! 期间游戏不开始（业主第 3 条）
+
+业主：*"在 ready set plant 动画被完整播放完毕或被跳过之前（也就是游戏正式开始之前），
+阳光进度不应增加（即不应让阳光进度自然增长）。游戏应当在 ready set plant 动画被完整播放
+完毕或被跳过之后才正式开始。"*
+
+之前：`begin_after_lineup()` 里把动画节点一加，`prebattle_active()` 就已经是 false，
+`_tick_cs()` 照常推进 —— READY 的 195 厘秒里阳光进度会涨一截、植物冷却也会走。
+
+现在：`Battle` 新增 `_ready_animation_pending`（第二道闸门），`_tick_cs()` 开头：
+
+```gdscript
+if prebattle_active():        return   # 开场演出 + 选卡
+if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被跳过
+```
+
+* 拉闸门的位置：`begin_after_lineup()` 里 **`ReadySetPlant` 的 `add_child()` 之前** ——
+  ⚠ 无头 / 快速跳过时 `finished` 会在 `add_child()`（`_ready()`）里**同步**发出；先拉闸再建节点，
+  自动跳过那一路会在同一帧把闸门放下，两种路径都正确（反过来会永远卡在"没开始"）。
+* 放闸门的位置：`_on_ready_set_plant_finished()` **最前面**（与 `wave_director.begin()` 同一帧）。
+* 闸门期间：阳光进度 / 阳光数 / 冷却 / 植物行为 / 子弹 / 僵尸 / 波次**全部不推进**；
+  READY 动画自己的 `_physics_process` 不受影响（它要真的播完 / 被点击跳过）；
+  玩家点击屏幕任意位置 = 跳过（沿用第 32 轮的 `Battle._skip_ready_animation_if_playing()`）。
+* 对外读数：`Battle.ready_animation_active()`（自测 / 调试）。
+
+#### ④ 实测证据（最终门禁数字）
+
+临时集成自测 `tmp_r52_test.gd`（真实 `battle.tscn`，**提交前删除**）：**42 项断言 / 0 失败**
+（带 `-- --wait-ready`，验证"动画期间冻结 + 手动跳过"）+ **36 项断言 / 0 失败**（不带该参数，
+验证"无头自动跳过 READY"那条同样正确的路径），覆盖：
+
+* A 组（空槽淡出）：常规 5 槽只带 1 张 -> 4 个空槽、选卡时就位 alpha=1.0、过渡中段空槽与名单
+  僵尸 alpha 误差 <= 0.02、过渡结束 <= 0.02、开局后 `slot_count() == card_count()`（不再有空槽）、
+  全程无 `SCRIPT ERROR`（证明第 1112 行的缺失函数已补上）；
+* B 组（READY 闸门）：动画期间 60 厘秒内 `sun.sun` / `sun.progress` / `sun.produced` **一个都不变**、
+  波次仍 `PHASE_IDLE`；动画 200 厘秒内确实还在播；`skip()` 之后闸门放开、30 厘秒内阳光进度
+  重新增长、波次开始；
+* C 组（横幅顺序）：大波横幅没在播时最后一波横幅立刻进场；大波横幅在播时最后一波横幅
+  **不进场**（只留等待标记），再跑 100 厘秒仍不进；大波横幅自然退场后**下一帧**最后一波
+  横幅进场、等待标记清掉，且它按自己的 300 厘秒播完。
+
+| 门禁 | 结果 |
+|---|---|
+| `tmp_r52_test.gd` | **42 项断言 / 0 失败**（`--wait-ready`，exit 0）+ **36 项断言 / 0 失败**（无头自动跳过路径，exit 0） |
+| `--check-only` | `battle.gd` / `level_intro.gd` / `seed_pack.gd` / `wave_banner.gd` 全部通过 |
+| `-- --verify` | **21 项通过**（exit 0） |
+| `-- --quit-after-cs 500` 冒烟 | 退出码 0、无 `SCRIPT ERROR` |
+| `check_tres_quotes.ps1` | OK |
+
+#### ⑤ 本轮**没有**做 / 需要业主知道的
+
+1. **READY 期间只冻结"玩法推进"，没有冻结"工具类输入"**：点击屏幕任意位置仍是"跳过动画"
+   （第 32 轮规则），但 `S` / `V` / `D` / `F` 这类快捷键在动画期间仍会响应（它们不推进游戏世界，
+   只是切工具 / 倍速）。若希望 READY 期间除了"跳过"之外一律不响应，需要再加一道输入闸门。
+2. **空槽的观感**（灰绿内底 + 近黑外框）不变，只是现在多了"淡出"；要改成虚线 / 加号仍只改
+   `SeedPack.EMPTY_SLOT_COLOR` 与 `_draw_empty_slot()`。
+3. **大波横幅与最后一波横幅仍然可能"几乎无缝"衔接**（大波横幅退场的下一帧最后一波就进场）：
+   业主的要求是"完全退场之后才进场"，本轮没有额外加固定间隔；若实机觉得衔接太紧，
+   可在 `_on_huge_wave_banner_finished()` 里加一个具名常量的延迟。
+4. **最后一波横幅的触发仍以"第一只僵尸落地"为准**：若大波横幅那时已退场，它就在落地那一帧
+   进场；若还没退场，则等到退场那一刻 —— 这是业主指定的先后顺序，不是"落地后固定延迟"。
 
 

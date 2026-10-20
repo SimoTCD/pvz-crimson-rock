@@ -860,3 +860,44 @@
 > ⚠ **要显示 emoji 就必须显式换字体**：`core/fonts.gd` 的 `_make()` 给每个家族显式关掉了
 > `allow_system_fallback`，正文链里**没有** emoji 家族 —— 不换字体的话 🎲 会被画成
 > `0x1F3B2` 这样的缺字框（玩家完全看不懂）。写法见 `ui/profile_panel.gd::_open_dialog()`。
+
+---
+
+### 6.18 图鉴的滚动正文与存档栏的绘制：`ui/codex_panel.gd` + `ui/profile_panel.gd`（第 57 轮新增）
+
+#### (a) 图鉴详情页的**滚动正文**
+
+| 想改什么 | 去哪 | 说明 |
+|---|---|---|
+| 滚轮滚一格的距离 | `_scroll_step()` | 12 虚拟像素 |
+| 拖曳生效的最小位移 | `_DRAG_THRESHOLD` | 3 虚拟像素（小于它算"点击"） |
+| 翻页按钮滚多少 | `_page_scroll()` | **一屏的 80%**（留一点重叠，看得出是"接着往下看"） |
+| 滑动动画的时长 | `_slide_duration` | 0.18 秒；缓动 = `_ease_out()`（快出慢入） |
+| 两端遮罩的浓淡 | `_draw_edge_fade()` 里的 `max_alpha` | 0.5；**深色**（`COLOR_BORDER`）—— 米色纸上的浅色遮罩看不见 |
+| 遮罩多高 | `_draw_scroll_edge_masks()` | 10 虚拟像素 |
+| 「翻到最前/最后」按钮的宽 | `FIRSTLAST_WIDTH` | 12 虚拟像素（**翻页箭头要内移这么多**，否则两者重叠） |
+| 拖曳阈值 | `_DRAG_THRESHOLD` | 3 虚拟像素 |
+
+> ⚠ **正文必须画在子控件里**（`_detail_body_layer`，`clip_contents = true`）——
+>   手绘裁不了（`draw_set_transform` 不能裁），不裁的话文字会盖住页签与关闭按钮。
+>   同款做法见 `ui/seed_select_panel.gd` 的 `_card_area`。
+>
+> ⚠ 图鉴的绘制函数一律写死 `self`；正文期间用 `_canvas` 字段把"当前画布"指向裁剪层
+>   （`_target()`）。**子控件的坐标系以它自己的左上角为原点**。
+
+#### (b) 存档栏那一行
+
+| 段 | 内容 | 颜色 | 唯一实现 |
+|---|---|---|---|
+| 左 | 档案名 | 默认色（选中时亮一点） | `core/profile_summary.gd::left_text()` |
+| 左（接着） | `(1-3)` / `(T-1)` / `2周目` | **该存档的难度对应的颜色** | `core/difficulty.gd::color()`（简单绿 / 普通黄 / 困难红） |
+| 右 | `0/0` + 奖杯图标 | 默认色，**右对齐** | `ProfileSummary.right_text()` |
+
+| 想改什么 | 去哪 |
+|---|---|
+| 关卡名的显示格式 | `core/profile_summary.gd::level_label()`（教程 `T-1` / 正式 `1-1`） |
+| 奖杯图标的**形状** | `ui/profile_panel.gd::_draw_trophy_icon()`（**手绘**，不是 emoji 文字） |
+| 奖杯图标的**宽** | `ui/profile_panel.gd::_trophy_width()`（文字与图形之间的留白） |
+
+> ⚠ **奖杯图标必须手绘**：emoji（U+1F3C6）在**正文字体**下是缺字框
+>   （正文链里没有 emoji 家族，见 2.1 的说明）—— 与第 55 轮的骰子是同一个坑。

@@ -430,8 +430,44 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | 重名后缀的格式 | `core/random_names.gd` 的 `unique_name()`（当前是 `" (%d)"`） |
 | "最后一个档案不能删"这条规则 | `ui/profile_panel.gd` 的 `_last_profile` |
 | 内测调试开关 | `core/beta_mode.gd` 的 `ENABLED`（改成 `false` = 正式版，隐藏并禁用） |
+| **调试开关本身在哪** | 第 57 轮起它在**存档管理页面**（`ui/profile_panel.gd`），**不在设置面板里** |
+| 「新建全解锁存档」按钮 | `ui/profile_panel.gd` 的 `_create_unlocked_profile()` + `core/player_profile.gd::unlock_everything()` |
 
-### 5.1.2 ⚠ 两条容易踩的坑
+### 5.1.2 设置项现在**跟随设备**（除难度外）
+
+第 57 轮起，设置项分成**两个来源**（业主要求）：
+
+| 归属 | 存在哪 | 唯一实现 |
+|---|---|---|
+| **设备设置**（除难度外的全部） | `user://saves/settings.json` | `core/device_settings.gd`（新文件） |
+| **难度** | 玩家档案的 `settings` 字段 | `core/game_settings.gd::to_profile_dict()` |
+
+**加一个新的设置项时**（比如以后加一个"音效品质"）：
+
+1. 在 `core/game_settings.gd` 的 `DEFAULTS` 里加缺省值 + 一个静态变量；
+2. 在 `to_device_dict()` 里**加上**它（设备设置走这条）；
+3. **不要**加进 `to_profile_dict()`（那里只有难度）；
+4. 在 `from_dict()` 里读它（⚠ 它**不**受 `read_difficulty` 影响）；
+5. 翻译键写进 `translations/strings.csv`。
+
+⚠ **老存档兼容**：设备设置文件还不存在时，`DeviceSettings.load_device_settings(fallback)`
+会用**当前存档的旧 `settings`** 当初始值写一份 —— 玩家调好的音量不会被打回缺省。
+
+⚠ `load()` 这个函数名**会与引擎的 `ResourceLoader.load()` 撞名** ——
+新写的静态函数别叫 `load`（本轮踩过，报 "Too few arguments for load() call"）。
+
+### 5.1.3 存档栏那一行显示什么
+
+`core/profile_summary.gd`（新文件）是**唯一实现**：
+
+| 想改什么 | 去哪 |
+|---|---|
+| 关卡名的显示格式（教程 `T-1` / 正式 `1-1`） | `ProfileSummary.level_label()` |
+| "X周目" | `ProfileSummary.loop_label()` / `playable_loop()` |
+| 奖杯数 / 最大奖杯数 | `ProfileSummary.trophy_count()` / `trophy_max()` |
+| 难度的颜色 | `core/difficulty.gd` 的 `COLOR_EASY` / `COLOR_NORMAL` / `COLOR_HARD` + `color()` |
+
+### 5.1.4 ⚠ 两条容易踩的坑
 
 1. **复制一份已有 `.tres` 改数值时，务必改掉 `id` 与 `name_key`** ——
    引擎不会报错，但 `-- --verify` 会报"子弹 id 重复"（业主第 55 轮真踩过）。

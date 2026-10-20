@@ -59,7 +59,7 @@
 | 某个样式在某个语言下用哪些家族 | `FAMILIES[样式][语言]`；语言键写 `"*"` = **所有语言共用同一份** |
 | 缺省样式 / 缺省语言 | `STYLE_DEFAULT`（`default`）/ `DEFAULT_LOCALE`（`zh_CN`，业主指定） |
 | 某处文字**用了**哪个样式 | 那一处的绘制代码：`Fonts.of_style(样式, 字重)`（见 2.3 的对照表） |
-| 数据字段要的下拉提示串 | `STYLE_HINT`（`"default,cafeteria,burbank_big,terror"`） |
+| 数据字段要的下拉提示串 | `STYLE_HINT`（`"default,cafeteria,burbank_big,terror,emoji"`） |
 
 **取字体时的查找顺序**（`Fonts.families_for()`，五步，缺一不可）：
 
@@ -77,7 +77,7 @@
 > **`default` 样式在 `zh_CN` 下的静态副本**：编辑器和"启动第一帧"要用它（那时 `setup()`
 > 还没跑）。它与 `FAMILIES[default]["zh_CN"]` **必须逐字一致**，`-- --verify` 现在会查。
 
-**现在有四个样式**：
+**现在有五个样式**：
 
 | 样式 | 现在的家族链 | 谁在用 |
 |---|---|---|
@@ -85,6 +85,7 @@
 | `cafeteria`（业主新增，`STYLE_CAFETERIA`） | 简中：Cafeteria → Cafeteria Bold → Roboto Slab → Roboto → 华康POP2体Std W9 → … → HarmonyOS Sans SC → … → sans-serif；英文另有 `en_US` 一份 | ⚠ **目前还没有界面使用它**。业主的原话是用在"需要控制西文字符宽度的地方"；要用时把某处的 `Fonts.of_style(...)` 换成 `STYLE_CAFETERIA` 即可。本机没装 Cafeteria 时会自动落到后面的家族 |
 | `burbank_big` | Burbank Big → Burbank Big Regular → Burbank Small → Roboto Slab → Roboto → Arial →（汉字兜底）HarmonyOS Sans SC → Noto Sans SC → sans-serif。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体）；**关卡开场那句"XX 的房子"**（第 42 轮，**常规字重**，白字黑描边）；**图鉴的标题 / 大类名**（第 53 轮，粗体） |
 | `terror` | 简中：House of Terror → HouseofTerror → Roboto Slab → Roboto → 万事全兴体 →（中文兜底）HarmonyOS Sans SC → … → sans-serif（第 53 轮前业主把其中两支没装的家族移除了）；英文另有 `en_US` 一份 | 两个**大字号演出**：开局 **READY / SET / PLANT!** 与**大波僵尸来袭**预警（业主指定，见第 6 节） |
+| `emoji`（`STYLE_EMOJI`，第 55 轮新增） | Segoe UI Emoji → Segoe UI Symbol → Apple Color Emoji → Noto Color Emoji → Noto Emoji。**所有语言共用这一份** | ⚠ **只给图符用**（目前只有档案面板的骰子按钮 🎲）。**绝不能混进正文链** —— emoji 字体是**彩色位图**字体，正文一旦缺字掉进去会变成一个彩色方块，比豆腐块还怪。⚠ 正文链本来就没有 emoji 家族（`core/fonts.gd` 的 `_make()` 显式关掉了 `allow_system_fallback`），所以**要用 emoji 必须显式换字体**，否则 🎲 会被画成 `0x1F3B2` 这样的缺字框 |
 
 > 本机实测（第 41 轮探针）：这三支 Burbank 家族**真的装着**，分别落到
 > `Burbank Big Wide` / `Burbank Big Regular Light` / `Burbank Small Medium`。
@@ -825,3 +826,37 @@
 > ⚠ 关卡节点的**文字**（序号 / 关卡名 / 徽章）都来自翻译键：`name.level.<id>` 与
 > `ui.levelselect.*`；场景页签名 = `name.scene.<场景 id>`（由关卡 id 派生，见设计文档 2.17）。
 > ⚠ 货币小签只在 `PlayerProfile.coins_unlocked` / `gems_unlocked` 为真时才画（F4 预留）。
+
+---
+
+### 6.17 档案面板的弹窗与骰子：`ui/profile_panel.gd`（第 55 轮新增）
+
+档案面板的三个模态弹窗（新建 / 重命名 / 删除 + 重名确认）全部是**手绘**（与主菜单 / 图鉴
+同一套做法）：颜色、尺寸、字体都集中在 `ui/profile_panel.gd` 的文件顶部。
+
+**(a) 弹窗几何（虚拟像素）**
+
+| 想改什么 | 常量 | 现在的值 |
+|---|---|---|
+| 起名弹窗（新建 / 重命名）尺寸 | `NAME_DIALOG_SIZE` | 208×86 |
+| 删除确认弹窗尺寸 | `DELETE_DIALOG_SIZE` | 232×88 |
+| 重名确认弹窗尺寸 | `CONFLICT_DIALOG_SIZE` | 248×96 |
+| 弹窗内边距 | `DIALOG_PADDING` | 8 |
+| 按钮高度 | `DIALOG_BUTTON_HEIGHT` | 16 |
+| 三个按钮的宽度（骰子 / 确定 / 取消） | `DICE_BUTTON_WIDTH` / `OK_BUTTON_WIDTH` / `CANCEL_BUTTON_WIDTH` | 30 / 56 / 56 |
+| 按钮之间的间距 | `DIALOG_BUTTON_GAP` | 6 |
+| 弹窗背后的遮罩 | `DIALOG_SCRIM` | 黑 0.5 |
+| 弹窗底板 / 边框 | `UiTheme.COLOR_PANEL` / `COLOR_BORDER` | 米黄面板 / 深色描边 |
+| 置灰（最后一个档案时的删除键） | `COLOR_GREYED` | 灰 `(0.5,0.5,0.5,1)` |
+
+**(b) 骰子图标**
+
+| 想改什么 | 去哪 | 说明 |
+|---|---|---|
+| 骰子长什么样 | 翻译键 `ui.profile.dice`（值 = `🎲`） | 用 **emoji 字体**绘制 |
+| emoji 字体家族链 | `core/fonts.gd` 的 `FAMILIES[STYLE_EMOJI]` | ⚠ **不能混进正文链**（见 2.1 的说明） |
+| 一个 emoji 字体都没有时 | `ui/profile_panel.gd` 的 `_draw_dice_fallback()` | **手绘兜底**：圆角方块 + 五个点（米白底 + 深色描边） |
+
+> ⚠ **要显示 emoji 就必须显式换字体**：`core/fonts.gd` 的 `_make()` 给每个家族显式关掉了
+> `allow_system_fallback`，正文链里**没有** emoji 家族 —— 不换字体的话 🎲 会被画成
+> `0x1F3B2` 这样的缺字框（玩家完全看不懂）。写法见 `ui/profile_panel.gd::_open_dialog()`。

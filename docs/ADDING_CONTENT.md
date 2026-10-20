@@ -164,7 +164,8 @@ story_key = "story.plant.<id>"
 
 **叶绿素效果**同理，但住在 `gameplay/plant_food_behaviors/`（只在叶绿素时间里跑）。
 要能被喂，`plant_food_duration_cs > 0` **且** `plant_food_behavior` 写了名字 ——
-少一个就当"没有效果"，叶绿素不会被喂、也不会被扣。**第 50 轮起已有 5 种效果**：
+少一个就当"没有效果"，叶绿素不会被喂、也不会被扣。
+**第 50 轮起 5 种，第 56 轮起共 10 种**：
 
 | 想要的效果 | `plant_food_behavior` 写 | 还要写哪些字段 |
 | --- | --- | --- |
@@ -173,12 +174,20 @@ story_key = "story.plant.<id>"
 | 回满血 + 获得护甲（坚果墙 / 高坚果） | `&"plant_food_armor"` | `plant_food_armor`（指向 `data/armors/*.tres` 的一份 ArmorData） |
 | 扔一颗地雷土豆、延迟生成新植物（土豆地雷） | `&"plant_food_mine_toss"` | `plant_food_action_cs`（第几厘秒扔）、`plant_food_spawn_delay_cs`（落地后多久生成，厘秒）、`plant_food_impact_haste`（投掷快慢） |
 | 并集行爆炸 + 延迟齐射（寒冰射手） | `&"plant_food_freeze_volley"` | `plant_food_action_cs`、`plant_food_volley_start_cs`、`plant_food_shot_count`、`plant_food_effects`（要结算的爆炸） |
+| 在第 N 厘秒打一颗指定的子弹（竹筒炮手） | `&"plant_food_delayed_shot"` | `plant_food_action_cs`、`plant_food_bullet`；可选 `plant_food_shot_speed_px_per_cs`（0 = 用普攻速度） |
+| 匀速齐射 N 颗 + 末尾再打一颗大的（双发射手） | `&"plant_food_volley_finisher"` | `plant_food_shot_count`、`plant_food_volley_duration_cs`（齐射**只占前多少厘秒**）、`plant_food_action_cs`、`plant_food_bullet` |
+| 回满血 + 一场偏心爆炸，范围内全体糊黄油（黄油毛茛） | `&"plant_food_butter_burst"` | `plant_food_action_cs`、`plant_food_effects`（圈出谁被波及的那场爆炸）、`plant_food_bullet`（糊脸用的那颗） |
+| 叶绿素时间结束时炸一次全屏（冰冻生菜） | `&"plant_food_screen_burst"` | 只要 `plant_food_effects`；**不要**写 `plant_food_action_cs`（触发点是"时间结束"） |
+| 向场上每一个敌人各投掷一颗（卷心菜 / 玉米投手） | `&"plant_food_screen_lob"` | `plant_food_action_cs`、`plant_food_bullet`；命中快慢沿用各自 `projectile_attack.impact_haste` |
 
 ⚠ 所有"时刻"字段都是**厘秒**（界面显示秒）：25 秒 = **2500**。
 ⚠ 新加一种效果 = 加一个 `.gd` + 在 `PlantData.PLANT_FOOD_BEHAVIOR_TOKENS` 里登记
 （`--verify` 会拦"名字不在清单里"与"脚本不存在"）；**不要**在 `Plant` 里加 `if id == ...`。
+⚠ **"打一发"只有一份实现**：`plant_food_behaviors/single_shot_runner.gd`
+（出弹点 / 方向 / 速度 / 纵向偏移），齐射与单发都调它 —— 新效果要打子弹就复用它，
+不要自己再写一遍"从哪发、往哪发"。
 "齐射"这种会被两株植物共用的部分请复用 `plant_food_behaviors/volley_runner.gd`。
-完整规则见设计文档 **6.2.6 / 16.55**。
+完整规则见设计文档 **6.2.6 / 16.55 / 16.56**。
 
 **冷却**（`cooldown_cs`）有两种写法，**推荐写常量名**：
 
@@ -365,6 +374,16 @@ armors = Array[Resource]([ExtResource("2_armor")])
     与黄油 `butter`（8×10、`#f8e8aa`、50 钝击、无穿透、命中消失、给 6 秒 `buttered`）。
     黄油有两个来源：玉米投手 25% 概率**投掷**它（普通远程命中）；黄油毛茛被啃时**直接命中**
     啃它的僵尸（`Damage.SOURCE_DIRECT`，绕过非全身防具）。
+  - ⚠ **第 55 轮起子弹的 `name_key` 必须在 `strings.csv` 里**（此前只查"非空"）：
+    键写 `name.bullet.<id>`（例如 `name.bullet.big_pea`）。它会显示在图鉴的数值表里，
+    键不在翻译表里 -> 屏幕上直接显示原始键名。`-- --verify` 会报出来。
+  - ⚠ **复制一份已有子弹来改数值时，务必改掉 `id` 与 `name_key`**：
+    业主第 55 轮复制 `pea.tres` 做出"大豌豆"时漏改了 `id`，于是两份文件的 id 都是 `pea`
+    -> `-- --verify` 报"子弹 id 重复：pea"。命名原则与关卡一样（见第 4 节）：
+    **文件名 == id == `name_key` 在 `name.bullet.` 之后的部分**。
+  - **第 55 轮业主手写的三份子弹**（只有数值区别、没有行为区别）：
+    `big_pea`（160 钝击、10×10、圆形）、`big_cabbage`（100 钝击、12×12）、
+    `he_bamboo_rocket`（200 穿刺 + 爆炸）。⚠ 它们**目前还没有植物引用**（占位数据）。
 
 - **爆炸的命中效应**（子弹或植物亡语里的 `type = "explosion"`）第 47 轮起可以：
   ① 用 `"range": &"<id>"` 引用**预制爆炸范围**（见下一条；`potatomine` / `cherrybomb` /
@@ -382,6 +401,43 @@ armors = Array[Resource]([ExtResource("2_armor")])
   把卡 A 种在已有植物 B 的格子上、且 `(A, B)` 命中配方时，A 被正常消耗、B 原地变成满血的
   全新产物 C。规则见设计文档 **5.1~5.4**；加一条配方见第 **9.7** 节。
   ⚠ 产物**未解锁**或被本关 `banned_plants` **禁用**时视为不能融合（按"格子已占"处理、0 消耗）。
+
+---
+
+## 5.1 档案面板与档案操作（第 55 轮新增的交互层）
+
+> 这一节讲的是**玩家档案**（存档）相关的界面操作，不涉及任何 `.tres` 数据。
+
+### 5.1.1 三个按钮 + 三个弹窗
+
+档案面板左下角只有三个按钮（**输入框在第 55 轮被搬进了弹窗**）：
+
+| 操作 | 弹窗 | 弹窗里的东西 |
+|---|---|---|
+| 新建 | 起名弹窗 | 输入框 + [🎲 骰子][确定][取消] |
+| 重命名 | 起名弹窗 | 同上，**预填当前档案名** |
+| 删除 | 删除确认弹窗 | 不可逆警告 + [确定][取消] |
+
+另有第四种弹窗：**重名确认**（"你希望把档案重命名成 %s 吗？"），由前两种弹窗触发。
+
+**改档案相关的东西时要看的地方**：
+
+| 想改什么 | 去哪 |
+|---|---|
+| 弹窗的尺寸 / 内边距 / 按钮宽度 | `ui/profile_panel.gd` 的 `NAME_DIALOG_SIZE` / `DELETE_DIALOG_SIZE` / `CONFLICT_DIALOG_SIZE` / `DIALOG_PADDING` / `OK_BUTTON_WIDTH` / `CANCEL_BUTTON_WIDTH` / `DICE_BUTTON_WIDTH` |
+| 弹窗的文案 | `translations/strings.csv` 的 `ui.profile.*`（`dialog_title_*` / `conflict` / `delete_warning` / `name_empty` / `last_profile` / `ok` / `cancel` / `dice`） |
+| 随机名字的两张词表 | `core/random_names.gd` 的 `ADJECTIVES` / `NOUNS` |
+| 重名后缀的格式 | `core/random_names.gd` 的 `unique_name()`（当前是 `" (%d)"`） |
+| "最后一个档案不能删"这条规则 | `ui/profile_panel.gd` 的 `_last_profile` |
+| 内测调试开关 | `core/beta_mode.gd` 的 `ENABLED`（改成 `false` = 正式版，隐藏并禁用） |
+
+### 5.1.2 ⚠ 两条容易踩的坑
+
+1. **复制一份已有 `.tres` 改数值时，务必改掉 `id` 与 `name_key`** ——
+   引擎不会报错，但 `-- --verify` 会报"子弹 id 重复"（业主第 55 轮真踩过）。
+2. **反复开关同一个自绘弹窗时，关闭要先 `remove_child()` 再 `queue_free()`** ——
+   `queue_free()` 是延迟释放，旧节点本帧仍会发 `draw` 信号，于是 Godot 报
+   *"Drawing is only allowed inside this node's `_draw()`"*。详见交接文档 **4.88**。
 
 ---
 
@@ -464,6 +520,9 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `plant_food_effects` | Array | （空数组） |  |
 | `plant_food_sun_times_cs` | Array | （空数组） |  |
 | `plant_food_armor` | Object | `null` |  |
+| `plant_food_bullet` | Object | `null` |  |
+| `plant_food_shot_speed_px_per_cs` | float | `0.0` |  |
+| `plant_food_volley_duration_cs` | int | `0` |  |
 | `segments` | Array | （空数组） |  |
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
@@ -644,8 +703,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
 | `design_note` | String | （空字符串） |  |
-| `levels` | Array | （空数组） | 顺序 = 玩家看到的顺序；同一场景必须连续一段 |
-| `tutorial_levels` | int | `0` | 最前面几关是教程关（**这些关的 id 场景部分必须叫 `tutorial`**）；通关最后一把 = 解锁正式冒险与选关界面（11.14） |
+| `levels` | Array | （空数组） |  |
+| `tutorial_levels` | int | `0` |  |
 
 ### 融合配方 FusionRecipe
 
@@ -718,6 +777,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 - 每类资源的字段自洽（植物 / 僵尸 / 防具 / 子弹）：数值范围、枚举取值、
   行为开关有没有同名脚本、`name_key` 在不在 `strings.csv` 里、
   `available_plants` 引用的植物是否真的存在……
+  ⚠ **子弹的 `name_key` 也在这一条里**（第 55 轮起；此前只查"非空"）。
 - 关卡与波次：预算 / 解锁 / 固定出怪的形状、以及**干跑一遍出怪**看这一关能不能真的打完。
 - **开场介绍**（第 42 轮新增）：`map_type` 是合法记号（写错会**静默退回草坪**）、
   推得出草坪行列数、`lawn_rows`/`lawn_cols` 不是负数、

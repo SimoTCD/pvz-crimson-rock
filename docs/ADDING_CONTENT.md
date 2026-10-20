@@ -123,6 +123,19 @@ description_key = "desc.plant.<id>"
 悬停 / 单击弹出的小框正文。不写就用缺省文案 **"暂无简介"**。
 ⚠ 写了键却忘了往 `strings.csv` 加那一行，`--verify` 会报（否则屏幕上会显示原始键名）。
 
+**图鉴的「故事」页签**（第 53 轮新增；同样在基类 `entity_data.gd` 里，植物 / 僵尸都有）：
+
+```ini
+story_key = "story.plant.<id>"
+```
+
+（也可以直接写字面文本 `story = "……"`，但那样只有一种语言；**推荐走 `story_key`**。）
+
+读取的唯一入口是 `EntityData.resolved_story()`，优先级 `story_key` 译文 -> `story` 字面 -> **空串**；
+没写就显示图鉴的 **"暂无故事。"**（不报错、不显示键名）。⚠ 写了 `story_key` 却忘了往
+`strings.csv` 加那一行，`-- --verify` 会报（否则「故事」页签永远是"暂无故事"）。
+它和简介 `description_key` 是**两个独立字段**：简介出现在选卡 / 开场展示，故事只出现在图鉴。
+
 **`behaviors` 的约定（很重要）**：开关名就是 `gameplay/plant_behaviors/` 下的**文件名**。
 `gameplay/entities/plant.gd` 按名字去 load 同名脚本，因此**加一个新行为不需要改任何分派代码**：
 
@@ -246,6 +259,13 @@ armors = Array[Resource]([ExtResource("2_armor")])
 
 **简介**（第 42 轮）：`description_key = "desc.zombie.<id>"` 就是**开场展示**时
 悬停 / 单击那个小框里的正文（见上面"新增一个植物"里的说明）。
+
+**故事**（第 53 轮）：`story_key = "story.zombie.<id>"` 是图鉴「故事」页签的正文，规则与植物
+完全相同（`resolved_story()`；缺省"暂无故事。"）。
+
+**BOSS 分组**（第 53 轮）：写 `is_boss = true` 就会从图鉴的「常规僵尸」移到「BOSS」页签。
+⚠ 它**只影响图鉴分组，不参与任何玩法规则**（没有专属血量 / 抗性 / 出场规则）；缺省 false
+= 常规僵尸。将来做真正的 BOSS 时，这个字段同时给图鉴与玩法判断用，**仍然只有这一处**。
 
 ---
 
@@ -374,6 +394,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `story` | String | （空字符串） |  |
+| `story_key` | String | （空字符串） |  |
 | `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
@@ -441,6 +463,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `story` | String | （空字符串） |  |
+| `story_key` | String | （空字符串） |  |
 | `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
@@ -455,6 +479,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
 | --- | --- | --- | --- |
 | `health` | int | `200` |  |
+| `is_boss` | bool | `false` |  |
 | `size` | StringName | `&"medium"` | 枚举：`tiny` / `small` / `medium` / `large` / `huge` |
 | `body_size_override` | Vector2 | `(0.0, 0.0)` |  |
 | `move_speed_px_per_cs` | float | `0.066667` |  |
@@ -483,6 +508,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `story` | String | （空字符串） |  |
+| `story_key` | String | （空字符串） |  |
 | `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
@@ -509,6 +536,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `story` | String | （空字符串） |  |
+| `story_key` | String | （空字符串） |  |
 | `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
@@ -535,6 +564,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `design_note` | String | （空字符串） |  |
 | `description` | String | （空字符串） |  |
 | `description_key` | String | （空字符串） |  |
+| `story` | String | （空字符串） |  |
+| `story_key` | String | （空字符串） |  |
 | `tags` | Array | （空数组） |  |
 | `defenses` | Dictionary | （空字典） |  |
 | `weaknesses` | Dictionary | （空字典） |  |
@@ -635,6 +666,25 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `row_scope` | StringName | `&"any"` | 枚举：`same` / `adjacent` / `any` |
 | `design_note` | String | （空字符串） |  |
 
+### 图鉴条目 CodexEntry（第 53 轮；场景 / 增益）
+
+`res://core/data/codex_entry.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `id` | StringName | `&""` |  |
+| `kind` | StringName | `&"scene_environment"` | 枚举：`scene_environment` / `scene_mechanic` / `perk` |
+| `name_key` | String | （空字符串） |  |
+| `brief_key` | String | （空字符串） |  |
+| `detail_key` | String | （空字符串） |  |
+| `story_key` | String | （空字符串） |  |
+| `display_order` | int | `0` |  |
+| `icon_color` | Color | `(0.85, 0.85, 0.95, 1.0)` |  |
+| `icon_shape` | StringName | `&"rect"` | 枚举：`rect` / `circle` / `star` / `bamboo` |
+| `icon_size` | Vector2 | `(40.0, 40.0)` |  |
+| `perk_enabled_by_default` | bool | `false` |  |
+| `design_note` | String | （空字符串） |  |
+
 <!-- FIELDS:END -->
 
 ---
@@ -642,7 +692,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 ## 7. `--verify` 能抓到什么（以及它抓不到什么）
 
 跑一次 `-- --verify` 会看到 `[verify] OK —— N 项检查全部通过`，或者一份问题清单。
-它覆盖（当前 **21** 项，加检查时这个数字会变）：
+它覆盖（当前 **22** 项，加检查时这个数字会变）：
 
 - **全工程每一个 `.tres` / `.tscn` 都加载得出来吗**（第 35 轮新增）。
   加载失败会**分清"根因"与"波及"**：先说"这个文件自己有问题"，
@@ -705,6 +755,12 @@ armors = Array[Resource]([ExtResource("2_armor")])
   ③ 玉米投手的 `alternate_bullet` / `alternate_chance` 必须成对、概率在 0~1、替代子弹有伤害；
   黄油毛茛的 `bite_counter_bullet` / `bite_counter_cooldown_cs` 与 `counter_on_bite` 行为要配套
   （写了子弹却没有行为 / 写了冷却却没有子弹都会被报出来）。
+- **图鉴**（第 53 轮新增）：`data/codex/` 的每一条都要有 `id`、合法 `kind`、
+  `name_key` / `brief_key` / `detail_key` 三个必填键真的在 `strings.csv` 里；
+  场景条目还要有可用的 `story_key`（增益写了 `story_key` 只**警告**"不会被显示"）；
+  `icon_size` 必须非零；大类 / 页签名键齐全；再端到端抽查"豌豆射手 / 普通僵尸的数值表 >= 4 行"、
+  "双发射手的融合页签找得到作为产物的配方"、"**常规僵尸 + BOSS = 在册僵尸总数**"。
+  加条目见 **9.10**。
 - 资源 `id` 不重复。
 
 它**不**检查玩法逻辑（打不打得到、伤害算得对不对、手感好不好）——
@@ -767,7 +823,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
 
 1. `data/zombies/<id>.tres`；
 2. 登记进 `data/content_order.tres` 的 `zombie_order`（决定它出现在"本关会出的僵尸"
-   预览与将来图鉴里的位置）；
+   预览与**图鉴**里的位置）；
 3. `translations/strings.csv` 加 `name.zombie.<id>` / `desc.zombie.<id>` + `--import`；
 4. **要用它，就在某一关的波次里解锁它**：关卡文件的 `waves` 里写
    `unlock_zombies = [&"<id>"]`（第 44 轮起可以直接写 **id 字符串**，
@@ -914,3 +970,74 @@ bite_counter_cooldown_cs = 150                  # 厘秒
 * 冷却期间 / 被冻结 / 被 `buttered` 时不会反击；冻结期间冷却也不倒数（进度保留）。
 * **不主动攻击**：所以不需要 `attack_form` / `attack_interval_cs`。
 * 需要别的"被啃反应"时，写一个新行为脚本并实现 `on_eaten(source)` 即可（见第 2 节）。
+
+### 9.10 第 53 轮：加一条图鉴条目（场景 / 增益）
+
+**植物与僵尸会自动出现在图鉴里**（目录即登记处，顺序走 `data/content_order.tres`），
+**不需要为图鉴再写任何东西**；只有**场景**与**增益**这类"没有玩法数据"的条目要单独写一份。
+
+**放哪**：`data/codex/<id>.tres`（脚本 `res://core/data/codex_entry.gd`）。
+**目录即登记处** —— `core/codex_registry.gd` 扫这个目录，**不用在别处登记第二遍**。
+
+**最小例子**（照抄一份现有文件再改字段最省事，例如 `data/codex/codex_lawn.tres`）：
+
+```ini
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/codex_entry.gd" id="1_codex_entry"]
+
+[resource]
+script = ExtResource("1_codex_entry")
+id = &"tide"
+kind = &"scene_mechanic"
+name_key = "name.codex.tide"
+brief_key = "brief.codex.tide"
+detail_key = "detail.codex.tide"
+story_key = "story.codex.tide"
+display_order = 3
+icon_color = Color(0.25, 0.55, 0.78, 1)
+icon_shape = &"circle"
+icon_size = Vector2(26, 26)
+design_note = "……"
+```
+
+> ⚠ `.tres` 里**不能写 `#` 注释**（那会让整个文件解析失败）—— 上面这份只是结构示意，
+> 各字段的含义见下面的表；想记事就写在 `design_note` 字段里。
+
+| 字段 | 必填？ | 说明 |
+|---|---|---|
+| `id` | ✅ | 唯一；重复的会被注册表忽略并报出来 |
+| `kind` | ✅ | `scene_environment`（场景环境）/ `scene_mechanic`（场景机制）/ `perk`（增益）—— 决定进哪个大类 / 标签页、详情页有哪几个页签 |
+| `name_key` | ✅ | 条目名（图鉴卡片与详情页标题） |
+| `brief_key` | ✅ | 详情页「简介」页签 |
+| `detail_key` | ✅ | 详情页「详细」页签（场景 / 增益是长文；植物僵尸是自动生成的数值表） |
+| `story_key` | 场景要写 | 详情页「故事」页签；**增益没有故事页签**，写了 `--verify` 会警告"不会被显示" |
+| `display_order` | 建议写 | 同类内顺序（**与文件名顺序无关**） |
+| `icon_color` / `icon_shape` / `icon_size` | 建议写 | 占位图形（形状记号与 `gameplay/placeholder_visual.gd` 同一套） |
+| `perk_enabled_by_default` | 只有增益 | 玩家没手动切换过时的缺省状态（true = 已启用） |
+
+**三步**：
+
+1. 新增 / 修改 `data/codex/<id>.tres`（想加**一条新的**就复制一份现有文件改名）；
+2. `translations/strings.csv` 补齐上面那些键（键前缀约定：`name.codex.*` / `brief.codex.*` /
+   `detail.codex.*` / `story.codex.*`），然后**必须**跑 `--headless --import`
+   （否则屏幕上显示的是键名本身）；
+3. 跑 `-- --verify`：它会逐条检查四个文本键、`kind` 合法、id 唯一、`icon_size` 非零，
+   并抽查四类模型（大类 / 页签名字键、植物僵尸数值表、融合、BOSS 分组）。
+
+**不用改代码**：加场景 / 增益条目不需要碰 `core/codex.gd` 或 `ui/codex_panel.gd` ——
+前者按 `kind` 分组，后者只负责画。
+
+> ⚠ **增益目前只是占位数据，尚未接入任何玩法**：图鉴只负责"浏览 + 启用 / 禁用 + 记住玩家选择"。
+> 玩家的选择存在 `PlayerProfile.perk_states`，唯一读取点是 `PlayerProfile.perk_enabled(id, default)`；
+> 将来做效果时从它读，不要再开一个状态来源（见设计文档 14.4 第 72 项）。
+
+**加一只 BOSS 僵尸**（图鉴的「BOSS」页签）：
+
+1. 在 `data/zombies/<id>.tres` 里写一行 `is_boss = true`；
+2. **不用改代码、也不用改顺序表**（它仍按 `data/content_order.tres` 的僵尸顺序排）；
+   `--verify` 会核对"常规僵尸 + BOSS = 在册僵尸数"，页签允许为空，但非 BOSS 不许丢；
+3. ⚠ 这个字段目前**只影响图鉴分组**，不参与玩法（见设计文档 14.4 第 73 项）。
+
+**给图鉴加「故事」**：植物 / 僵尸在各自的 `.tres` 里写 `story_key = "story.plant.<id>"` /
+`story.zombie.<id>`，补 CSV 并 `--import`（详见第 2 / 3 节）。没写就显示 **"暂无故事。"**。

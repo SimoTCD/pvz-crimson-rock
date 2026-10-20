@@ -59,7 +59,7 @@
 | 某个样式在某个语言下用哪些家族 | `FAMILIES[样式][语言]`；语言键写 `"*"` = **所有语言共用同一份** |
 | 缺省样式 / 缺省语言 | `STYLE_DEFAULT`（`default`）/ `DEFAULT_LOCALE`（`zh_CN`，业主指定） |
 | 某处文字**用了**哪个样式 | 那一处的绘制代码：`Fonts.of_style(样式, 字重)`（见 2.3 的对照表） |
-| 数据字段要的下拉提示串 | `STYLE_HINT`（`"default,burbank_big,terror"`） |
+| 数据字段要的下拉提示串 | `STYLE_HINT`（`"default,cafeteria,burbank_big,terror"`） |
 
 **取字体时的查找顺序**（`Fonts.families_for()`，五步，缺一不可）：
 
@@ -77,13 +77,14 @@
 > **`default` 样式在 `zh_CN` 下的静态副本**：编辑器和"启动第一帧"要用它（那时 `setup()`
 > 还没跑）。它与 `FAMILIES[default]["zh_CN"]` **必须逐字一致**，`-- --verify` 现在会查。
 
-**现在有三个样式**：
+**现在有四个样式**：
 
 | 样式 | 现在的家族链 | 谁在用 |
 |---|---|---|
 | `default` | 简中：Roboto Slab → Roboto → HarmonyOS Sans SC → … → Arial → sans-serif；英文另有 `en_US` 一份 | **所有**没有规定字体的文字 |
-| `burbank_big` | Burbank Big → Burbank Big Regular → Burbank Small → Roboto Slab → Roboto → Arial →（汉字兜底）HarmonyOS Sans SC → Noto Sans SC → sans-serif。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体）；**关卡开场那句"XX 的房子"**（第 42 轮，**常规字重**，白字黑描边） |
-| `terror` | 简中：House of Terror → HouseofTerror → Roboto Slab → Roboto → 万事全兴体 →（中文兜底）HarmonyOS Sans SC → … → sans-serif；英文另有 `en_US` 一份 | 两个**大字号演出**：开局 **READY / SET / PLANT!** 与**大波僵尸来袭**预警（业主指定，见第 6 节） |
+| `cafeteria`（业主新增，`STYLE_CAFETERIA`） | 简中：Cafeteria → Cafeteria Bold → Roboto Slab → Roboto → 华康POP2体Std W9 → … → HarmonyOS Sans SC → … → sans-serif；英文另有 `en_US` 一份 | ⚠ **目前还没有界面使用它**。业主的原话是用在"需要控制西文字符宽度的地方"；要用时把某处的 `Fonts.of_style(...)` 换成 `STYLE_CAFETERIA` 即可。本机没装 Cafeteria 时会自动落到后面的家族 |
+| `burbank_big` | Burbank Big → Burbank Big Regular → Burbank Small → Roboto Slab → Roboto → Arial →（汉字兜底）HarmonyOS Sans SC → Noto Sans SC → sans-serif。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体）；**关卡开场那句"XX 的房子"**（第 42 轮，**常规字重**，白字黑描边）；**图鉴的标题 / 大类名**（第 53 轮，粗体） |
+| `terror` | 简中：House of Terror → HouseofTerror → Roboto Slab → Roboto → 万事全兴体 →（中文兜底）HarmonyOS Sans SC → … → sans-serif（第 53 轮前业主把其中两支没装的家族移除了）；英文另有 `en_US` 一份 | 两个**大字号演出**：开局 **READY / SET / PLANT!** 与**大波僵尸来袭**预警（业主指定，见第 6 节） |
 
 > 本机实测（第 41 轮探针）：这三支 Burbank 家族**真的装着**，分别落到
 > `Burbank Big Wide` / `Burbank Big Regular Light` / `Burbank Small Medium`。
@@ -127,9 +128,10 @@
 | 右下角**调试读数** | `ui/debug_overlay.gd` | `_build_text()` | `FONT_SIZE_DEBUG = 5`（同上，`Label`） |
 | 主菜单 / 设置面板 / 档案面板 / 暂停界面的按钮与标签 | `ui/main_menu.gd`、`ui/settings_panel.gd`、`ui/profile_panel.gd`、`ui/game_flow_ui.gd`、`ui/speed_controls.gd`、`ui/shovel_button.gd` | 各自的 `_draw()` / `Label` | `Fonts.black()` / `Fonts.regular()` 等，见各文件顶部常量 |
 | **关卡开场那句台词**（`XX 的房子`） | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | **`Fonts.of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`**（业主第 43 轮续指定："下面的台词字体应当改为选用 burbank 风格（bold 字重）"；第 42 轮是 `WEIGHT_REGULAR`），字号 `INTRO_TEXT_FONT = 14`，**白字 + 黑描边**（描边 = 2×GUI 缩放），贴屏幕底部 `INTRO_TEXT_BOTTOM = 18` |
-| **僵尸简介框**（开场展示时悬停 / 单击弹出） | 同上 | `_draw_info_box()` | 标题 = 僵尸名 **`WEIGHT_BOLD`** / `INFO_TITLE_FONT = 7`；正文 = 简介 **`Fonts.regular()`** / `INFO_BODY_FONT = 6`；"查看图鉴"按钮字号 6 |
+| **僵尸简介框**（选卡界面右侧：悬停 / 按住僵尸时弹出） | `ui/seed_select_panel.gd`（⚠ 第 42 轮续起**不在** `level_intro.gd`） | `_draw_zombie_info()` | 标题 = 僵尸名 `_name_font()`（粗体）/ `LABEL_FONT_SIZE`；正文 = 简介 `Fonts.regular()` / `DESC_FONT_SIZE`；框的留白与"名字 ↔ 简介"间隔 = `ZOMBIE_BOX_PADDING` / `ZOMBIE_INFO_TITLE_GAP`（第 43 轮续从 2 调到 7）。⚠ **"查看图鉴"按钮第 44 轮起不在这个框里**，而在预览块右下角（`CODEX_BUTTON_WIDTH` / `INFO_BUTTON_HEIGHT`） |
 | **选卡界面**（三段式：左卡槽 / 中预览与卡网格 / 右僵尸） | `ui/seed_select_panel.gd` | `_draw_plant_block()` / `_draw_grid()` / `_draw_slots()` / `_draw_zombies()` / `_draw_cost()` / `_draw_button()` | 植物名与僵尸名 `NAME_FONT_SIZE` / `LABEL_FONT_SIZE`（粗体）；卡槽里的小字 `SLOT_FONT_SIZE = 6`；消耗数字 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`** / `COST_FONT_SIZE = 7` + `draw_centered_in_ink(snap=false)`；简介与红字 `DESC_FONT_SIZE` / `WARN_FONT_SIZE = 6`；按钮 `TAB_FONT_SIZE = 8` |
 | **开场那句地图台词 + 地图名** | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | 台词 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`** / `INTRO_TEXT_FONT = 14`、白字黑描边；上面一小行地图名 `MAP_NAME_FONT = 7`（`Fonts.WEIGHT_BOLD`） |
+| **图鉴**（总览 / 分类列表 / 详情页，第 53 轮） | `ui/codex_panel.gd` | `_draw_index_page()` / `_draw_list_page()` / `_draw_detail_page()` / `_draw_portrait_layer()` | 石质标题与大类名 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`**（11 / 10）；条目名与页签 `of_style(STYLE_DEFAULT, WEIGHT_BOLD)`（8 / 7）；正文 `Fonts.regular()`（7 / 6）。**全部走 `core/text_draw.gd`**，没有新增字体样式（详见 6.15） |
 
 > ⚠ **两类文字的实现不同**，这一点很重要：
 > - **世界里的字**（血条、名字、倒计时、伤害数字、卡牌）是自己 `_draw()` +
@@ -260,6 +262,7 @@
 | 前摇渐变的目标色（绿→黄的那个黄） | `gameplay/entities/plant.gd` 的 `PRE_CAST_TINT_COLOR` |
 | **爆炸范围调试图形**的颜色（按伤害类型） | `core/damage_types.gd` 的 `BRIGHT_COLORS`（经 `core/effects.gd::debug_color()`）—— 不造成伤害时用**无类型**的亮色 |
 | 提示（阳光不足 / 没有叶绿素 / 尚未开放）的颜色 | `core/fading_message.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE`（**单一来源**） |
+| **图鉴**的底色 / 石头标题 / 纸张 / 强调色 / 翻页箭头 | `ui/codex_panel.gd` 顶部的 `COLOR_BOARD` / `COLOR_TEAL` / `COLOR_PAPER` / `COLOR_STONE` / `COLOR_ACCENT` / `COLOR_ARROW` 等（见 6.15） |
 
 ---
 
@@ -292,6 +295,7 @@
 | **僵尸名单的站位密度** | 同文件的 `COLUMN_MIN_GAP` / `MAX_COLUMNS` / `EXTRA_ROWS_EACH_SIDE` / `LAYOUT_SEED` |
 | **选卡界面**的三段比例 / 卡槽与卡片尺寸 / 右侧僵尸行 | `ui/seed_select_panel.gd` 的 `RATIO_LEFT` / `RATIO_MIDDLE` / `RATIO_RIGHT`（⚠ **三者之和必须是 1.0**，右段是 **0.20** 不是 0.30）/ `MIDDLE_TOP_BLANK_RATIO` / `MIDDLE_PREVIEW_RATIO` / `SLOT_SIZE` / `CARD_SIZE` / `ZOMBIE_ROW_HEIGHT` |
 | **植物卡的悬停简介**要不要显示 | `ui/seed_select_panel.gd` 的 `SHOW_PLANT_INFO`（第 42 轮续**置 false**：业主正在改这一块的逻辑，一行可恢复） |
+| **图鉴**的配色 / 尺寸 / 排版 | `ui/codex_panel.gd` 顶部的 `COLOR_*` 与 `MARGIN` / `TITLE_HEIGHT` / `GRID_COLS` 等常量（见 **6.15**；图鉴没有新增字体样式） |
 | 改**任何**玩家可见的文案 | 同上（找不到键就在文件里搜中文） |
 
 ---
@@ -664,6 +668,79 @@
 > （数据里是 64×32）；不造成伤害的那一场是**白**（无类型亮色）。
 
 
+### 6.15 图鉴：`ui/codex_panel.gd`（第 53 轮）
+
+图鉴是**整块手绘**的界面（与主菜单 / 档案面板同一套做法）：颜色、尺寸、字体全部集中在一个
+文件里，文字一律走 `core/text_draw.gd`。**没有新增字体样式**。
+
+**(a) 颜色（文件顶部的 `COLOR_*`）**
+
+| 想改什么 | 常量 | 现在的值 |
+|---|---|---|
+| 总览 / 详情页的米黄底 | `COLOR_BOARD` / `COLOR_BOARD_EDGE` | `(0.86,0.73,0.47)` / 深一档的木框色 |
+| 分类列表页的深青底 | `COLOR_TEAL` / `COLOR_TEAL_LIGHT` | `(0.13,0.30,0.31)` / `(0.18,0.40,0.41)` |
+| 右侧内容板（米白纸） | `COLOR_PAPER` / `COLOR_PAPER_LIGHT` | `(0.95,0.89,0.73)` / `(0.99,0.96,0.88)` |
+| 石头标题栏 | `COLOR_STONE` / `COLOR_STONE_DARK` | `(0.70,0.72,0.74)` / `(0.52,0.54,0.57)` |
+| 描边 / 文字 | `COLOR_BORDER` / `COLOR_BORDER_SOFT` / `COLOR_INK` / `COLOR_INK_DIM` / `COLOR_TEXT_LIGHT` / `COLOR_TEXT_SHADOW` | 深棕描边 + 米白字 + 文字投影（浅底上改用 `COLOR_INK`） |
+| 高亮 / 选中（页签、悬停边框、选中卡） | `COLOR_ACCENT` | 亮黄 `(1.0,0.86,0.30)` |
+| 翻页箭头（可点 / 到端变灰） | `COLOR_ARROW` / `COLOR_ARROW_OFF` | 橙 `(0.98,0.62,0.16)` / 灰 `(0.58,0.55,0.48)` |
+| 关闭 / 返回按钮（普通 + 悬停） | `COLOR_BUTTON_RED(_HOVER)` / `COLOR_BUTTON_DARK(_HOVER)` | 红 / 深褐两套 |
+| 增益开关的"已启用" | `COLOR_OK` | 绿 `(0.42,0.78,0.32)`（禁用是灰） |
+
+> ⚠ **条目自己的主题色不在这个文件里**：大类主题色 / 图标在 `core/codex.gd` 的
+> `category_color()` / `category_icon()`，详情页左栏的 accent 在 `CodexPanel._detail_accent()`。
+> 改"植物卡片是什么绿"请动 `core/codex.gd`（它是唯一出处，界面不再挑色）。
+
+**(b) 尺寸（文件顶部；全部是设计像素，使用时乘 `_k()`）**
+
+| 想改什么 | 常量 | 现在的值 |
+|---|---|---|
+| 面板距屏幕边缘的留白 | `MARGIN` | 4 |
+| 石质标题栏（总览） | `TITLE_HEIGHT` / `TITLE_WIDTH_RATIO` | 24 / 0.68（再夹到 ≤ 336） |
+| 总览 2×2 大卡片的间距 / 内缩 | `CARD_GAP` / `CARD_INSET` | 10 / 10 |
+| 关闭 / 返回按钮 | `CLOSE_SIZE` / `BACK_SIZE` | 58×16 / 50×16 |
+| 小类标签行 | `TAB_HEIGHT` / `TAB_GAP` | 18 / 3（宽度 = 可用宽度 ÷ 标签数） |
+| 卡片网格 | `GRID_COLS` / `GRID_ROWS` / `GRID_GAP` | **6 × 2**（12 条/页）/ 4 |
+| 增益列表每页几行 | `PERK_ROWS_PER_PAGE` | 6 |
+| 详情页左栏宽度 / 两块面板高度 | `DETAIL_LEFT_RATIO` / `DETAIL_PANEL_RATIO` | 0.33 / 0.76 |
+| 详情页页签行 | `DETAIL_TAB_HEIGHT` | 16 |
+| 详情页翻页箭头 | `ARROW_WIDTH` / `ARROW_HEIGHT` | 12 / 26（贴在屏幕左右边缘） |
+
+> 规则：**几何只在 `_xxx_rect()` 里算**（`_board_rect()` / `_tab_rects()` / `_card_rect()` /
+> `_detail_left_rect()` …）；绘制与命中判定共用同一批矩形（本工程 4.41 的约定）。
+> 改布局 = 改常量 + 对应的 `_xxx_rect()`，**不要**在绘制代码里写死像素。
+
+**(c) 排版（文字）**
+
+* **大标题 / 大类名**：`Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)`，11 / 10 号，
+  浅底上用深字、深底上用米白字 + 深色描边。
+* **条目名 / 页签 / 按钮 / 开关**：`Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)`（7 / 6 号）。
+* **正文**（简介 / 详细 / 故事 / 列表里的一行简介）：`Fonts.regular()`，7 号；辅助小字 6 号。
+* 全部文字走 `core/text_draw.gd`：面板里的 `_draw_line()` / `_draw_paragraph()` /
+  `_draw_wrapped_centered()` 三个小工具只是 TextDraw 的包装（居中、折行、裁切、行距都在 TextDraw
+  里，见 **2.4**）；**不要在面板里自己算行距 / 换行 / 按墨迹居中**（第 5 节第 4 条）。
+* **没有新增字体样式**：图鉴用的就是 `default` 与 `burbank_big` 两支。想换家族去改
+  `core/fonts.gd`，不要在图鉴里写死字体家族名。
+
+**(d) 小类标签为什么是"横向等宽弹性"（i18n 的理由）**
+
+业主第 53 轮的要求是：**不能竖排、不能太窄。** 官方图鉴的小类标签在屏幕**左侧竖排**，
+而本作要支持中 / 英双语 —— 英文的 "Regular Plants" / "Fusion Plants" 竖排必须旋转 90° 才能塞进去，
+既难读又会在窄条里折行。因此标签做成**横向一排、宽度 = 可用宽度 ÷ 标签数**（`_tab_rects()`）：
+加 / 删小类、或换成第三种更长的语言时，**只需要改这一处布局**。离屏渲染的英文四张图
+（总览 / 植物列表 / 僵尸列表 / 僵尸详情）逐张确认过不折行。
+
+**(e) 性能约定（改这一块之前必读）**
+
+详情页立绘的 idle 动画画在**独立子控件 `_portrait_layer`** 上：每帧只重画那一小块
+（几个圆 + 一个形状），面板底色 / 网格 / 文字只在状态变化时重画；不在详情页时 `_process` 关闭。
+⚠ 立绘层的绘制必须用 `_draw_round_on()` / `_draw_shape_on()` 这种**显式指定 canvas** 的版本
+（在子控件的 `draw` 信号里对父控件调 `draw_*()` 会报错，见 `HANDOFF_PROMPT.md` **4.81**）。
+
+⚠ **面板自身必须铺满可见矩形**：图鉴是挂在 `CanvasLayer` 下的整屏 `Control`，`_ready()` 与每次
+`_refresh()` 都会调 `_sync_bounds()`（`position / size = get_viewport().get_visible_rect()`）。
+`Control` 的鼠标命中按它**自己的 `size`** 判定 —— 漏了这一步会"画面完全正确、鼠标完全点不动"
+（第 53 轮验收抓到的阻断级缺陷，见 `HANDOFF_PROMPT.md` **4.84**）。新做整屏面板时先抄这一句。
 
 
 ## 9. 文字的自动换行：不在单词内断行 + 避头尾（第 44 轮）

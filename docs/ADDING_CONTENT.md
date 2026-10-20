@@ -273,28 +273,31 @@ armors = Array[Resource]([ExtResource("2_armor")])
 
 **三步**：
 
-1. `data/levels/level_<n>.tres`（脚本 `res://core/data/level_data.gd`）：
+1. `data/levels/<id>.tres`（脚本 `res://core/data/level_data.gd`）：
    只写"本关真正关心的"字段，其余走缺省值。
+   - ⚠ **文件名（去扩展名）必须等于 `id`，且 `name_key` 必须是 `name.level.<id>`** ——
+     第 54 轮业主确立的命名规范（设计文档 **2.17**），`--verify` 会查；
+   - **`id` 的形状**（冒险模式关卡，含教程关）：`场景_第几关`，**序号从 1 数起**。
+     正式关 `1_1` / `1_2` / …、教程关 `tutorial_1` / …、测试关 `test_1` / …；
+     "场景" = 选关界面的一页（显示名走翻译键 `name.scene.<场景>`）。
+     其他模式的命名规则业主说暂不确立；
    - **`map_type`**（第 42 轮）：缺省 `&"lawn"`。**只声明它就够了** ——
      草坪的 **5 行 9 列**由 `core/map_types.gd` 给（`lawn_rows` / `lawn_cols` 的缺省值
      是 `0` = "用地图类型给的行列数"，**不要**再显式写一遍）。
      想做一张 6 横行的草坪关就显式写 `lawn_rows = 6`。
    - `available_plants`：本关**能出现的植物**（顺序 = 卡槽顺序）。它是**唯一**的名单，
      Battle 按 `plant_type` 把它过滤成左列（普通）与右列（奇兵）；`fusional` 两边都不进。
+     **第 44 轮起留空 = 全部在册植物**（教程关想限定植物时才写白名单）。
    - `waves`：一串 `WaveData` **子资源**（见下）。
-   - `zombie_roster`：**纯展示**用的"本关会出哪些僵尸"（第 29 轮那份），它**不**决定实际出怪。
    - **`zombie_lineup`**（第 42 轮）：**开场演出要展示哪些僵尸、各展示几个**
-     （`[{"zombie": ExtResource("201_zombie"), "count": 3}]`，`count` 缺省 1）。
+     （`[{"zombie_id": &"zombie", "count": 3}]`，`count` 缺省 1；第 44 轮起推荐写 id 字符串）。
      **留空 = 自动读"这一关会解锁的所有僵尸"每种一只**，因此绝大多数关卡一个字都不用写。
      要"什么都不展示"就写 `zombie_lineup_overridden = true` + 留空。
    - **`banned_plants`**（第 42 轮续）：**这一关禁止玩家携带的植物**
-     （`Array[Resource]([ExtResource("106_card")])`，缺省空 = 不禁用任何植物）。
+     （推荐写 id 字符串 `["tanglekelp"]`，缺省空 = 不禁用任何植物）。
      被禁用的植物在选卡界面里**置灰 + 一个小锁**，点它**不会进卡槽**（有一句提示），
      但玩家**照旧看得到**它的预览块 / 名字 / 简介 / 查看图鉴按钮，
      并且简介下面多一行红字 "当前关卡不能使用 %s"。
-     ⚠ 它**仍然算进"这一关有几种植物"**（玩家看得见、也就需要自己挑），
-     但"自动全带"会跳过它。⚠ 写进来的植物**必须也在 `available_plants` 里**
-     （`--verify` 会查：禁用一个本来就看不见的植物没有意义）。
    - 出怪时间 / 难度系数 / 初始阳光等都有缺省值，缺省值见第 6 节的 `LevelData`。
 2. **波次**：每一波是一个 `WaveData` 子资源（脚本 `res://core/data/wave_data.gd`），
    写在同一个 `.tres` 的 `[sub_resource]` 里：
@@ -305,7 +308,7 @@ armors = Array[Resource]([ExtResource("2_armor")])
    design_note = "第 1 波：小波"
    spawn_budget = [1, 2, 2]              # 标量 = 三档通用；数组 = 由易到难
    plant_food_this_wave = [0, 1, 1]
-   unlock_zombies = Array[Resource]([ExtResource("201_zombie")])
+   unlock_zombies = [&"zombie"]          # 第 44 轮起推荐写 id 字符串
    ```
    几件常被问的事：
    - `unlock_zombies` **累积**生效（这一波解锁的，后面几波一直有效），
@@ -319,10 +322,14 @@ armors = Array[Resource]([ExtResource("2_armor")])
    **顺序 = 玩家看到的顺序**：
 
    ```ini
-   [ext_resource type="Resource" path="res://data/levels/level_1.tres" id="2_level_1"]
+   [ext_resource type="Resource" path="res://data/levels/tutorial_1.tres" id="2_tutorial_1"]
    ...
-   levels = Array[Resource]([ExtResource("2_level_1")])
+   levels = Array[Resource]([ExtResource("2_tutorial_1")])
    ```
+   - 同一场景的关卡必须是**连续的一段**，序号从 1 连续编到 N（`--verify` 会查）；
+   - `tutorial_levels` = 最前面几关是教程关（**这些关的场景必须叫 `tutorial`**）；
+     通关最后一把教程关 = 解锁正式冒险与选关界面（设计文档 **11.14**）；
+   - 测试关（`test_N`）**不要**注册进冒险关卡表。
 
 ⚠ 忘了第 3 步 = 新关卡谁也进不去；`--verify` 会检查"关卡表里的关卡都能加载"。
 
@@ -637,8 +644,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
 | `design_note` | String | （空字符串） |  |
-| `levels` | Array | （空数组） |  |
-| `tutorial_levels` | int | `0` |  |
+| `levels` | Array | （空数组） | 顺序 = 玩家看到的顺序；同一场景必须连续一段 |
+| `tutorial_levels` | int | `0` | 最前面几关是教程关（**这些关的 id 场景部分必须叫 `tutorial`**）；通关最后一把 = 解锁正式冒险与选关界面（11.14） |
 
 ### 融合配方 FusionRecipe
 
@@ -761,6 +768,12 @@ armors = Array[Resource]([ExtResource("2_armor")])
   `icon_size` 必须非零；大类 / 页签名键齐全；再端到端抽查"豌豆射手 / 普通僵尸的数值表 >= 4 行"、
   "双发射手的融合页签找得到作为产物的配方"、"**常规僵尸 + BOSS = 在册僵尸总数**"。
   加条目见 **9.10**。
+- **关卡 id 命名规范**（第 54 轮新增，规则见设计文档 **2.17**）：
+  ① 每个 `data/levels/*.tres` 的**文件名（去扩展名）== `id` == `name_key` 在
+  `name.level.` 之后的部分**；② 关卡表里的冒险关卡 `id` 必须是 `场景_第几关` 的形状
+  （序号是**正整数**）；③ 同一场景内序号从 1 **连续**编到 N（不跳号 / 不重复）；
+  ④ 一个场景在关卡表里占**连续的一段**；⑤ `tutorial_levels` 之前的关场景必须叫
+  `tutorial`、之后的关不许再是 `tutorial`；⑥ 每个场景都要有 `name.scene.<场景>` 翻译键。
 - 资源 `id` 不重复。
 
 它**不**检查玩法逻辑（打不打得到、伤害算得对不对、手感好不好）——
@@ -831,11 +844,15 @@ armors = Array[Resource]([ExtResource("2_armor")])
 
 ### 9.3 加一个关卡
 
-1. `data/levels/level_<N>.tres`：**最少只要 `id` + `name_key` + `waves`**。
+1. `data/levels/<id>.tres`：**最少只要 `id` + `name_key` + `waves`**。
+   ⚠ 第 54 轮命名规范（设计文档 **2.17**）：**文件名 == `id` == `name_key` 在
+   `name.level.` 之后的部分**；冒险关卡 `id` = `场景_第几关`（正式 `1_1` / 教程
+   `tutorial_1` / 测试 `test_1`，序号从 1 数起）。
    ⚠ 不再需要 `available_plants`（留空 = 全部在册植物）、不再需要 `zombie_roster`
    （已删除，开场名单由波次推导）。
-2. 把这个关卡加进 `data/campaigns/adventure.tres` 的 `levels`。
-3. `strings.csv` 加 `name.level.level_<N>` + `--import`。
+2. 把这个关卡加进 `data/campaigns/adventure.tres` 的 `levels`（同一场景连续一段；
+   测试关不要加）。
+3. `strings.csv` 加 `name.level.<id>`（+ 新场景的话再加 `name.scene.<场景>`）+ `--import`。
 
 ### 9.4 id 引用速查（第 44 轮起 `.tres` 里推荐这么写）
 

@@ -792,3 +792,36 @@
 
 ⚠ 字体样式只回答"用哪些字体家族"（`core/fonts.gd` 的 `FAMILIES`），**不规定字重与字号**
 —— 换字体只改那一处。
+
+---
+
+### 6.16 选关界面：`ui/level_select_panel.gd` + 教程询问：`ui/tutorial_prompt.gd`（第 54 轮新增）
+
+两个界面都是**整块手绘**（与主菜单 / 图鉴同一套做法）：颜色、尺寸、字体全部集中在文件顶部，
+文字一律走 `core/text_draw.gd`，提示走 `core/fading_message.gd`。**没有新增字体样式**
+（标题用 `burbank_big` 粗体，与图鉴标题同一支）。
+
+**(a) 选关界面（`ui/level_select_panel.gd`）**
+
+| 想改什么 | 常量 | 现在的值 |
+|---|---|---|
+| 背景（深草坪绿） | `COLOR_BOARD` / `COLOR_BOARD_EDGE` | `(0.10,0.26,0.12)` / 深一档 |
+| 关卡节点（普通 / 已通关 / 锁定 / 悬停） | `COLOR_NODE` / `COLOR_NODE_CLEARED` / `COLOR_NODE_LOCKED` / `COLOR_NODE_HOVER` | 米黄 `(0.91,0.87,0.72)` / 绿 `(0.62,0.82,0.50)` / 深灰 `(0.34,0.36,0.33)` / 亮米 `(1.0,0.96,0.82)` |
+| 节点之间的路径线 | `COLOR_PATH` | `(0.72,0.66,0.42)` 0.9 透明 |
+| "当前关卡"的黄环 / 徽章色 | `COLOR_ACCENT` | 亮黄 `(1.0,0.85,0.25)` |
+| 已通关 / 未解锁徽章 | `COLOR_OK` / `COLOR_LOCKED` | 绿 `(0.30,0.62,0.24)` / 红 `(0.80,0.34,0.26)` |
+| 顶栏按钮 / 场景页签 | `COLOR_BUTTON(_HOVER)` / `COLOR_TAB` / `COLOR_TAB_ACTIVE` | 灰蓝 `(0.26,0.34,0.44)` / 深绿 `(0.20,0.30,0.22)` / 亮绿 `(0.46,0.62,0.34)` |
+| 货币小签（金币 / 宝石） | `COLOR_COIN` / `COLOR_GEM` | 金 `(0.88,0.72,0.26)` / 蓝 `(0.52,0.74,0.95)` |
+| 尺寸 | `TOP_HEIGHT` / `TAB_HEIGHT` / `NODE_SIZE` / `ARROW_SIZE` / `BUTTON_SIZE` | 20 / 16 / 46×42 / 12×26 / 30×16 |
+| 一排最多几个关卡节点 | `NODE_COLS` | 6（多余的换行，整行居中） |
+
+**(b) 教程询问界面（`ui/tutorial_prompt.gd`）**
+
+| 想改什么 | 常量 | 现在的值 |
+|---|---|---|
+| 弹窗尺寸 / 内边距 / 按钮 | `PANEL_SIZE` / `PANEL_PADDING` / `BUTTON_SIZE` | 236×108 / 8 / 96×20 |
+| 遮罩 / 面板 / 按钮 | `COLOR_SCRIM` / `COLOR_PANEL` / `COLOR_BUTTON`（主）/ `COLOR_BUTTON_ALT`（次） | 黑 0.55 / 米黄 `(0.93,0.88,0.72)` / 绿 / 褐 |
+
+> ⚠ 关卡节点的**文字**（序号 / 关卡名 / 徽章）都来自翻译键：`name.level.<id>` 与
+> `ui.levelselect.*`；场景页签名 = `name.scene.<场景 id>`（由关卡 id 派生，见设计文档 2.17）。
+> ⚠ 货币小签只在 `PlayerProfile.coins_unlocked` / `gems_unlocked` 为真时才画（F4 预留）。

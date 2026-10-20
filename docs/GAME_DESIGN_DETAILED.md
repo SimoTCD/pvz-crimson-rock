@@ -10261,7 +10261,8 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 | 门禁 | 结果 |
 |---|---|
 | 临时逻辑自测 `probe_codex.gd`（无头；跑完即删） | **468 项断言 / 0 失败**：大小类与条目数、三层状态机与左右翻页夹取、四个页签都有内容、增益开关写入档案后**重读仍在**、几何（卡片 / 标签 / 箭头都在可见范围内、互不重叠）、中英双语下标签文字放得下、GUI 缩放 125% 重排 |
-| 离屏渲染探针 `probe_codex_visual.gd` -> `probe53/`（**临时图，不进提交**） | **21 张图逐张看过**：00 总览 / 01~05 植物列表与四个页签、06 双发射手融合 / 07~08 僵尸 / 09~10 场景 / 11~12 增益列表与详情 / 13~16 英文四张 |
+| 离屏渲染探针 `probe_codex_visual.gd` -> `probe53/`（**临时图，不进提交**） | **21 张图逐张看过**：00 总览 / 01~05 植物列表与四个页签、06 双发射手融合 / 07~08 僵尸 / 09~10 场景 / 11~12 增益列表与详情 / 13~16 英文四张 / 17~20 GUI 缩放 150% |
+| **真实窗口证据图（入库，供业主复核）** | `probes/round53_codex_entry.png`（主菜单「图鉴」-> 总览）/ `round53_codex_list.png`（植物分类列表、横向标签与分页）/ `round53_codex_detail.png`（详情页四页签 + 左右箭头）/ `round53_codex_overlay.png`（选卡界面的覆盖式图鉴）；均为 1920×1080 实机截图 |
 | `--check-only` | 本轮 11 个相关脚本全部通过（`core/codex.gd` / `core/codex_registry.gd` / `core/data/codex_entry.gd` / `ui/codex_panel.gd` / `scenes/main.gd` / `gameplay/battle/level_intro.gd` / `core/player_profile.gd` / `core/data/entity_data.gd` / `core/data/zombie_data.gd` / `tools/verify_data.gd` / `tools/update_doc_fields.gd`） |
 | `-- --verify` | **22 项检查全部通过**（第 52 轮是 21 项；本轮新增 `_check_codex()` 一项，见下） |
 | `tools/update_doc_fields.gd` | 通过，`ADDING_CONTENT.md` 的字段总表新增 **CodexEntry** 一节，并带上 `EntityData.story` / `ZombieData.is_boss` |

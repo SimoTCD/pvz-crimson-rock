@@ -2195,7 +2195,7 @@ Tween / 计时器，但那会让两者在中途错开一两帧（而且各自维
 | 场景 / 增益数据 | ✅ `core/data/codex_entry.gd` + `core/codex_registry.gd` + `data/codex/*.tres`（10 条 = 环境 2 + 机制 4 + 增益 4）；**目录即登记处**，同类内按 `display_order` |
 | 植物 / 僵尸新增字段 | ✅ `EntityData.story` / `story_key` / `resolved_story()`（缺省「暂无故事」）；`ZombieData.is_boss`（只用于图鉴 BOSS 分组，**不参与玩法**） |
 | 入口 | ✅ 主菜单左下绿色「图鉴」（`MainMenu.ACTION_CODEX`）；`-- --codex`；选卡界面「查看图鉴」= **覆盖式图鉴**（`z_index = 30`、`set_paused(true)`、关闭恢复、选卡状态保留） |
-| 验证 | ✅ `probe_codex.gd` **468 项断言 / 0 失败**（含 `push_input()` 真实 GUI 派发点击：总览卡→列表→标签→详情→四条页签→箭头→关闭）；离屏渲染 `probe53/` **21 张图逐张看过**（中英 + 150% 缩放；临时图不进提交）；`--check-only` 12 个相关脚本通过（新增 `battle.gd`）；`-- --verify` **22 项全过**（新增 `_check_codex()`）；`tools/update_doc_fields.gd` 已重跑（字段总表含 CodexEntry / story / is_boss） |
+| 验证 | ✅ `probe_codex.gd` **468 项断言 / 0 失败**（含 `push_input()` 真实 GUI 派发点击：总览卡→列表→标签→详情→四条页签→箭头→关闭）；离屏渲染 `probe53/` **21 张图逐张看过**（中英 + 150% 缩放；临时图不进提交）；另有 **4 张真实窗口证据图入库** `probes/round53_codex_{entry,list,detail,overlay}.png`；`--check-only` 12 个相关脚本通过（新增 `battle.gd`）；`-- --verify` **22 项全过**（新增 `_check_codex()`）；`tools/update_doc_fields.gd` 已重跑（字段总表含 CodexEntry / story / is_boss） |
 | 真实窗口点按回归（第 53 轮验收后补） | ✅ 独立验收抓到的两个**阻断级缺陷**已修并回归：① `Control` 未设 `size` -> 鼠标完全点不动；② 覆盖式图鉴的 `ESC` 被 `Battle._input()` 抢成暂停 -> 软锁。真实窗口鼠标注入验证：主菜单「图鉴」->「植物」->「关闭」正常；选卡「查看图鉴」-> 点关闭 / 按 `ESC` 都回到选卡。另修「下一页」箭头压住关闭按钮、150% 下卡片名字条偏矮 / 立绘内英文名被拆行 |
 
 ### 下一步（接手的人从这里开始）

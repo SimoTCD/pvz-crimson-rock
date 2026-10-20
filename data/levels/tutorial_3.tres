@@ -1,0 +1,60 @@
+[gd_resource type="Resource" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
+[ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
+[ext_resource type="Resource" path="res://data/plants/sunflower.tres" id="101_sunflower"]
+[ext_resource type="Resource" path="res://data/plants/peashooter.tres" id="102_peashooter"]
+[ext_resource type="Resource" path="res://data/plants/wallnut.tres" id="103_wallnut"]
+[ext_resource type="Resource" path="res://data/plants/snowpea.tres" id="104_snowpea"]
+[ext_resource type="Resource" path="res://data/plants/cabbagepult.tres" id="105_cabbagepult"]
+
+[sub_resource type="Resource" id="WaveData_w1"]
+script = ExtResource("2_wave_data")
+design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 1。"
+spawn_budget = 1
+unlock_zombies = [&"zombie"]
+
+[sub_resource type="Resource" id="WaveData_w2"]
+script = ExtResource("2_wave_data")
+design_note = "第 2 波：解锁路障僵尸，预算 [1, 2, 2]。"
+spawn_budget = [1, 2, 2]
+unlock_zombies = [&"coneheadzombie"]
+
+[sub_resource type="Resource" id="WaveData_w3"]
+script = ExtResource("2_wave_data")
+design_note = "第 3 波：不解锁新僵尸，预算 3，带 1 个叶绿素。"
+spawn_budget = 3
+plant_food_this_wave = 1
+
+[sub_resource type="Resource" id="WaveData_w4"]
+script = ExtResource("2_wave_data")
+design_note = "第 4 波（最后一波，旗帜波）：预算 [3, 4, 5]。通关本关 = 教程完成 -> 解锁正式冒险关卡与选关界面（见设计文档 11.14）。"
+is_flag_wave = true
+spawn_budget = [3, 4, 5]
+plant_food_this_wave = [1, 1, 2]
+
+[resource]
+script = ExtResource("1_level_data")
+id = &"tutorial_3"
+name_key = "name.level.tutorial_3"
+design_note = "教程关 3（第 54 轮新建的占位关卡，业主之后自行调整设计）。目标：引入寒冰射手（减速）与卷心菜投手（抛掷）。可携带植物限定为向日葵 / 豌豆射手 / 坚果墙 / 寒冰射手 / 卷心菜投手五株；四波，最后一波是旗帜波。命名规范见设计文档 2.17。"
+available_plants = Array[Resource]([
+    ExtResource("101_sunflower"),
+    ExtResource("102_peashooter"),
+    ExtResource("103_wallnut"),
+    ExtResource("104_snowpea"),
+    ExtResource("105_cabbagepult")
+])
+zombie_lineup = Array[Dictionary]([{
+"count": 2,
+"zombie_id": &"zombie"
+}, {
+"count": 2,
+"zombie_id": &"coneheadzombie"
+}])
+waves = Array[Resource]([
+    SubResource("WaveData_w1"),
+    SubResource("WaveData_w2"),
+    SubResource("WaveData_w3"),
+    SubResource("WaveData_w4")
+])

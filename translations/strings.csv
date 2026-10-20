@@ -75,7 +75,12 @@ name.damage_type.puncturing,穿刺,Puncturing
 name.damage_type.radiant,光耀,Radiant
 name.damage_type.sonic,音波,Sonic
 name.damage_type.typeless,无类型,Typeless
-name.level.level_1,第 1 关,Level 1
+name.level.1_1,关卡 1-1,Level 1-1
+name.level.1_2,关卡 1-2,Level 1-2
+name.level.test_1,测试关 1,Test 1
+name.level.tutorial_1,教程关 1,Tutorial 1
+name.level.tutorial_2,教程关 2,Tutorial 2
+name.level.tutorial_3,教程关 3,Tutorial 3
 name.mower.lawn_mower,割草机,Lawn Mower
 name.plant.bambooshoots,竹筒炮手,Bamboo Shoots
 name.plant.buttercup,黄油毛茛,Buttercup
@@ -108,6 +113,8 @@ name.plant.tanglekelp,[T] 缠绕海草,[T] Tangle Kelp
 name.plant.threepeater,三线射手,Threepeater
 name.plant.torchwood,[T] 火炬树桩,[T] Torchwood
 name.plant.wallnut,坚果墙,Wall-Nut
+name.scene.1,第 1 场景,Scene 1
+name.scene.tutorial,教程,Tutorial
 name.zombie.bucketheadzombie,铁桶僵尸,Buckethead Zombie
 name.zombie.coneheadzombie,路障僵尸,Conehead Zombie
 name.zombie.flagzombie,旗帜僵尸,Flag Zombie
@@ -157,13 +164,25 @@ ui.lifecycle.plant,种！,PLANT!
 ui.lifecycle.ready,各就位……,Ready...
 ui.lifecycle.set,预备……,Set...
 ui.map_type.lawn,草坪,Lawn
+ui.levelselect.back,返回,Back
+ui.levelselect.cleared,已通关,Cleared
+ui.levelselect.codex,图鉴,Almanac
+ui.levelselect.coins,金币 %d,Coins %d
+ui.levelselect.current,当前,Current
+ui.levelselect.gems,宝石 %d,Gems %d
+ui.levelselect.hint,点击关卡开始游戏,Click a level to play
+ui.levelselect.locked,未解锁,Locked
+ui.levelselect.locked_hint,先通过前面的关卡才能玩这一关,Clear the previous level first
+ui.levelselect.settings,设置,Settings
+ui.levelselect.shop,商店,Shop
+ui.levelselect.title,选关,Select Level
 ui.menu.achievement,成就,Achievements
 ui.menu.challenge,挑战,Challenge
 ui.menu.codex,图鉴,Almanac
 ui.menu.coming_soon,这个功能还在做，敬请期待,Coming soon
 ui.menu.continue_adventure,继续冒险,Continue Adventure
 ui.menu.data_error,工程数据有问题：%s,Data error: %s
-ui.menu.level_select_soon,选关界面还没做（下一轮）——这次仍然直接继续,Level select is not built yet - continuing directly
+ui.menu.level_select_locked,通关教程关之后才能进入选关界面,Finish the tutorial to unlock level select
 ui.menu.locked,未开放,Locked
 ui.menu.locked_message,该模式尚未开放,This mode is not available yet
 ui.menu.minigame,小游戏,Minigames
@@ -262,6 +281,7 @@ ui.settings.sfx,音效音量,SFX volume
 ui.settings.show_cooldown,植物卡冷却显示,Show seed cooldowns
 ui.settings.show_damage,伤害显示,Show damage numbers
 ui.settings.show_health,生命值显示,Show health
+ui.settings.skip_tutorial,跳过教程关,Skip tutorial
 ui.settings.speed_up,倍速按钮的倍速,Speed-up rate
 ui.settings.speed_up.value,%s 倍,%sx
 ui.settings.tab.access,辅助功能,Accessibility
@@ -292,6 +312,11 @@ ui.size.tiny,微型,Tiny
 ui.speed.fast,加速,Speed Up
 ui.speed.pause,暂停,Pause
 ui.speed.slow,慢动作,Slow Motion
+ui.tutorial.desc,教程关会教你如何种植植物、抵御僵尸。\n你也可以跳过教程，直接开始正式冒险。,The tutorial teaches you how to plant and fight zombies.\nYou can also skip it and start the real adventure.
+ui.tutorial.play,玩教程关,Play tutorial
+ui.tutorial.skip,跳过教程,Skip tutorial
+ui.tutorial.skipped,已跳过教程关，正式冒险已解锁,Tutorial skipped — the real adventure is unlocked
+ui.tutorial.title,要玩教程关吗？,Play the tutorial?
 ui.victory.summary,已通关 %d / %d 关 · 本关是第 %d 关,Cleared %d / %d · This is level %d
 ui.victory.title,关卡完成！,LEVEL CLEARED!
 ui.wave.final_wave,最后一波！,FINAL WAVE!

@@ -1,0 +1,65 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
+[ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
+
+[sub_resource type="Resource" id="WaveData_w1"]
+script = ExtResource("2_wave_data")
+design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 [1, 2, 2]。"
+spawn_budget = [1, 2, 2]
+unlock_zombies = [&"zombie"]
+plant_food_this_wave = [0, 1, 1]
+
+[sub_resource type="Resource" id="WaveData_w2"]
+script = ExtResource("2_wave_data")
+design_note = "第 2 波：解锁路障僵尸（简单难度不解锁），预算 2。"
+spawn_budget = 2
+unlock_zombies = [{
+"difficulties": ["normal", "hard"],
+"zombie_id": &"coneheadzombie"
+}]
+plant_food_this_wave = 1
+
+[sub_resource type="Resource" id="WaveData_w3"]
+script = ExtResource("2_wave_data")
+design_note = "第 3 波：预算 3。"
+spawn_budget = 3
+
+[sub_resource type="Resource" id="WaveData_w4"]
+script = ExtResource("2_wave_data")
+design_note = "第 4 波：预算 4。"
+spawn_budget = 4
+
+[sub_resource type="Resource" id="WaveData_w5"]
+script = ExtResource("2_wave_data")
+design_note = "第 5 波：预算 5。"
+spawn_budget = 5
+
+[sub_resource type="Resource" id="WaveData_w6"]
+script = ExtResource("2_wave_data")
+design_note = "第 6 波（最后一波，旗帜波）：预算 [5, 6, 7]，叶绿素 [1, 2, 2]。清场通关 -> 解锁 1_2。"
+is_flag_wave = true
+spawn_budget = [5, 6, 7]
+plant_food_this_wave = [1, 2, 2]
+
+[resource]
+script = ExtResource("1_level_data")
+id = &"1_1"
+name_key = "name.level.1_1"
+design_note = "正式冒险第 1 个场景的第 1 关（第 54 轮新建的占位关卡，业主之后自行调整设计）。可用植物留空 = 全部在册植物（第 44 轮起的规则）；只出普通僵尸与路障僵尸（banned_zombies 禁掉其余五种），六波、最后一波旗帜波。命名规范见设计文档 2.17：id = 场景_第几关（1_1 = 第 1 场景第 1 关，从 1 数起）。"
+banned_zombies = ["bucketheadzombie", "screendoorzombie", "newspaperzombie", "skateboardimp", "imp"]
+zombie_lineup = Array[Dictionary]([{
+"count": 4,
+"zombie_id": &"zombie"
+}, {
+"count": 2,
+"zombie_id": &"coneheadzombie"
+}])
+waves = Array[Resource]([
+    SubResource("WaveData_w1"),
+    SubResource("WaveData_w2"),
+    SubResource("WaveData_w3"),
+    SubResource("WaveData_w4"),
+    SubResource("WaveData_w5"),
+    SubResource("WaveData_w6")
+])

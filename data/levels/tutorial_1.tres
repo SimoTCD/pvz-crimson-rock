@@ -1,0 +1,38 @@
+[gd_resource type="Resource" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
+[ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
+[ext_resource type="Resource" path="res://data/plants/sunflower.tres" id="101_sunflower"]
+[ext_resource type="Resource" path="res://data/plants/peashooter.tres" id="102_peashooter"]
+
+[sub_resource type="Resource" id="WaveData_w1"]
+script = ExtResource("2_wave_data")
+design_note = "第 1 波（占位设计，业主之后自行调整）：只解锁普通僵尸，预算 1（三档通用）。首波倒计时缩短到 1200 厘秒，让教程开局快一点。"
+spawn_budget = 1
+unlock_zombies = [&"zombie"]
+plant_food_this_wave = 0
+
+[sub_resource type="Resource" id="WaveData_w2"]
+script = ExtResource("2_wave_data")
+design_note = "第 2 波（最后一波）：预算按难度 [1, 2, 2]，普通与困难各带 1 个叶绿素。清场即通关。"
+spawn_budget = [1, 2, 2]
+plant_food_this_wave = [0, 1, 1]
+
+[resource]
+script = ExtResource("1_level_data")
+id = &"tutorial_1"
+name_key = "name.level.tutorial_1"
+design_note = "教程关 1（第 54 轮新建的占位关卡，业主之后自行调整设计）。目标：教玩家种向日葵（产阳光）与豌豆射手（攻击）。因此本关**显式限定可携带植物**（available_plants 写成白名单，只放这两株 + 卡片槽位由玩家带几株），出怪只有普通僵尸、两波、强度最低。命名规范见设计文档 2.17：文件名 / id / name_key 后缀一致，教程关 id = tutorial_N。地图类型缺省 lawn（5 行 9 列），其余字段全部走缺省值。"
+available_plants = Array[Resource]([
+    ExtResource("101_sunflower"),
+    ExtResource("102_peashooter")
+])
+zombie_lineup = Array[Dictionary]([{
+"count": 1,
+"zombie_id": &"zombie"
+}])
+next_wave_countdown_first_wave = 1200
+waves = Array[Resource]([
+    SubResource("WaveData_w1"),
+    SubResource("WaveData_w2")
+])

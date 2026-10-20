@@ -1,0 +1,78 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
+[ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
+
+[sub_resource type="Resource" id="WaveData_w1"]
+script = ExtResource("2_wave_data")
+design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 [1, 2, 2]。"
+spawn_budget = [1, 2, 2]
+unlock_zombies = [&"zombie"]
+plant_food_this_wave = [0, 1, 1]
+
+[sub_resource type="Resource" id="WaveData_w2"]
+script = ExtResource("2_wave_data")
+design_note = "第 2 波：解锁路障僵尸，预算 2。"
+spawn_budget = 2
+unlock_zombies = [&"coneheadzombie"]
+
+[sub_resource type="Resource" id="WaveData_w3"]
+script = ExtResource("2_wave_data")
+design_note = "第 3 波：解锁铁桶僵尸（本关第二种带防具的怪），预算 [2, 3, 3]。"
+spawn_budget = [2, 3, 3]
+unlock_zombies = [&"bucketheadzombie"]
+plant_food_this_wave = 1
+
+[sub_resource type="Resource" id="WaveData_w4"]
+script = ExtResource("2_wave_data")
+design_note = "第 4 波：预算 4。"
+spawn_budget = 4
+
+[sub_resource type="Resource" id="WaveData_w5"]
+script = ExtResource("2_wave_data")
+design_note = "第 5 波：预算 5。"
+spawn_budget = 5
+
+[sub_resource type="Resource" id="WaveData_w6"]
+script = ExtResource("2_wave_data")
+design_note = "第 6 波：预算 6。"
+spawn_budget = 6
+
+[sub_resource type="Resource" id="WaveData_w7"]
+script = ExtResource("2_wave_data")
+design_note = "第 7 波：预算 7。"
+spawn_budget = 7
+
+[sub_resource type="Resource" id="WaveData_w8"]
+script = ExtResource("2_wave_data")
+design_note = "第 8 波（最后一波，旗帜波）：预算 [7, 8, 9]，叶绿素 [1, 2, 3]。"
+is_flag_wave = true
+spawn_budget = [7, 8, 9]
+plant_food_this_wave = [1, 2, 3]
+
+[resource]
+script = ExtResource("1_level_data")
+id = &"1_2"
+name_key = "name.level.1_2"
+design_note = "正式冒险第 1 个场景的第 2 关（第 54 轮新建的占位关卡，业主之后自行调整设计）。可用植物留空 = 全部在册植物；出普通 / 路障 / 铁桶三种僵尸（banned_zombies 禁掉铁丝网门 / 报纸 / 滑板小鬼 / 小鬼），八波、最后一波旗帜波。命名规范见设计文档 2.17。"
+banned_zombies = ["screendoorzombie", "newspaperzombie", "skateboardimp", "imp"]
+zombie_lineup = Array[Dictionary]([{
+"count": 3,
+"zombie_id": &"zombie"
+}, {
+"count": 2,
+"zombie_id": &"coneheadzombie"
+}, {
+"count": 1,
+"zombie_id": &"bucketheadzombie"
+}])
+waves = Array[Resource]([
+    SubResource("WaveData_w1"),
+    SubResource("WaveData_w2"),
+    SubResource("WaveData_w3"),
+    SubResource("WaveData_w4"),
+    SubResource("WaveData_w5"),
+    SubResource("WaveData_w6"),
+    SubResource("WaveData_w7"),
+    SubResource("WaveData_w8")
+])

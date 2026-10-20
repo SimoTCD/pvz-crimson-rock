@@ -1,12 +1,22 @@
-[gd_resource type="Resource" load_steps=3 format=3]
+[gd_resource type="Resource" load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://core/data/campaign_data.gd" id="1_campaign"]
-[ext_resource type="Resource" path="res://data/levels/level_1.tres" id="2_level_1"]
+[ext_resource type="Resource" path="res://data/levels/tutorial_1.tres" id="2_tutorial_1"]
+[ext_resource type="Resource" path="res://data/levels/tutorial_2.tres" id="3_tutorial_2"]
+[ext_resource type="Resource" path="res://data/levels/tutorial_3.tres" id="4_tutorial_3"]
+[ext_resource type="Resource" path="res://data/levels/1_1.tres" id="5_level_1_1"]
+[ext_resource type="Resource" path="res://data/levels/1_2.tres" id="6_level_1_2"]
 
 [resource]
 script = ExtResource("1_campaign")
 id = &"adventure"
 name_key = "name.campaign.adventure"
-design_note = "冒险模式的关卡顺序表。⚠ 以后加关卡：写一个 data/levels/level_N.tres，再往下面的 levels 里加一项（顺序 = 玩家看到的顺序）。tutorial_levels = 最前面几关是教程关（目前 0，业主说以后可能插教程关）。"
-levels = Array[Resource]([ExtResource("2_level_1")])
-tutorial_levels = 0
+design_note = "冒险模式的关卡顺序表（第 54 轮重组）。顺序 = 玩家看到的顺序：**前 3 关是教程关**（tutorial_1 ~ tutorial_3，tutorial_levels = 3），通关教程关 3 才解锁正式冒险关卡与选关界面（见设计文档 11.14 与 PlayerProfile.formal_adventure_unlocked）；之后是第 1 个场景的正式关 1_1 / 1_2。⚠ data/levels/test_1.tres **刻意不在本表里** —— 它是开发期测试关。关卡命名规范见设计文档 2.17：id = 场景_第几关（教程 tutorial_N / 正式 场景_N / 测试 test_N），文件名与 name_key 后缀与 id 一致。"
+levels = Array[Resource]([
+    ExtResource("2_tutorial_1"),
+    ExtResource("3_tutorial_2"),
+    ExtResource("4_tutorial_3"),
+    ExtResource("5_level_1_1"),
+    ExtResource("6_level_1_2")
+])
+tutorial_levels = 3

@@ -1,0 +1,49 @@
+[gd_resource type="Resource" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
+[ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
+[ext_resource type="Resource" path="res://data/plants/sunflower.tres" id="101_sunflower"]
+[ext_resource type="Resource" path="res://data/plants/peashooter.tres" id="102_peashooter"]
+[ext_resource type="Resource" path="res://data/plants/wallnut.tres" id="103_wallnut"]
+
+[sub_resource type="Resource" id="WaveData_w1"]
+script = ExtResource("2_wave_data")
+design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 1。"
+spawn_budget = 1
+unlock_zombies = [&"zombie"]
+
+[sub_resource type="Resource" id="WaveData_w2"]
+script = ExtResource("2_wave_data")
+design_note = "第 2 波：解锁路障僵尸（三档都解锁），预算 [1, 2, 2]，带 1 个叶绿素。"
+spawn_budget = [1, 2, 2]
+unlock_zombies = [&"coneheadzombie"]
+plant_food_this_wave = 1
+
+[sub_resource type="Resource" id="WaveData_w3"]
+script = ExtResource("2_wave_data")
+design_note = "第 3 波（最后一波，旗帜波）：预算 [2, 3, 3]。旗帜波缺额外出怪 = 一只旗帜僵尸（业主规定的缺省值，见 LevelData.flag_default_extra_spawns）。"
+is_flag_wave = true
+spawn_budget = [2, 3, 3]
+
+[resource]
+script = ExtResource("1_level_data")
+id = &"tutorial_2"
+name_key = "name.level.tutorial_2"
+design_note = "教程关 2（第 54 轮新建的占位关卡，业主之后自行调整设计）。目标：在教程 1 的基础上引入坚果墙（挡僵尸）与路障僵尸（防具）。可携带植物限定为向日葵 / 豌豆射手 / 坚果墙三株；三波，最后一波是旗帜波。命名规范见设计文档 2.17。"
+available_plants = Array[Resource]([
+    ExtResource("101_sunflower"),
+    ExtResource("102_peashooter"),
+    ExtResource("103_wallnut")
+])
+zombie_lineup = Array[Dictionary]([{
+"count": 2,
+"zombie_id": &"zombie"
+}, {
+"count": 1,
+"zombie_id": &"coneheadzombie"
+}])
+waves = Array[Resource]([
+    SubResource("WaveData_w1"),
+    SubResource("WaveData_w2"),
+    SubResource("WaveData_w3")
+])

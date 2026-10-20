@@ -60,6 +60,24 @@ const Tags = preload("res://core/tags.gd")
 ## 简介的国际化键（推荐；空 = 用上面的字面文本）
 @export var description_key: String = ""
 
+## ── **图鉴里的背景故事**（第 53 轮新增）──────────────────────
+##
+## 图鉴详情页有四个页签：简介 / 详细 / 融合 / 故事（`ui/codex_panel.gd`）。
+##    * 「简介」用的就是上面的 `description` / `description_key`；
+##    * 「详细」由图鉴**从数值字段自动生成**（生命值、攻击形态、伤害……），
+##      不需要在这里再写一份；
+##    * 「融合」由 `core/fusion.gd` 的配方自动生成；
+##    * 「故事」是**纯文字**，因此这里按与简介完全相同的两个字段来表达。
+##
+## ⚠ 与简介的一处**有意不同**：本字段**没有**中文缺省文案。
+##   简介的缺省是业主第 42 轮指定的「暂无简介」（一句中文，任何语言下都显示它）；
+##   而故事只是图鉴里的一段可缺省内容，缺省时由界面层显示翻译键
+##   `ui.codex.story_empty`（中英各一份），因此数据层返回空串即可。
+@export var story: String = ""
+
+## 故事的国际化键（推荐；空 = 用上面的字面文本）
+@export var story_key: String = ""
+
 ## 业主指定的缺省简介（`resolved_description()` 的最后兜底）。
 ##
 ## ⚠ 它是一个**字面中文**，就写在数据层里 —— 因为它是业主明确规定的缺省文案，
@@ -82,6 +100,21 @@ func resolved_description() -> String:
 	if description != "":
 		return description
 	return DEFAULT_DESCRIPTION
+
+
+## **这一份数据最终要显示给玩家的背景故事**（**唯一**读取入口；第 53 轮）。
+##
+## 优先级：`story_key` 的译文 -> `story` 字面文本 -> **空串**（没有故事）。
+## 空串的兜底由界面层负责（图鉴显示 `ui.codex.story_empty`）—— 与简介不同，
+## 这里刻意**不给**中文缺省句，见 `story` 字段的说明。
+func resolved_story() -> String:
+	if story_key != "":
+		var translated := tr(story_key)
+		if translated != story_key and translated != "":
+			return translated
+	if story != "":
+		return story
+	return ""
 
 
 # ---------------------------------------------------------------------------

@@ -122,6 +122,81 @@ func unlocked_plant_ids() -> Array:
 	return result
 
 
+## ── **图鉴的增益（Perk）状态**（第 53 轮新增）───────────────────
+##
+## 图鉴的第四个分类「增益」里，玩家可以浏览并**启用 / 禁用**已经解锁的增益。
+## 增益本体是 `data/codex/*.tres`（`kind = &"perk"`），而"玩家选了什么"必须
+## 跟着存档走，因此住在这里。两个字段与植物解锁是**同一套口径**：
+##
+##   * `unlocked_perks`：空字典 = **全部已解锁**（目前没有解锁入口，与
+##     `unlocked_plants` 完全一样；将来做解锁时往这里写 id 即可）。
+##   * `perk_states`：玩家**手动切换过**的状态（`id` -> true / false）。
+##     不在表里的条目用数据自己的 `perk_enabled_by_default` —— 于是"玩家没动过"
+##     与"玩家主动选成了与缺省值相同"是两件事：前者跟着数据走，后者不受
+##     以后改数据缺省值的影响。写入时若与缺省值相同就**删掉覆盖项**
+##     （见 `set_perk_enabled()`），避免表里堆满无意义的记录。
+
+## 玩家解锁了哪些增益（`perk id` -> true；**空 = 全部已解锁**）
+var unlocked_perks: Dictionary = {}
+## 玩家手动切换过的增益状态（`perk id` -> true / false；不在表里 = 用数据缺省）
+var perk_states: Dictionary = {}
+
+
+## 玩家解锁了这一条增益吗（空字典 = 全部已解锁；与 `is_plant_unlocked()` 同口径）
+func is_perk_unlocked(perk_id) -> bool:
+	if unlocked_perks.is_empty():
+		return true
+	return bool(unlocked_perks.get(String(perk_id), false))
+
+
+## 解锁 / 锁定一条增益（`unlocked_perks` 非空之后才开始按名单判定）
+func set_perk_unlocked(perk_id, value: bool) -> void:
+	var id_text := String(perk_id)
+	if id_text == "":
+		return
+	if value:
+		unlocked_perks[id_text] = true
+	else:
+		unlocked_perks.erase(id_text)
+
+
+## 把"全部已解锁"这个缺省表达出来（清空名单）
+func unlock_all_perks() -> void:
+	unlocked_perks.clear()
+
+
+## **这一条增益现在是启用还是禁用**（图鉴与将来的玩法共用这**一个**判据）。
+##
+## `default_value` = 数据里的缺省状态（`CodexEntry.perk_enabled_by_default`）：
+## 玩家手动切换过就用玩家的选择，否则用缺省值。
+func perk_enabled(perk_id, default_value: bool = false) -> bool:
+	var id_text := String(perk_id)
+	if perk_states.has(id_text):
+		return bool(perk_states[id_text])
+	return default_value
+
+
+## 启用 / 禁用一条增益。
+##
+## `default_value` 同上。⚠ **与缺省值相同时不写入覆盖项**：见字段说明 ——
+## 否则"玩家从没动过"与"玩家主动选成缺省值"会混成同一种状态。
+func set_perk_enabled(perk_id, value: bool, default_value: bool = false) -> void:
+	var id_text := String(perk_id)
+	if id_text == "":
+		return
+	if value == default_value:
+		perk_states.erase(id_text)
+	else:
+		perk_states[id_text] = value
+
+
+## 调试读数：玩家手动切换过状态的增益 id（排序后）
+func perk_state_ids() -> Array:
+	var result: Array = perk_states.keys()
+	result.sort()
+	return result
+
+
 # ---------------------------------------------------------------------------
 # 建 / 读 / 写
 # ---------------------------------------------------------------------------
@@ -140,6 +215,8 @@ static func create(profile_name := ""):
 	profile.cleared_levels = {}
 	profile.last_seed_selection = {}
 	profile.unlocked_plants = {}
+	profile.unlocked_perks = {}
+	profile.perk_states = {}
 	return profile
 
 
@@ -180,6 +257,21 @@ static func from_dict(data: Dictionary):
 		for key in raw_unlocked.keys():
 			if bool(raw_unlocked[key]):
 				profile.unlocked_plants[String(key)] = true
+	# 图鉴的增益状态（第 53 轮）：两个可选字段，旧存档里没有它们 -> 用缺省
+	profile.unlocked_perks = {}
+	var raw_perks = data.get("unlocked_perks", {})
+	if raw_perks is Dictionary:
+		for key in raw_perks.keys():
+			if bool(raw_perks[key]):
+				profile.unlocked_perks[String(key)] = true
+	profile.perk_states = {}
+	var raw_perk_states = data.get("perk_states", {})
+	if raw_perk_states is Dictionary:
+		for key in raw_perk_states.keys():
+			# 只认真正的布尔值（JSON 可能给出别的东西）
+			var value = raw_perk_states[key]
+			if value is bool:
+				profile.perk_states[String(key)] = value
 	return profile
 
 
@@ -199,6 +291,8 @@ func to_dict() -> Dictionary:
 		"cleared_levels": cleared_levels,
 		"last_seed_selection": normalize_seed_selection(last_seed_selection),
 		"unlocked_plants": unlocked_plants,
+		"unlocked_perks": unlocked_perks,
+		"perk_states": perk_states,
 	}
 
 

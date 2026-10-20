@@ -1,0 +1,17 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/codex_entry.gd" id="1_codex_entry"]
+
+[resource]
+script = ExtResource("1_codex_entry")
+id = &"gravestone"
+kind = &"scene_mechanic"
+name_key = "name.codex.gravestone"
+brief_key = "brief.codex.gravestone"
+detail_key = "detail.codex.gravestone"
+story_key = "story.codex.gravestone"
+display_order = 1
+icon_color = Color(0.55, 0.56, 0.62, 1)
+icon_shape = &"rect"
+icon_size = Vector2(26, 26)
+design_note = "图鉴「场景机制」第二条。墓碑会占格、挡住种植、并可能钻出僵尸 —— 这三件事**尚未实现**，detail 里已如实写明。等墓碑系统真正落地时要记得同步更新这一条的中英 detail。"

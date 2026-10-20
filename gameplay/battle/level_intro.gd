@@ -110,6 +110,9 @@ const GameSettings = preload("res://core/game_settings.gd")
 ## 玩家档案（第 42 轮）：上一次的选卡存在它里面，记下这一次也走它
 const PlayerProfile = preload("res://core/player_profile.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+## **图鉴**（第 53 轮）：选卡界面的「查看图鉴」按钮不再是一句"还没做"的提示，
+## 而是真的把图鉴叠在选卡界面之上打开（只读浏览 + 增益开关；关闭后回到选卡）。
+const CodexPanel = preload("res://ui/codex_panel.gd")
 ## **会自己消失的提示**（第 41 轮）：图鉴占位提示共用它
 const FadingMessage = preload("res://core/fading_message.gd")
 ## 选卡界面（第 42 轮）
@@ -514,6 +517,10 @@ var _empty_slot_alpha_now: float = 1.0
 ## 过渡开始那一刻的空卡槽不透明度（从**实际值**出发，理由同 `_start_lineup_alpha`）
 var _start_empty_slot_alpha: float = 1.0
 var _codex_hint := FadingMessage.new()
+## **选卡界面里打开的图鉴**（第 53 轮；null = 没开）。
+## 它住在 `_screen_ui` 上、`z_index = 30`（高于选卡面板 0 与按钮层 21），
+## 打开期间把本类 `set_paused(true)` 冻住时间轴、并让选卡面板不再吃点击。
+var _codex_overlay: Control = null
 
 ## 名单里每一只的：节点 / 数据 / 中心点 / 尺寸
 ## （`node` 是战斗层那批真僵尸里的一个，由 `Battle.dismiss_lineup_zombies()` 收掉）
@@ -1979,13 +1986,52 @@ func _ids_of(plants: Array) -> Array:
 	return result
 
 
-## 图鉴还没做：**如实告诉玩家**（业主："一切跳转到图鉴的按钮都可以被点击，
-## 但点击后直接诚实地提示玩家图鉴功能还没做"）。
+## **打开图鉴**（第 53 轮：选卡界面的「查看图鉴」按钮的落点）。
+##
+## ── 为什么是一层"盖在选卡界面之上"的覆盖控件 ──────────────────
+##   * 选卡面板是 `MOUSE_FILTER_STOP` 的整屏控件：图鉴必须比它**更靠上**
+##     （`z_index = 30` > 面板 0 / 按钮层 21），否则点不到；
+##   * `set_paused(true)` 会冻住开场时间轴、并让选卡面板放掉鼠标事件 ——
+##     玩家看图鉴时，背后的选卡状态（已选植物、页签）**原样保留**，关闭即可继续；
+##   * 关闭时 `set_paused(false)` 恢复。图鉴是只读浏览（增益开关除外），
+##     因此不会改动这一局的任何东西。
+##
+## ⚠ 没有屏幕 UI 层（自测里单独实例化本类）时退回一句如实的提示，不静默无视。
 func _request_codex() -> void:
-	_codex_hint.show(tr("ui.codex.not_ready"))
-	if _hint_layer != null:
-		_hint_layer.queue_redraw()
-	set_process(true)
+	if is_codex_open():
+		return
+	if _screen_ui == null:
+		_codex_hint.show(tr("ui.codex.open_hint"))
+		if _hint_layer != null:
+			_hint_layer.queue_redraw()
+		set_process(true)
+		return
+	var panel := CodexPanel.new()
+	panel.name = "BattleCodex"
+	panel.setup(_screen_ui)
+	panel.z_index = 30
+	panel.closed.connect(_on_codex_overlay_closed)
+	_screen_ui.add_child(panel)
+	_codex_overlay = panel
+	set_paused(true)
+	panel.open()
+
+
+## 图鉴关掉了 -> 收掉覆盖控件、把选卡界面恢复成可交互
+func _on_codex_overlay_closed() -> void:
+	if _codex_overlay != null and is_instance_valid(_codex_overlay):
+		_codex_overlay.queue_free()
+	_codex_overlay = null
+	set_paused(false)
+
+
+## **覆盖式图鉴现在开着吗**（第 53 轮）。
+##
+## 战斗层在它的 `_input()` 里要用它决定"要不要把键鼠让给图鉴"：那一步在 GUI 派发
+## 之前跑，ESC / 空格会被当成"暂停"并标记已处理 —— 第 53 轮独立验收实测，
+## 那会让覆盖式图鉴变成**软锁**（点关没用、ESC 打开暂停菜单、退出只能退出关卡）。
+func is_codex_open() -> bool:
+	return _codex_overlay != null and is_instance_valid(_codex_overlay)
 
 
 func _process(delta: float) -> void:
@@ -2008,13 +2054,14 @@ func _process(delta: float) -> void:
 ##   （业主："等到正式开始游戏、迷雾出现……后再被瞬间直接移除"）。
 ##   这里只丢掉引用。
 func _teardown_ui() -> void:
-	for node in [_text_layer, _hint_layer, _button_layer, _panel]:
+	for node in [_text_layer, _hint_layer, _button_layer, _panel, _codex_overlay]:
 		if node != null and is_instance_valid(node):
 			node.queue_free()
 	_text_layer = null
 	_hint_layer = null
 	_button_layer = null
 	_panel = null
+	_codex_overlay = null
 	_lineup.clear()
 
 

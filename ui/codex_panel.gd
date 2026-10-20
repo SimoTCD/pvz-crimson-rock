@@ -1,0 +1,1889 @@
+extends Control
+
+## **图鉴（Almanac）界面**（第 53 轮新增）。
+##
+## ── 它长什么样（业主第 53 轮给的五张 PVZ 3: Evolved 参考图）────────
+##   三层视图，全部手绘（与 `ui/profile_panel.gd` / `ui/main_menu.gd` 同一套做法）：
+##
+##   ```
+##   ┌─ 总览（参考图 1）──────────────────────────────┐
+##   │         [ 郊区图鉴 · 总览 ]（石头标题栏）        │
+##   │   ┌────────────┐  ┌────────────┐              │
+##   │   │    植物     │  │    僵尸     │              │
+##   │   └────────────┘  └────────────┘              │
+##   │   ┌────────────┐  ┌────────────┐        [关闭X] │
+##   │   │    场景     │  │    增益     │              │
+##   │   └────────────┘  └────────────┘              │
+##   └────────────────────────────────────────────────┘
+##   点一个大类 -> 分类列表页（参考图 2）：横向小类标签 + 卡片网格 + 分页
+##   点一张卡片 -> 详情页（参考图 3/4/5）：左侧立绘 + 右侧四页签 + 左右翻页箭头
+##   ```
+##
+## ── 为什么"标签页"是横向的（业主要求，重要）────────────────────
+##   官方的图鉴是在屏幕左侧**竖排**标签。我们的游戏要支持中 / 英双语，
+##   竖排的英文标签必须旋转 90° 才能塞进去 —— 那既难读又容易在窄条里折行。
+##   因此这里把标签做成**横向一排、等宽弹性布局**（宽度 = 可用宽度 ÷ 标签数），
+##   英文再长也不会被挤爆；换成第三种更长的语言时也只需要改这一处布局。
+##
+## ── 三层视图的状态机 ────────────────────────────────────────
+##   `_view` = `VIEW_INDEX` / `VIEW_LIST` / `VIEW_DETAIL`。
+##   返回键（`ui.codex.back`）：详情 -> 列表 -> 总览；总览再按返回 = 关闭。
+##   详情页左右两侧的**翻页箭头**只切换"当前标签页里的条目"（上一只 / 下一只），
+##   **不是**切换标签页 —— 这是业主第 53 轮专门强调的一条。
+##
+## ── 数据从哪来（界面只画，不算）────────────────────────────────
+##   `core/codex.gd` 是图鉴的**唯一读取模型**：哪些大类、每个大类有哪些标签页、
+##   每个条目叫什么 / 简介 / 数值 / 融合配方，全部由它回答。本文件不读 `.tres`、
+##   不碰 `ContentRegistry`，也不自己判断"谁属于哪个标签页"。
+##
+## ── 几何量（重要约定）───────────────────────────────────────
+##   画布是 480×270 的虚拟画布，但"用户界面缩放"（`ui/screen_ui_layer.gd`）会
+##   把整个 GUI 放大。因此本文件里所有尺寸都写成**设计像素**再乘 `_k()`，
+##   字号走 `_screen_ui.font_size()`；布局的主区域用**可见矩形比例**算，
+##   于是"网格 / 面板"永远填满屏幕、不会因为缩放跑出屏幕（文字可能在大缩放下
+##   变得局促 —— 与工程里其它面板同样的取舍，见设计文档 16.39 / 16.53）。
+##
+## ── 性能 ────────────────────────────────────────────────────
+##   图鉴只在主菜单里打开，**不在战斗里**。详情页的立绘有 idle 动画，
+##   但它画在一个子控件 `_portrait_layer` 上：每帧只重画那一小块（几个圆 + 一个
+##   形状），整个面板的底色 / 网格 / 文字只在状态变化时重画一次。
+##   空闲（不在详情页）时 `_process` 关闭，稳态代价为 0（符合工作原则的性能一节）。
+##
+## 实现约定：不使用 class_name，一律通过
+##   const CodexPanel = preload("res://ui/codex_panel.gd")
+## 引用。
+
+## 面板关闭（主菜单用它把主菜单重新显示出来）
+signal closed
+
+const Fonts = preload("res://core/fonts.gd")
+const TextDraw = preload("res://core/text_draw.gd")
+const TextMetrics = preload("res://core/text_metrics.gd")
+const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
+const Codex = preload("res://core/codex.gd")
+const ContentRegistry = preload("res://core/content_registry.gd")
+const ProfileManager = preload("res://core/profile_manager.gd")
+
+# ---------------------------------------------------------------------------
+# 视图
+# ---------------------------------------------------------------------------
+
+const VIEW_INDEX := &"index"
+const VIEW_LIST := &"list"
+const VIEW_DETAIL := &"detail"
+
+# ---------------------------------------------------------------------------
+# 布局（**设计像素**，使用时一律乘 `_k()`）
+# ---------------------------------------------------------------------------
+
+## 面板距屏幕边缘的留白
+const MARGIN := 4.0
+## 总览页的石头标题栏
+const TITLE_HEIGHT := 24.0
+const TITLE_WIDTH_RATIO := 0.68
+## 总览页四张大卡片的间距与内边距
+const CARD_GAP := 10.0
+const CARD_INSET := 10.0
+## 右下角的关闭按钮 / 左上角的返回按钮
+const CLOSE_SIZE := Vector2(58.0, 16.0)
+const BACK_SIZE := Vector2(50.0, 16.0)
+## 分类列表页：小类标签行 / 卡片网格 / 分页行
+const TAB_HEIGHT := 18.0
+const TAB_GAP := 3.0
+const GRID_COLS := 6
+const GRID_ROWS := 2
+const GRID_GAP := 4.0
+## 增益列表每页几行（增益是"一行一个 + 开关"的列表，不是卡片网格）
+const PERK_ROWS_PER_PAGE := 6
+## 详情页：左侧立绘区宽度占比 / 两侧面板高度占比 / 翻页箭头
+const DETAIL_LEFT_RATIO := 0.33
+## 详情页两块面板占可用高度的比例（0.76：给右栏正文留出尽量多的行，同时不挤到
+## 底部的"第 N / M 个"指示）
+const DETAIL_PANEL_RATIO := 0.76
+const DETAIL_TAB_HEIGHT := 16.0
+const ARROW_WIDTH := 12.0
+const ARROW_HEIGHT := 26.0
+
+# ---------------------------------------------------------------------------
+# 配色
+# ---------------------------------------------------------------------------
+## 总览 / 详情页的米黄底色（参考图 1 的墙面）
+const COLOR_BOARD := Color(0.86, 0.73, 0.47)
+const COLOR_BOARD_EDGE := Color(0.56, 0.42, 0.22)
+## 分类列表页的深青底色（参考图 2）
+const COLOR_TEAL := Color(0.13, 0.30, 0.31)
+const COLOR_TEAL_LIGHT := Color(0.18, 0.40, 0.41)
+## 右侧内容板（参考图 3~5 的米白内容区）
+const COLOR_PAPER := Color(0.95, 0.89, 0.73)
+const COLOR_PAPER_LIGHT := Color(0.99, 0.96, 0.88)
+## 石头标题栏（参考图 1 的石板）
+const COLOR_STONE := Color(0.70, 0.72, 0.74)
+const COLOR_STONE_DARK := Color(0.52, 0.54, 0.57)
+## 通用描边 / 文字
+const COLOR_BORDER := Color(0.24, 0.16, 0.07)
+const COLOR_BORDER_SOFT := Color(0.40, 0.28, 0.13)
+const COLOR_INK := Color(0.20, 0.14, 0.06)
+const COLOR_INK_DIM := Color(0.42, 0.33, 0.20)
+const COLOR_TEXT_LIGHT := Color(1.0, 0.98, 0.92)
+const COLOR_TEXT_SHADOW := Color(0.10, 0.07, 0.03, 0.85)
+## 高亮 / 强调（选中页签、悬停边框、翻页箭头）
+const COLOR_ACCENT := Color(1.0, 0.86, 0.30)
+const COLOR_ARROW := Color(0.98, 0.62, 0.16)
+const COLOR_ARROW_OFF := Color(0.58, 0.55, 0.48)
+## 关闭 / 返回按钮
+const COLOR_BUTTON_RED := Color(0.70, 0.22, 0.16)
+const COLOR_BUTTON_RED_HOVER := Color(0.82, 0.30, 0.22)
+const COLOR_BUTTON_DARK := Color(0.34, 0.27, 0.16)
+const COLOR_BUTTON_DARK_HOVER := Color(0.45, 0.36, 0.22)
+## 增益开关
+const COLOR_OK := Color(0.42, 0.78, 0.32)
+
+var _screen_ui = null
+var _profile = null
+
+var _open: bool = false
+var _view: StringName = VIEW_INDEX
+var _category: StringName = &""
+var _tab_id: StringName = &""
+var _page: int = 0
+var _detail_index: int = 0
+var _detail_tab: StringName = &""
+## 鼠标悬停的热区 id（`""` = 没有）。与 `_hotspots` 里的 id 一一对应。
+var _hover_id: String = ""
+## 详情页立绘的 idle 计时（秒）
+var _idle_t: float = 0.0
+## 当前所有可点击热区：`[{id: String, rect: Rect2, enabled: bool}]`
+var _hotspots: Array = []
+## 详情页的立绘动画层（只画这一小块，见文件头的性能一节）
+var _portrait_layer: Control = null
+
+
+func setup(screen_ui_layer) -> void:
+	_screen_ui = screen_ui_layer
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	visible = false
+	focus_mode = Control.FOCUS_ALL
+	_build_portrait_layer()
+	set_process(false)
+	# ⚠ **必须把自身铺满可见矩形**：`Control` 的鼠标命中按它自己的 `size` 判定，
+	#   不设 size 时它只有 (0,0) —— 画面画得出来、鼠标却完全点不动。第 53 轮验收
+	#   实测的阻断级缺陷就是这一条（其它面板都有同样的 `size = get_visible_rect()`）。
+	_sync_bounds()
+	# 可见范围一变（改窗口 / 改画面缩放 / 改界面缩放）就重排 —— 与工程里其它面板
+	# 一样走这条唯一的兜底路径（见 `ui/screen_ui_layer.gd::_on_viewport_resized()`）。
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_on_viewport_resized)
+
+
+## 把面板铺满**可见矩形**（见 `_ready()` 的说明：命中判定靠它）
+func _sync_bounds() -> void:
+	var rect := _visible_rect()
+	position = rect.position
+	size = rect.size
+
+
+func _build_portrait_layer() -> void:
+	_portrait_layer = Control.new()
+	_portrait_layer.name = "Portrait"
+	_portrait_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_portrait_layer.draw.connect(_draw_portrait_layer)
+	add_child(_portrait_layer)
+
+
+# ---------------------------------------------------------------------------
+# 打开 / 关闭 / 重排
+# ---------------------------------------------------------------------------
+
+## 打开图鉴。`category` 为空 = 从总览页开始（主菜单的入口就是这样调）。
+func open(category := &"") -> void:
+	_profile = ProfileManager.active()
+	if category != &"":
+		open_category(category)
+	else:
+		_view = VIEW_INDEX
+		_category = &""
+		_tab_id = &""
+		_page = 0
+		_detail_index = 0
+		_detail_tab = &""
+	_hover_id = ""
+	_open = true
+	visible = true
+	grab_focus()
+	_refresh()
+
+
+func close_panel() -> void:
+	if not _open:
+		return
+	_open = false
+	visible = false
+	_hover_id = ""
+	_hotspots.clear()
+	set_process(false)
+	queue_redraw()
+	closed.emit()
+
+
+func is_open() -> bool:
+	return _open
+
+
+## 用户界面缩放 / 可见范围变化后重排（不重建任何数据，只是重算几何）
+func rebuild_for_scale() -> void:
+	if not _open:
+		return
+	_refresh()
+
+
+func on_gui_scale_changed() -> void:
+	rebuild_for_scale()
+
+
+func _on_viewport_resized() -> void:
+	rebuild_for_scale()
+
+
+## 统一的重排入口：重算热区、把立绘层摆好、决定要不要跑 idle 动画
+func _refresh() -> void:
+	if not is_inside_tree():
+		return
+	_sync_bounds()
+	if _portrait_layer == null:
+		return
+	var detail := _open and _view == VIEW_DETAIL
+	set_process(detail)
+	_portrait_layer.visible = detail
+	if detail:
+		var rect := _portrait_area()
+		_portrait_layer.position = rect.position
+		_portrait_layer.size = rect.size
+		_portrait_layer.queue_redraw()
+	_rebuild_hotspots()
+	queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 导航（公开：界面自己用，自测 / 探针也直接调这些）
+# ---------------------------------------------------------------------------
+
+## 进入某个大类的分类列表页（停在第一个有条目的标签页、第一页）
+func open_category(category_value) -> void:
+	if not Codex.CATEGORIES.has(StringName(category_value)):
+		return
+	_category = StringName(category_value)
+	_tab_id = Codex.default_tab_id(_category)
+	_page = 0
+	_detail_index = 0
+	_detail_tab = &""
+	_view = VIEW_LIST
+	_hover_id = ""
+	_refresh()
+
+
+## 切到某个小类标签页（同时回到第一页）
+func select_tab(tab_id) -> void:
+	var wanted := StringName(tab_id)
+	if wanted == _tab_id:
+		return
+	for tab in Codex.tabs(_category):
+		if tab["id"] == wanted:
+			_tab_id = wanted
+			_page = 0
+			_hover_id = ""
+			_refresh()
+			return
+
+
+## 列表翻页（`delta` = ±1；自动夹到合法范围）
+func change_page(delta: int) -> void:
+	set_page(_page + delta)
+
+
+func set_page(value: int) -> void:
+	var total := page_count()
+	var wanted := clampi(value, 0, maxi(0, total - 1))
+	if wanted == _page:
+		return
+	_page = wanted
+	_hover_id = ""
+	_refresh()
+
+
+## 打开详情页（`index` = **当前标签页条目列表**里的下标）
+func open_detail(index: int) -> void:
+	var entries := current_entries()
+	if entries.is_empty():
+		return
+	_detail_index = clampi(index, 0, entries.size() - 1)
+	var tabs := Codex.detail_tabs(_category)
+	_detail_tab = StringName(tabs[0]["id"]) if not tabs.is_empty() else Codex.DETAIL_BRIEF
+	_view = VIEW_DETAIL
+	_idle_t = 0.0
+	_hover_id = ""
+	_refresh()
+
+
+## 详情页翻页（`delta` = -1 上一只 / +1 下一只；到头就不再动）
+func navigate_detail(delta: int) -> void:
+	var entries := current_entries()
+	if entries.is_empty():
+		return
+	var wanted := clampi(_detail_index + delta, 0, entries.size() - 1)
+	if wanted == _detail_index:
+		return
+	_detail_index = wanted
+	_idle_t = 0.0
+	_refresh()
+
+
+## 切详情页的页签（简介 / 详细 / 融合 / 故事）
+func set_detail_tab(tab_id) -> void:
+	var wanted := StringName(tab_id)
+	if wanted == _detail_tab:
+		return
+	for tab in Codex.detail_tabs(_category):
+		if tab["id"] == wanted:
+			_detail_tab = wanted
+			_refresh()
+			return
+
+
+## 返回上一层：详情 -> 列表 -> 总览 -> 关闭
+func back() -> void:
+	match _view:
+		VIEW_DETAIL:
+			_view = VIEW_LIST
+			_hover_id = ""
+			_refresh()
+		VIEW_LIST:
+			_view = VIEW_INDEX
+			_category = &""
+			_tab_id = &""
+			_page = 0
+			_hover_id = ""
+			_refresh()
+		_:
+			close_panel()
+
+
+## 启用 / 禁用当前这条增益（写进玩家档案并立刻落盘）。
+## 返回切换后的状态；当前条目不是增益 / 已锁定时返回 null。
+func toggle_current_perk():
+	return toggle_perk_at(_detail_index)
+
+
+## 启用 / 禁用**当前标签页里第 `index` 条**增益（列表页与详情页共用这一个落点）。
+## 返回切换后的状态；不是增益 / 已锁定 / 没有档案时返回 null。
+func toggle_perk_at(index: int):
+	var entries := current_entries()
+	if index < 0 or index >= entries.size():
+		return null
+	var entry: Resource = entries[index]
+	if entry == null or Codex.entry_kind(_category, entry) != Codex.KIND_PERK:
+		return null
+	if _profile == null:
+		_profile = ProfileManager.active()
+	if _profile == null:
+		return null
+	if Codex.entry_locked(_category, entry, _profile):
+		return null
+	var default_value := Codex.perk_default_enabled(entry)
+	var now_enabled: bool = _profile.perk_enabled(entry.id, default_value)
+	_profile.set_perk_enabled(entry.id, not now_enabled, default_value)
+	ProfileManager.save_active()
+	_refresh()
+	return not now_enabled
+
+
+# ---------------------------------------------------------------------------
+# 状态查询（自测 / 离屏探针用；也方便调试读数）
+# ---------------------------------------------------------------------------
+
+func current_view() -> StringName:
+	return _view
+
+
+func current_category() -> StringName:
+	return _category
+
+
+func current_tab_id() -> StringName:
+	return _tab_id
+
+
+func current_tab_name() -> String:
+	for tab in Codex.tabs(_category):
+		if tab["id"] == _tab_id:
+			return String(tab["name"])
+	return ""
+
+
+## 当前标签页里的全部条目（**原始数据资源**；顺序 = 图鉴显示顺序）
+func current_entries() -> Array:
+	return Codex.entries_of_tab(_category, _tab_id)
+
+
+## 当前页上有几张卡片（最后一页可能不满）
+func page_count() -> int:
+	var count := current_entries().size()
+	if count <= 0:
+		return 1
+	return int(ceil(float(count) / float(_page_size())))
+
+
+func current_page() -> int:
+	return _page
+
+
+func current_detail_index() -> int:
+	return _detail_index
+
+
+func current_detail_tab() -> StringName:
+	return _detail_tab
+
+
+func _current_entry() -> Resource:
+	var entries := current_entries()
+	if _detail_index < 0 or _detail_index >= entries.size():
+		return null
+	return entries[_detail_index]
+
+
+## 当前所有可点击热区的 id（自测用）
+func hotspot_ids() -> Array:
+	var result: Array = []
+	for item in _hotspots:
+		result.append(item["id"])
+	return result
+
+
+## 某个热区 id 的矩形（找不到返回空 Rect2）
+func hotspot_rect(id_text: String) -> Rect2:
+	for item in _hotspots:
+		if item["id"] == id_text:
+			return item["rect"]
+	return Rect2()
+
+
+## 总览页四张大卡片的矩形（自测用）
+func index_card_rects() -> Array:
+	var result: Array = []
+	for index in Codex.CATEGORIES.size():
+		result.append(_index_card_rect(index))
+	return result
+
+
+## 列表页当前这一页的卡片矩形（自测用；增益是"一行一条"的列表）
+func list_card_rects() -> Array:
+	var result: Array = []
+	for slot in _page_indices().size():
+		if _category == Codex.CATEGORY_PERKS:
+			result.append(_perk_row_rect(slot))
+		else:
+			result.append(_card_rect(slot))
+	return result
+
+
+## 详情页四个页签的矩形（自测用）
+func detail_tab_rects() -> Array:
+	var result: Array = []
+	for tab in Codex.detail_tabs(_category):
+		result.append(_detail_tab_rect(tab["id"]))
+	return result
+
+
+## 详情页两侧翻页箭头：`{"prev": Rect2, "next": Rect2}`
+func arrow_rects() -> Dictionary:
+	return {"prev": _arrow_rect(true), "next": _arrow_rect(false)}
+
+
+func describe() -> String:
+	return "codex open=%s view=%s category=%s tab=%s page=%d/%d detail=%d/%d" % [
+		str(_open), String(_view), String(_category), String(_tab_id),
+		_page + 1, page_count(), _detail_index + 1, current_entries().size()]
+
+
+# ---------------------------------------------------------------------------
+# 数据 -> 当前页
+# ---------------------------------------------------------------------------
+
+## 当前页要显示的下标列表（最后一页可能不满）
+func _page_indices() -> Array:
+	var shown := _page_size()
+	var start := _page * shown
+	var total := current_entries().size()
+	var result: Array = []
+	for index in range(start, mini(start + shown, total)):
+		result.append(index)
+	return result
+
+
+## 每页显示多少条：植物 / 僵尸是 6×2 的卡片网格；增益是 6 行的列表（见 `PERK_ROWS_PER_PAGE`）
+func _page_size() -> int:
+	if _category == Codex.CATEGORY_PERKS:
+		return PERK_ROWS_PER_PAGE
+	return GRID_COLS * GRID_ROWS
+
+
+# ---------------------------------------------------------------------------
+# 几何（全部是**唯一**的几何入口：绘制与命中判定都调它们，见工程约定 4.41）
+# ---------------------------------------------------------------------------
+
+func _k() -> float:
+	return ScreenUiLayer.scale_of(_screen_ui)
+
+
+## 字号：设计字号 -> 画布字号（GUI 缩放由屏幕 UI 层统一负责）
+func _fs(base_size: int) -> int:
+	if _screen_ui == null:
+		return base_size
+	return _screen_ui.font_size(base_size)
+
+
+func _visible_rect() -> Rect2:
+	var viewport := get_viewport()
+	if viewport == null:
+		return Rect2(0.0, 0.0, 480.0, 270.0)
+	return viewport.get_visible_rect()
+
+
+func _board_rect() -> Rect2:
+	var rect := _visible_rect()
+	var margin := MARGIN * _k()
+	return Rect2(rect.position + Vector2(margin, margin),
+		rect.size - Vector2(margin * 2.0, margin * 2.0))
+
+
+func _title_rect() -> Rect2:
+	var board := _board_rect()
+	var width := minf(board.size.x * TITLE_WIDTH_RATIO, 336.0 * _k())
+	return Rect2(
+		Vector2(roundf(board.position.x + (board.size.x - width) * 0.5),
+			board.position.y + 5.0 * _k()),
+		Vector2(width, TITLE_HEIGHT * _k()))
+
+
+func _close_rect() -> Rect2:
+	var board := _board_rect()
+	var size := CLOSE_SIZE * _k()
+	return Rect2(Vector2(board.end.x - size.x - 4.0 * _k(), board.end.y - size.y - 3.0 * _k()),
+		size)
+
+
+func _back_rect() -> Rect2:
+	var board := _board_rect()
+	var size := BACK_SIZE * _k()
+	return Rect2(board.position + Vector2(4.0 * _k(), 3.0 * _k()), size)
+
+
+## 总览页四张卡片所占的区域（标题栏与关闭按钮之间）
+func _index_area() -> Rect2:
+	var title := _title_rect()
+	var board := _board_rect()
+	var top := title.end.y + 10.0 * _k()
+	var bottom := _close_rect().position.y - 6.0 * _k()
+	var left := board.position.x + CARD_INSET * _k()
+	var right := board.end.x - CARD_INSET * _k()
+	return Rect2(Vector2(left, top), Vector2(maxf(1.0, right - left), maxf(1.0, bottom - top)))
+
+
+func _index_card_rect(index: int) -> Rect2:
+	var area := _index_area()
+	var gap := CARD_GAP * _k()
+	var width := (area.size.x - gap) * 0.5
+	var height := (area.size.y - gap) * 0.5
+	var column := index % 2
+	var row := index / 2
+	return Rect2(
+		Vector2(area.position.x + float(column) * (width + gap),
+			area.position.y + float(row) * (height + gap)),
+		Vector2(width, height))
+
+
+## 分类列表页：标题行（返回 / 大类名 / 关闭）
+func _list_header_rect() -> Rect2:
+	var board := _board_rect()
+	return Rect2(Vector2(board.position.x + 56.0 * _k(), board.position.y),
+		Vector2(maxf(1.0, board.size.x - 112.0 * _k()), 22.0 * _k()))
+
+
+## 小类标签行。当前大类只有 1 个标签页时返回空（不画一排只有一个按钮的标签）。
+func _tab_rects() -> Array:
+	var all_tabs := Codex.tabs(_category)
+	if all_tabs.size() <= 1:
+		return []
+	var board := _board_rect()
+	var count := all_tabs.size()
+	var gap := TAB_GAP * _k()
+	var left := board.position.x + 4.0 * _k()
+	var right := board.end.x - 4.0 * _k()
+	var width := (right - left - gap * float(count - 1)) / float(count)
+	var y := board.position.y + 25.0 * _k()
+	var result: Array = []
+	for index in count:
+		result.append(Rect2(Vector2(left + float(index) * (width + gap), y),
+			Vector2(width, TAB_HEIGHT * _k())))
+	return result
+
+
+func _tab_rect(tab_id) -> Rect2:
+	var all_tabs := Codex.tabs(_category)
+	for index in all_tabs.size():
+		if all_tabs[index]["id"] == tab_id:
+			var rects := _tab_rects()
+			if index < rects.size():
+				return rects[index]
+	return Rect2()
+
+
+## 列表页的卡片网格区域
+func _grid_rect() -> Rect2:
+	var board := _board_rect()
+	var top := board.position.y + 25.0 * _k()
+	if not _tab_rects().is_empty():
+		top = board.position.y + (25.0 + TAB_HEIGHT) * _k()
+	top += 6.0 * _k()
+	var bottom := _pager_row_rect().position.y - 3.0 * _k()
+	return Rect2(Vector2(board.position.x + 5.0 * _k(), top),
+		Vector2(maxf(1.0, board.size.x - 10.0 * _k()), maxf(1.0, bottom - top)))
+
+
+func _card_rect(index_in_page: int) -> Rect2:
+	var grid := _grid_rect()
+	var gap := GRID_GAP * _k()
+	var width := (grid.size.x - gap * float(GRID_COLS - 1)) / float(GRID_COLS)
+	var height := (grid.size.y - gap * float(GRID_ROWS - 1)) / float(GRID_ROWS)
+	var column := index_in_page % GRID_COLS
+	var row := index_in_page / GRID_COLS
+	return Rect2(Vector2(grid.position.x + float(column) * (width + gap),
+		grid.position.y + float(row) * (height + gap)), Vector2(width, height))
+
+
+## 增益列表里一行条目的矩形（**不是**卡片网格：一行一个，右侧带开关）
+func _perk_row_rect(index_in_page: int) -> Rect2:
+	var grid := _grid_rect()
+	var count := maxi(1, _page_indices().size())
+	var gap := GRID_GAP * _k()
+	var height := minf(30.0 * _k(),
+		(grid.size.y - gap * float(count - 1)) / float(count))
+	return Rect2(
+		Vector2(grid.position.x, grid.position.y + float(index_in_page) * (height + gap)),
+		Vector2(grid.size.x, height))
+
+
+## 增益列表里某一行的开关按钮
+func _perk_toggle_rect(row: Rect2) -> Rect2:
+	var k := _k()
+	var size := Vector2(66.0 * k, 16.0 * k)
+	return Rect2(Vector2(row.end.x - size.x - 6.0 * k,
+		row.position.y + (row.size.y - size.y) * 0.5), size)
+
+
+func _pager_row_rect() -> Rect2:
+	var board := _board_rect()
+	var height := 16.0 * _k()
+	# ⚠ **右端要给"关闭"按钮让位**：两者都在最底下那一行。第 53 轮验收实测：
+	#   分页行横跨整宽时，"下一页"箭头会压在关闭按钮上，且两个热区相交、
+	#   后加的分页先被命中 —— 点关闭变成了翻页。
+	var left := board.position.x + 4.0 * _k()
+	var right := _close_rect().position.x - 6.0 * _k()
+	return Rect2(Vector2(left, board.end.y - height - 3.0 * _k()),
+		Vector2(maxf(1.0, right - left), height))
+
+
+## 分页按钮：`{"prev": Rect2, "next": Rect2}`
+func _pager_button_rects() -> Dictionary:
+	var row := _pager_row_rect()
+	var size := Vector2(18.0 * _k(), row.size.y)
+	return {
+		"prev": Rect2(row.position, size),
+		"next": Rect2(Vector2(row.end.x - size.x, row.position.y), size),
+	}
+
+
+## 详情页：左侧立绘区（整块面板）
+func _detail_left_rect() -> Rect2:
+	var board := _board_rect()
+	var top := board.position.y + 25.0 * _k()
+	var height := minf(board.size.y * DETAIL_PANEL_RATIO, board.end.y - 24.0 * _k() - top)
+	var width := board.size.x * DETAIL_LEFT_RATIO
+	return Rect2(Vector2(board.position.x + 7.0 * _k(), top), Vector2(width, height))
+
+
+## 详情页：左侧立绘区里放动画/占位图形的那一块（名字与类型条以外的部分）
+func _portrait_area() -> Rect2:
+	var left := _detail_left_rect()
+	var name_band := 22.0 * _k()
+	var bottom_band := 26.0 * _k()
+	return Rect2(Vector2(left.position.x + 3.0 * _k(), left.position.y + name_band),
+		Vector2(left.size.x - 6.0 * _k(),
+			maxf(1.0, left.size.y - name_band - bottom_band)))
+
+
+## 详情页：右侧内容板
+func _detail_right_rect() -> Rect2:
+	var board := _board_rect()
+	var left := _detail_left_rect()
+	var x := left.end.x + 6.0 * _k()
+	return Rect2(Vector2(x, left.position.y),
+		Vector2(maxf(1.0, board.end.x - 7.0 * _k() - x), left.size.y))
+
+
+func _detail_tab_rect(tab_id) -> Rect2:
+	var right := _detail_right_rect()
+	var tabs := Codex.detail_tabs(_category)
+	if tabs.is_empty():
+		return Rect2()
+	var gap := 2.0 * _k()
+	var pad := 3.0 * _k()
+	var width := (right.size.x - pad * 2.0 - gap * float(tabs.size() - 1)) / float(tabs.size())
+	for index in tabs.size():
+		if tabs[index]["id"] != tab_id:
+			continue
+		return Rect2(
+			Vector2(right.position.x + pad + float(index) * (width + gap),
+				right.position.y + pad),
+			Vector2(width, DETAIL_TAB_HEIGHT * _k()))
+	return Rect2()
+
+
+## 详情页：右侧内容板里页签下方的正文区
+func _detail_body_rect() -> Rect2:
+	var right := _detail_right_rect()
+	var pad := 5.0 * _k()
+	var top := right.position.y + 3.0 * _k() + DETAIL_TAB_HEIGHT * _k() + 4.0 * _k()
+	return Rect2(Vector2(right.position.x + pad, top),
+		Vector2(right.size.x - pad * 2.0,
+			maxf(1.0, right.end.y - pad - top)))
+
+
+## 详情页左右两侧的翻页箭头（在**整屏边缘**，不是内容板边缘 —— 参考图 3~5）
+func _arrow_rect(left_side: bool) -> Rect2:
+	var board := _board_rect()
+	var left := _detail_left_rect()
+	var height := minf(ARROW_HEIGHT * _k(), left.size.y * 0.7)
+	var width := ARROW_WIDTH * _k()
+	var y := left.position.y + (left.size.y - height) * 0.5
+	if left_side:
+		return Rect2(Vector2(board.position.x, y), Vector2(width, height))
+	return Rect2(Vector2(board.end.x - width, y), Vector2(width, height))
+
+
+## 详情页底部的"第 N / M 个"位置指示（右端同样给关闭按钮让位，免得文字钻到按钮下面）
+func _detail_counter_rect() -> Rect2:
+	var board := _board_rect()
+	var right := _close_rect().position.x - 5.0 * _k()
+	return Rect2(Vector2(board.position.x, board.end.y - 15.0 * _k()),
+		Vector2(maxf(1.0, right - board.position.x), 13.0 * _k()))
+
+
+## 详情页左栏底部的类型条 / 增益开关
+func _detail_bottom_bar_rect() -> Rect2:
+	var left := _detail_left_rect()
+	var bar_height := 18.0 * _k()
+	return Rect2(
+		Vector2(left.position.x + 8.0 * _k(), left.end.y - bar_height - 5.0 * _k()),
+		Vector2(left.size.x - 16.0 * _k(), bar_height))
+
+
+# ---------------------------------------------------------------------------
+# 热区（与绘制共用同一套几何函数）
+# ---------------------------------------------------------------------------
+
+func _add_hotspot(id_text: String, rect: Rect2, enabled: bool = true) -> void:
+	_hotspots.append({"id": id_text, "rect": rect, "enabled": enabled})
+
+
+func _rebuild_hotspots() -> void:
+	_hotspots.clear()
+	if not _open:
+		return
+	match _view:
+		VIEW_INDEX:
+			for index in Codex.CATEGORIES.size():
+				_add_hotspot(HID_CATEGORY + String(Codex.CATEGORIES[index]),
+					_index_card_rect(index))
+			_add_hotspot(HID_CLOSE, _close_rect())
+		VIEW_LIST:
+			_add_hotspot(HID_BACK, _back_rect())
+			_add_hotspot(HID_CLOSE, _close_rect())
+			var tab_rects := _tab_rects()
+			var all_tabs := Codex.tabs(_category)
+			for index in mini(tab_rects.size(), all_tabs.size()):
+				_add_hotspot(HID_TAB + String(all_tabs[index]["id"]), tab_rects[index])
+			for slot in _page_indices().size():
+				var entry_index := int(_page_indices()[slot])
+				if _category == Codex.CATEGORY_PERKS:
+					var row := _perk_row_rect(slot)
+					_add_hotspot(HID_CARD + str(entry_index), row)
+					# 开关比整行"更靠上"：后加的会先被命中（见 `_hit_test()`）
+					_add_hotspot(HID_PERK_TOGGLE + str(entry_index),
+						_perk_toggle_rect(row))
+				else:
+					_add_hotspot(HID_CARD + str(entry_index), _card_rect(slot))
+			if page_count() > 1:
+				var pager := _pager_button_rects()
+				_add_hotspot(HID_PAGE_PREV, pager["prev"], _page > 0)
+				_add_hotspot(HID_PAGE_NEXT, pager["next"], _page < page_count() - 1)
+		VIEW_DETAIL:
+			_add_hotspot(HID_BACK, _back_rect())
+			_add_hotspot(HID_CLOSE, _close_rect())
+			for tab in Codex.detail_tabs(_category):
+				_add_hotspot(HID_DETAIL_TAB + String(tab["id"]),
+					_detail_tab_rect(tab["id"]))
+			var count := current_entries().size()
+			_add_hotspot(HID_ARROW_PREV, _arrow_rect(true), _detail_index > 0)
+			_add_hotspot(HID_ARROW_NEXT, _arrow_rect(false), _detail_index < count - 1)
+			var entry := _current_entry()
+			if entry != null and Codex.entry_kind(_category, entry) == Codex.KIND_PERK:
+				var locked: bool = Codex.entry_locked(_category, entry, _profile)
+				_add_hotspot(HID_PERK_TOGGLE_DETAIL, _detail_bottom_bar_rect(), not locked)
+
+
+## 命中哪个热区（`""` = 没命中）。后加的热区先判（"浮层在上"）。
+func _hit_test(pos: Vector2) -> String:
+	for index in range(_hotspots.size() - 1, -1, -1):
+		var item: Dictionary = _hotspots[index]
+		if (item["rect"] as Rect2).has_point(pos):
+			return String(item["id"])
+	return ""
+
+
+# ---------------------------------------------------------------------------
+# 输入
+# ---------------------------------------------------------------------------
+
+func _gui_input(event: InputEvent) -> void:
+	if not _open:
+		return
+	if event is InputEventMouseMotion:
+		var found := _hit_test((event as InputEventMouseMotion).position)
+		if found != _hover_id:
+			_hover_id = found
+			queue_redraw()
+		return
+	if event is InputEventMouseButton:
+		var mouse := event as InputEventMouseButton
+		if mouse.pressed and mouse.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_on_wheel(-1)
+			accept_event()
+			return
+		if mouse.pressed and mouse.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_on_wheel(1)
+			accept_event()
+			return
+		if not mouse.pressed or mouse.button_index != MOUSE_BUTTON_LEFT:
+			return
+		var hit := _hit_test(mouse.position)
+		if hit == "":
+			return
+		accept_event()
+		_activate(hit)
+		return
+	if event is InputEventMouseButton:
+		return
+
+
+## 滚轮：列表页翻页，详情页切换条目（与左右箭头同一个动作）
+func _on_wheel(delta: int) -> void:
+	match _view:
+		VIEW_LIST:
+			if page_count() > 1:
+				change_page(delta)
+		VIEW_DETAIL:
+			navigate_detail(delta)
+
+
+## 键盘：Esc 返回上一层；左右方向键 = 翻页 / 上一条下一条
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not _open or not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	match key.keycode:
+		KEY_ESCAPE:
+			back()
+			accept_event()
+		KEY_LEFT:
+			if _view == VIEW_DETAIL:
+				navigate_detail(-1)
+			elif _view == VIEW_LIST:
+				change_page(-1)
+			accept_event()
+		KEY_RIGHT:
+			if _view == VIEW_DETAIL:
+				navigate_detail(1)
+			elif _view == VIEW_LIST:
+				change_page(1)
+			accept_event()
+
+
+## 热区 id 的前缀。
+##
+## ⚠ 为什么写成常量而不是每处一个 `"category:"` 字面量：`--verify` 会扫描代码里的
+##   `tr("…")` 来核对翻译键是否存在，而 `.substr("category:".length())` 这种写法里
+##   **恰好含有 `tr("`**（`subs` + `tr(`），会被误判成一条翻译键（第 53 轮实测报了
+##   5 条假问题）。收成常量之后既不会误伤，也方便统一改前缀。
+const HID_CATEGORY := "category:"
+const HID_TAB := "tab:"
+const HID_CARD := "card:"
+const HID_DETAIL_TAB := "detail_tab:"
+const HID_PERK_TOGGLE := "perk_toggle:"
+const HID_CLOSE := "close"
+const HID_BACK := "back"
+const HID_PAGE_PREV := "page:prev"
+const HID_PAGE_NEXT := "page:next"
+const HID_ARROW_PREV := "arrow:prev"
+const HID_ARROW_NEXT := "arrow:next"
+## 详情页左栏开关的热区（没有下标；列表页的开关是 `perk_toggle:<条目下标>`）
+const HID_PERK_TOGGLE_DETAIL := "perk_toggle"
+
+
+## 执行一个热区动作
+func _activate(id_text: String) -> void:
+	if id_text == HID_CLOSE:
+		close_panel()
+		return
+	if id_text == HID_BACK:
+		back()
+		return
+	if id_text.begins_with(HID_CATEGORY):
+		open_category(StringName(id_text.substr(HID_CATEGORY.length())))
+		return
+	if id_text.begins_with(HID_TAB):
+		select_tab(StringName(id_text.substr(HID_TAB.length())))
+		return
+	if id_text.begins_with(HID_CARD):
+		open_detail(int(id_text.substr(HID_CARD.length())))
+		return
+	if id_text == HID_PAGE_PREV:
+		change_page(-1)
+		return
+	if id_text == HID_PAGE_NEXT:
+		change_page(1)
+		return
+	if id_text.begins_with(HID_DETAIL_TAB):
+		set_detail_tab(StringName(id_text.substr(HID_DETAIL_TAB.length())))
+		return
+	if id_text == HID_ARROW_PREV:
+		navigate_detail(-1)
+		return
+	if id_text == HID_ARROW_NEXT:
+		navigate_detail(1)
+		return
+	if id_text == HID_PERK_TOGGLE_DETAIL:
+		toggle_perk_at(_detail_index)
+		return
+	if id_text.begins_with(HID_PERK_TOGGLE):
+		toggle_perk_at(int(id_text.substr(HID_PERK_TOGGLE.length())))
+		return
+
+
+func _process(delta: float) -> void:
+	# 只有详情页的立绘 idle 需要每帧跑；只重画立绘那一小块
+	_idle_t += delta
+	if _portrait_layer != null:
+		_portrait_layer.queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 绘制总入口
+# ---------------------------------------------------------------------------
+
+func _draw() -> void:
+	if not _open:
+		return
+	# 整块不透明底：图鉴是"另一个界面"，不是半透明浮层
+	draw_rect(_visible_rect(), COLOR_BOARD, true)
+	match _view:
+		VIEW_INDEX:
+			_draw_index_page()
+		VIEW_LIST:
+			_draw_list_page()
+		VIEW_DETAIL:
+			_draw_detail_page()
+
+
+# ---------------------------------------------------------------------------
+# 通用绘制小工具
+# ---------------------------------------------------------------------------
+
+## 圆角矩形（PVZ 3 的界面大量使用圆角面板）。`radius` / `border` 都是画布像素。
+##
+## ⚠ 详情页的立绘层是**独立的子控件**、在它自己的 `draw` 信号里画 —— 那时
+##   `self.draw_*()` 是**非法**的（引擎会报 "Drawing is only allowed inside this
+##   node's _draw()"）。因此真正的实现是 `_draw_round_on(canvas, ...)`，
+##   本函数只是"画在自己身上"的那个常用重载。
+func _draw_round(rect: Rect2, fill: Color, radius: float,
+		border: Color = Color(0, 0, 0, 0), border_width: float = 0.0) -> void:
+	_draw_round_on(self, rect, fill, radius, border, border_width)
+
+
+## 在任意 `CanvasItem` 上画一个圆角矩形（见 `_draw_round()` 的说明）
+func _draw_round_on(canvas: CanvasItem, rect: Rect2, fill: Color, radius: float,
+		border: Color = Color(0, 0, 0, 0), border_width: float = 0.0) -> void:
+	if canvas == null:
+		return
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.set_corner_radius_all(maxi(0, int(round(radius))))
+	if border_width > 0.0 and border.a > 0.0:
+		box.set_border_width_all(maxi(1, int(round(border_width))))
+		box.border_color = border
+	canvas.draw_style_box(box, rect)
+
+
+## 一行字（`centered` = 在矩形里水平居中；否则左对齐到 `rect.position.x`）
+func _draw_line(font: Font, text: String, rect: Rect2, font_size: int, color: Color,
+		centered: bool = true, outline_width: int = 0,
+		outline_color: Color = COLOR_TEXT_SHADOW) -> void:
+	if font == null or text == "":
+		return
+	if centered:
+		TextDraw.draw_centered_in(self, font, text, rect, font_size, color,
+			outline_width, outline_color)
+	else:
+		var baseline := rect.position.y + (rect.size.y - font.get_height(font_size)) * 0.5 \
+			+ font.get_ascent(font_size)
+		TextDraw.draw(self, font, text,
+			TextDraw.baseline_left_aligned(font, text, rect.position.x, baseline, font_size),
+			font_size, color, outline_width, outline_color)
+
+
+## 多行段落（左对齐 + 自动折行 + 自动裁到 `rect` 里；返回实际画了几行）
+func _draw_paragraph(font: Font, text: String, rect: Rect2, font_size: int,
+		color: Color) -> int:
+	if font == null or text == "" or rect.size.y <= 0.0:
+		return 0
+	var lines := TextDraw.wrap_lines(font, text, font_size, rect.size.x)
+	if lines.is_empty():
+		return 0
+	var advance := TextDraw.line_advance(font_size)
+	var ascent := font.get_ascent(font_size)
+	var max_lines := maxi(0, int(floor(rect.size.y / advance)))
+	if max_lines == 0:
+		return 0
+	var shown := mini(lines.size(), max_lines)
+	for index in shown:
+		var line := String(lines[index])
+		if index == shown - 1 and shown < lines.size():
+			line += "…"     # 太长时最后一行给个省略号（图鉴正文都比这短）
+		var baseline := rect.position.y + advance * float(index) + ascent
+		TextDraw.draw(self, font, line,
+			TextDraw.baseline_left_aligned(font, line, rect.position.x, baseline, font_size),
+			font_size, color)
+	return shown
+
+
+## 占位形状（与 `gameplay/placeholder_visual.gd` 的四种形状同一套记号）。
+## 描边画在内侧，因此图形占用尺寸不超过 `rect`。
+##
+## 与 `_draw_round()` 同一个理由拆成 `_on(canvas, ...)` 版本：立绘层在自己的
+## `draw` 信号里画时，必须显式指定画到那个子控件上。
+func _draw_shape(rect: Rect2, shape: StringName, fill: Color,
+		outline: Color, outline_width: float) -> void:
+	_draw_shape_on(self, rect, shape, fill, outline, outline_width)
+
+
+func _draw_shape_on(canvas: CanvasItem, rect: Rect2, shape: StringName, fill: Color,
+		outline: Color, outline_width: float) -> void:
+	if canvas == null:
+		return
+	if rect.size.x <= 1.0 or rect.size.y <= 1.0:
+		return
+	match StringName(shape):
+		&"circle":
+			var radius := minf(rect.size.x, rect.size.y) * 0.5
+			var center := rect.get_center()
+			canvas.draw_circle(center, radius, outline)
+			if radius - outline_width > 0.0:
+				canvas.draw_circle(center, radius - outline_width, fill)
+		&"star":
+			var star_radius := minf(rect.size.x, rect.size.y) * 0.5
+			var center := rect.get_center()
+			canvas.draw_colored_polygon(_star_points(center, star_radius), outline)
+			if star_radius - outline_width > 0.0:
+				canvas.draw_colored_polygon(
+					_star_points(center, star_radius - outline_width), fill)
+		&"bamboo":
+			var tip := Vector2(rect.end.x, rect.get_center().y)
+			var base_top := Vector2(rect.position.x, rect.position.y)
+			var base_bottom := Vector2(rect.position.x, rect.end.y)
+			canvas.draw_colored_polygon(
+				PackedVector2Array([tip, base_top, base_bottom]), outline)
+			var shrink := clampf(1.0 - outline_width * 2.0 / maxf(1.0, rect.size.x),
+				0.0, 1.0)
+			if shrink > 0.0:
+				var mid := rect.get_center()
+				canvas.draw_colored_polygon(PackedVector2Array([
+					mid + (tip - mid) * shrink,
+					mid + (base_top - mid) * shrink,
+					mid + (base_bottom - mid) * shrink]), fill)
+		_:
+			canvas.draw_rect(rect, outline, true)
+			var inner := rect.grow(-outline_width)
+			if inner.size.x > 0.0 and inner.size.y > 0.0:
+				canvas.draw_rect(inner, fill, true)
+
+
+func _star_points(center: Vector2, radius: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	const POINT_COUNT := 10
+	for index in POINT_COUNT:
+		var angle := -PI * 0.5 + TAU * float(index) / float(POINT_COUNT)
+		var r := radius if index % 2 == 0 else radius * 0.45
+		points.append(center + Vector2(cos(angle), sin(angle)) * r)
+	return points
+
+
+## 一个"按钮"底板（返回是否悬停，只用于画）
+func _draw_button(rect: Rect2, hovered: bool, fill: Color, hover_fill: Color,
+		label: String, font: Font, font_size: int, text_color: Color,
+		border := COLOR_BORDER) -> void:
+	var k := _k()
+	var body := hover_fill if hovered else fill
+	_draw_round(rect, body, 3.0 * k, border, maxf(1.0, 1.5 * k))
+	_draw_line(font, label, rect, font_size, text_color, true,
+		maxi(1, int(round(k))), COLOR_TEXT_SHADOW)
+
+
+## 分类大类的"主题色"稍微压暗后的底色（卡片内板 / 左栏底板用）
+func _category_shade(category: StringName) -> Color:
+	return Codex.category_color(category).darkened(0.38)
+
+
+# ---------------------------------------------------------------------------
+# 总览页（参考图 1）
+# ---------------------------------------------------------------------------
+
+func _draw_index_page() -> void:
+	var k := _k()
+	var font_title := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	var font_name := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
+	var font_body := Fonts.regular()
+	# 石质标题栏
+	var title := _title_rect()
+	_draw_round(title.grow(1.0 * k), COLOR_BORDER, 5.0 * k)
+	_draw_round(title, COLOR_STONE, 4.0 * k, COLOR_BORDER, maxf(1.0, 1.5 * k))
+	_draw_round(Rect2(title.position + Vector2(3.0 * k, 2.0 * k),
+		Vector2(title.size.x - 6.0 * k, title.size.y * 0.34)),
+		COLOR_STONE.lightened(0.12), 3.0 * k)
+	_draw_line(font_title, tr("ui.codex.index_title"), title, _fs(11),
+		COLOR_TEXT_LIGHT, true, maxi(1, int(round(1.5 * k))), COLOR_BORDER)
+	# 四张大卡片
+	for index in Codex.CATEGORIES.size():
+		_draw_index_card(Codex.CATEGORIES[index], _index_card_rect(index), font_name,
+			font_body)
+	# 关闭
+	var hover := _hover_id == HID_CLOSE
+	_draw_button(_close_rect(), hover, COLOR_BUTTON_RED, COLOR_BUTTON_RED_HOVER,
+		"%s  X" % tr("ui.codex.close"), font_body, _fs(6), COLOR_TEXT_LIGHT)
+
+
+## 总览页上的一张大卡片
+func _draw_index_card(category: StringName, rect: Rect2, font_name: Font,
+		font_body: Font) -> void:
+	var k := _k()
+	var hovered := _hover_id == HID_CATEGORY + String(category)
+	var frame := Codex.category_color(category)
+	if hovered:
+		frame = frame.lightened(0.18)
+	# 外框（深色描边 + 主题色木框）-> 内板（压暗的主题色）
+	_draw_round(rect, COLOR_BORDER, 6.0 * k)
+	_draw_round(rect.grow(-1.0 * k), frame, 5.0 * k, COLOR_BORDER, maxf(1.0, 2.0 * k))
+	var inner := rect.grow(-6.0 * k)
+	_draw_round(inner, _category_shade(category), 4.0 * k, COLOR_BORDER,
+		maxf(1.0, 1.5 * k))
+	if hovered:
+		draw_rect(rect.grow(-2.0 * k), COLOR_ACCENT, false, maxf(1.0, 2.0 * k))
+	# 图标：左侧三分之一处
+	var icon := Codex.category_icon(category)
+	var icon_box := Vector2(icon["size"]) * k * 1.15
+	var icon_center := Vector2(inner.position.x + inner.size.x * 0.26, inner.get_center().y)
+	_draw_shape(Rect2(icon_center - icon_box * 0.5, icon_box), StringName(icon["shape"]),
+		icon["color"], COLOR_BORDER, maxf(1.0, 2.0 * k))
+	# 名字 + 条目数：右侧三分之二
+	var text_rect := Rect2(
+		Vector2(inner.position.x + inner.size.x * 0.44, inner.position.y),
+		Vector2(inner.size.x * 0.54, inner.size.y))
+	_draw_line(font_name, _category_name(category), Rect2(
+		text_rect.position + Vector2(0.0, text_rect.size.y * 0.20),
+		Vector2(text_rect.size.x, text_rect.size.y * 0.42)), _fs(10),
+		COLOR_TEXT_LIGHT, true, maxi(1, int(round(1.5 * k))), COLOR_TEXT_SHADOW)
+	_draw_line(font_body, Codex.format_key("ui.codex.entry_total",
+		[Codex.category_total(category)]),
+		Rect2(text_rect.position + Vector2(0.0, text_rect.size.y * 0.62),
+			Vector2(text_rect.size.x, text_rect.size.y * 0.26)), _fs(6),
+		Color(0.97, 0.93, 0.82), true, maxi(1, int(round(k))), COLOR_TEXT_SHADOW)
+
+
+func _category_name(category: StringName) -> String:
+	return TranslationServer.translate(Codex.category_name_key(category))
+
+
+# ---------------------------------------------------------------------------
+# 分类列表页（参考图 2）
+# ---------------------------------------------------------------------------
+
+func _draw_list_page() -> void:
+	var k := _k()
+	var font_header := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	var font_body := Fonts.regular()
+	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
+	var board := _board_rect()
+	# 深青色底 + 顶部一条更亮的横幅（参考图 2 的上半部分）
+	draw_rect(board, COLOR_TEAL, true)
+	draw_rect(Rect2(board.position, Vector2(board.size.x, 23.0 * k)),
+		COLOR_TEAL_LIGHT, true)
+	draw_line(board.position + Vector2(0.0, 23.0 * k),
+		board.position + Vector2(board.size.x, 23.0 * k), COLOR_BORDER, maxf(1.0, k))
+	# 返回 / 大类名 / 关闭
+	_draw_button(_back_rect(), _hover_id == HID_BACK, COLOR_BUTTON_DARK,
+		COLOR_BUTTON_DARK_HOVER, "< %s" % tr("ui.codex.back"), font_body, _fs(6),
+		COLOR_TEXT_LIGHT)
+	_draw_line(font_header, _category_name(_category), _list_header_rect(), _fs(10),
+		COLOR_TEXT_LIGHT, true, maxi(1, int(round(1.5 * k))), COLOR_TEXT_SHADOW)
+	_draw_button(_close_rect(), _hover_id == HID_CLOSE, COLOR_BUTTON_RED,
+		COLOR_BUTTON_RED_HOVER, "%s  X" % tr("ui.codex.close"), font_body, _fs(6),
+		COLOR_TEXT_LIGHT)
+	# 横向小类标签（等宽弹性：宽度 = 可用宽度 / 标签数）
+	var all_tabs := Codex.tabs(_category)
+	var tab_rects := _tab_rects()
+	for index in mini(all_tabs.size(), tab_rects.size()):
+		_draw_tab(all_tabs[index], tab_rects[index], font_bold)
+	# 卡片网格 / 空页提示
+	var entries := current_entries()
+	if entries.is_empty():
+		var empty_rect := _grid_rect()
+		_draw_line(font_bold, tr("ui.codex.empty"),
+			Rect2(empty_rect.position + Vector2(0.0, empty_rect.size.y * 0.35),
+				Vector2(empty_rect.size.x, 16.0 * k)), _fs(8), COLOR_TEXT_LIGHT)
+		_draw_line(font_body, tr("ui.codex.empty_hint"),
+			Rect2(empty_rect.position + Vector2(0.0, empty_rect.size.y * 0.35 + 18.0 * k),
+				Vector2(empty_rect.size.x, 12.0 * k)), _fs(6),
+			COLOR_STONE.lightened(0.2))
+	else:
+		var page_ids := _page_indices()
+		for slot in page_ids.size():
+			if _category == Codex.CATEGORY_PERKS:
+				# 增益：一行一个，右侧直接把开关画出来（业主："玩家可以在这里浏览，
+				# 以及启用 / 禁用他们已经解锁的增益"）
+				_draw_perk_row(int(page_ids[slot]), _perk_row_rect(slot), font_body,
+					font_bold)
+			else:
+				_draw_entry_card(int(page_ids[slot]), _card_rect(slot), font_body,
+					font_bold)
+	# 分页行（只有一页时也显示"第 1 / 1 页"以外的东西吗？——不显示，省地方）
+	if page_count() > 1:
+		_draw_pager(font_body, font_bold)
+
+
+## 一个小类标签（横向，等宽）。选中的那个：亮底 + 深字 + 底部黄线
+func _draw_tab(tab: Dictionary, rect: Rect2, font_bold: Font) -> void:
+	var k := _k()
+	var active: bool = tab["id"] == _tab_id
+	var hovered := _hover_id == HID_TAB + String(tab["id"])
+	var fill := COLOR_TEAL_LIGHT
+	if active:
+		fill = COLOR_PAPER
+	elif hovered:
+		fill = COLOR_TEAL_LIGHT.lightened(0.12)
+	_draw_round(rect, fill, 3.0 * k, COLOR_BORDER, maxf(1.0, 1.2 * k))
+	if active:
+		draw_rect(Rect2(Vector2(rect.position.x + 2.0 * k, rect.end.y - 3.0 * k),
+			Vector2(rect.size.x - 4.0 * k, 2.0 * k)), COLOR_ACCENT, true)
+	_draw_line(font_bold, String(tab["name"]), rect, _fs(7),
+		COLOR_INK if active else COLOR_TEXT_LIGHT, true,
+		maxi(1, int(round(k))) if not active else 0, COLOR_TEXT_SHADOW)
+
+
+## 列表页里的一行增益：图标 + 名字 + 简介 + 右侧启用/禁用开关。
+func _draw_perk_row(index: int, rect: Rect2, font_body: Font, font_bold: Font) -> void:
+	var k := _k()
+	var entries := current_entries()
+	if index < 0 or index >= entries.size():
+		return
+	var entry: Resource = entries[index]
+	var hovered := _hover_id == HID_CARD + str(index)
+	var locked := Codex.entry_locked(_category, entry, _profile)
+	var base := Color(0.30, 0.26, 0.17)
+	if hovered:
+		base = base.lightened(0.12)
+	_draw_round(rect, base, 3.0 * k, COLOR_BORDER, maxf(1.0, 1.5 * k))
+	# 图标（增益的占位形状通常是星形）
+	var icon := Codex.entry_icon(_category, entry)
+	var icon_size := minf(rect.size.y * 0.62, 20.0 * k)
+	var icon_rect := Rect2(Vector2(rect.position.x + 6.0 * k,
+		rect.position.y + (rect.size.y - icon_size) * 0.5),
+		Vector2(icon_size, icon_size))
+	_draw_shape(icon_rect, StringName(icon["shape"]), icon["color"], COLOR_BORDER,
+		maxf(1.0, 1.5 * k))
+	# 文本区：右侧给开关留出位置
+	var toggle := _perk_toggle_rect(rect)
+	var text_left := icon_rect.end.x + 5.0 * k
+	var text_width := maxf(1.0, toggle.position.x - text_left - 4.0 * k)
+	_draw_line(font_bold, Codex.entry_name(_category, entry),
+		Rect2(Vector2(text_left, rect.position.y + 2.0 * k),
+			Vector2(text_width, rect.size.y * 0.45)), _fs(8), COLOR_TEXT_LIGHT,
+		false, maxi(1, int(round(k))), COLOR_TEXT_SHADOW)
+	var brief := _fit_text(font_body, Codex.entry_brief(_category, entry), _fs(6),
+		text_width)
+	_draw_line(font_body, brief,
+		Rect2(Vector2(text_left, rect.position.y + rect.size.y * 0.50),
+			Vector2(text_width, rect.size.y * 0.38)), _fs(6),
+		Color(0.86, 0.82, 0.72), false)
+	_draw_perk_state_pill(entry, toggle, font_bold,
+		_hover_id == HID_PERK_TOGGLE + str(index))
+	if locked:
+		_draw_round(rect.grow(-1.0 * k), Color(0.1, 0.1, 0.1, 0.45), 2.0 * k)
+		_draw_line(font_bold, tr("ui.codex.perk.locked"), rect, _fs(7), COLOR_ACCENT)
+	elif hovered:
+		draw_rect(rect.grow(-1.5 * k), COLOR_ACCENT, false, maxf(1.0, 2.0 * k))
+
+
+## "启用 / 禁用"开关的底板（列表页与详情页共用这一个画法）
+func _draw_perk_state_pill(entry: Resource, rect: Rect2, font_bold: Font,
+		hovered: bool = false) -> void:
+	var k := _k()
+	var enabled := Codex.perk_enabled(entry, _profile)
+	var locked := Codex.entry_locked(_category, entry, _profile)
+	var fill := COLOR_OK.darkened(0.10) if enabled else Color(0.36, 0.34, 0.30)
+	if locked:
+		fill = Color(0.30, 0.28, 0.25)
+	elif hovered:
+		fill = fill.lightened(0.14)
+	_draw_round(rect, fill, 4.0 * k, COLOR_BORDER, maxf(1.0, 1.5 * k))
+	var label := tr("ui.codex.perk.enabled") if enabled else tr("ui.codex.perk.disabled")
+	if locked:
+		label = tr("ui.codex.perk.locked")
+	_draw_line(font_bold, label, rect, _fs(7), COLOR_TEXT_LIGHT, true,
+		maxi(1, int(round(k))), COLOR_TEXT_SHADOW)
+
+
+## 把一段文字裁到 `max_width` 以内（超出时末尾加省略号；给"一行简介"用）
+func _fit_text(font: Font, text: String, font_size: int, max_width: float) -> String:
+	if font == null or text == "" or max_width <= 0.0:
+		return ""
+	if TextMetrics.advance_width(font, text, font_size) <= max_width:
+		return text
+	var cut := text
+	while cut.length() > 1 and TextMetrics.advance_width(font, cut, font_size) > max_width:
+		cut = cut.substr(0, cut.length() - 1)
+	return cut + "…"
+func _draw_entry_card(index: int, rect: Rect2, font_body: Font, font_bold: Font) -> void:
+	var k := _k()
+	var entries := current_entries()
+	if index < 0 or index >= entries.size():
+		return
+	var entry: Resource = entries[index]
+	var hovered := _hover_id == HID_CARD + str(index)
+	var icon := Codex.entry_icon(_category, entry)
+	var type_color: Color = icon["color"]
+	# 卡片底色 = 条目类型色（植物 = 卡牌底色；僵尸红；场景青；增益金）
+	var base: Color = type_color.darkened(0.18)
+	if hovered:
+		base = base.lightened(0.14)
+	_draw_round(rect, base, 3.0 * k, COLOR_BORDER, maxf(1.0, 1.5 * k))
+	# 上方的"立绘框"：比卡片**深得多**的一块，让占位图形的本色能读出来
+	# （比例 0.56：剩下的 44% 留给名字 —— 两行长名字在 150% GUI 缩放下也放得下）
+	var pad := 3.0 * k
+	var art_rect := Rect2(rect.position + Vector2(pad, pad),
+		Vector2(rect.size.x - pad * 2.0, rect.size.y * 0.56))
+	_draw_round(art_rect, type_color.darkened(0.62), 2.0 * k, COLOR_BORDER,
+		maxf(1.0, k))
+	# 占位图形（等比缩放进立绘框）
+	var body_size: Vector2 = Codex.entry_body_size(_category, entry)
+	var art_center := art_rect.get_center()
+	var fit := minf(art_rect.size.x * 0.72 / maxf(1.0, body_size.x),
+		art_rect.size.y * 0.82 / maxf(1.0, body_size.y))
+	var shape_size := body_size * fit
+	_draw_shape(Rect2(art_center - shape_size * 0.5, shape_size),
+		StringName(icon["shape"]), type_color, COLOR_BORDER, maxf(1.0, 1.5 * k))
+	# 名字（底部两行以内）
+	var name_rect := Rect2(
+		Vector2(rect.position.x + 2.0 * k, art_rect.end.y + 1.0 * k),
+		Vector2(rect.size.x - 4.0 * k,
+			maxf(1.0, rect.end.y - art_rect.end.y - 2.0 * k)))
+	_draw_wrapped_centered(font_bold, Codex.entry_name(_category, entry), name_rect,
+		_fs(7), COLOR_TEXT_LIGHT, 2)
+	# 右上角消耗徽章（植物：阳光 / 叶绿素；参考图 2 的代价圆）
+	_draw_card_badge(entry, rect, icon, font_bold)
+	# 锁定标记
+	if Codex.entry_locked(_category, entry, _profile):
+		_draw_round(rect.grow(-1.0 * k), Color(0.1, 0.1, 0.1, 0.45), 2.0 * k)
+		_draw_line(font_bold, tr("ui.codex.locked"), rect, _fs(6), COLOR_ACCENT)
+	if hovered:
+		draw_rect(rect.grow(-1.5 * k), COLOR_ACCENT, false, maxf(1.0, 2.0 * k))
+
+
+## 卡片右上角的消耗徽章。只有"需要阳光 / 叶绿素"的植物才有 —— 与选卡界面同一套语义。
+func _draw_card_badge(entry: Resource, card: Rect2, icon: Dictionary,
+		font_bold: Font) -> void:
+	if Codex.entry_kind(_category, entry) != Codex.KIND_PLANT:
+		return
+	var k := _k()
+	var sun_cost := int(entry.sun_cost)
+	var food_cost := int(entry.plant_food_cost)
+	var text := ""
+	var fill := Color(1.0, 0.80, 0.24)
+	if sun_cost > 0:
+		text = str(sun_cost)
+	elif food_cost > 0:
+		text = str(food_cost)
+		fill = Color(0.62, 1.0, 0.20)
+	else:
+		return
+	var radius := minf(7.0 * k, card.size.x * 0.18)
+	var center := Vector2(card.end.x - radius - 2.0 * k, card.position.y + radius + 2.0 * k)
+	draw_circle(center, radius, COLOR_BORDER)
+	draw_circle(center, maxf(1.0, radius - 1.0 * k), fill)
+	TextDraw.draw_centered_in_ink(self, font_bold, text,
+		Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0),
+		_fs(6), COLOR_INK, 0, Color(0, 0, 0, 0), false)
+
+
+## 按宽度折行、居中、最多画 `max_lines` 行（超出时最后一行加省略号）
+func _draw_wrapped_centered(font: Font, text: String, rect: Rect2, font_size: int,
+		color: Color, max_lines: int) -> void:
+	if font == null or text == "" or rect.size.y <= 0.0:
+		return
+	var lines := TextDraw.wrap_lines(font, text, font_size, rect.size.x)
+	if lines.is_empty():
+		return
+	var advance := TextDraw.line_advance(font_size)
+	var shown := mini(lines.size(), max_lines)
+	# 竖直方向按"画出来的这几行"整体居中
+	var top := rect.position.y + (rect.size.y - advance * float(shown)) * 0.5
+	for index in shown:
+		var line := String(lines[index])
+		if index == shown - 1 and shown < lines.size():
+			line += "…"
+		var baseline := top + advance * float(index) + font.get_ascent(font_size)
+		TextDraw.draw_centered_on(self, font, line, rect.get_center().x, baseline,
+			font_size, color, maxi(1, int(round(_k()))), COLOR_TEXT_SHADOW)
+
+
+## 列表页底部的分页行：左箭头 + "第 N / M 页" + 右箭头
+func _draw_pager(font_body: Font, font_bold: Font) -> void:
+	var k := _k()
+	var pager := _pager_button_rects()
+	var text_rect := Rect2(
+		Vector2(pager["prev"].end.x + 4.0 * k, _pager_row_rect().position.y),
+		Vector2(maxf(1.0, pager["next"].position.x - pager["prev"].end.x - 8.0 * k),
+			_pager_row_rect().size.y))
+	_draw_line(font_body, Codex.format_key("ui.codex.page_indicator",
+		[_page + 1, page_count()]), text_rect, _fs(6), COLOR_STONE.lightened(0.25))
+	_draw_arrow(pager["prev"], true, _hover_id == HID_PAGE_PREV, _page > 0)
+	_draw_arrow(pager["next"], false, _hover_id == HID_PAGE_NEXT, _page < page_count() - 1)
+
+
+## 画一个三角箭头（`left_side` = 尖朝左）。`enabled` = 为 false 时是灰色
+func _draw_arrow(rect: Rect2, left_side: bool, hovered: bool, enabled: bool) -> void:
+	var fill := COLOR_ARROW if enabled else COLOR_ARROW_OFF
+	if hovered and enabled:
+		fill = fill.lightened(0.18)
+	var center := rect.get_center()
+	var half_h := rect.size.y * 0.5
+	var half_w := rect.size.x * 0.5
+	var tip := center + Vector2(-half_w if left_side else half_w, 0.0)
+	var back_a := center + Vector2(half_w if left_side else -half_w, -half_h)
+	var back_b := center + Vector2(half_w if left_side else -half_w, half_h)
+	draw_colored_polygon(PackedVector2Array([tip, back_a, back_b]), COLOR_BORDER)
+	var inset := Vector2(1.5 * _k() * (1.0 if left_side else -1.0), 0.0)
+	var shrink := 0.68
+	draw_colored_polygon(PackedVector2Array([
+		tip + inset,
+		center + (back_a - center) * shrink + inset,
+		center + (back_b - center) * shrink + inset]), fill)
+
+
+# ---------------------------------------------------------------------------
+# 详情页（参考图 3 / 4 / 5）
+# ---------------------------------------------------------------------------
+
+func _draw_detail_page() -> void:
+	var k := _k()
+	var font_title := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	var font_body := Fonts.regular()
+	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
+	var entry := _current_entry()
+	if entry == null:
+		return
+	var kind := Codex.entry_kind(_category, entry)
+	var accent := _detail_accent(kind)
+	# 顶部：返回 / 类别名 / 关闭
+	_draw_button(_back_rect(), _hover_id == HID_BACK, COLOR_BUTTON_DARK,
+		COLOR_BUTTON_DARK_HOVER, "< %s" % tr("ui.codex.back"), font_body, _fs(6),
+		COLOR_TEXT_LIGHT)
+	_draw_line(font_title, _category_name(_category), _list_header_rect(), _fs(10),
+		COLOR_INK, true, 0)
+	_draw_button(_close_rect(), _hover_id == HID_CLOSE, COLOR_BUTTON_RED,
+		COLOR_BUTTON_RED_HOVER, "%s  X" % tr("ui.codex.close"), font_body, _fs(6),
+		COLOR_TEXT_LIGHT)
+	# 左侧立绘面板（实际图形由 `_portrait_layer` 画，见文件头"性能"）
+	var left := _detail_left_rect()
+	_draw_round(left, COLOR_BORDER, 6.0 * k)
+	_draw_round(left.grow(-1.0 * k), accent.darkened(0.30), 5.0 * k, COLOR_BORDER,
+		maxf(1.0, 2.0 * k))
+	var inner := left.grow(-4.0 * k)
+	_draw_round(inner, accent.darkened(0.18), 4.0 * k, COLOR_BORDER, maxf(1.0, k))
+	# 名字（左栏顶部）
+	var name_rect := Rect2(Vector2(inner.position.x + 3.0 * k, inner.position.y + 2.0 * k),
+		Vector2(inner.size.x - 6.0 * k, 18.0 * k))
+	_draw_line(font_bold, Codex.entry_name(_category, entry), name_rect, _fs(8),
+		COLOR_TEXT_LIGHT, true, maxi(1, int(round(1.2 * k))), COLOR_TEXT_SHADOW)
+	# 左栏底部：类型条（增益则画开关）
+	if kind == Codex.KIND_PERK:
+		_draw_perk_toggle(entry, accent, font_bold)
+	else:
+		var type_text := _detail_type_text(kind, entry)
+		var bar := _detail_bottom_bar_rect()
+		_draw_round(bar, Color(0.0, 0.0, 0.0, 0.28), 3.0 * k, COLOR_BORDER,
+			maxf(1.0, k))
+		_draw_line(font_bold, type_text, bar, _fs(6), COLOR_TEXT_LIGHT)
+	# 右侧内容板 + 页签
+	_draw_right_panel(entry, kind, accent, font_body, font_bold)
+	# 左右翻页箭头（在所有内容之上画，保证可点）
+	var count := current_entries().size()
+	var arrows := arrow_rects()
+	_draw_arrow(arrows["prev"], true, _hover_id == HID_ARROW_PREV, _detail_index > 0)
+	_draw_arrow(arrows["next"], false, _hover_id == HID_ARROW_NEXT, _detail_index < count - 1)
+	# 底部位置指示
+	_draw_line(font_body, "%d / %d" % [_detail_index + 1, count],
+		_detail_counter_rect(), _fs(6), COLOR_INK_DIM)
+
+
+## 详情页左栏的主题色：植物绿 / 僵尸红蓝 / 场景青 / 增益金
+func _detail_accent(kind: StringName) -> Color:
+	match kind:
+		Codex.KIND_PLANT:
+			return Color(0.30, 0.62, 0.28)
+		Codex.KIND_ZOMBIE:
+			return Color(0.45, 0.52, 0.64)
+		Codex.KIND_PERK:
+			return Color(0.78, 0.56, 0.18)
+	return Color(0.22, 0.52, 0.50)
+
+
+## 左栏底部的类型条文字
+func _detail_type_text(kind: StringName, entry: Resource) -> String:
+	match kind:
+		Codex.KIND_PLANT:
+			return TranslationServer.translate(
+				_string_key_plant_type(entry.plant_type))
+		Codex.KIND_ZOMBIE:
+			return tr("ui.codex.tab.zombies.boss") if bool(entry.is_boss) \
+				else tr("ui.codex.tab.zombies.regular")
+		Codex.KIND_SCENE_MECHANIC:
+			return tr("ui.codex.tab.scenes.mechanic")
+		Codex.KIND_PERK:
+			return tr("ui.codex.category.perks")
+	return tr("ui.codex.tab.scenes.environment")
+
+
+func _string_key_plant_type(plant_type) -> String:
+	var token := String(plant_type)
+	match token:
+		"fusional":
+			return "ui.plant_type.fusional"
+		"special":
+			return "ui.plant_type.special"
+	return "ui.plant_type.ordinary"
+
+
+## 增益的启用 / 禁用开关（详情页左栏底部；列表页共用 `_draw_perk_state_pill()`）
+func _draw_perk_toggle(entry: Resource, _accent: Color, font_bold: Font) -> void:
+	_draw_perk_state_pill(entry, _detail_bottom_bar_rect(), font_bold,
+		_hover_id == HID_PERK_TOGGLE_DETAIL)
+
+
+## 右侧内容板：页签 + 当前页签的正文
+func _draw_right_panel(entry: Resource, kind: StringName, accent: Color,
+		font_body: Font, font_bold: Font) -> void:
+	var k := _k()
+	var right := _detail_right_rect()
+	_draw_round(right, COLOR_BORDER, 6.0 * k)
+	_draw_round(right.grow(-1.0 * k), COLOR_PAPER, 5.0 * k, COLOR_BORDER,
+		maxf(1.0, 2.0 * k))
+	# 页签（横向 4 个 / 3 个 / 2 个，等宽弹性）
+	var tabs := Codex.detail_tabs(_category)
+	for tab in tabs:
+		_draw_detail_tab(tab, _detail_tab_rect(tab["id"]), accent, font_bold)
+	var body := _detail_body_rect()
+	if body.size.x <= 2.0 or body.size.y <= 2.0:
+		return
+	# 锁定：任何页签都只显示"未解锁"提示
+	if Codex.entry_locked(_category, entry, _profile):
+		_draw_line(font_bold, tr("ui.codex.locked"), body, _fs(8), COLOR_INK_DIM)
+		_draw_line(font_body, tr("ui.codex.locked_hint"),
+			Rect2(Vector2(body.position.x, body.position.y + 14.0 * k),
+				Vector2(body.size.x, 12.0 * k)), _fs(6), COLOR_INK_DIM, false)
+		return
+	match StringName(_detail_tab):
+		Codex.DETAIL_BRIEF:
+			var brief := Codex.entry_brief(_category, entry)
+			if brief == "":
+				brief = tr("ui.codex.text_missing")
+			_draw_paragraph(font_body, brief, body, _fs(7), COLOR_INK)
+		Codex.DETAIL_DETAIL:
+			_draw_detail_content(entry, kind, body, font_body, font_bold)
+		Codex.DETAIL_FUSION:
+			_draw_fusion_content(entry, body, font_body, font_bold)
+		Codex.DETAIL_STORY:
+			var story := Codex.entry_story(_category, entry)
+			if story == "":
+				story = tr("ui.codex.story_empty")
+			_draw_paragraph(font_body, story, body, _fs(7), COLOR_INK)
+
+
+## 详情页的一个页签
+func _draw_detail_tab(tab: Dictionary, rect: Rect2, accent: Color,
+		font_bold: Font) -> void:
+	var k := _k()
+	if rect.size.x <= 0.0:
+		return
+	var active: bool = tab["id"] == _detail_tab
+	var hovered := _hover_id == HID_DETAIL_TAB + String(tab["id"])
+	var fill := COLOR_PAPER.darkened(0.10)
+	if active:
+		fill = COLOR_PAPER_LIGHT
+	elif hovered:
+		fill = COLOR_PAPER.darkened(0.03)
+	_draw_round(rect, fill, 3.0 * k, COLOR_BORDER_SOFT, maxf(1.0, k))
+	if active:
+		draw_rect(Rect2(Vector2(rect.position.x + 2.0 * k, rect.end.y - 3.0 * k),
+			Vector2(rect.size.x - 4.0 * k, 2.0 * k)), accent, true)
+	_draw_line(font_bold, String(tab["name"]), rect, _fs(7),
+		COLOR_INK if active else COLOR_INK_DIM)
+
+
+## 「详细」页签：植物 / 僵尸显示数值表；场景 / 增益显示长文
+func _draw_detail_content(entry: Resource, kind: StringName, body: Rect2,
+		font_body: Font, font_bold: Font) -> void:
+	var k := _k()
+	if kind in [Codex.KIND_SCENE_ENVIRONMENT, Codex.KIND_SCENE_MECHANIC]:
+		var long_text := Codex.entry_detail_text(_category, entry)
+		if long_text == "":
+			long_text = tr("ui.codex.text_missing")
+		_draw_paragraph(font_body, long_text, body, _fs(7), COLOR_INK)
+		return
+	if kind == Codex.KIND_PERK:
+		# 增益：一段效果说明 + 一行"尚未接入玩法"的如实提示
+		var perk_text := Codex.entry_detail_text(_category, entry)
+		if perk_text == "":
+			perk_text = tr("ui.codex.text_missing")
+		var used := _draw_paragraph(font_body, perk_text, body, _fs(7), COLOR_INK)
+		var notice := Rect2(
+			Vector2(body.position.x, body.position.y
+				+ float(used) * TextDraw.line_advance(_fs(7)) + 3.0 * k),
+			Vector2(body.size.x, body.size.y))
+		if notice.position.y < body.end.y - 6.0 * k:
+			_draw_paragraph(font_body, tr("ui.codex.perk.not_wired"), notice, _fs(6),
+				COLOR_BUTTON_RED.darkened(0.05))
+		return
+	# 植物 / 僵尸：两列数值表
+	var rows := Codex.entry_detail_rows(_category, entry)
+	if rows.is_empty():
+		_draw_line(font_body, tr("ui.codex.text_missing"), body, _fs(7), COLOR_INK_DIM)
+		return
+	var row_count := rows.size()
+	var row_height := maxf(9.0 * k,
+		minf(13.0 * k, body.size.y / float(maxi(1, row_count))))
+	var label_width := body.size.x * 0.36
+	for index in row_count:
+		var row: Dictionary = rows[index]
+		var y := body.position.y + float(index) * row_height
+		if y + row_height > body.end.y + 0.5:
+			break
+		var label_rect := Rect2(Vector2(body.position.x, y),
+			Vector2(label_width, row_height))
+		var value_rect := Rect2(Vector2(body.position.x + label_width, y),
+			Vector2(body.size.x - label_width, row_height))
+		_draw_line(font_bold, String(row["label"]), label_rect, _fs(6),
+			COLOR_INK_DIM, false)
+		_draw_line(font_body, String(row["value"]), value_rect, _fs(7), COLOR_INK, false)
+		if index < row_count - 1:
+			var line_y := y + row_height - 1.0 * k
+			draw_line(Vector2(body.position.x, line_y),
+				Vector2(body.end.x, line_y), Color(COLOR_BORDER_SOFT, 0.25),
+				maxf(1.0, k))
+
+
+## 「融合」页签：把 `core/fusion.gd` 的配方画成`[原料] + [原料] = [产物]`
+func _draw_fusion_content(entry: Resource, body: Rect2, font_body: Font,
+		font_bold: Font) -> void:
+	var k := _k()
+	var fusions := Codex.fusion_entries(entry)
+	if fusions.is_empty():
+		_draw_line(font_body, tr("ui.codex.fusion_empty"), body, _fs(7), COLOR_INK_DIM)
+		return
+	var chip_height := minf(46.0 * k, body.size.y * 0.42)
+	var gap := 5.0 * k
+	var y := body.position.y
+	var drawn := 0
+	for role in ["result", "ingredient"]:
+		var matches: Array = []
+		for item in fusions:
+			if String(item["role"]) == role:
+				matches.append(item)
+		if matches.is_empty():
+			continue
+		var heading_key := "ui.codex.fusion_heading_result" if role == "result" \
+			else "ui.codex.fusion_heading_ingredient"
+		if y + 10.0 * k > body.end.y:
+			break
+		_draw_line(font_bold, tr(heading_key),
+			Rect2(Vector2(body.position.x, y), Vector2(body.size.x, 10.0 * k)),
+			_fs(6), COLOR_INK_DIM, false)
+		y += 11.0 * k
+		for item in matches:
+			if y + chip_height > body.end.y + 2.0 * k:
+				break
+			_draw_fusion_formula(item, Rect2(Vector2(body.position.x, y),
+				Vector2(body.size.x, chip_height)), font_body, font_bold)
+			y += chip_height + gap
+			drawn += 1
+	if drawn == 0:
+		_draw_line(font_body, tr("ui.codex.fusion_empty"), body, _fs(7), COLOR_INK_DIM)
+
+
+## 一条融合配方的公式行：三个小卡片 + `+` / `=`
+func _draw_fusion_formula(item: Dictionary, rect: Rect2, font_body: Font,
+		font_bold: Font) -> void:
+	var k := _k()
+	var ingredients: Array = item["ingredients"]
+	var result_id := String(item["result"])
+	var slots: Array = []
+	for ingredient in ingredients:
+		slots.append(String(ingredient))
+	while slots.size() < 2:
+		slots.append("")
+	slots.append(result_id)
+	# 芯片宽度按"整行放得下"算：5 个字符宽的符号 + 3 张卡
+	var chip_width := minf(56.0 * k, (rect.size.x - 34.0 * k) / 3.0)
+	var total := chip_width * 3.0 + 2.0 * 22.0 * k
+	var x := rect.position.x + (rect.size.x - total) * 0.5
+	var symbols := [" + ", " = "]
+	for index in 3:
+		var chip_rect := Rect2(Vector2(x, rect.position.y), Vector2(chip_width,
+			rect.size.y))
+		_draw_plant_chip(String(slots[index]), chip_rect, index == 2, font_body, font_bold)
+		x += chip_width
+		if index < 2:
+			_draw_line(font_bold, String(symbols[index]),
+				Rect2(Vector2(x, rect.position.y), Vector2(22.0 * k, rect.size.y)),
+				_fs(8), COLOR_INK)
+			x += 22.0 * k
+
+
+## 融合配方里的一株植物小卡（占位图形 + 名字）
+func _draw_plant_chip(plant_id: String, rect: Rect2, is_result: bool, font_body: Font,
+		font_bold: Font) -> void:
+	var k := _k()
+	if plant_id == "":
+		_draw_round(rect, COLOR_PAPER.darkened(0.12), 3.0 * k, COLOR_BORDER_SOFT,
+			maxf(1.0, k))
+		_draw_line(font_body, tr("ui.codex.fusion_unknown"), rect, _fs(6), COLOR_INK_DIM)
+		return
+	var plant: Resource = ContentRegistry.plant_by_id(plant_id)
+	var color := Color(0.5, 0.5, 0.5)
+	var shape: StringName = &"rect"
+	var body_size := Vector2(20.0, 20.0)
+	if plant != null:
+		var icon := Codex.entry_icon(Codex.CATEGORY_PLANTS, plant)
+		color = icon["color"]
+		shape = StringName(icon["shape"])
+		body_size = Vector2(icon["size"])
+	var border := COLOR_BORDER if is_result else COLOR_BORDER_SOFT
+	_draw_round(rect, color.darkened(0.18), 3.0 * k, border,
+		maxf(1.0, 2.0 * k if is_result else 1.2 * k))
+	# 小图标
+	var icon_box := Vector2(rect.size.x * 0.42, rect.size.y * 0.46)
+	var fit := minf(icon_box.x / maxf(1.0, body_size.x),
+		icon_box.y / maxf(1.0, body_size.y))
+	var shape_size := body_size * fit
+	_draw_shape(Rect2(Vector2(rect.get_center().x - shape_size.x * 0.5,
+		rect.position.y + 3.0 * k), shape_size), shape, color, COLOR_BORDER,
+		maxf(1.0, k))
+	var name_rect := Rect2(Vector2(rect.position.x + 1.0 * k, rect.end.y - rect.size.y * 0.38),
+		Vector2(rect.size.x - 2.0 * k, rect.size.y * 0.36))
+	var name_text := plant_id
+	if plant != null:
+		name_text = Codex.entry_name(Codex.CATEGORY_PLANTS, plant)
+	_draw_wrapped_centered(font_bold, name_text, name_rect, _fs(5), COLOR_TEXT_LIGHT, 1)
+
+
+# ---------------------------------------------------------------------------
+# 详情页左栏的立绘（**独立的子控件**，每帧只重画这一块）
+# ---------------------------------------------------------------------------
+
+func _draw_portrait_layer() -> void:
+	if not _open or _view != VIEW_DETAIL:
+		return
+	var entry := _current_entry()
+	if entry == null:
+		return
+	var k := _k()
+	var area := Rect2(Vector2.ZERO, _portrait_layer.size)
+	if area.size.x <= 2.0 or area.size.y <= 2.0:
+		return
+	var kind := Codex.entry_kind(_category, entry)
+	var icon := Codex.entry_icon(_category, entry)
+	var accent := _detail_accent(kind)
+	var center := Vector2(area.size.x * 0.5, area.size.y * 0.44)
+	var ball_radius := minf(area.size.x, area.size.y) * 0.40
+	# 放射状的浅色光晕（参考图 3 左栏那一圈绿色放射纹的简化版）
+	for ring in 3:
+		var ring_radius := ball_radius * (1.0 - float(ring) * 0.17)
+		_portrait_layer.draw_circle(center, ring_radius,
+			accent.lightened(0.10 + float(ring) * 0.06))
+	# 底座（一条深色圆角横条，让"站着"的生物有个落脚点）
+	var pedestal := Rect2(Vector2(area.size.x * 0.16, center.y + ball_radius * 0.62),
+		Vector2(area.size.x * 0.68, 7.0 * k))
+	_draw_round_on(_portrait_layer, pedestal, Color(0.0, 0.0, 0.0, 0.22), 3.0 * k)
+	# 生物本体：体形等比缩放到球内，带"呼吸"的 idle 动画
+	var body_size: Vector2 = Vector2(icon["size"])
+	if kind == Codex.KIND_PLANT or kind == Codex.KIND_ZOMBIE:
+		body_size = entry.box_size()
+	var fit := minf(ball_radius * 1.25 / maxf(1.0, body_size.x),
+		ball_radius * 1.25 / maxf(1.0, body_size.y))
+	var shape_size := body_size * fit
+	var bob := sin(_idle_t * 2.4) * 1.6 * k
+	var breathe := 1.0 + sin(_idle_t * 1.2) * 0.025
+	shape_size *= breathe
+	var shape_rect := Rect2(
+		center + Vector2(-shape_size.x * 0.5, -shape_size.y * 0.5 + bob), shape_size)
+	# 先画一圈深色描边，再画本体（占位图形"描边在内侧"的口径由形状函数负责）
+	_draw_shape_on(_portrait_layer, shape_rect, StringName(icon["shape"]),
+		icon["color"], COLOR_BORDER, maxf(1.0, 2.0 * k))
+	# 占位图形里写上名字：与游戏里 `gameplay/placeholder_visual.gd` 的占位方块
+	# 同一个口径（"这是占位美术"），也让一块纯色不至于看不出是谁。只给植物 / 僵尸写，
+	# 场景 / 增益的标题已经在面板顶部了，不必重复。
+	#
+	# ⚠ **只画得下时才画**（第 53 轮验收：150% GUI 缩放下 "Peashooter" 被逐字拆成
+	#   "Peashoote / r"）。做法是先把字号一路降到能一行放下；降到最小还放不下就干脆不写
+	#   （名字在上面的标题里已经有了）。
+	if (kind == Codex.KIND_PLANT or kind == Codex.KIND_ZOMBIE) \
+			and shape_size.x >= 26.0 * k and shape_size.y >= 26.0 * k:
+		var inside_name := Codex.entry_name(_category, entry)
+		var inside_max_width := shape_size.x * 0.82
+		var inside_font := Fonts.regular()
+		var inside_size := _fs(6)
+		var inside_min := maxi(4, _fs(4))
+		while inside_size > inside_min \
+				and TextMetrics.advance_width(inside_font, inside_name, inside_size) \
+					> inside_max_width:
+			inside_size -= 1
+		if TextMetrics.advance_width(inside_font, inside_name, inside_size) \
+				<= inside_max_width:
+			TextDraw.draw_block_centered(_portrait_layer, inside_font, inside_name,
+				shape_rect.get_center(), inside_size, COLOR_TEXT_LIGHT, inside_max_width,
+				maxi(1, int(round(k))), COLOR_TEXT_SHADOW, 0.0)

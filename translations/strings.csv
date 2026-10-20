@@ -124,7 +124,6 @@ ui.attack_form.straight,平射,Straight
 ui.bullet.on_hit.explode,爆炸,Explode
 ui.bullet.on_hit.pierce,穿透,Pierce
 ui.bullet.on_hit.vanish,消失,Vanish
-ui.codex.not_ready,图鉴功能还没做，敬请期待,The almanac is not built yet — coming soon
 ui.combat.immune,免疫,Immunized
 ui.cooldown.fast,快（5 秒）,Fast (5 s)
 ui.cooldown.medium,中（10 秒）,Medium (10 s)
@@ -299,3 +298,159 @@ ui.wave.final_wave,最后一波！,FINAL WAVE!
 ui.wave.flag_warning,一大波僵尸正在接近！,A HUGE WAVE OF ZOMBIES IS APPROACHING!
 ui.wave.label,第 %d / %d 波,Wave %d / %d
 ui.wave.legend,空格/鼠标: 跳过开局动画,
+ui.codex.title,图鉴,Almanac
+ui.codex.index_title,郊区图鉴 · 总览,Suburban Almanac · Index
+ui.codex.category.plants,植物,Plants
+ui.codex.category.zombies,僵尸,Zombies
+ui.codex.category.scenes,场景,Scenes
+ui.codex.category.perks,增益,Perks
+ui.codex.entry_total,共 %d 个条目,%d entries
+ui.codex.tab.plants.ordinary,常规植物,Regular Plants
+ui.codex.tab.plants.fusional,融合植物,Fusion Plants
+ui.codex.tab.plants.special,奇兵植物,Special Plants
+ui.codex.tab.zombies.regular,常规僵尸,Regular Zombies
+ui.codex.tab.zombies.boss,BOSS,Bosses
+ui.codex.tab.scenes.environment,场景环境,Environments
+ui.codex.tab.scenes.mechanic,场景机制,Mechanics
+ui.codex.tab.perks.all,已解锁增益,Unlocked Perks
+ui.codex.detail.brief,简介,Brief
+ui.codex.detail.detail,详细,Detail
+ui.codex.detail.fusion,融合,Fusion
+ui.codex.detail.story,故事,Story
+ui.codex.close,关闭,Close
+ui.codex.back,返回,Back
+ui.codex.empty,这里还没有条目,No entries here yet
+ui.codex.empty_hint,后续版本会加入更多内容。,More content will be added in a later version.
+ui.codex.page_indicator,第 %d / %d 页,Page %d / %d
+ui.codex.text_missing,暂无简介,No description yet
+ui.codex.story_empty,暂无故事。,No story yet.
+ui.codex.fusion_empty,这一条没有融合配方。,No fusion recipe for this entry.
+ui.codex.fusion_heading_result,作为产物,As a result
+ui.codex.fusion_heading_ingredient,作为原料,As an ingredient
+ui.codex.fusion_formula,%s + %s = %s,%s + %s = %s
+ui.codex.fusion_unknown,未知,Unknown
+ui.codex.perk.enabled,已启用,Enabled
+ui.codex.perk.disabled,已禁用,Disabled
+ui.codex.perk.toggle,点击切换启用 / 禁用,Click to enable or disable
+ui.codex.perk.locked,未解锁,Locked
+ui.codex.perk.not_wired,此增益尚未接入玩法，目前只会记录你的选择。,This perk is not wired into gameplay yet — your choice is only recorded.
+ui.codex.locked,未解锁,Locked
+ui.codex.locked_hint,解锁后才能查看详细数据。,Unlock it to see the details.
+ui.codex.detail.type,类型,Type
+ui.codex.detail.tags,标签,Tags
+ui.codex.detail.health,生命值,Health
+ui.codex.detail.sun_cost,阳光消耗,Sun cost
+ui.codex.detail.plant_food_cost,叶绿素消耗,Plant Food cost
+ui.codex.detail.cooldown,冷却时间,Cooldown
+ui.codex.detail.use_limit,每关使用次数,Uses per level
+ui.codex.detail.attack_form,攻击形态,Attack form
+ui.codex.detail.damage,伤害,Damage
+ui.codex.detail.attack_interval,攻击间隔,Attack interval
+ui.codex.detail.size,体型,Size
+ui.codex.detail.speed,移动速度,Speed
+ui.codex.detail.eat_damage,啃食伤害,Bite damage
+ui.codex.detail.eat_interval,啃食间隔,Bite interval
+ui.codex.detail.armor,防具,Armor
+ui.codex.detail.none,无,None
+ui.codex.detail.seconds,%s 秒,%s s
+ui.codex.detail.cells_per_second,%s 格/秒,%s tiles/s
+ui.codex.detail.damage_value,%s（%s）,%s (%s)
+ui.codex.open_hint,图鉴可以从主菜单打开。,The almanac is available from the main menu.
+name.codex.lawn,草坪,The Lawn
+brief.codex.lawn,5 行 × 9 列的草坪，是你家后院全部的战场。,A five-row nine-column lawn — the whole battlefield in your backyard.
+detail.codex.lawn,每格 32 像素，共 5 行 × 9 列。左侧是房屋，右侧是迷雾区，僵尸从右往左走。这是目前唯一的地图，已经实现。,Thirty-two pixels per tile — five rows by nine columns. House on the left and fog on the right with zombies marching right to left. This is the only map so far and it is fully playable.
+story.codex.lawn,这块草坪的历史，从第一次有人决定「在这儿种点东西挡住僵尸」开始算起。邻居们至今不明白，为什么这家人把后院修得像要塞，却始终只装了一盏灯。,Historians date the lawn from the day someone decided to plant something in front of the zombies. The neighbours still cannot understand why this family builds a fortress out back and keeps only one lamp.
+name.codex.house,房屋,The House
+brief.codex.house,画面左侧的房子。僵尸走到它面前，这一关就结束了。,The house on the left. If a zombie reaches it the level is over.
+detail.codex.house,僵尸走到房屋前即判负；开场演出里可以看到这条判定。已经实现。,A zombie reaching the house ends the level — the opening cutscene shows exactly where that line is. This is implemented.
+story.codex.house,房子最坚固的部分不是墙，是门前那条看不见的线。只要僵尸的脚碰到它，这一关就会结束，然后你会在结算画面里听见那句熟悉的话。,The sturdiest part of the house is not the walls but the invisible line in front of them. One zombie foot over that line and the level is over — along with the usual announcement about your brains.
+name.codex.lawn_mower,小推车,Lawn Mower
+brief.codex.lawn_mower,每行一台，只能救你一次。被僵尸触发后碾过整行。,One per row and only one rescue each. Trip it and it flattens the whole row.
+detail.codex.lawn_mower,每行一台，每台只能用一次。被僵尸触发后，它会沿着这一行一路碾过去，清空整行的僵尸。已经实现。,One mower per row and each one works exactly once. Triggered by a zombie it drives the length of the row and clears everything in it. This is implemented.
+story.codex.lawn_mower,这排小推车是房主某个周日下午冲动买下的。他本来只想整理草坪，后来发现它们整理僵尸也挺在行。每台用完都会安静退休，从不抱怨加班。,The mowers were an impulse purchase on a Sunday afternoon. The owner only meant to tidy the lawn and later discovered they are excellent at tidying zombies too. Each one retires quietly after a single shift and never complains about overtime.
+name.codex.gravestone,墓碑,Gravestone
+brief.codex.gravestone,占住一个格子，挡住种植，还可能钻出僵尸。,Takes up a tile and blocks planting — and something may claw its way out.
+detail.codex.gravestone,墓碑会占住格子、让植物无法种下，并且可能从中钻出僵尸。目前尚未实现。,A gravestone occupies a tile so nothing can be planted there and zombies may rise from it. Not implemented yet.
+story.codex.gravestone,没人记得后院埋过谁。但每到深夜，那些石碑就会悄悄换位置——第二天早上，草坪上又多了一块地，少了两个能种东西的格子。,Nobody remembers who is buried out back. Yet every night the stones quietly change places and by morning there is one more patch of lawn and two fewer tiles to plant on.
+name.codex.fog,迷雾,Fog
+brief.codex.fog,遮住画面右侧的视野，你只能听见脚步声。,Blinds the right side of the screen. You only hear the footsteps.
+detail.codex.fog,迷雾会遮住右侧的视野，让你看不清那里正在发生什么。目前尚未实现。,Fog hides the right side of the field so you cannot see what is coming. Not implemented yet.
+story.codex.fog,迷雾原本只是附近工厂的排放物。后来工厂倒闭了，雾却没有走。它现在住在这里，专门负责让最吓人的事情发生你看不见的地方。,The fog started as smoke from a nearby factory. The factory closed and the fog stayed. It lives here now and its job is making sure the scariest things happen where you cannot see them.
+name.codex.tide,潮汐,The Tide
+brief.codex.tide,水位周期涨落，低洼的格子会被淹没。,The water rises and falls and low tiles go under.
+detail.codex.tide,潮汐会让水位周期性地涨落，淹没地势较低的格子。目前尚未实现。,The tide raises and lowers the water level and floods the lower tiles. Not implemented yet.
+story.codex.tide,潮汐很有礼貌：它总在你要种下最贵的植物之前涨起来，又在你刚放弃之后退回去。地质学家说是月球的责任，房主说它是故意的。,The tide is very polite. It rises just before you plant something expensive and retreats right after you give up. Geologists blame the moon. The owner blames the tide.
+name.codex.extra_starting_sun,开局额外阳光,Extra Starting Sun
+brief.codex.extra_starting_sun,开局多给一些阳光，让你更快布下第一道防线。,Start with extra sun and get your first line of defence out sooner.
+detail.codex.extra_starting_sun,让每一局开始时获得额外的阳光。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Grants extra sun at the start of every level. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
+name.codex.extra_mower,每行额外小推车,Extra Lawn Mower
+brief.codex.extra_mower,每行多一台小推车，多一层保险。,One more mower per row — an extra layer of insurance.
+detail.codex.extra_mower,每行额外多出一台小推车。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Adds one extra mower to every row. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
+name.codex.extra_seed_slot,额外常规卡槽,Extra Seed Slot
+brief.codex.extra_seed_slot,常规卡槽 +1，让你带更多植物上场。,One extra regular seed slot so you can bring more plants.
+detail.codex.extra_seed_slot,让常规卡槽数量 +1。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Adds one slot to your regular seed loadout. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
+name.codex.starting_plant_food,开局叶绿素,Starting Plant Food
+brief.codex.starting_plant_food,开局送一份叶绿素，让某株植物提前进入状态。,Start with plant food and give one plant a head start.
+detail.codex.starting_plant_food,每一局开始时赠送一定数量的叶绿素。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Grants a little plant food at the start of every level. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
+story.plant.bambooshoots,竹筒炮手坚持认为自己是园艺工具，而不是武器。每次开火前它都要礼貌地问一句「可以发射了吗」，然后不给任何人回答的时间。它唯一遗憾的是必杀技还没做完，只能先把压箱底的大招练着。,Bamboo Shoots insists it is a gardening tool and not a weapon. Before every shot it politely asks may I fire and gives nobody time to answer. Its only regret is that its plant food move is still unfinished so the big one has to wait.
+story.plant.buttercup,黄油毛茛从小被教育要温柔待人，于是她选择用黄油表达善意。被她「照顾」过的僵尸都表示，脸上一块滚烫的黄油确实让人一时不想动弹。她本人觉得这只是烘焙事故。,Buttercup was raised to be gentle so she expresses kindness with butter. Every zombie she has looked after reports that a hot pat of butter on the face is indeed hard to walk off. She considers it a baking accident.
+story.plant.cabbagepult,卷心菜投手从不浪费一颗菜。它的抛物线是自学的，命中率是练出来的，而被砸中的僵尸都承认：蔬菜也能很有说服力。,The Cabbage-Pult never wastes a cabbage. It taught itself the arc and practiced the aim — and every zombie it has hit agrees that vegetables can be very persuasive.
+story.plant.cherrybomb,樱桃炸弹的一生只有几秒钟，但它把这几秒钟安排得非常充实：落地、引信、爆炸。它不参加任何需要等待的活动，也不接受「再站一会儿」这样的建议。,The Cherry Bomb lives only a few seconds and schedules them very carefully: land fuse explode. It does not join any activity that requires waiting and does not accept suggestions to stand around a while.
+story.plant.chomper,大嘴花已经把自己的菜单排练了三个版本，从「一口吞」到「一口吞并打嗝」。可惜厨房还没开张。它每天张着嘴站在草坪边上，等待那个还没到来的版本更新。,The Chomper has rehearsed three versions of its menu from a single gulp to a gulp with a burp. The kitchen has not opened yet. It stands at the edge of the lawn with its mouth open waiting for a version update.
+story.plant.doomshroom,毁灭菇为世界末日准备了很久，甚至连谢幕词都写好了三套。可惜施工许可还没批下来，它只能戴着安全帽待在土里，等一个真正属于它的终场。,The Doom-shroom has been preparing for the end of the world for a long time and has written three different closing speeches. The construction permit has not come through so it waits underground wearing a hard hat.
+story.plant.fumeshroom,大喷菇的孢子能穿过铁丝网门，这件事它逢人就说。问题是它现在连喷一次的机会都没有，只能对着空气练习深呼吸，顺便等自己登场。,The Fume-shroom never tires of mentioning that its spores can pass through a screen door. The trouble is that it has not been given a chance to spray anything yet and practices deep breathing at the sky while it waits.
+story.plant.gravebuster,墓碑吞噬者是一株很有职业规划的植物：它的梦想是吃掉一块墓碑，然后退休。目前它连墓碑长什么样都还没见过，只能对着石头练习咬合。,The Grave Buster has a career plan: eat one gravestone and retire. It has not yet seen a gravestone and passes the time practising its bite on rocks.
+story.plant.hypnoshroom,催眠菇声称自己能让人忘记一切烦恼，包括自己是僵尸这件事。它唯一的问题是还没找到愿意配合的志愿者。于是整个后院只有它一个人在练习打盹。,The Hypno-shroom claims it can make anyone forget their troubles including being a zombie. Its only problem is finding a volunteer. For now it is the only one in the backyard practising its nap.
+story.plant.iceberglettuce,冰冻生菜不是冷淡，只是天生的低体温。它习惯用沉默和低温同时回应僵尸，效果意外地好。有人说它像一块会呼吸的冰，它本人对此不予置评。,Iceberg Lettuce is not cold — it simply runs at a lower temperature. It answers zombies with silence and cold at the same time and the results are surprisingly good. Some call it a breathing block of ice. It declines to comment.
+story.plant.iceshroom,寒冰菇一直在等待一场能让整场安静下来的演出。它把节目单背得滚瓜烂熟，却始终没有收到上场通知，只能先对着雪花练习谢幕。,The Ice-shroom is waiting for a performance that makes the whole lawn go quiet. It knows the set list by heart and has still not received its cue to go on stage.
+story.plant.kernelpult,玉米投手坚称自己是个赌徒，因为偶尔会掷出一块黄油。它从不承认那是失误，只说那是「加注」。僵尸们对它的评价是：至少玉米管够。,The Kernel-pult insists it is a gambler because it occasionally throws a pat of butter. It never admits that is a mistake and calls it raising the stakes instead. The zombies say at least the corn is plentiful.
+story.plant.lightningreed,闪电芦苇被雷劈过一次之后就再没放下这件事。它逢人便说自己已经准备好了，只是还没接到放电的通知。现在它每天对着天空练习怒视。,The Lightning Reed got struck once and has never stopped talking about it. It insists it is ready and is only waiting for permission to discharge. Until then it practises glaring at the sky.
+story.plant.lilypad,莲叶很愿意让别的植物站到自己背上，它觉得这是一种荣誉。可惜水面上的位置还没开放，它只能先漂在想象里。,The Lily Pad would happily let other plants stand on its back and considers this an honour. Unfortunately the water has not been opened yet so it floats in imagination for now.
+story.plant.peashooter,豌豆射手是后院的元老，也是所有新植物入行时见到的第一位前辈。它的工作哲学很简单：看到僵尸就吐豌豆，吐到它倒下为止。它从不迟到，也从不早退。,Every new plant meets the Peashooter first. Its philosophy fits on a seed packet: if a zombie exists then fire peas at it until it stops existing. It has never been late and has never left early.
+story.plant.potatomine,土豆地雷需要时间把自己武装起来，因此它讨厌被打断。它总是提醒队友「等一下」，而这个「一下」有时候会决定整条防线的命运。,The Potato Mine needs time to arm itself and hates being interrupted. It keeps telling its teammates to wait a moment and that moment often decides the fate of the whole line.
+story.plant.puffshroom,小喷菇是蘑菇家族里最矮的一个，因此它的梦想也特别小：只打得到眼前那一格的僵尸。它现在连那一格都还没轮到，只好先练习瞄准自己的脚。,The Puff-shroom is the shortest of the mushroom family so its dream is small too: to hit exactly one zombie in front of it. It has not been given that one tile yet so it practises aiming at its own feet.
+story.plant.pumpkin,南瓜头不懂什么战术，它只知道一件事：站在别人前面的应该是自己。它把挨咬当成工作内容，把裂开的壳当成勋章。,The Pumpkin knows nothing about tactics. It knows one thing: the one standing in front should be it. It treats being chewed as job description and a cracked shell as a medal.
+story.plant.repeater,双发射手第一次被夸「比豌豆射手多一颗」时，认真地纠正了对方：是「一次两颗」，不是「多一颗」。它就这样把一句夸奖改成了职业宣言。,When someone praised the Repeater for firing one more pea than the Peashooter it corrected them: two at a time and not one extra. That is how a compliment became a job description.
+story.plant.scaredyshroom,胆小菇承认自己会怕，而且怕得很专业。它已经设计好了一整套躲避动作，只是一直没机会在真正的僵尸面前表演。,The Scaredy-shroom admits it is afraid and points out that it is very professional about it. It has choreographed a complete escape routine and is still waiting for a real zombie to preview it.
+story.plant.snowpea,寒冰射手喜欢把一切都变慢一点，包括僵尸的脚步和整场战斗的节奏。它说这叫「冷静」，僵尸们说这叫折磨。,The Snow Pea likes making everything a little slower including the zombies and the pace of the battle. It calls this calm and the zombies call it something else entirely.
+story.plant.spikeweed,地刺很低调，它相信真正的威胁应该从脚底开始。它已经把自己的尖刺磨了三遍，就等着有僵尸从上面走过去。,The Spikeweed is modest and believes real threats start at ground level. It has sharpened its spikes three times and is waiting for someone to walk over them.
+story.plant.squash,窝瓜的脾气和体重一样沉。它一直等着那个靠得太近的僵尸，并且坚信自己落下去的样子会非常壮观。,The Squash has a temper as heavy as itself. It is waiting for that zombie which comes too close and is convinced its landing will be spectacular.
+story.plant.starfruit,星星果是个天生的乐观主义者：它认为僵尸可以从任何一个方向来，于是干脆朝五个方向各打一颗。有人问它为什么不瞄准，它说「我已经瞄准了」。,The Starfruit is an optimist. Zombies can come from any direction so it fires a star in five of them. Ask why it does not simply aim and it will answer: I already am.
+story.plant.sunflower,向日葵是后院里最受欢迎的角色，因为她总是在大家最缺阳光的时候笑一笑，然后真的掉下阳光来。没人知道这是怎么办到的，她也从来没解释过。,The Sunflower is the most popular plant in the backyard because she smiles right when everyone needs sun the most and then actual sun falls out. Nobody knows how. She has never explained.
+story.plant.sunshroom,阳光菇会慢慢长大，这是它自己说的。目前它的主要成就是每天比昨天高一点点。至于产阳光那件事，得等它真正长大以后再说。,The Sun-shroom grows up slowly according to the Sun-shroom. So far its greatest achievement is being slightly taller than yesterday. Producing sun will have to wait until it has finished growing.
+story.plant.tallnut,高坚果比坚果墙高，也比坚果墙更爱面子。它坚持站在最前面，理由很充分：身高不能浪费。它的壳上有几道旧裂纹，它说那是荣誉线。,The Tall-nut is taller than the Wall-nut and cares more about its image. It insists on standing at the front for a perfectly good reason: height should not be wasted. The old cracks in its shell are battle honours.
+story.plant.tanglekelp,缠绕海草有一项绝活：把水里的僵尸拖下去。问题是它现在待的地方还没有水，所以它每天练习用眼神把路过的僵尸拽倒。,The Tangle Kelp has one trick: pulling zombies under water. The problem is that there is no water where it currently lives so it practises dragging passersby down with a look.
+story.plant.threepeater,三线射手能同时照顾三条横行，因此它总有一种「一个人顶三个人」的自豪。它偶尔也会抱怨脖子酸，但下一波僵尸来了它照样同时转头。,Threepeater covers three lanes at once and is quietly proud of doing three jobs. It sometimes complains about a stiff neck — right up until the next wave arrives and it turns all three heads again.
+story.plant.torchwood,火炬树桩有个朴素的信念：穿过去的豌豆应该带点火花。它已经把火点好了，只是还没有豌豆愿意从它身上穿过去，所以它还在等。,The Torchwood holds a simple belief: a pea that passes through it should come out on fire. The fire is lit. It is still waiting for a pea willing to pass through.
+story.plant.wallnut,坚果墙从不还手，但这不代表它没有原则。它的原则就是：在它倒下之前，后面那株植物一步都别想被咬到。,The Wall-nut never hits back which does not mean it has no principles. Its principle is simple: until it falls nothing behind it gets bitten. Not once.
+story.zombie.zombie,普通僵尸没有爱好，也没有计划。它每天的工作就是从右边走到左边，饿了就啃两口挡路的植物。它不记得自己为什么出发，但它从不迟到。,The ordinary zombie has no hobbies and no plan. Its job is walking from the right side to the left and chewing whatever blocks the way. It does not remember why it set out but it is never late.
+story.zombie.coneheadzombie,路障僵尸坚信头上那只橙色锥桶是某种高级头盔。它从不摘下它，哪怕下雨。别人提醒它那只是修路用的，它会认真地回答：那也是头盔。,The Conehead Zombie believes the orange cone on its head is some kind of advanced helmet. It never takes it off even in the rain. Told that it is road equipment it answers seriously: it is still a helmet.
+story.zombie.bucketheadzombie,铁桶僵尸的铁桶是从哪儿来的，没有人知道，包括它自己。它只记得戴上之后世界变安静了，脑袋也不那么痒了。唯一的缺点是听不清队友说话。,Nobody knows where the bucket came from — including the zombie wearing it. It only remembers that the world went quiet after it put the bucket on and that its head stopped itching. The only downside is not hearing its teammates.
+story.zombie.flagzombie,旗帜僵尸高举旗帜走在队伍最前面，它把这理解为一种荣誉。它其实不知道旗子该往哪儿挥，但每次挥起来，后面的僵尸都会跟上来，这已经够了。,The Flag Zombie carries the flag at the front of the horde and considers this an honour. It has no idea which way the flag should point but every time it waves it the others follow and that is enough.
+story.zombie.imp,小鬼僵尸个头小、跑得快，因此它总被派去干最危险的活。它对此非常骄傲，并且坚持认为自己只是「还没长高」，而不是「很小」。,The Imp is small and fast so it always gets the most dangerous jobs. It is very proud of this and insists that it is not small — only not tall yet.
+story.zombie.newspaperzombie,报纸僵尸每天读报，虽然它已经很久没有翻开过头版。报纸被撕坏的时候它会非常生气——不是因为失去了武器，而是因为还没读完那一版。,The Newspaper Zombie reads the paper every day though it has not reached the front page in a long time. When the paper is torn it gets furious — not about losing a weapon but about not finishing the article.
+story.zombie.screendoorzombie,铁丝网门僵尸把门当成盾牌，也当成一种身份象征。它会礼貌地敲门，等不到回应就自己拆掉门再进来。它认为这已经足够有教养了。,The Screen Door Zombie treats the door as a shield and as a status symbol. It knocks politely and if nobody answers it removes the door and lets itself in. It considers this good manners.
+story.zombie.skateboardimp,滑板小鬼僵尸相信速度能解决一切问题，包括它自己没想清楚的那些。它在空中跳跃的样子很帅，落地之后通常也很帅，直到它撞上一株植物。,The Skateboard Imp believes speed solves everything including the things it has not figured out. It looks great in the air and usually still looks great after landing — right up until it meets a plant.
+ui.tag.attacker,攻击者,Attacker
+ui.tag.producer,生产者,Producer
+ui.tag.defender,防御者,Defender
+ui.tag.supporter,辅助者,Supporter
+ui.tag.trap,陷阱,Trap
+ui.tag.pea,豌豆,Pea
+ui.tag.flower,花,Flower
+ui.tag.imp,小鬼,Imp
+ui.tag.leafy,叶菜,Leafy
+ui.tag.rhizome,根茎,Rhizome
+ui.tag.fruit,果实,Fruit
+ui.tag.bean,豆,Bean
+ui.tag.gargantuar,巨人,Gargantuar
+ui.tag.nut,坚果,Nut
+ui.tag.mushroom,蘑菇,Mushroom
+ui.tag.berry,浆果,Berry
+ui.tag.thorny,带刺,Thorny
+ui.tag.browncollar,棕领,Brown-collar
+ui.tag.special,奇兵,Special
+ui.tag.explosive,爆炸,Explosive
+ui.tag.icetype,冰系,Ice
+ui.tag.electrictype,电系,Electric
+ui.tag.cucurbit,瓜类,Cucurbit

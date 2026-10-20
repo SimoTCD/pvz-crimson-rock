@@ -36,6 +36,8 @@ const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const MainMenu = preload("res://ui/main_menu.gd")
 const ProfilePanel = preload("res://ui/profile_panel.gd")
 const SettingsPanel = preload("res://ui/settings_panel.gd")
+## **图鉴**（第 53 轮）：主菜单左下角那颗绿色「图鉴」按钮现在真的能打开它了
+const CodexPanel = preload("res://ui/codex_panel.gd")
 
 ## 冒险模式的关卡表（第 33 轮只有它一个模式有内容）
 const CAMPAIGN_PATH := "res://data/campaigns/adventure.tres"
@@ -47,6 +49,8 @@ var menu_layer = null
 var main_menu = null
 var profile_panel = null
 var menu_settings = null
+## **图鉴面板**（第 53 轮）：与主菜单 / 档案面板同住菜单那一层
+var codex_panel = null
 ## 冒险模式的关卡表（`CampaignData`）
 var campaign: Resource = null
 ## **关卡表加载失败时，第一个坏掉的根因文件**（第 35 轮；"" = 关卡表是好的）
@@ -84,6 +88,8 @@ func _ready() -> void:
 	GameSettings.apply_all(menu_layer, get_viewport())
 	_show_main_menu()
 	_setup_auto_quit()
+	# 调试 / 验收用：`-- --codex` 启动即打开图鉴（见 docs/LAUNCH_ARGUMENTS.md）
+	_open_codex_if_requested()
 
 
 # ---------------------------------------------------------------------------
@@ -214,6 +220,13 @@ func _build_menu_ui() -> void:
 	menu_settings.action_requested.connect(_on_menu_settings_action)
 	menu_layer.add_child(menu_settings)
 
+	# 图鉴（第 53 轮）：最后加进来 = 画在最上层；它与其它面板一样只在打开时可见
+	codex_panel = CodexPanel.new()
+	codex_panel.name = "CodexPanel"
+	codex_panel.setup(menu_layer)
+	codex_panel.closed.connect(_on_codex_closed)
+	menu_layer.add_child(codex_panel)
+
 
 ## 回到主菜单（进入/离开关卡的唯一入口）
 func _show_main_menu() -> void:
@@ -222,6 +235,9 @@ func _show_main_menu() -> void:
 	GameSettings.end_run()
 	if menu_layer != null and menu_layer.get_viewport() != null:
 		GameSettings.apply_all(menu_layer, get_viewport())
+	# 图鉴是"另一个界面"：回主菜单时一定收起来（它开着时主菜单是藏起来的）
+	if codex_panel != null and codex_panel.is_open():
+		codex_panel.close_panel()
 	if main_menu != null:
 		main_menu.visible = true
 	if profile_panel != null:
@@ -231,6 +247,32 @@ func _show_main_menu() -> void:
 		menu_settings.close_panel()
 		menu_settings.rebuild_for_scale()
 	_refresh_menu()
+
+
+## **打开图鉴**（第 53 轮）：主菜单左下角绿色「图鉴」按钮的唯一落点。
+##
+## 图鉴是整屏界面，因此打开时把主菜单藏起来（省一次整屏重画，也避免误点）。
+func _open_codex() -> void:
+	if codex_panel == null:
+		return
+	if main_menu != null:
+		main_menu.visible = false
+	codex_panel.open()
+
+
+## 图鉴关闭了 -> 主菜单重新出现
+func _on_codex_closed() -> void:
+	if main_menu != null:
+		main_menu.visible = true
+	_refresh_menu()
+
+
+## `-- --codex`：启动后直接打开图鉴（验收 / 截图用；见 docs/LAUNCH_ARGUMENTS.md）
+func _open_codex_if_requested() -> void:
+	var args := OS.get_cmdline_args()
+	args.append_array(OS.get_cmdline_user_args())
+	if args.has("--codex"):
+		_open_codex()
 
 
 ## 刷新主菜单上的文案（玩家名 / 进度 / 冒险按钮）
@@ -337,9 +379,11 @@ func _on_menu_action(action: StringName) -> void:
 		MainMenu.ACTION_SURVIVAL, MainMenu.ACTION_MINIGAME, MainMenu.ACTION_CHALLENGE:
 			if main_menu != null:
 				main_menu.show_message(tr("ui.menu.locked_message"))
-		MainMenu.ACTION_SHOP, MainMenu.ACTION_CODEX, MainMenu.ACTION_ACHIEVEMENT:
+		MainMenu.ACTION_SHOP, MainMenu.ACTION_ACHIEVEMENT:
 			if main_menu != null:
 				main_menu.show_message(tr("ui.menu.coming_soon"))
+		MainMenu.ACTION_CODEX:
+			_open_codex()
 		_:
 			pass
 
@@ -403,6 +447,8 @@ func _start_level(level_path: String, difficulty: StringName, run_id: String) ->
 		# 进关前把"确认退出"弹窗收掉（第 40 轮）：它是个全屏 STOP 覆盖层，
 		# 留着会挡住战斗界面的点击
 		main_menu.close_confirm()
+	if codex_panel != null and codex_panel.is_open():
+		codex_panel.close_panel()
 	if profile_panel != null:
 		profile_panel.close_panel()
 	if menu_settings != null:
@@ -502,6 +548,8 @@ func _on_menu_settings_changed(field: StringName) -> void:
 				menu_settings.rebuild_for_scale()
 			if profile_panel != null:
 				profile_panel.rebuild_for_scale()
+			if codex_panel != null:
+				codex_panel.rebuild_for_scale()
 		SettingsPanel.FIELD_LANGUAGE:
 			_refresh_after_language_change()
 		SettingsPanel.FIELD_WORLD_ZOOM:
@@ -539,6 +587,8 @@ func _refresh_after_reset() -> void:
 		menu_settings.rebuild_for_scale.call_deferred()
 	if profile_panel != null:
 		profile_panel.rebuild_for_scale.call_deferred()
+	if codex_panel != null:
+		codex_panel.rebuild_for_scale.call_deferred()
 
 
 func _on_menu_settings_action(action: StringName) -> void:
@@ -570,6 +620,8 @@ func _refresh_after_language_change() -> void:
 		menu_settings.rebuild_for_scale.call_deferred()
 	if profile_panel != null:
 		profile_panel.rebuild_for_scale.call_deferred()
+	if codex_panel != null:
+		codex_panel.rebuild_for_scale.call_deferred()
 
 
 ## 档案面板换了当前档案 -> 重新读设置并应用到界面

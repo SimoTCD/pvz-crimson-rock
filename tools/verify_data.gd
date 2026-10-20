@@ -70,6 +70,10 @@ const Fusion = preload("res://core/fusion.gd")
 const Tags = preload("res://core/tags.gd")
 ## **预制爆炸范围**的注册表（第 47 轮）：`data/explosions/` 的六份范围要逐项核对
 const ExplosionRanges = preload("res://core/explosion_ranges.gd")
+## **图鉴**（第 53 轮）：条目数据类 / 注册表 / 读取模型
+const CodexEntry = preload("res://core/data/codex_entry.gd")
+const CodexRegistry = preload("res://core/codex_registry.gd")
+const Codex = preload("res://core/codex.gd")
 
 ## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
 const STRINGS_CSV := "res://translations/strings.csv"
@@ -131,6 +135,8 @@ func _run_all() -> void:
 	_check_content_registry()
 	# 第 45 轮新增：融合配方（无序配方 / 三个 id 都在册 / 与运行时入口一致）
 	_check_fusion_recipes()
+	# 第 53 轮新增：图鉴（场景 / 增益条目 + 四大类模型 + 故事键）
+	_check_codex(translations)
 	# 第 47 轮新增：预制爆炸范围（六份业主规格 + 植物 / 子弹引用的范围都存在）
 	_check_explosion_ranges(plants, bullets)
 	_check_levels(plants)
@@ -2552,6 +2558,146 @@ func _check_fusion_recipe(recipe: Resource, pair_counts: Dictionary) -> void:
 	if got_id != result_id:
 		_problem("%s：Fusion.result_for(%s, %s) 返回的产物是「%s」，"
 			% [where, a_id, b_id, got_id] + "与数据里写的 result_id「%s」不一致" % result_id)
+
+
+# ---------------------------------------------------------------------------
+# 图鉴（第 53 轮）
+# ---------------------------------------------------------------------------
+
+## **图鉴自检**：`data/codex/` 的条目、故事键、以及 `core/codex.gd` 的四类模型。
+##
+## ── 它防的是什么（都是"运行时不会报错"的那一类）────────────────
+##   1. 图鉴条目少写一个键 -> 界面显示兜底文案 / 干脆是空白，玩家看不出是数据缺了；
+##   2. `kind` 写错 / id 重复 -> 注册表会忽略整条，图鉴里静默少一个条目；
+##   3. 植物 / 僵尸的 `story_key` 指向一条不存在的译文 -> 「故事」页签永远是
+##      「暂无故事」，而 `tr()` 不报错；
+##   4. 大类 / 页签的名字键缺失 -> 屏幕上出现 `ui.codex.tab.plants.ordinary` 这种键名。
+##
+## ⚠ 与所有其它检查一样：**读 CSV 源文件**验键（`translations` 参数），
+##   不读 `TranslationServer` —— 后者依赖 `.translation` 是否已经导入过。
+func _check_codex(translations: Dictionary) -> void:
+	_checks_run += 1
+	# 先丢掉缓存重新扫：自检必须读磁盘上的最新数据
+	CodexRegistry.reload()
+	for message in CodexRegistry.problems():
+		_problem("图鉴：%s" % message)
+	var entries: Array = CodexRegistry.entries()
+	if entries.is_empty():
+		_problem("图鉴：%s 里没有任何 .tres（「场景 / 增益」两页会是空的）"
+			% CodexRegistry.DIR)
+	# ── 1) 场景 / 增益条目：四个文本键 + 图标数据 ──────────────
+	for entry in entries:
+		var where := "图鉴条目 %s（%s）" % [String(entry.id), String(entry.resource_path)]
+		if String(entry.id).strip_edges() == "":
+			_problem("%s：没有写 id" % where)
+		if not CodexEntry.is_valid_kind(entry.kind):
+			_problem("%s：kind = %s 不在清单里（%s）"
+				% [where, str(entry.kind), CodexEntry.KIND_HINT])
+		# 名字必填；简介 / 详细必填（详情页的页签就是这两个键）
+		_require_key(translations, String(entry.name_key), "%s 的名字" % where)
+		_require_key(translations, String(entry.brief_key), "%s 的简介" % where)
+		_require_key(translations, String(entry.detail_key), "%s 的详细" % where)
+		# 故事：场景必须有（详情页有「故事」页签）；增益**没有**故事页签
+		if bool(entry.is_perk()):
+			if String(entry.story_key) != "":
+				_warn("%s：增益没有「故事」页签，story_key「%s」不会被显示"
+					% [where, String(entry.story_key)])
+		else:
+			if String(entry.story_key) == "":
+				_warn("%s：场景条目没有故事（详情页的「故事」页签会显示兜底文案）"
+					% where)
+			else:
+				_require_key(translations, String(entry.story_key), "%s 的故事" % where)
+		if entry.icon_size.x <= 0.0 or entry.icon_size.y <= 0.0:
+			_problem("%s：icon_size = %s（占位图形会画不出来）"
+				% [where, str(entry.icon_size)])
+		if int(entry.display_order) < 0:
+			_warn("%s：display_order = %d（负数会排到同类条目的最前面）"
+				% [where, int(entry.display_order)])
+	# ── 2) 植物 / 僵尸的故事键 ─────────────────────────────────
+	for plant in ContentRegistry.plants():
+		_check_entity_story(plant, "植物", translations)
+	for zombie in ContentRegistry.zombies():
+		_check_entity_story(zombie, "僵尸", translations)
+	# ── 3) 四类模型：页签名 / 每个大类至少有一个可显示条目 ─────
+	for category in Codex.CATEGORIES:
+		_require_key(translations, Codex.category_name_key(category),
+			"图鉴大类 %s 的名字" % String(category))
+		var tabs: Array = Codex.tabs(category)
+		if tabs.is_empty():
+			_problem("图鉴：大类 %s 一个标签页都没有（界面会是空白）" % String(category))
+			continue
+		var total := 0
+		for tab in tabs:
+			_require_key(translations, String(tab["name_key"]),
+				"图鉴大类 %s 的页签 %s" % [String(category), String(tab["id"])])
+			total += (tab["entries"] as Array).size()
+		if total == 0:
+			_problem("图鉴：大类 %s 一个条目都没有" % String(category))
+	# 详情页的四个页签名（植物 / 僵尸用全部四个；场景三个；增益两个）
+	for tab_id in [Codex.DETAIL_BRIEF, Codex.DETAIL_DETAIL, Codex.DETAIL_FUSION,
+			Codex.DETAIL_STORY]:
+		_require_key(translations, Codex.detail_tab_name_key(tab_id),
+			"图鉴详情页签 %s" % String(tab_id))
+	# 「详细」数值表的行标签（它们不经 `tr("字面量")`，代码扫描看不到，见 Codex 的清单）
+	for label_key in Codex.DETAIL_LABEL_KEYS:
+		_require_key(translations, label_key, "图鉴数值表的行标签")
+	# 图鉴的「详细」会显示标签名 -> `core/tags.gd` 的显示名键必须真的写了译文
+	# （在这些键出现之前，标签以前从不出现在玩家界面上，因此这是第 53 轮新增的要求）
+	for token in Tags.ALL:
+		_require_key(translations, String(Tags.NAME_KEYS.get(token, "")),
+			"标签 %s 的显示名" % String(token))
+	if Codex.detail_tabs(Codex.CATEGORY_PLANTS).size() != 4:
+		_problem("图鉴：植物详情页应有 4 个页签（简介 / 详细 / 融合 / 故事）")
+	if Codex.detail_tabs(Codex.CATEGORY_ZOMBIES).size() != 4:
+		_problem("图鉴：僵尸详情页应有 4 个页签（简介 / 详细 / 融合 / 故事）")
+	if Codex.detail_tabs(Codex.CATEGORY_SCENES).size() != 3:
+		_problem("图鉴：场景详情页应有 3 个页签（简介 / 详细 / 故事）")
+	if Codex.detail_tabs(Codex.CATEGORY_PERKS).size() != 2:
+		_problem("图鉴：增益详情页应有 2 个页签（简介 / 详细）")
+	# ── 4) 数值表 / 融合 / BOSS 分组的行为──端到端抽查 ──────────
+	var peashooter: Resource = ContentRegistry.plant_by_id("peashooter")
+	if peashooter == null:
+		_problem("图鉴：在册植物里没有 peashooter（数值表抽查没法跑）")
+	elif Codex.entry_detail_rows(Codex.CATEGORY_PLANTS, peashooter).size() < 4:
+		_problem("图鉴：豌豆射手的「详细」数值表少于 4 行（数据字段读不到？）")
+	var zombie: Resource = ContentRegistry.zombie_by_id("zombie")
+	if zombie == null:
+		_problem("图鉴：在册僵尸里没有 zombie（数值表抽查没法跑）")
+	elif Codex.entry_detail_rows(Codex.CATEGORY_ZOMBIES, zombie).size() < 4:
+		_problem("图鉴：普通僵尸的「详细」数值表少于 4 行")
+	var repeater: Resource = ContentRegistry.plant_by_id("repeater")
+	if repeater != null:
+		var found_result := false
+		for item in Codex.fusion_entries(repeater):
+			if String(item["role"]) == "result":
+				found_result = true
+		if not found_result:
+			_problem("图鉴：双发射手的「融合」页签找不到任何「作为产物」的配方"
+				+ "（data/fusion_recipes/repeater.tres 还在吗？）")
+	# BOSS 页签现在允许为空（业主："BOSS 暂无，但之后会加"），但**非 BOSS 的僵尸
+	# 必须都落在「常规僵尸」里**，否则它们会从图鉴里消失。
+	for boss_tab in Codex.tabs(Codex.CATEGORY_ZOMBIES):
+		if boss_tab["id"] != Codex.TAB_ZOMBIE_BOSS:
+			continue
+		var regular_total := 0
+		for regular_tab in Codex.tabs(Codex.CATEGORY_ZOMBIES):
+			if regular_tab["id"] == Codex.TAB_ZOMBIE_REGULAR:
+				regular_total = (regular_tab["entries"] as Array).size()
+		var boss_total := (boss_tab["entries"] as Array).size()
+		if regular_total + boss_total != ContentRegistry.zombies().size():
+			_problem("图鉴：僵尸分组总数（常规 %d + BOSS %d）≠ 在册僵尸数 %d"
+				% [regular_total, boss_total, ContentRegistry.zombies().size()])
+
+
+## 一份植物 / 僵尸数据的**故事键**：写了就必须能在 CSV 里找到。
+## 没写只警告（图鉴会显示「暂无故事」，业主允许这样）。
+func _check_entity_story(entity: Resource, what: String, translations: Dictionary) -> void:
+	var where := "%s %s" % [what, _id_of(entity)]
+	if String(entity.story_key) == "":
+		_warn("%s：没有 story_key（图鉴的「故事」页签会显示兜底文案）" % where)
+		return
+	_require_key(translations, String(entity.story_key), "%s 的故事" % where)
 
 
 # ---------------------------------------------------------------------------

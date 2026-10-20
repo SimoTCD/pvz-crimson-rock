@@ -15,3 +15,4 @@ eat_interval_cs = 100
 rage_on_armor_destroyed = true
 design_note = "第 43 轮业主规格：带报纸（data/armors/newspaper.tres：200 生命、只防前方、穿刺 +50% / 火焰 +100% 乘算易伤）、体型 medium、**正常模式**移动 0.05、啃食 50 伤害（缺省）/ 100 厘秒；rage_on_armor_destroyed = true —— 报纸被打掉进入 confused 200 厘秒（不移动、不攻击）后转暴怒，暴怒用 ZombieData 的 rage_* 缺省值：移动 0.125、啃食 75 伤害 / 50 厘秒。三种模式的切换在 gameplay/entities/zombie.gd（`armor_destroyed` -> `_enter_rage_mode()`），模式本身是僵尸内部状态、不是 EntityCondition。spawn_cost = 2 占位值（出怪机制未定）。"
 description_key = "desc.zombie.newspaperzombie"
+story_key = "story.zombie.newspaperzombie"

@@ -17,3 +17,4 @@ eat_interval_cs = 33
 has_skateboard = true
 design_note = "第 43 轮业主规格：带运动头盔（data/armors/sportshelmet.tres：80 生命、钝击防御 10）、体型 small、生命 150、啃食间隔 33 厘秒、移动 0.1（同小鬼 —— 业主第 43 轮澄清 1.0 为笔误）、**带滑板** has_skateboard = true。滑板的六个参数全部用 ZombieData 的第 43 轮缺省值（骑行 0.133333 像素/厘秒、前 8 像素触发、跳 36 像素 / 100 厘秒、跳后 200 厘秒原地收势）—— 状态机在 gameplay/entities/zombie.gd 的滑板那一节。spawn_cost = 2 是占位值（比小鬼贵，出怪机制未定）。"
 description_key = "desc.zombie.skateboardimp"
+story_key = "story.zombie.skateboardimp"

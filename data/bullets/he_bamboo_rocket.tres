@@ -1,0 +1,34 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/bullet_data.gd" id="1_bullet_data"]
+
+[resource]
+script = ExtResource("1_bullet_data")
+id = &"he_bamboo_rocket"
+name_key = "name.bullet.he_bamboo_rocket"
+design_note = "高爆竹笋火箭弹。因为它和普通的竹笋火箭弹没有行为区别，只有数值区别，所以这个文件是业主直接自己写的。它的爆炸范围被预期为和樱桃炸弹一样（圆形、半径 50、且只波及同行和上下各一行）。"
+damages = Array[Dictionary]([{
+"amount": 200,
+"damage_type": &"puncturing",
+"resistance_penetration": 0
+}])
+on_hit = &"vanish"
+pierce_count = 1
+on_hit_effects = Array[Dictionary]([{
+"contact_by_overlap": true,
+"damage": 200,
+"damage_type": &"explosion",
+"knockbacks": [{
+"direction": &"travel",
+"distance_px": 16.0,
+"duration_cs": 6
+}],
+"range": &"cherrybomb",
+"resistance_penetration": 0,
+"conditions": [],
+"type": "explosion"
+}])
+shape = &"bamboo"
+body_size = Vector2(12, 10)
+display_color = Color(0.51, 0.76, 0.24, 1)
+show_name = false

@@ -13,8 +13,9 @@ extends Control
 ##   ⚠ **游戏选项页两种模式都有**（业主第 46 轮），但其中的**难度那一行只在主菜单建**：
 ##     局中途改难度对本局无效，因此暂停界面里它**被隐藏、也改不了**
 ##     （`_difficulty_option` 恒为 `null`，刷新时的 `if != null` 自然跳过）。
-##     该页其余三项（继续冒险时 / 自动重复选卡 / 倍速）暂停时照常可改：
-##     倍速立刻作用于本局（`battle.gd` 的 `FIELD_SPEED`），另两项落盘后下次进关生效。
+##     该页其余项（自动重复选卡 / 倍速）暂停时照常可改：
+##     倍速立刻作用于本局（`battle.gd` 的 `FIELD_SPEED`），"自动重复选卡"落盘后下次进关生效。
+##     「跳过教程关」与「继续冒险时」两行的可见性另见文件头"第 55 轮"那一节。
 ##
 ##   "写一份、用两处"是有意的：设置项一旦有两份实现，迟早出现"暂停里调了音量、
 ##   主菜单里显示的却是另一个值"。
@@ -23,6 +24,16 @@ extends Control
 ##   设置项越加越多（第 37 轮电脑上已 12 行），一屏竖排会把面板撑到几乎占满画布高度。
 ##   第 38 轮把设置按类别拆成几页（音频 / 视频 / 游戏 / 辅助功能），一次只显示一页。
 ##   页签的建法与切换见 `_add_page()` / `_select_tab()`，分类清单见 `TAB_*` 常量。
+##
+## ── 第 55 轮起，游戏页有两行是**条件可见**的（业主要求"隐藏(并禁用)"）─────
+##   * 「跳过教程关」：**正式冒险已解锁**（`set_tutorial_resolved(true)`）或暂停模式
+##     -> 整行不建。跳过是单向门，没有"反跳过"；解锁之后再给一个"跳过"按钮没有意义。
+##   * 「继续冒险时」：**正式冒险还没解锁** -> 整行不建。进选关界面这条路还没开通，
+##     给玩家一个改了没用的设置没有意义。
+##   判据统一由调用方在 `open()` **之前**调 `set_tutorial_resolved()` 设好
+##   （`scenes/main.gd` 两处 + `ui/game_flow_ui.gd` 暂停一处）。
+##   ⚠ "恢复默认"也要守这条：`_fields_of_groups()` 会把没建出来的行一并剔除，
+##      免得把玩家看不见的设置悄悄改掉（与难度的第 46 轮规则同一套做法）。
 ##
 ## ── 设置项从哪来、改了往哪去 ────────────────────────────────
 ##   面板**只读写 `core/game_settings.gd`**，自己不落盘（落盘是玩家档案的事，
@@ -45,6 +56,8 @@ const GameSettings = preload("res://core/game_settings.gd")
 const Difficulty = preload("res://core/difficulty.gd")
 ## 语言清单与"语言自称"的翻译键（第 39 轮）
 const Locales = preload("res://core/locales.gd")
+## 内测模式总开关（第 55 轮：调试开关只在 `ENABLED = true` 时出现）
+const BetaMode = preload("res://core/beta_mode.gd")
 ## 警告文本的 `\n` / `\\` 转义（第 40 轮）
 const TextEscapes = preload("res://core/text_escapes.gd")
 ## 左列卡牌（"界面缩放过大会不会把卡牌切出屏幕"要量它的占地，第 40 轮）
@@ -84,9 +97,15 @@ const FIELD_DIFFICULTY := &"global_difficulty"
 const FIELD_CONTINUE_TO_SELECT := &"continue_goes_to_level_select"
 ## **自动重复上一次的选卡**（第 42 轮）：游戏页里的一个开关，缺省开
 const FIELD_REPEAT_SEED_SELECTION := &"repeat_last_seed_selection"
-## **跳过教程关**（第 54 轮）：游戏页里的开关，**只有主菜单模式建这一行**
-## （暂停时不建 = 隐藏且不可改，与难度同一套做法；生效落点是档案字段）
+## **跳过教程关**（第 54 轮）：游戏页里的一个**按钮**（第 55 轮从开关改成按钮：
+## 点它弹二次确认，见 `_show_skip_tutorial_confirm()`），**只有主菜单模式建这一行**
+## （暂停时不建 = 隐藏且不可改，与难度同一套做法；生效落点是档案字段）。
+## 教程关一旦被跳过 / 通关，`scenes/main.gd` 会调 `set_tutorial_resolved(true)`，
+## 这一行**整行消失**（第 55 轮：隐藏且禁用，见那里的说明）。
 const FIELD_SKIP_TUTORIAL := &"skip_tutorial"
+## **调试：快速档案操作**（第 55 轮，仅内测版）：打开后档案面板的新建 / 删除跳过弹窗。
+## 只在 `core/beta_mode.gd::ENABLED` 为真、且主菜单模式下才建那一行。
+const FIELD_DEBUG_QUICK_PROFILE := &"debug_quick_profile"
 ## **倍速按钮（`>>`）的倍速**（第 40 轮）
 const FIELD_SPEED := &"speed_up_multiplier"
 ## **"恢复默认"专用**（第 40 轮）：它一次会改动很多字段（界面缩放 / 画面倍数 / 窗口模式 /
@@ -106,6 +125,9 @@ const FIELD_RESET := &"reset"
 ##   * `TAB_GAME`    游戏选项（难度、继续冒险时进入选关、**倍速按钮的倍速**（第 40 轮））
 ##                   —— **两种模式都有**（第 46 轮）；其中**难度只有主菜单模式显示**
 ##                     （暂停时改难度对本局无效，因此在暂停界面里隐藏且不可改）；
+##                     「跳过教程关」（第 55 轮起是按钮 + 二次确认）只有主菜单模式显示、
+##                     且正式冒险解锁后整行消失；「继续冒险时」在正式冒险**未**解锁时
+##                     整行不建；「调试：快速档案操作」只有内测版才有（`BetaMode`）。
 ##   * `TAB_ACCESS`  辅助功能（生命值显示、伤害显示、植物卡冷却显示 + 隐藏功能提示）。
 const TAB_AUDIO := 0
 const TAB_VIDEO := 1
@@ -196,11 +218,13 @@ var _difficulty_option: OptionButton = null
 var _continue_option: OptionButton = null
 ## **自动重复上一次的选卡**（第 42 轮）：游戏页里的一个开关
 var _repeat_seed_check: Button = null
-## **跳过教程关**（第 54 轮）：游戏页里的开关，**只有主菜单模式建**
-## （它改的是"从哪一关开始冒险"这种流程决定，与难度同理——暂停时不建）。
-## 教程关一旦被跳过 / 通关，调用方（`scenes/main.gd`）会调
-## `set_tutorial_resolved(true)`，这一行就变成"已跳过 / 已完成"且不可再改。
-var _skip_tutorial_check: Button = null
+## **跳过教程关**（第 54 轮）：游戏页里的一个**按钮**，**只有主菜单模式建**。
+## 它决定"从哪一关开始冒险"，属于流程决定而非本局设置（与难度同理——暂停时不建）。
+## 第 55 轮起：正式冒险一旦解锁（`_tutorial_resolved`），这一行**整行不建**
+## （业主要求"隐藏(并禁用)"）—— 跳过是单向门，没有"反跳过"这件事。
+var _skip_tutorial_button: Button = null
+## **调试：快速档案操作**（第 55 轮）：游戏页里的开关，仅内测版 + 主菜单模式才建
+var _debug_quick_profile_check: Button = null
 var _tutorial_resolved: bool = false
 
 ## ── 分类页签（第 38 轮）──────────────────────────────────────
@@ -305,14 +329,20 @@ func mode() -> int:
 	return _mode
 
 
-## **教程关已经被跳过 / 通关了吗**（第 54 轮；由 `scenes/main.gd` 在打开面板前调）。
+## **教程关已经被跳过 / 通关了吗**（第 54 轮；由调用方在打开面板前调）。
 ##
-## 为 true 时「跳过教程关」那一行恒为"开"且不可点 —— 跳过是**单向门**
-## （教程关已被标记为已通关，没有"反跳过"这件事）。
+## 第 55 轮起它同时是**两行的可见性开关**（业主要求"隐藏(并禁用)"）：
+##   * `true`（正式冒险已解锁）-> 「跳过教程关」那一行**整行不建**；
+##   * `false`（还没解锁）     -> 「继续冒险时」那一行**整行不建**
+##     （进选关界面这条路还没开通，给玩家一个改了没用的设置没有意义）。
+##
+## 因此本函数在面板已打开时若发现值变了，会**重建整棵行树**（`rebuild_for_scale()`）。
 func set_tutorial_resolved(value: bool) -> void:
+	if value == _tutorial_resolved:
+		return
 	_tutorial_resolved = value
-	if _open and _skip_tutorial_check != null:
-		refresh_from_settings()
+	if _open:
+		rebuild_for_scale()
 
 
 # ---------------------------------------------------------------------------
@@ -456,21 +486,34 @@ func _build_rows() -> void:
 		_difficulty_option = _add_choice_row(game, "ui.settings.difficulty", _difficulty_options(),
 			func(value: int): _emit(FIELD_DIFFICULTY), func(value: int) -> String:
 				return Difficulty.display_name(Difficulty.ALL[clampi(value, 0, 2)]))
-	# 该页其余三项**暂停时照常可改**：倍速立刻作用于本局（`battle.gd` 的 `FIELD_SPEED`），
-	# "继续冒险时"与"自动重复选卡"落盘后下次进关生效。
-	_continue_option = _add_choice_row(game, "ui.settings.continue_to_select",
-		CONTINUE_OPTIONS,
-		func(value: int): _emit(FIELD_CONTINUE_TO_SELECT),
-		func(value: int) -> String: return _continue_label(value))
+	# **"继续冒险时"**（第 55 轮起条件可见）：正式冒险**还没解锁**时这一行**整行不建**
+	# （业主要求"隐藏(并禁用)"）—— 进选关界面这条路还没开通（选关界面要求正式冒险已解锁，
+	# 见设计文档 11.14），给玩家一个改了没用的设置没有意义。已解锁
+	# （`_tutorial_resolved`）时才建，两种模式都建、暂停时也可改（落盘后下次进关生效）。
+	if _tutorial_resolved:
+		_continue_option = _add_choice_row(game, "ui.settings.continue_to_select",
+			CONTINUE_OPTIONS,
+			func(value: int): _emit(FIELD_CONTINUE_TO_SELECT),
+			func(value: int) -> String: return _continue_label(value))
 	# **自动重复上一次的选卡**（第 42 轮业主新增，缺省开）：
 	# 放在游戏页（与难度、继续冒险、倍速同一页），因为它是"进关行为的偏好"。
 	_repeat_seed_check = _add_toggle_row(game, "ui.settings.repeat_seed_selection",
 		FIELD_REPEAT_SEED_SELECTION)
-	# **跳过教程关**（第 54 轮）：与难度一样**只在主菜单模式建**（暂停时不建 =
-	# 隐藏且不可改）—— 它决定"从哪一关开始冒险"，属于流程决定而非本局设置。
-	if _mode == MODE_MENU:
-		_skip_tutorial_check = _add_toggle_row(game, "ui.settings.skip_tutorial",
-			FIELD_SKIP_TUTORIAL)
+	# **跳过教程关**（第 54 轮；第 55 轮改成按钮 + 条件可见）：
+	# 与难度一样**只在主菜单模式建**（暂停时不建 = 隐藏且不可改）—— 它决定
+	# "从哪一关开始冒险"，属于流程决定而非本局设置；正式冒险一旦解锁
+	# （`_tutorial_resolved`）这一行同样**整行不建**（跳过是单向门，没有"反跳过"）。
+	# 第 55 轮起它不再是开关而是**按钮**：点它弹二次确认（见
+	# `_show_skip_tutorial_confirm()`），避免"手滑打开、还不知道发生了什么"。
+	if _mode == MODE_MENU and not _tutorial_resolved:
+		_skip_tutorial_button = _add_button_row(game, "ui.settings.skip_tutorial",
+			"ui.settings.skip_tutorial.button",
+			Callable(self, "_show_skip_tutorial_confirm"))
+	# **调试：快速档案操作**（第 55 轮）：只有**内测版**（`BetaMode.ENABLED`）才建
+	# 这一行；正式版把那个常量改成 false，本行连开关带效果一起消失。
+	if BetaMode.ENABLED and _mode == MODE_MENU:
+		_debug_quick_profile_check = _add_toggle_row(game, "ui.settings.debug_quick_profile",
+			FIELD_DEBUG_QUICK_PROFILE)
 	# **倍速按钮的倍速**（第 40 轮业主新增）：固定刻度的滑块
 	_speed_slider = _add_speed_row(game)
 
@@ -568,7 +611,8 @@ func _clear_refs() -> void:
 	_difficulty_option = null
 	_continue_option = null
 	_repeat_seed_check = null
-	_skip_tutorial_check = null
+	_skip_tutorial_button = null
+	_debug_quick_profile_check = null
 	_tab_bar = null
 	_pages = null
 	_tab_ids.clear()
@@ -678,13 +722,35 @@ func _add_toggle_row(parent: VBoxContainer, label_key: String, field: StringName
 			FIELD_REPEAT_SEED_SELECTION:
 				# 第 42 轮：进关时是否自动重复上一次的选卡（缺省开）
 				GameSettings.repeat_last_seed_selection = pressed
-			FIELD_SKIP_TUTORIAL:
-				# 第 54 轮：跳过教程关（实际生效由 scenes/main.gd 收到信号后调
-				# PlayerProfile.apply_tutorial_skip() 完成——那里才拿得到关卡表）
-				GameSettings.skip_tutorial = pressed
+			FIELD_DEBUG_QUICK_PROFILE:
+				# 第 55 轮：内测期"快速档案操作"（档案面板读它决定要不要弹窗）
+				GameSettings.debug_quick_profile = pressed
 		_refresh_toggle_look(check)
 		_emit(field))
 	return check
+
+
+## 一个"按钮"行（第 55 轮：「跳过教程关」从开关改成按钮时新增）。
+##
+## 为什么「跳过教程关」要是按钮而不是开关：它是一个**一次性、不可撤销**的动作
+## （把教程关全部标记为已通关 + 解锁正式冒险），而开关暗示"可以来回切"。
+## 按钮 + 二次确认才符合它的语义。
+func _add_button_row(parent: VBoxContainer, label_key: String, button_key: String,
+		on_pressed: Callable) -> Button:
+	var row := _make_row(parent, label_key)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	var button := Button.new()
+	button.text = tr(button_key)
+	button.custom_minimum_size = Vector2(52.0 * _k(), ROW_HEIGHT * _k() - 3.0 * _k())
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	# ⚠ FOCUS_NONE：本工程的手绘界面没有焦点框这回事；按钮拿了焦点还会把
+	#   Enter / 空格吞掉（弹窗的键盘支持就走不到了，见 `_unhandled_key_input()`）。
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(on_pressed)
+	row.add_child(button)
+	return button
 
 
 ## 一个"下拉"行。`options` 是**值**列表；`label_of` 把值转成显示文字。
@@ -1043,14 +1109,14 @@ func refresh_from_settings() -> void:
 			1 if GameSettings.continue_goes_to_level_select else 0)
 	if _repeat_seed_check != null:
 		_repeat_seed_check.button_pressed = GameSettings.repeat_last_seed_selection
-	# 跳过教程关（第 54 轮）：教程关一旦被跳过 / 通关（`_tutorial_resolved`），
-	# 这一行恒为"开"且不可再点——跳过是**单向门**（教程关已标记为已通关，反不回去）。
-	if _skip_tutorial_check != null:
-		_skip_tutorial_check.button_pressed = GameSettings.skip_tutorial or _tutorial_resolved
-		_skip_tutorial_check.disabled = _tutorial_resolved
+	# 调试：快速档案操作（第 55 轮）：普通开关，跟着真值走
+	if _debug_quick_profile_check != null:
+		_debug_quick_profile_check.button_pressed = GameSettings.debug_quick_profile
+	# 「跳过教程关」第 55 轮起是**按钮**（不是开关）：没有"当前值"要同步，
+	# 建行时文字就定死了（见 `_add_button_row()`）。
 	# 开关按钮的"文字 + 配色"（开 = 黄色 开，关 = 深灰 关）
 	for button in [_music_check, _sfx_check, _health_check, _damage_check, _cooldown_check,
-			_repeat_seed_check, _skip_tutorial_check]:
+			_repeat_seed_check, _debug_quick_profile_check]:
 		_refresh_toggle_look(button)
 	# ⚠ 关掉"开关"时把滑块也画成灰的（让人一眼看出"这个通道整体静音了"）
 	if _music_slider != null and _music_check != null:
@@ -1292,6 +1358,28 @@ func _gui_input(event: InputEvent) -> void:
 	_title_hold_ms = -1.0
 
 
+## 弹窗的键盘支持（第 55 轮）：Enter（大键盘 / 小键盘）= 第一个按钮（确认），
+## Esc = 取消（关掉弹窗）。与档案面板的三个弹窗同一套键位。
+##
+## ⚠ 只有弹窗开着时才动作；设置行本身是鼠标界面（手绘那套传统，见文件头）。
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not _open or _popup == null:
+		return
+	if not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	match key.keycode:
+		KEY_ENTER, KEY_KP_ENTER:
+			if not _popup_buttons.is_empty():
+				accept_event()
+				(_popup_buttons[0] as Button).pressed.emit()
+		KEY_ESCAPE:
+			accept_event()
+			_close_popup()
+
+
 ## 标题那一行（"恢复默认"按钮的左侧、面板顶部那条）的矩形
 func _title_rect() -> Rect2:
 	var k := _k()
@@ -1391,18 +1479,23 @@ func _reset_current_page() -> void:
 	_apply_reset_fields(_fields_of_groups(groups))
 
 
-## 分组清单 -> 字段清单，并**剔除"暂停模式下不可改"的那几项**。
+## 分组清单 -> 字段清单，并**剔除"这一行根本没建"的那几项**。
 ##
 ## ⚠ 难度（业主第 46 轮）：它在暂停界面里**整行都不显示**，因此任何"恢复默认"
 ##   （本页 / 全部）都不该偷偷把它改掉 —— 改难度只有主菜单一条路。
-## ⚠ 跳过教程关（第 54 轮）：同理 —— 它也只在主菜单模式建那一行（见 `_build_rows()`），
-##   因此暂停里的"恢复默认"同样要跳过它，否则会把玩家看不见的设置悄悄改掉。
+## ⚠ 第 55 轮起另外两行也是**条件可见**的（业主要求"隐藏(并禁用)"）：
+##   * 「跳过教程关」：正式冒险已解锁（`_tutorial_resolved`）或暂停模式 -> 没建；
+##   * 「继续冒险时」：正式冒险还没解锁 -> 没建。
+##   看不见的设置同样不许被"恢复默认"偷改，因此一并剔除。
 func _fields_of_groups(groups: Array) -> Array:
 	# ⚠ 统一转成 `String` 再比：分组表里存的是字符串，而 `FIELD_*` 是 StringName
 	var skipped: Array[String] = []
+	if _mode == MODE_PAUSE or _tutorial_resolved:
+		skipped.append(String(FIELD_SKIP_TUTORIAL))
 	if _mode == MODE_PAUSE:
 		skipped.append(String(FIELD_DIFFICULTY))
-		skipped.append(String(FIELD_SKIP_TUTORIAL))
+	if not _tutorial_resolved:
+		skipped.append(String(FIELD_CONTINUE_TO_SELECT))
 	var fields: Array = []
 	for group in groups:
 		for field in GameSettings.fields_of(group):
@@ -1463,6 +1556,27 @@ func _show_confirm(message: String) -> void:
 	])
 
 
+## **「跳过教程关」的二次确认**（第 55 轮：开关改成按钮之后必须有这一步）。
+##
+## 确认 -> 把 `GameSettings.skip_tutorial` 置真并发 `FIELD_SKIP_TUTORIAL`；
+## 真正"标记教程关已通关 + 解锁正式冒险"由 `scenes/main.gd` 完成
+## （那里才拿得到关卡表，见 `main.gd::_apply_tutorial_skip()`）。
+## ⚠ 关掉这个开关**不做任何事**：跳过是单向门，没有"反跳过"。
+func _show_skip_tutorial_confirm() -> void:
+	if _tutorial_resolved:
+		return      # 已经解锁了还问什么（正常情况这一行根本不会建）
+	_open_popup(POPUP_CONFIRM, tr("ui.settings.skip_tutorial_confirm"), [
+		[tr("ui.settings.ok"), Callable(self, "_confirm_skip_tutorial")],
+		[tr("ui.settings.cancel"), Callable(self, "_close_popup")],
+	])
+
+
+func _confirm_skip_tutorial() -> void:
+	_close_popup()
+	GameSettings.skip_tutorial = true
+	_emit(FIELD_SKIP_TUTORIAL)
+
+
 func _open_popup(kind: int, message: String, actions: Array) -> void:
 	_close_popup()
 	_popup_kind = kind
@@ -1485,6 +1599,9 @@ func _open_popup(kind: int, message: String, actions: Array) -> void:
 		var button := Button.new()
 		button.text = String(entry[0])
 		button.custom_minimum_size = Vector2(0.0, ROW_HEIGHT * _k())
+		# ⚠ FOCUS_NONE（第 55 轮）：按钮一旦拿到焦点就会吞掉 Enter / 空格，
+		#   弹窗的键盘支持（Enter = 确认、Esc = 取消）就走不到了。
+		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(entry[1])
 		_popup.add_child(button)
 		_popup_buttons.append(button)

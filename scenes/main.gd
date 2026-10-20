@@ -245,12 +245,14 @@ func _build_menu_ui() -> void:
 	level_select.level_play_requested.connect(_on_level_select_level_play)
 	menu_layer.add_child(level_select)
 
-	# 教程关询问界面（第 54 轮）：整屏弹窗，盖在选关界面 / 主菜单之上
+	# 教程关询问界面（第 54 轮）：整屏弹窗，盖在选关界面 / 主菜单之上。
+	# 第 55 轮起三选一：玩教程关 / 跳过教程 / 取消（× 与 Esc）。
 	tutorial_prompt = TutorialPrompt.new()
 	tutorial_prompt.name = "TutorialPrompt"
 	tutorial_prompt.setup(menu_layer)
 	tutorial_prompt.play_requested.connect(_on_tutorial_play)
 	tutorial_prompt.skip_requested.connect(_on_tutorial_skip)
+	tutorial_prompt.cancel_requested.connect(_on_tutorial_cancel)
 	menu_layer.add_child(tutorial_prompt)
 
 
@@ -408,6 +410,9 @@ func _on_menu_action(action: StringName) -> void:
 			_start_adventure()
 		MainMenu.ACTION_SETTINGS:
 			if menu_settings != null:
+				# 第 55 轮：「跳过教程关」/「继续冒险时」两行的可见性由档案决定
+				# （解锁 <-> 没解锁各隐藏一行），必须在 open() **之前**设好
+				menu_settings.set_tutorial_resolved(_tutorial_resolved())
 				menu_settings.open(SettingsPanel.MODE_MENU)
 		MainMenu.ACTION_LANGUAGE:
 			_toggle_language()
@@ -554,6 +559,16 @@ func _on_tutorial_play() -> void:
 		_show_main_menu()
 		return
 	_play_level_resource(profile, first)
+
+
+## 玩家选了「× / Esc」取消（第 55 轮）：先不开始新的冒险，回主菜单。
+##
+## 主菜单本来就藏在弹窗下面（打开询问界面时没有藏它），因此这里只需要
+## 把弹窗收掉、顺带刷新一次文案（"开始冒险"的按钮文字不会变，但刷新是廉价的）。
+func _on_tutorial_cancel() -> void:
+	if tutorial_prompt != null:
+		tutorial_prompt.close_panel()
+	_refresh_menu()
 
 
 ## 玩家选了「跳过教程」（或之后在设置里打开「跳过教程关」）-> 同一个落点：
@@ -748,13 +763,16 @@ func _on_menu_settings_changed(field: StringName) -> void:
 			GameSettings.apply_all(menu_layer, get_viewport())
 			_refresh_after_reset()
 		SettingsPanel.FIELD_SKIP_TUTORIAL:
-			# 第 54 轮：玩家在设置里打开「跳过教程关」-> 立刻生效。
+			# 第 54 轮：玩家在设置里点「跳过教程关」并二次确认 -> 立刻生效。
 			# ⚠ **关掉它不做任何事**：跳过是单向门（教程关已标记为已通关，
-			#   没有"反跳过"），面板那一行也会变成不可点的"开"（`set_tutorial_resolved`）。
+			#   没有"反跳过"）。第 55 轮起生效后那一行**整行消失**
+			#   （`set_tutorial_resolved(true)` 触发行树重建）。
 			if GameSettings.skip_tutorial:
 				var profile = ProfileManager.active()
 				if profile != null and not profile.is_formal_adventure_unlocked():
 					_apply_tutorial_skip(profile)
+					if menu_settings != null:
+						menu_settings.set_tutorial_resolved(true)
 		_:
 			pass
 	_save_settings()

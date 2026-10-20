@@ -78,6 +78,10 @@ const DEFAULTS := {
 	# 教程关（第 54 轮）：跳过教程关（设置里的开关；实际生效还要业主在首次询问界面
 	# 或设置里触发，落点是 PlayerProfile.apply_tutorial_skip()）
 	"skip_tutorial": false,
+	# 调试（第 55 轮）：内测期"快速档案操作"—— 新建档案免输入、删除档案免确认。
+	# ⚠ **刻意不进任何分组**（`GROUPS` 里没有它）："恢复默认"不该把测试者的
+	#   调试开关悄悄关掉；它只随 `BetaMode.ENABLED = false` 一起消失（见 core/beta_mode.gd）。
+	"debug_quick_profile": false,
 }
 
 ## ── **设置分组**（第 40 轮：业主的"恢复默认"按页恢复）────────────
@@ -291,6 +295,16 @@ static var continue_goes_to_level_select: bool = bool(DEFAULTS["continue_goes_to
 ## `PlayerProfile.apply_tutorial_skip()` 完成（那里才拿得到关卡表）。
 static var skip_tutorial: bool = bool(DEFAULTS["skip_tutorial"])
 ##
+## ── **调试：快速档案操作**（第 55 轮新增，仅内测版可见）──────────
+##
+## 业主第 55 轮：*"目前是内测模式，所以给一个调试开关（正式版中禁用并隐藏这个调试开关），
+## 这个调试开关开启期间，新建档案会直接新建一个具有随机不重复名称的新档案而不需要弹窗
+## 输入档案名，而删除档案不需要二次确认，直接删除所选档案。"*
+##
+## 落点：`ui/profile_panel.gd` 读它决定"要不要弹窗"；设置里那一行只在
+## `core/beta_mode.gd::ENABLED` 为真时才建（正式版隐藏 = 禁用）。
+static var debug_quick_profile: bool = bool(DEFAULTS["debug_quick_profile"])
+##
 ## 缺省 **true**（默认开启）。它**只在"玩家确实需要自己挑"时才有意义**：
 ## 如果玩家已解锁的卡数不超过卡槽数（自动全带），这条设置根本不参与。
 ##
@@ -379,6 +393,8 @@ static func _apply_field_default(field: String) -> void:
 			repeat_last_seed_selection = bool(value)
 		"skip_tutorial":
 			skip_tutorial = bool(value)
+		"debug_quick_profile":
+			debug_quick_profile = bool(value)
 		"global_difficulty":
 			global_difficulty = Difficulty.normalize(value)
 		"speed_up_multiplier":
@@ -414,6 +430,8 @@ static func to_dict() -> Dictionary:
 		"repeat_last_seed_selection": repeat_last_seed_selection,
 		# 教程关（第 54 轮）
 		"skip_tutorial": skip_tutorial,
+		# 调试（第 55 轮，仅内测版有意义；见 core/beta_mode.gd）
+		"debug_quick_profile": debug_quick_profile,
 		# 难度也属于玩家设置（第 31 轮：进关前定下来）
 		#
 		# ⚠ 被 `-- --difficulty` 覆盖过时写**覆盖之前**的那一档：测试参数不该改玩家的设置。
@@ -449,6 +467,12 @@ static func from_dict(data: Dictionary) -> void:
 		"continue_goes_to_level_select", continue_goes_to_level_select))
 	repeat_last_seed_selection = bool(data.get(
 		"repeat_last_seed_selection", repeat_last_seed_selection))
+	# 教程关（第 54 轮新增）与调试开关（第 55 轮新增）。
+	# ⚠ 第 55 轮修：这两个字段原先**只写不读**（`to_dict()` 有、`from_dict()` 漏了）——
+	#   玩家在设置里跳过教程关后退出游戏，再进来"跳过教程关"又变回关着的。
+	#   现在补上；旧存档缺这两项时 `data.get(..., 当前值)` 自然保持现状，不会坏档。
+	skip_tutorial = bool(data.get("skip_tutorial", skip_tutorial))
+	debug_quick_profile = bool(data.get("debug_quick_profile", debug_quick_profile))
 	var difficulty = data.get("global_difficulty", null)
 	if difficulty != null and Difficulty.is_valid(difficulty):
 		# ⚠ 被命令行覆盖着的时候**不动** `global_difficulty`（本次会话一律用命令行那一档），
@@ -839,7 +863,7 @@ static func reset_to_defaults(groups: Array, screen_ui_layer_ref = null,
 static func describe() -> String:
 	return ("settings: music=%d%s sfx=%d%s gui=%d%% world=%s window=%s res=%s "
 		+ "health=%s damage=%s cooldown=%s difficulty=%s continue_to_select=%s "
-		+ "repeat_seed=%s skip_tutorial=%s lang=%s") % [
+		+ "repeat_seed=%s skip_tutorial=%s debug_profile=%s lang=%s") % [
 		music_volume, "" if music_enabled else "(mute)",
 		sfx_volume, "" if sfx_enabled else "(mute)",
 		gui_scale_percent, "auto" if world_zoom <= 0 else "%dx" % world_zoom,
@@ -847,7 +871,8 @@ static func describe() -> String:
 		"auto" if window_resolution == "" else window_resolution,
 		str(show_health), str(show_damage_numbers), str(show_card_cooldown),
 		String(global_difficulty), str(continue_goes_to_level_select),
-		str(repeat_last_seed_selection), str(skip_tutorial), language]
+		str(repeat_last_seed_selection), str(skip_tutorial),
+		str(debug_quick_profile), language]
 
 
 ## 设置全局难度。只接受合法记号（不合法时返回 false、不改动）。

@@ -35,6 +35,8 @@ extends Control
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const Fonts = preload("res://core/fonts.gd")
 const BigTextBanner = preload("res://ui/big_text_banner.gd")
+## 第 55 轮：暂停界面开设置面板前要问一句"教程关解决了吗"（决定两行的可见性）
+const ProfileManager = preload("res://core/profile_manager.gd")
 ## 暂停那一屏的常规设置（第 33 轮）
 const SettingsPanel = preload("res://ui/settings_panel.gd")
 
@@ -151,6 +153,11 @@ func has_action(action: StringName) -> bool:
 func show_paused() -> void:
 	_open(STATE_PAUSED, [], "ui.pause.title", "")
 	if _settings_panel != null:
+		# 第 55 轮：「跳过教程关」那一行只在主菜单模式建；而「继续冒险时」在
+		# 正式冒险**未**解锁时也不建 —— 两者都要求打开面板前先设好判据
+		var profile = ProfileManager.active()
+		_settings_panel.set_tutorial_resolved(
+			profile != null and profile.is_formal_adventure_unlocked())
 		_settings_panel.open(SettingsPanel.MODE_PAUSE)
 
 

@@ -74,10 +74,28 @@ const STYLE_TERROR := &"terror"
 ## Cafeteria，用在一些需要控制西文字的宽度的地方。
 const STYLE_CAFETERIA := &"cafeteria"
 
+## **emoji 字体**（第 55 轮新增）：只给**图符**用（目前只有档案面板的骰子按钮 🎲）。
+##
+## ⚠ **为什么它不能混进正文家族链**：`core/fonts.gd` 的 `_make()` 给每个家族
+##   显式关掉了 `allow_system_fallback`，回退顺序完全由我们决定。emoji 字体
+##   （Segoe UI Emoji 等）是**彩色位图**字体：正文一旦缺字（例如某个生僻字），
+##   掉进 emoji 字体就会变成一个彩色方块，比豆腐块还怪。因此它单开一个样式，
+##   **只在这一处显式调用**。
+##
+## ⚠ **平台差异**（实测，见设计文档 16.60 ③）：
+##   * Windows：家族名 `Segoe UI Emoji` / `Segoe UI Symbol` 能画出 🎲（本机实测）；
+##   * Android / Linux：通常没有这两个家族名，需要 `Noto Color Emoji`
+##     （本机没装，故 `has_char` 为 false —— 但**装了的那台机器上是有的**，
+##     所以这里把几个家族名都写上，缺哪个就跳哪个）。
+##   找不到任何一家时，`has_char()` 为 false，**调用方应改画矢量图**兜底
+##   （档案面板的骰子就是这么做的：emoji 画不出来就画手绘骰子）。
+const STYLE_EMOJI := &"emoji"
+
 ## 全部已知样式（校验 / 遍历 / 将来的下拉框用）。
-const STYLES: Array[StringName] = [STYLE_DEFAULT, STYLE_CAFETERIA, STYLE_BURBANK_BIG, STYLE_TERROR]
+const STYLES: Array[StringName] = [STYLE_DEFAULT, STYLE_CAFETERIA, STYLE_BURBANK_BIG,
+	STYLE_TERROR, STYLE_EMOJI]
 ## `@export_custom(PROPERTY_HINT_ENUM, ...)` 要的提示串（加样式时同步加一个）
-const STYLE_HINT := "default,cafeteria,burbank_big,terror"
+const STYLE_HINT := "default,cafeteria,burbank_big,terror,emoji"
 
 ## **默认语言**（业主指定）：某个语言没有定义某个样式时，用这个语言的那一份。
 const DEFAULT_LOCALE := "zh_CN"
@@ -213,6 +231,26 @@ const FAMILIES := {
 			"Arial",
 			"Noto Sans SC",
 			"sans-serif",
+		],
+	},
+	# ── emoji（第 55 轮新增）：**所有语言共用一份** ──────────────────
+	#
+	# ⚠ 只给图符用（目前只有档案面板的骰子按钮 🎲）。
+	#   这几家里**只有 emoji 字体才有 pictograph 字形**，因此这个链**只**
+	#   在明确调用 `Fonts.of_style(Fonts.STYLE_EMOJI)` 时才生效 ——
+	#   它绝不能被并进 `default` 样式（见 STYLE_EMOJI 的注释）。
+	#
+	# ⚠ `allow_system_fallback` 在 `_make()` 里是关掉的，于是"这台机器上
+	#   没装的家族"会被直接跳过（不报错），自然落到下一个 —— 这正是
+	#   我们要的跨平台行为：Windows 用 Segoe UI Emoji，Android 用
+	#   Noto Color Emoji，macOS 用 Apple Color Emoji。
+	STYLE_EMOJI: {
+		"*": [
+			"Segoe UI Emoji",     # Windows（含彩色字形）
+			"Segoe UI Symbol",    # Windows 的符号变体
+			"Apple Color Emoji",  # macOS / iOS
+			"Noto Color Emoji",   # Android / Linux
+			"Noto Emoji",         # Android 的单色变体
 		],
 	},
 }

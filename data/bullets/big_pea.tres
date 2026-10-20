@@ -1,0 +1,21 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/bullet_data.gd" id="1_bullet_data"]
+
+[resource]
+script = ExtResource("1_bullet_data")
+id = &"big_pea"
+name_key = "name.bullet.big_pea"
+design_note = "大豌豆。因为它和普通的豌豆没有行为区别，只有数值区别，所以这个文件是业主直接自己写的。"
+damages = Array[Dictionary]([{
+"amount": 160,
+"damage_type": &"bludgeoning",
+"resistance_penetration": 0
+}])
+on_hit = &"vanish"
+pierce_count = 1
+on_hit_effects = Array[Dictionary]([])
+shape = &"circle"
+body_size = Vector2(10, 10)
+display_color = Color(0.6, 0.9, 0.3, 1)
+show_name = false

@@ -8,16 +8,17 @@ extends Control
 ##   通关教程关之前都不会解锁正式冒险关卡。"*
 ##
 ##   因此：**第一次点「开始冒险」**（档案里一条进度都没有、正式冒险还没解锁）时，
-##   `scenes/main.gd` 先弹本界面，玩家二选一：
+##   `scenes/main.gd` 先弹本界面，玩家三选一：
 ##     · 「玩教程关」  -> 从 `tutorial_1` 开始（正式冒险保持锁定，通关教程后才解锁）；
 ##     · 「跳过教程」  -> `PlayerProfile.apply_tutorial_skip()`（教程关全部标记为已通关
-##                       + 解锁正式冒险），然后直接从第一个正式关开始。
+##                       + 解锁正式冒险），然后直接从第一个正式关开始；
+##     · 「× / Esc」   -> **取消**：什么都不开始，回主菜单（第 55 轮业主新增）。
 ##
 ##   ⚠ 业主要求本界面出现在"看完开场动画**之后**"—— 开场动画本身还没做（路线图
 ##      后续），因此现在点「开始冒险」会**立即**弹本界面。等冒险模式的开场演出做好
 ##      之后，把弹出时机挪到演出末尾即可（接线只有 `scenes/main.gd` 一处）。
 ##
-##   "改了主意"的玩家还有第二条路：设置面板的「跳过教程关」开关（见
+##   "改了主意"的玩家还有第二条路：设置面板的「跳过教程关」按钮（见
 ##   `GameSettings.skip_tutorial`），两者最终都落在地点同一个档案字段上。
 ##
 ## ── 工程约定（与 `ui/main_menu.gd` 的退出确认弹窗同一套结构）──────
@@ -33,6 +34,8 @@ extends Control
 signal play_requested
 ## 玩家选了「跳过教程」
 signal skip_requested
+## 玩家选了「× / Esc」（取消：先不开始新的冒险；第 55 轮新增）
+signal cancel_requested
 ## 界面关掉了（`scenes/main.gd` 用它恢复主菜单）
 signal closed
 
@@ -45,6 +48,10 @@ const PANEL_SIZE := Vector2(236.0, 108.0)
 const PANEL_PADDING := 8.0
 const BUTTON_SIZE := Vector2(96.0, 20.0)
 const BUTTON_GAP := 8.0
+## 右上角「×」取消按钮（第 55 轮）
+const CLOSE_SIZE := Vector2(14.0, 12.0)
+## `_hover` 指到「×」按钮时用的下标（负数，绝不与两个主按钮的 0 / 1 撞）
+const HOVER_CLOSE := -2
 
 ## 配色（与选关界面同一族：深色遮罩 + 米黄面板）
 const COLOR_SCRIM := Color(0.0, 0.0, 0.0, 0.55)
@@ -59,7 +66,8 @@ const COLOR_BUTTON_ALT_HOVER := Color(0.66, 0.56, 0.36, 0.97)
 
 var _screen_ui = null
 var _open: bool = false
-var _hover: int = -1          ## 悬停的按钮下标（-1 = 没有）
+## 悬停的按钮下标（-1 = 没有；`HOVER_CLOSE` = 右上角「×」）
+var _hover: int = -1
 
 
 func setup(screen_ui_layer) -> void:
@@ -152,6 +160,17 @@ func _panel_rect() -> Rect2:
 		size)
 
 
+## 右上角的「×」取消按钮（第 55 轮：业主"允许玩家先不开始新的冒险"）
+func _close_button_rect() -> Rect2:
+	var k := _k()
+	var panel := _panel_rect()
+	var size := CLOSE_SIZE * k
+	return Rect2(
+		Vector2(panel.end.x - PANEL_PADDING * k - size.x,
+			panel.position.y + PANEL_PADDING * k),
+		size)
+
+
 ## 两个按钮：[玩教程关] [跳过教程]（从左到右）
 func _button_rects() -> Array:
 	var k := _k()
@@ -191,13 +210,14 @@ func _gui_input(event: InputEvent) -> void:
 	if not mouse.pressed or mouse.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var index := _index_at(mouse.position)
-	if index < 0:
+	if index == -1:
 		return
 	accept_event()
 	_choose(index)
 
 
-## 键盘：Esc = 玩教程关（安全的那个默认项）；Tab/左右在两者间移动
+## 键盘（第 55 轮改）：Esc = **取消**（先不开始新的冒险）；Enter = 确认当前高亮项
+## （没有高亮时 = 「玩教程关」，安全的那个默认项）；Tab/左右只在两个主按钮间移动。
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not _open or not (event is InputEventKey):
 		return
@@ -207,7 +227,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match key.keycode:
 		KEY_ESCAPE:
 			accept_event()
-			_choose(0)
+			_choose(HOVER_CLOSE)
 		KEY_LEFT, KEY_RIGHT:
 			accept_event()
 			_hover = 1 - clampi(_hover, 0, 1)
@@ -222,6 +242,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _index_at(pos: Vector2) -> int:
+	if _close_button_rect().has_point(pos):
+		return HOVER_CLOSE
 	var rects := _button_rects()
 	for index in rects.size():
 		if (rects[index] as Rect2).has_point(pos):
@@ -229,12 +251,15 @@ func _index_at(pos: Vector2) -> int:
 	return -1
 
 
-## 玩家做了选择：0 = 玩教程关，1 = 跳过教程
+## 玩家做了选择：0 = 玩教程关，1 = 跳过教程，`HOVER_CLOSE` = 取消
 func _choose(index: int) -> void:
-	if index == 1:
-		skip_requested.emit()
-	else:
-		play_requested.emit()
+	match index:
+		HOVER_CLOSE:
+			cancel_requested.emit()
+		1:
+			skip_requested.emit()
+		_:
+			play_requested.emit()
 
 
 # ---------------------------------------------------------------------------
@@ -283,3 +308,13 @@ func _draw() -> void:
 			rect.position.x + rect.size.x * 0.5,
 			rect.position.y + rect.size.y * 0.5 + float(_fs(8)) * 0.35,
 			_fs(8), COLOR_TEXT, maxi(1, int(round(k))), COLOR_PANEL)
+	# 右上角「×」取消按钮（第 55 轮）：悬停时换一档颜色，让玩家看出"这里能点"
+	var close_rect := _close_button_rect()
+	var close_hovered: bool = _hover == HOVER_CLOSE
+	draw_rect(close_rect, COLOR_PANEL_EDGE, true)
+	draw_rect(close_rect.grow(-1.0 * k),
+		COLOR_BUTTON_ALT_HOVER if close_hovered else COLOR_BUTTON_ALT, true)
+	TextDraw.draw_centered_on(self, font, "×",
+		close_rect.position.x + close_rect.size.x * 0.5,
+		close_rect.position.y + close_rect.size.y * 0.5 + float(_fs(8)) * 0.35,
+		_fs(8), COLOR_TEXT, maxi(1, int(round(k))), COLOR_PANEL)

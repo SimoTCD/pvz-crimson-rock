@@ -123,7 +123,7 @@ func _run_all() -> void:
 
 	# 顺序有意：先"每个文件都加载得出来"，再逐类深入检查
 	for bullet in bullets:
-		_check_bullet(bullet)
+		_check_bullet(bullet, translations)
 	for plant in plants:
 		_check_plant(plant, translations)
 	for zombie in zombies:
@@ -528,7 +528,14 @@ func _check_free_planting(plant: Resource, where: String) -> void:
 ##   * `plant_food_armor`       -> 必须引用一份有生命值的 ArmorData；
 ##   * `plant_food_mine_toss`   -> 关键时刻 / 生成延迟为正、`impact_haste` > 0；
 ##   * `plant_food_freeze_volley` -> 有时效、关键时刻与齐射起点都落在时长内、颗数 > 0；
-##   * 通用 -> `plant_food_action_cs` / `plant_food_volley_start_cs` 不得越界。
+##   * `plant_food_delayed_shot` / `plant_food_screen_lob` -> 关键时刻为正、
+##     且必须引用一颗 `plant_food_bullet`（没写就是"到点什么也不打"）；
+##   * `plant_food_volley_finisher` -> 齐射段时长为正且不越界、颗数 > 0、
+##     末尾那一发要有子弹；
+##   * `plant_food_butter_burst`  -> 有时效（爆炸范围）+ 关键时刻 + 一颗糊脸的子弹；
+##   * `plant_food_screen_burst`   -> 有时效（爆炸范围）；
+##   * 通用 -> `plant_food_action_cs` / `plant_food_volley_start_cs` 不得越界，
+##     `plant_food_volley_duration_cs` 不得越界。
 func _check_plant_food(plant: Resource, where: String) -> void:
 	var has_duration: bool = plant.plant_food_duration_cs > 0
 	var has_behavior: bool = plant.plant_food_behavior != &""
@@ -540,9 +547,11 @@ func _check_plant_food(plant: Resource, where: String) -> void:
 	if not has_behavior:
 		# 没有叶绿素效果的植物不该带"效果专用参数"（写了也不会有人读，是数据写歪的信号）
 		if plant.plant_food_armor != null or not plant.plant_food_effects.is_empty() \
-				or not plant.plant_food_sun_times_cs.is_empty():
-			_warn("%s：没写叶绿素效果，却写了效果专用参数（护甲 / 效应 / 产阳光时刻）"
-				% where)
+				or not plant.plant_food_sun_times_cs.is_empty() \
+				or plant.plant_food_bullet != null \
+				or plant.plant_food_volley_duration_cs > 0:
+			_warn("%s：没写叶绿素效果，却写了效果专用参数（护甲 / 效应 / 产阳光时刻 / "
+				% where + "叶绿素专用子弹 / 齐射段时长）")
 		return
 	if not PlantData.PLANT_FOOD_BEHAVIOR_TOKENS.has(plant.plant_food_behavior):
 		_problem("%s：叶绿素效果行为「%s」不在已登记清单里（%s）—— 新加效果时请同步"
@@ -573,6 +582,17 @@ func _check_plant_food(plant: Resource, where: String) -> void:
 		_problem("%s：plant_food_volley_start_cs = %d 不小于叶绿素时长 %d"
 			% [where, plant.plant_food_volley_start_cs, duration]
 			+ "（齐射永远不会开始）")
+	# 第 56 轮：齐射段自身的时长（0 = 一直到叶绿素时间结束）
+	if plant.plant_food_volley_duration_cs < 0:
+		_problem("%s：plant_food_volley_duration_cs = %d（不能为负）"
+			% [where, plant.plant_food_volley_duration_cs])
+	elif plant.plant_food_volley_duration_cs >= duration:
+		_problem("%s：plant_food_volley_duration_cs = %d 不小于叶绿素时长 %d"
+			% [where, plant.plant_food_volley_duration_cs, duration]
+			+ "（齐射段永远走不完）")
+	if plant.plant_food_shot_speed_px_per_cs < 0.0:
+		_problem("%s：plant_food_shot_speed_px_per_cs = %.2f（不能为负）"
+			% [where, plant.plant_food_shot_speed_px_per_cs])
 	# ── 逐种效果 ────────────────────────────────────────────────
 	match plant.plant_food_behavior:
 		PlantData.PLANT_FOOD_BEHAVIOR_SUN:
@@ -587,6 +607,90 @@ func _check_plant_food(plant: Resource, where: String) -> void:
 			if plant.plant_food_shots(0) <= 0:
 				_problem("%s：齐射类叶绿素效果没有颗数（plant_food_shot_count = %d）"
 					% [where, plant.plant_food_shot_count])
+		# ── 第 56 轮新增的五种 ───────────────────────────────────
+		PlantData.PLANT_FOOD_BEHAVIOR_DELAYED_SHOT:
+			_check_plant_food_delayed_shot(plant, where)
+		PlantData.PLANT_FOOD_BEHAVIOR_VOLLEY_FINISHER:
+			_check_plant_food_volley_finisher(plant, where, duration)
+		PlantData.PLANT_FOOD_BEHAVIOR_BUTTER_BURST:
+			_check_plant_food_butter_burst(plant, where)
+		PlantData.PLANT_FOOD_BEHAVIOR_SCREEN_BURST:
+			_check_plant_food_screen_burst(plant, where)
+		PlantData.PLANT_FOOD_BEHAVIOR_SCREEN_LOB:
+			_check_plant_food_screen_lob(plant, where)
+
+
+## ── 第 56 轮：五种新叶绿素效果各自的参数检查 ──────────────────────
+##
+## 它们防的都是**同一类静默失败**：效果装了、时刻到了，但"该打的那颗子弹没写"，
+## 于是玩家看到的是"喂了叶绿素，什么也没发生"——而数据自检本该拦住它。
+
+## 「定时打一发」：时刻必须为正，且必须有一颗**专用的**子弹
+## （缺省会退回植物自己那份 —— 对竹筒炮手来说那是普攻的竹笋火箭弹，
+##   与业主要的"高爆竹筒火箭弹"不是同一颗，属于数据写歪）。
+func _check_plant_food_delayed_shot(plant: Resource, where: String) -> void:
+	if plant.plant_food_action_cs <= 0:
+		_problem("%s：选了叶绿素效果「定时打一发」，但 plant_food_action_cs = 0"
+			% where + "（会在进入叶绿素时间的同一刻就打完）")
+	_check_plant_food_bullet(plant, where, "定时打一发")
+
+
+## 「齐射 + 末尾一发」：两段各自的参数都要齐
+func _check_plant_food_volley_finisher(plant: Resource, where: String,
+		duration: int) -> void:
+	if plant.plant_food_volley_duration_cs <= 0:
+		_problem("%s：选了叶绿素效果「齐射 + 末尾一发」，但 "
+			% where + "plant_food_volley_duration_cs = 0"
+			+ "（缺省是「齐射铺满整个叶绿素时间」；若那正是你要的，请确认业主的"
+			+ "齐射时长确实等于叶绿素时长 %d）" % duration)
+	if plant.plant_food_shots(0) <= 0:
+		_problem("%s：选了叶绿素效果「齐射 + 末尾一发」，但 plant_food_shot_count = %d"
+			% [where, plant.plant_food_shot_count] + "（齐射段一颗都不打）")
+	_check_plant_food_bullet(plant, where, "齐射 + 末尾一发")
+
+
+## 「回满血 + 偏心爆炸糊黄油」：爆炸范围与糊脸子弹都要有
+func _check_plant_food_butter_burst(plant: Resource, where: String) -> void:
+	if plant.plant_food_effects.is_empty():
+		_problem("%s：选了叶绿素效果「偏心爆炸糊黄油」，但 plant_food_effects 是空的"
+			% where + "（爆炸范围由它决定；没有它就不知道该糊谁）")
+	if plant.plant_food_action_cs <= 0:
+		_problem("%s：选了叶绿素效果「偏心爆炸糊黄油」，但 plant_food_action_cs = 0"
+			% where + "（爆炸会在进入叶绿素时间的同一刻发生）")
+	_check_plant_food_bullet(plant, where, "偏心爆炸糊黄油")
+
+
+## 「叶绿素时间结束时炸全屏」：只需要一条爆炸范围
+func _check_plant_food_screen_burst(plant: Resource, where: String) -> void:
+	if plant.plant_food_effects.is_empty():
+		_problem("%s：选了叶绿素效果「结束时全屏爆炸」，但 plant_food_effects 是空的"
+			% where + "（爆炸范围与伤害都由它决定）")
+	# 触发时刻是"叶绿素时间结束"，因此**不该**再写 plant_food_action_cs：
+	# 写了不会出错，但会让人误以为那一刻才是触发点。
+	if plant.plant_food_action_cs > 0:
+		_warn("%s：选了叶绿素效果「结束时全屏爆炸」，却写了 plant_food_action_cs = %d"
+			% [where, plant.plant_food_action_cs]
+			+ "（该效果在**叶绿素时间结束的那一刻**触发，这个字段不会被它读）")
+
+
+## 「向全场每个敌人各投一颗」：时刻 + 专用子弹
+func _check_plant_food_screen_lob(plant: Resource, where: String) -> void:
+	if plant.plant_food_action_cs <= 0:
+		_problem("%s：选了叶绿素效果「向全场投掷」，但 plant_food_action_cs = 0"
+			% where + "（会在进入叶绿素时间的同一刻就投完）")
+	_check_plant_food_bullet(plant, where, "向全场投掷")
+
+
+## **这颗叶绿素专用子弹必须真的写了**（第 56 轮的公共判据）
+func _check_plant_food_bullet(plant: Resource, where: String, label: String) -> void:
+	if plant.plant_food_bullet == null:
+		_problem("%s：选了叶绿素效果「%s」，但 plant_food_bullet 是空的"
+			% [where, label]
+			+ "—— 没有它就会退回植物**普攻**用的那颗子弹，与业主指定的那颗不是同一颗")
+		return
+	if not (plant.plant_food_bullet is Resource):
+		_problem("%s：plant_food_bullet 必须是一份 BulletData（实际是 %s）"
+			% [where, str(plant.plant_food_bullet)])
 
 
 ## 向日葵的叶绿素效果：时刻表的每一项都要真的会到来
@@ -802,10 +906,17 @@ func _form_needs_interval(form) -> bool:
 ##   因此**不存在"不支持的方向"**了；数据写错会被"解析失败的条目数"那条检查抓住。
 
 
-func _check_bullet(bullet: Resource) -> void:
+func _check_bullet(bullet: Resource, translations: Dictionary) -> void:
 	var where := "子弹 %s" % _id_of(bullet)
 	if bullet.name_key == "":
 		_problem("%s：没有 name_key" % where)
+	elif not translations.has(bullet.name_key):
+		# ⚠ 第 55 轮新增：与植物 / 僵尸 / 护甲同一条规矩。
+		#   子弹的 name_key 会显示在图鉴里（`core/codex.gd` 的数值表），
+		#   键不在翻译表里 -> 屏幕上直接显示原始键名。
+		#   此前这条**没查**，所以第 55 轮三份新子弹（业主手写）能"侥幸通过"。
+		_problem("%s：name_key「%s」不在 %s 里（屏幕上会直接显示这个键名）"
+			% [where, bullet.name_key, STRINGS_CSV])
 	if bullet.damages.is_empty():
 		_problem("%s：damages 是空的（命中什么都不会发生）" % where)
 	for entry in bullet.damages:

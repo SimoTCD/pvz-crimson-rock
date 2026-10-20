@@ -1,0 +1,21 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/data/bullet_data.gd" id="1_bullet_data"]
+
+[resource]
+script = ExtResource("1_bullet_data")
+id = &"big_cabbage"
+name_key = "name.bullet.big_cabbage"
+design_note = "大卷心菜。因为它和普通的卷心菜没有行为区别，只有数值区别，所以这个文件是业主直接自己写的。"
+damages = Array[Dictionary]([{
+"amount": 100,
+"damage_type": &"bludgeoning",
+"resistance_penetration": 0
+}])
+on_hit = &"vanish"
+pierce_count = 1
+on_hit_effects = Array[Dictionary]([])
+shape = &"rect"
+body_size = Vector2(12, 12)
+display_color = Color(0.223529, 0.576471, 0.439216, 1)
+show_name = false

@@ -46,8 +46,11 @@ name.armor.sportshelmet,运动头盔,Sports Helmet
 name.armor.tallnut_plant_food,高坚果护甲,Tall-nut Armor
 name.armor.wallnut_plant_food,坚果墙护甲,Wall-nut Armor
 name.bullet.bamboo_rocket,竹笋火箭弹,Bamboo Rocket
+name.bullet.big_cabbage,大卷心菜,Big Cabbage
+name.bullet.big_pea,大豌豆,Big Pea
 name.bullet.butter,黄油,Butter
 name.bullet.cabbage,卷心菜,Cabbage
+name.bullet.he_bamboo_rocket,高爆竹笋火箭弹,High Bamboo Rocket
 name.bullet.ice_pea,冰豌豆,Snow Pea
 name.bullet.kernel,玉米粒,Kernel
 name.bullet.pea,豌豆,Pea
@@ -215,19 +218,30 @@ ui.planting.no_plant_food_target,这一格没有可以喂叶绿素的植物,No p
 ui.planting.no_uses_left,这一关的次数已用完,No uses left this level
 ui.planting.not_enough_plant_food,叶绿素不足,More plant food required
 ui.planting.not_enough_sun,阳光不足,More sun required
+ui.profile.cancel,取消,Cancel
 ui.profile.cleared,已通关,Cleared
 ui.profile.close,关闭,Close
+ui.profile.conflict,档案名不能和现有档案重名。你希望把档案重命名成%s吗？,That name is already taken. Do you want to rename it to %s instead?
 ui.profile.continue_run,继续这条进度,Continue this run
 ui.profile.create,新建,New
-ui.profile.delete,删除档案,Delete profile
+ui.profile.delete,删除,Delete
 ui.profile.delete_confirm,确认删除,Confirm delete
-ui.profile.delete_hint,再次「确认删除」以将其永久删除（不可恢复！）,[Confirm] once more to delete it (PERMANENTLY!)
+ui.profile.delete_hint,再次「确认删除」以将这条进度永久删除（不可恢复！）,[Confirm] once more to delete this run (PERMANENTLY!)
 ui.profile.delete_run,删除进度,Delete run
+ui.profile.delete_warning,此操作不可逆：档案「%s」及其全部游戏进度将被永久删除，且无法恢复。\n确定要删除吗？,This cannot be undone: profile %s and all its progress will be permanently deleted.\nDelete it anyway?
+ui.profile.dialog_title_conflict,档案名重复,Duplicate name
+ui.profile.dialog_title_delete,删除档案,Delete profile
+ui.profile.dialog_title_new,新建档案,New profile
+ui.profile.dialog_title_rename,重命名档案,Rename profile
+ui.profile.dice,🎲,🎲
 ui.profile.in_progress,进行中,In progress
+ui.profile.last_profile,无法删除最后一个档案。,Cannot delete the last profile.
+ui.profile.name_empty,请先输入档案名。,Please enter a profile name.
 ui.profile.name_hint,输入名字,Type a name
 ui.profile.no_runs,尚无游戏进度,No progress yet
+ui.profile.ok,确定,OK
 ui.profile.profiles,玩家档案,Profiles
-ui.profile.rename,改名,Rename
+ui.profile.rename,重命名,Rename
 ui.profile.runs,游戏进度,Progress
 ui.profile.title,玩家档案与进度,Profiles and progress
 ui.rounding.ceil,向上取整,Round up
@@ -261,6 +275,7 @@ ui.settings.continue_to_select,继续冒险时...,When continuing adventure...
 ui.settings.continue_to_select.direct,直接开始下一关,Go to next level
 ui.settings.continue_to_select.select,进入选关界面,Select level
 ui.settings.countdown,确定（%d）,OK (%d)
+ui.settings.debug_quick_profile,调试：快速档案操作,Debug: quick profiles
 ui.settings.difficulty,难度,Difficulty
 ui.settings.gui_scale,用户界面缩放,User interface scale
 ui.settings.gui_scale.too_large,界面缩放 %d%% 会让设置面板与左侧卡牌被切出屏幕\n（建议不超过 %d%%）。\n确定要改吗？,Scaling the UI to %d%% will push the settings panel and the left card column off screen (max %d%% is recommended).\nApply anyway?
@@ -282,6 +297,8 @@ ui.settings.show_cooldown,植物卡冷却显示,Show seed cooldowns
 ui.settings.show_damage,伤害显示,Show damage numbers
 ui.settings.show_health,生命值显示,Show health
 ui.settings.skip_tutorial,跳过教程关,Skip tutorial
+ui.settings.skip_tutorial.button,跳过,Skip
+ui.settings.skip_tutorial_confirm,跳过教程关之后将直接开始正式冒险（教程关会被记为已通关），并且无法撤销。\n确定要跳过吗？,Skipping the tutorial starts the real adventure right away (the tutorial counts as cleared) and cannot be undone.\nSkip anyway?
 ui.settings.speed_up,倍速按钮的倍速,Speed-up rate
 ui.settings.speed_up.value,%s 倍,%sx
 ui.settings.tab.access,辅助功能,Accessibility

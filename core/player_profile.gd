@@ -38,6 +38,8 @@ extends RefCounted
 ## 引用。
 
 const SaveStore = preload("res://core/save_store.gd")
+## 第 57 轮：存档栏要用"这个档案的难度"决定颜色
+const Difficulty = preload("res://core/difficulty.gd")
 
 ## 档案文件里的结构版本（与 SaveStore 的 `format` 是两件事：这里是"档案内容"的版本）
 const CONTENT_VERSION := 1
@@ -197,6 +199,44 @@ func apply_tutorial_skip(tutorial_ids: Array) -> void:
 			continue
 		record_clear(StringName(id_text))
 	unlock_formal_adventure()
+
+
+## **把这个档案变成"全解锁"**（第 57 轮：调试开关开启时新建的档案用它）。
+##
+## 业主要求：*"显示且启用一个额外的按钮，可以用来新建一个所有内容都已经解锁、
+## 所有关卡都已经解锁并通关了的存档。"*
+##
+## 做四件事：
+##   ① **植物全解锁**（`unlock_all_plants()`：清空"未解锁名单"= 全部已解锁）；
+##   ② **增益全解锁**（`unlock_all_perks()`：同上）；
+##   ③ **正式冒险解锁**（`unlock_formal_adventure()`）；
+##   ④ **所有关卡标记为已通关**（`level_ids` 是关卡表里的全部关卡 id）。
+##
+## ⚠ **本函数不认识关卡表**（`level_ids` 由调用方从 `CampaignData` 取）——
+##   档案这一层只管"把这些 id 标记成已通关"，不关心关卡从哪来。
+## ⚠ **僵尸没有"解锁"概念**（图鉴里的僵尸条目本来就是全部可见的），
+##   因此"所有内容都已解锁"指的是植物与增益这两样有解锁名单的东西。
+func unlock_everything(level_ids: Array) -> void:
+	unlock_all_plants()
+	unlock_all_perks()
+	unlock_formal_adventure()
+	for level_id in level_ids:
+		var id_text := String(level_id)
+		if id_text == "":
+			continue
+		record_clear(StringName(id_text))
+
+
+## **这个档案的难度**（第 57 轮：存档栏要用它决定进度文字的颜色）。
+##
+## ⚠ 难度**跟着存档走**（业主第 57 轮：*"难度和现在一样保持跟随存档"*），
+##   因此它住在 `settings.global_difficulty` 里 —— 那是这个档案**唯一**的设置项。
+## ⚠ 读不到 / 不认识时退回**普通难度**（黄），不报错。
+func difficulty_for_display() -> StringName:
+	var raw = settings.get("global_difficulty", null)
+	if raw == null:
+		return Difficulty.NORMAL
+	return Difficulty.normalize(raw)
 
 
 ## 金币数量（F4 预留；解锁开关见 `coins_unlocked`）

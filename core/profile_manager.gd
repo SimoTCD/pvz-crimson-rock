@@ -126,6 +126,23 @@ static func meta_of(profile_id: String) -> Dictionary:
 	return {}
 
 
+## **按 id 拿到档案对象**（`PlayerProfile` 实例；没有则 null）。
+##
+## ⚠ 第 57 轮新增：存档栏要按"**每一个**档案"分别显示它自己的难度颜色与奖杯，
+##   而 `profiles()` 给的只是**元信息**（id / 名字 / 时间），拿不到难度。
+##   因此这里补一个"按 id 读档案"的口子。
+## ⚠ 它会**真的读盘**（每个档案一个文件）—— 存档栏每次重画都调它会略慢，
+##   但存档数量不设上限这件事本身说明实际数量很少（读几个 JSON 完全可以接受）。
+static func profile_by_id(profile_id: String):
+	load_all()
+	if profile_id == "":
+		return null
+	# 已经在内存里就是它（当前档案）
+	if _active != null and _active.id == profile_id:
+		return _active
+	return PlayerProfile.load_by_id(profile_id)
+
+
 ## **当前档案**（`PlayerProfile` 实例；没有则 null）。
 ## ⚠ 调用方应该用 `ensure_active()` 保证它非空（除非它自己知道不需要档案，例如 `--verify`）。
 static func active():

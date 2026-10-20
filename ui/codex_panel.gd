@@ -103,6 +103,10 @@ const DETAIL_PANEL_RATIO := 0.76
 const DETAIL_TAB_HEIGHT := 16.0
 const ARROW_WIDTH := 12.0
 const ARROW_HEIGHT := 26.0
+## 第 57 轮：拖曳开始生效的最小位移（虚拟像素）—— 小于它算"点击"而不是"拖"
+const _DRAG_THRESHOLD := 3.0
+## 第 57 轮：**"翻到最前 / 翻到最后"**两个按钮的宽（它们分列在左右翻页箭头的外侧）
+const FIRSTLAST_WIDTH := 12.0
 
 # ---------------------------------------------------------------------------
 # 配色
@@ -148,6 +152,34 @@ var _tab_id: StringName = &""
 var _page: int = 0
 var _detail_index: int = 0
 var _detail_tab: StringName = &""
+## ── 第 57 轮：**详情页的滚动与翻页动画** ──────────────────────
+##
+## 业主要求：*"我希望图鉴中的植物、僵尸等等的详细介绍界面都不是以一整页为单位的左右翻页，
+## 而是可以使用滚动条（可用鼠标滚轮滚动）+也可用鼠标或手指拖曳。如果没有滚到顶部或底部，
+## 那就在最左侧或最右侧加个半透明遮罩来提示玩家可以拖曳/滚动。翻页按钮依然保留，
+## 每次点击时滚动一定范围。另外添加"翻到最前"和"翻到最后"按钮，分别放在向左和向右
+## 翻页的左边和右边（原本的滚动一定范围的按钮让位）。翻页和翻到最前/后的按钮在被点击后
+## 不是生硬地无动画直接翻页，而是快速滑动页面。"*
+##
+## 状态：
+##   * `_detail_scroll` —— 当前滚动偏移（像素，**向下滚为正**）；
+##   * `_detail_content_h` —— 当前页签的**内容总高度**（每次重画时重新量）；
+##   * `_detail_scroll_max` —— 能滚到的最大偏移（= 内容高度 - 可视高度）；
+##   * `_drag_*` —— 拖曳（鼠标或手指）状态；
+##   * `_slide_*` —— 翻页**滑动动画**的状态（从哪滑到哪、还剩多少）。
+var _detail_scroll: float = 0.0
+var _detail_content_h: float = 0.0
+var _detail_scroll_max: float = 0.0
+## 拖曳：起点位置与起始滚动偏移
+var _drag_start: Vector2 = Vector2.ZERO
+var _drag_start_scroll: float = 0.0
+var _dragging: bool = false
+## 滑动动画：起点 / 终点 / 已走时间 / 总时长
+var _slide_from: float = 0.0
+var _slide_to: float = 0.0
+var _slide_elapsed: float = 0.0
+var _slide_duration: float = 0.18
+var _sliding: bool = false
 ## 鼠标悬停的热区 id（`""` = 没有）。与 `_hotspots` 里的 id 一一对应。
 var _hover_id: String = ""
 ## 详情页立绘的 idle 计时（秒）
@@ -156,6 +188,23 @@ var _idle_t: float = 0.0
 var _hotspots: Array = []
 ## 详情页的立绘动画层（只画这一小块，见文件头的性能一节）
 var _portrait_layer: Control = null
+## ── 第 57 轮：**详情页正文的裁剪层** ──────────────────────────
+##
+## ⚠ **为什么必须有它**：`Control.clip_contents = true` 才能把"滚出可视区的那部分
+##   正文"真的裁掉。手绘是做不到这一点的（`draw_set_transform` 不能裁）——
+##   与 `ui/seed_select_panel.gd` 的 `_card_area` 是**同一套做法**（那里也是靠子控件裁剪）。
+##
+##   不裁的后果（实测）：文字会盖住页签行、标题与关闭按钮。
+var _detail_body_layer: Control = null
+## ── 第 57 轮：**当前绘制目标** ────────────────────────────────
+##
+## 图鉴的绘制函数一律写死 `self`（画在面板自己身上）。但第 57 轮的
+## **可滚动正文**必须画在 `_detail_body_layer`（那个 `clip_contents = true`
+## 的子控件）里 —— 否则手绘裁不掉滚出去的部分。
+##
+## 因此这里给出一个"当前画到哪"的开关：绘制正文期间把它指向层，
+## 画完再指回自己。`self` 永远是面板，只有正文那一小段用得到它。
+var _canvas: CanvasItem = null
 
 
 func setup(screen_ui_layer) -> void:
@@ -167,6 +216,7 @@ func _ready() -> void:
 	visible = false
 	focus_mode = Control.FOCUS_ALL
 	_build_portrait_layer()
+	_build_detail_body_layer()
 	set_process(false)
 	# ⚠ **必须把自身铺满可见矩形**：`Control` 的鼠标命中按它自己的 `size` 判定，
 	#   不设 size 时它只有 (0,0) —— 画面画得出来、鼠标却完全点不动。第 53 轮验收
@@ -191,6 +241,16 @@ func _build_portrait_layer() -> void:
 	_portrait_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_portrait_layer.draw.connect(_draw_portrait_layer)
 	add_child(_portrait_layer)
+
+
+## 第 57 轮：**详情页正文的裁剪层**（`clip_contents = true` 才能裁掉滚出去的部分）。
+func _build_detail_body_layer() -> void:
+	_detail_body_layer = Control.new()
+	_detail_body_layer.name = "DetailBody"
+	_detail_body_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_body_layer.clip_contents = true
+	_detail_body_layer.draw.connect(_draw_detail_body_layer)
+	add_child(_detail_body_layer)
 
 
 # ---------------------------------------------------------------------------
@@ -262,6 +322,12 @@ func _refresh() -> void:
 		_portrait_layer.position = rect.position
 		_portrait_layer.size = rect.size
 		_portrait_layer.queue_redraw()
+	# 第 57 轮：正文裁剪层的位置与大小（**在重排时**算好 —— 它是独立的子控件，
+	# 不能指望父控件的绘制过程去摆它）
+	if detail:
+		_sync_detail_body_layer(_detail_body_rect())
+		if _detail_body_layer != null:
+			_detail_body_layer.queue_redraw()
 	_rebuild_hotspots()
 	queue_redraw()
 
@@ -324,6 +390,9 @@ func open_detail(index: int) -> void:
 	_view = VIEW_DETAIL
 	_idle_t = 0.0
 	_hover_id = ""
+	# 第 57 轮：打开一条新的详情 -> 滚动归零（每条内容各从头看）
+	_detail_scroll = 0.0
+	_sliding = false
 	_refresh()
 
 
@@ -337,6 +406,9 @@ func navigate_detail(delta: int) -> void:
 		return
 	_detail_index = wanted
 	_idle_t = 0.0
+	# 第 57 轮：换条目 -> 滚动归零（每条内容各从头看）
+	_detail_scroll = 0.0
+	_sliding = false
 	_refresh()
 
 
@@ -348,6 +420,9 @@ func set_detail_tab(tab_id) -> void:
 	for tab in Codex.detail_tabs(_category):
 		if tab["id"] == wanted:
 			_detail_tab = wanted
+			# 第 57 轮：切页签 -> 滚动归零（每个页签各从头看）
+			_detail_scroll = 0.0
+			_sliding = false
 			_refresh()
 			return
 
@@ -769,9 +844,30 @@ func _arrow_rect(left_side: bool) -> Rect2:
 	var height := minf(ARROW_HEIGHT * _k(), left.size.y * 0.7)
 	var width := ARROW_WIDTH * _k()
 	var y := left.position.y + (left.size.y - height) * 0.5
+	# ⚠ 第 57 轮：**内移一个「翻到最前/最后」按钮的宽度** ——
+	#   屏幕最边缘那两小块地方归那两个新按钮（业主要求它们分列在翻页箭头两侧）。
+	var inset := FIRSTLAST_WIDTH * _k()
 	if left_side:
-		return Rect2(Vector2(board.position.x, y), Vector2(width, height))
-	return Rect2(Vector2(board.end.x - width, y), Vector2(width, height))
+		return Rect2(Vector2(board.position.x + inset, y), Vector2(width, height))
+	return Rect2(Vector2(board.end.x - width - inset, y), Vector2(width, height))
+
+
+## **"翻到最前 / 翻到最后"按钮**（第 57 轮新增）。
+##
+## ⚠ 位置：业主要求*"分别放在向左和向右翻页的左边和右边（原本的滚动一定范围的按钮让位）"*
+##   —— 也就是**在翻页箭头的外侧**（左边那个在左箭头的左边，右边那个在右箭头的右边）。
+##
+## ⚠ 因此**翻页箭头整体内移**了一个按钮的宽度（`_arrow_rect()` 里减掉），
+##   否则两者会**重叠**在同一块屏幕边缘上（实测踩过）。
+func _firstlast_rect(to_last: bool) -> Rect2:
+	var board := _board_rect()
+	var arrow := _arrow_rect(not to_last)   # "翻到最后"在右箭头的右边
+	var height := minf(ARROW_HEIGHT * _k(), _detail_left_rect().size.y * 0.7)
+	var width := FIRSTLAST_WIDTH * _k()
+	var y := arrow.position.y
+	if to_last:
+		return Rect2(Vector2(board.end.x - width, y), Vector2(width, height))
+	return Rect2(Vector2(board.position.x, y), Vector2(width, height))
 
 
 ## 详情页底部的"第 N / M 个"位置指示（右端同样给关闭按钮让位，免得文字钻到按钮下面）
@@ -839,6 +935,9 @@ func _rebuild_hotspots() -> void:
 			var count := current_entries().size()
 			_add_hotspot(HID_ARROW_PREV, _arrow_rect(true), _detail_index > 0)
 			_add_hotspot(HID_ARROW_NEXT, _arrow_rect(false), _detail_index < count - 1)
+			# 第 57 轮："翻到最前 / 翻到最后"（可滚时才可用）
+			_add_hotspot(HID_FIRST, _firstlast_rect(false), _detail_scroll > 0.5)
+			_add_hotspot(HID_FIRST_LAST, _firstlast_rect(true), _detail_scroll_max > 0.5)
 			var entry := _current_entry()
 			if entry != null and Codex.entry_kind(_category, entry) == Codex.KIND_PERK:
 				var locked: bool = Codex.entry_locked(_category, entry, _profile)
@@ -877,26 +976,138 @@ func _gui_input(event: InputEvent) -> void:
 			_on_wheel(1)
 			accept_event()
 			return
-		if not mouse.pressed or mouse.button_index != MOUSE_BUTTON_LEFT:
+		# ⚠ **第 57 轮：鼠标右键 = 返回上一级**（业主：*"我希望在图鉴界面中，
+		#   单击鼠标右键和按esc键一样，也可以用来"返回上一级"*"）。
+		#   与 `back()` 是**同一个动作**（详情 -> 列表 -> 总览 -> 关闭）。
+		# ⚠ **右键不吃掉左键的点击**：右键在弹窗式界面里常常是"取消"的意思，
+		#   但它**不应该**抢走左键的命中（`accept_event()` 放在命中判断之后）。
+		if mouse.pressed and mouse.button_index == MOUSE_BUTTON_RIGHT:
+			accept_event()
+			back()
 			return
-		var hit := _hit_test(mouse.position)
-		if hit == "":
+		# ── 第 57 轮：**拖曳滚动**（鼠标左键拖 / 手指拖）─────────────
+		# 业主要求："可以使用滚动条（可用鼠标滚轮滚动）+也可用鼠标或手指拖曳"。
+		# ⚠ **在正文区里**按下才进入拖曳；按下时先记下起点，
+		#   移动超过阈值（`_DRAG_THRESHOLD`）才算"拖"（否则就是一次点击）。
+		if mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT:
+			if _view == VIEW_DETAIL and _detail_body_rect().has_point(mouse.position):
+				_dragging = true
+				_drag_start = mouse.position
+				_drag_start_scroll = _detail_scroll
+				_sliding = false
+				accept_event()
+				return
+			var hit := _hit_test(mouse.position)
+			if hit == "":
+				return
+			accept_event()
+			_activate(hit)
 			return
-		accept_event()
-		_activate(hit)
+		# 松开左键 -> 结束拖曳
+		if not mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT and _dragging:
+			_dragging = false
+			accept_event()
+			return
 		return
-	if event is InputEventMouseButton:
+	if event is InputEventMouseMotion:
+		# 第 57 轮：**拖曳中** -> 按手指/鼠标的移动量滚动
+		if _dragging and _view == VIEW_DETAIL:
+			var motion := event as InputEventMouseMotion
+			var delta := motion.position.y - _drag_start.y
+			if absf(delta) >= _DRAG_THRESHOLD:
+				_detail_scroll = clampf(_drag_start_scroll - delta, 0.0,
+					maxf(0.0, _detail_scroll_max))
+				queue_redraw()
+			accept_event()
+			return
+		return
+	if event is InputEventScreenDrag:
+		# 第 57 轮：**手指拖曳**（触屏）。与鼠标拖曳同一套逻辑。
+		if _view == VIEW_DETAIL:
+			var drag := event as InputEventScreenDrag
+			if not _dragging:
+				_dragging = true
+				_drag_start = drag.position
+				_drag_start_scroll = _detail_scroll
+			_detail_scroll = clampf(_drag_start_scroll - (drag.position.y - _drag_start.y),
+				0.0, maxf(0.0, _detail_scroll_max))
+			queue_redraw()
+			accept_event()
+			return
+		return
+	if event is InputEventScreenTouch:
+		# 第 57 轮：手指抬起 -> 结束拖曳
+		var touch := event as InputEventScreenTouch
+		if not touch.pressed and _dragging:
+			_dragging = false
+			accept_event()
 		return
 
 
-## 滚轮：列表页翻页，详情页切换条目（与左右箭头同一个动作）
+## 滚轮：列表页翻页；**详情页滚动正文**（第 57 轮起）。
+##
+## ⚠ 第 57 轮：详情页不再用滚轮"切换条目"了 —— 业主要求详细介绍界面
+##   **可以滚动**（滚轮 / 拖曳），翻页改由**翻页按钮**负责（并带滑动动画）。
+##   切换条目仍然可以用**左右方向键**（见 `_unhandled_key_input()`）。
 func _on_wheel(delta: int) -> void:
 	match _view:
 		VIEW_LIST:
 			if page_count() > 1:
 				change_page(delta)
 		VIEW_DETAIL:
-			navigate_detail(delta)
+			_scroll_by(-float(delta) * _scroll_step())
+
+
+## **滚轮滚一格的距离**（虚拟像素）。
+func _scroll_step() -> float:
+	return 12.0 * _k()
+
+
+## **把滚动偏移移动 `amount`**（向下为正；会自动夹到合法范围）。
+##
+## ⚠ 滚动时会**取消进行中的滑动动画**（玩家手动滚 = 他想自己控制）。
+func _scroll_by(amount: float) -> void:
+	if _view != VIEW_DETAIL:
+		return
+	_sliding = false
+	_detail_scroll = clampf(_detail_scroll + amount, 0.0, maxf(0.0, _detail_scroll_max))
+	queue_redraw()
+
+
+## **开始一次滑动动画**（滚到 `target`）。
+##
+## ⚠ `target` 会被夹到合法范围；已经在那个位置附近就不动（免得点了没反应）。
+func _start_slide_to(target: float) -> void:
+	var goal := clampf(target, 0.0, maxf(0.0, _detail_scroll_max))
+	if absf(goal - _detail_scroll) < 0.5:
+		_detail_scroll = goal
+		queue_redraw()
+		return
+	_slide_from = _detail_scroll
+	_slide_to = goal
+	_slide_elapsed = 0.0
+	_sliding = true
+	set_process(true)
+	queue_redraw()
+
+
+## **翻到最前 / 最后**（第 57 轮：新增的两个按钮）。
+func _scroll_to_first() -> void:
+	_start_slide_to(0.0)
+
+
+func _scroll_to_last() -> void:
+	_start_slide_to(_detail_scroll_max)
+
+
+## **翻到上/下一条**（左右翻页按钮）：**不是换条目**，而是"滚动一定范围"。
+##
+## ⚠ 第 57 轮：业主要求"翻页按钮依然保留，每次点击时滚动一定范围"——
+##   因此按钮**不再切换条目**（切换条目交给左右方向键与最前/最后按钮之外的场合）。
+##   滚动量 = 一屏的 80%（留一点重叠，玩家能看出是"接着往下看"）。
+func _page_scroll(delta: int) -> void:
+	var body := _detail_body_rect()
+	_start_slide_to(_detail_scroll + float(delta) * body.size.y * 0.8)
 
 
 ## 键盘：Esc 返回上一层；左右方向键 = 翻页 / 上一条下一条
@@ -912,13 +1123,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			accept_event()
 		KEY_LEFT:
 			if _view == VIEW_DETAIL:
-				navigate_detail(-1)
+				# 第 57 轮：详情页的方向键也改成**滚动**（与滚轮、翻页按钮同一套）
+				_page_scroll(-1)
 			elif _view == VIEW_LIST:
 				change_page(-1)
 			accept_event()
 		KEY_RIGHT:
 			if _view == VIEW_DETAIL:
-				navigate_detail(1)
+				_page_scroll(1)
 			elif _view == VIEW_LIST:
 				change_page(1)
 			accept_event()
@@ -941,6 +1153,9 @@ const HID_PAGE_PREV := "page:prev"
 const HID_PAGE_NEXT := "page:next"
 const HID_ARROW_PREV := "arrow:prev"
 const HID_ARROW_NEXT := "arrow:next"
+## 第 57 轮：**"翻到最前 / 翻到最后"**两个按钮的热区
+const HID_FIRST := "first"
+const HID_FIRST_LAST := "first_last"
 ## 详情页左栏开关的热区（没有下标；列表页的开关是 `perk_toggle:<条目下标>`）
 const HID_PERK_TOGGLE_DETAIL := "perk_toggle"
 
@@ -972,10 +1187,18 @@ func _activate(id_text: String) -> void:
 		set_detail_tab(StringName(id_text.substr(HID_DETAIL_TAB.length())))
 		return
 	if id_text == HID_ARROW_PREV:
-		navigate_detail(-1)
+		_page_scroll(-1)
 		return
+	# 第 57 轮：**翻页按钮改为"滚动一定范围"**（带滑动动画）；
+	# "翻到最前 / 翻到最后"两个新按钮同理。
 	if id_text == HID_ARROW_NEXT:
-		navigate_detail(1)
+		_page_scroll(1)
+		return
+	if id_text == HID_FIRST:
+		_scroll_to_first()
+		return
+	if id_text == HID_FIRST_LAST:
+		_scroll_to_last()
 		return
 	if id_text == HID_PERK_TOGGLE_DETAIL:
 		toggle_perk_at(_detail_index)
@@ -986,10 +1209,27 @@ func _activate(id_text: String) -> void:
 
 
 func _process(delta: float) -> void:
+	# 第 57 轮：**翻页的滑动动画**（业主：*"翻页和翻到最前/后的按钮在被点击后
+	#   不是生硬地无动画直接翻页，而是快速滑动页面"*）。
+	#   动画跑完之前不接受新的滚动输入（否则两处会互相抢）。
+	if _sliding:
+		_slide_elapsed += delta
+		var t := clampf(_slide_elapsed / maxf(0.01, _slide_duration), 0.0, 1.0)
+		_detail_scroll = lerpf(_slide_from, _slide_to, _ease_out(t))
+		if t >= 1.0:
+			_sliding = false
+			_detail_scroll = _slide_to
+		queue_redraw()
 	# 只有详情页的立绘 idle 需要每帧跑；只重画立绘那一小块
 	_idle_t += delta
 	if _portrait_layer != null:
 		_portrait_layer.queue_redraw()
+
+
+## **翻页滑动动画的缓动**（快出慢入，接近"快速滑动"的手感）。
+static func _ease_out(t: float) -> float:
+	var inv := 1.0 - t
+	return 1.0 - inv * inv * inv
 
 
 # ---------------------------------------------------------------------------
@@ -1008,6 +1248,11 @@ func _draw() -> void:
 			_draw_list_page()
 		VIEW_DETAIL:
 			_draw_detail_page()
+			# 第 57 轮：详情页画完之后**重建一次热区** ——
+			# "翻到最前 / 翻到最后"两个按钮的**可用性**取决于
+			# `_detail_scroll` / `_detail_scroll_max`（它们是在绘制正文时量出来的），
+			# 而热区是在绘制**之前**建的。顺序反了就永远是"灰的"。
+			_rebuild_hotspots()
 
 
 # ---------------------------------------------------------------------------
@@ -1022,7 +1267,12 @@ func _draw() -> void:
 ##   本函数只是"画在自己身上"的那个常用重载。
 func _draw_round(rect: Rect2, fill: Color, radius: float,
 		border: Color = Color(0, 0, 0, 0), border_width: float = 0.0) -> void:
-	_draw_round_on(self, rect, fill, radius, border, border_width)
+	_draw_round_on(_target(), rect, fill, radius, border, border_width)
+
+
+## **当前该画到哪个画布**（第 57 轮：正文期间 = 裁剪层，其余时候 = 面板自己）。
+func _target() -> CanvasItem:
+	return _canvas if _canvas != null else self
 
 
 ## 在任意 `CanvasItem` 上画一个圆角矩形（见 `_draw_round()` 的说明）
@@ -1047,20 +1297,27 @@ func _draw_line(font: Font, text: String, rect: Rect2, font_size: int, color: Co
 		outline_color: Color = COLOR_TEXT_SHADOW) -> void:
 	if font == null or text == "":
 		return
+	var canvas := _target()
 	if centered:
-		TextDraw.draw_centered_in(self, font, text, rect, font_size, color,
+		TextDraw.draw_centered_in(canvas, font, text, rect, font_size, color,
 			outline_width, outline_color)
 	else:
 		var baseline := rect.position.y + (rect.size.y - font.get_height(font_size)) * 0.5 \
 			+ font.get_ascent(font_size)
-		TextDraw.draw(self, font, text,
+		TextDraw.draw(canvas, font, text,
 			TextDraw.baseline_left_aligned(font, text, rect.position.x, baseline, font_size),
 			font_size, color, outline_width, outline_color)
 
 
 ## 多行段落（左对齐 + 自动折行 + 自动裁到 `rect` 里；返回实际画了几行）
+## 画一段自动换行的文字。返回**画了几行**。
+##
+## ⚠ **第 57 轮新增参数 `clip_to_rect`**：详情页的正文现在**可以滚动**了，
+##   因此那一处**不能**再按 `rect.size.y` 截断（截断了就滚不到后面的内容）。
+##   `clip_to_rect = false` 时**画全部行**（超出部分由调用方用遮罩挡住）。
+##   其它调用点保持原样（`true` = 截断 + 省略号）。
 func _draw_paragraph(font: Font, text: String, rect: Rect2, font_size: int,
-		color: Color) -> int:
+		color: Color, clip_to_rect: bool = true) -> int:
 	if font == null or text == "" or rect.size.y <= 0.0:
 		return 0
 	var lines := TextDraw.wrap_lines(font, text, font_size, rect.size.x)
@@ -1069,15 +1326,17 @@ func _draw_paragraph(font: Font, text: String, rect: Rect2, font_size: int,
 	var advance := TextDraw.line_advance(font_size)
 	var ascent := font.get_ascent(font_size)
 	var max_lines := maxi(0, int(floor(rect.size.y / advance)))
-	if max_lines == 0:
+	if max_lines == 0 and clip_to_rect:
 		return 0
-	var shown := mini(lines.size(), max_lines)
+	var shown := lines.size()
+	if clip_to_rect:
+		shown = mini(lines.size(), max_lines)
 	for index in shown:
 		var line := String(lines[index])
-		if index == shown - 1 and shown < lines.size():
-			line += "…"     # 太长时最后一行给个省略号（图鉴正文都比这短）
+		if clip_to_rect and index == shown - 1 and shown < lines.size():
+			line += "…"     # 太长时最后一行给个省略号（不滚动的地方仍是这样）
 		var baseline := rect.position.y + advance * float(index) + ascent
-		TextDraw.draw(self, font, line,
+		TextDraw.draw(_target(), font, line,
 			TextDraw.baseline_left_aligned(font, line, rect.position.x, baseline, font_size),
 			font_size, color)
 	return shown
@@ -1505,6 +1764,37 @@ func _draw_arrow(rect: Rect2, left_side: bool, hovered: bool, enabled: bool) -> 
 		center + (back_b - center) * shrink + inset]), fill)
 
 
+## **"翻到最前 / 翻到最后"按钮**（第 57 轮新增）。
+##
+## 画法：一个圆角小方块 + 里面的**双三角**（像"快进到头"）。
+## `to_last` = true = 翻到最后（双三角朝右）；false = 翻到最前（朝左）。
+func _draw_firstlast_button(rect: Rect2, to_last: bool) -> void:
+	var k := _k()
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var id_text := HID_FIRST_LAST if to_last else HID_FIRST
+	var enabled: bool = (_detail_scroll_max > 0.5) if to_last else (_detail_scroll > 0.5)
+	var hovered: bool = _hover_id == id_text
+	var fill := COLOR_ARROW if enabled else COLOR_ARROW_OFF
+	if hovered and enabled:
+		fill = fill.lightened(0.18)
+	_draw_round(rect, COLOR_BORDER, 2.0 * k)
+	_draw_round(rect.grow(-1.0 * k), fill, 2.0 * k)
+	# 双三角
+	var cy := rect.get_center().y
+	var w := rect.size.x * 0.16
+	var h := rect.size.y * 0.26
+	var cx := rect.get_center().x
+	for index in 2:
+		var offset := (float(index) - 0.5) * w * 1.7
+		var dir := 1.0 if to_last else -1.0
+		var ax := cx + offset - w * dir
+		var bx := cx + offset + w * dir
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(bx, cy), Vector2(ax, cy - h), Vector2(ax, cy + h)]),
+			COLOR_BORDER)
+
+
 # ---------------------------------------------------------------------------
 # 详情页（参考图 3 / 4 / 5）
 # ---------------------------------------------------------------------------
@@ -1556,6 +1846,9 @@ func _draw_detail_page() -> void:
 	var arrows := arrow_rects()
 	_draw_arrow(arrows["prev"], true, _hover_id == HID_ARROW_PREV, _detail_index > 0)
 	_draw_arrow(arrows["next"], false, _hover_id == HID_ARROW_NEXT, _detail_index < count - 1)
+	# 第 57 轮：**"翻到最前 / 翻到最后"**两个按钮（在翻页箭头的外侧）
+	_draw_firstlast_button(_firstlast_rect(false), false)
+	_draw_firstlast_button(_firstlast_rect(true), true)
 	# 底部位置指示
 	_draw_line(font_body, "%d / %d" % [_detail_index + 1, count],
 		_detail_counter_rect(), _fs(6), COLOR_INK_DIM)
@@ -1627,12 +1920,80 @@ func _draw_right_panel(entry: Resource, kind: StringName, accent: Color,
 			Rect2(Vector2(body.position.x, body.position.y + 14.0 * k),
 				Vector2(body.size.x, 12.0 * k)), _fs(6), COLOR_INK_DIM, false)
 		return
+	# ── 第 57 轮：**正文可滚动** ────────────────────────────────
+	# 业主要求详细介绍界面"可以滚动（滚轮）+ 可拖曳"，并"在最左侧或最右侧加个
+	# 半透明遮罩来提示玩家可以拖曳/滚动"。
+	#
+	# ⚠ **正文画在 `_detail_body_layer` 这个子控件里**（它 `clip_contents = true`）——
+	#   手绘裁不了（`draw_set_transform` 不能裁），不裁的话文字会盖住页签与关闭按钮
+	#   （与 `ui/seed_select_panel.gd` 的 `_card_area` 同一套做法）。
+	#   这里只**请求它重画**，真正的绘制在 `_draw_detail_body_layer()` 里。
+	if _detail_body_layer != null:
+		_detail_body_layer.queue_redraw()
+
+
+## **把正文裁剪层摆到正文区的位置**（第 57 轮）。
+func _sync_detail_body_layer(body: Rect2) -> void:
+	if _detail_body_layer == null:
+		return
+	_detail_body_layer.position = body.position
+	_detail_body_layer.size = body.size
+
+
+## **正文裁剪层的绘制回调**（第 57 轮）。
+##
+## ⚠ 层内坐标以**层的左上角**为原点，因此正文矩形要减去层的原点。
+func _draw_detail_body_layer() -> void:
+	if _detail_body_layer == null or _view != VIEW_DETAIL:
+		return
+	var entry := _current_entry()
+	if entry == null:
+		return
+	var kind := Codex.entry_kind(_category, entry)
+	var font_body := Fonts.regular()
+	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
+	# 层内坐标（层的位置即正文区左上角）
+	var local := Rect2(Vector2.ZERO, _detail_body_layer.size)
+	# ⚠ 正文期间把"当前画布"指向**裁剪层**（`_target()` 会用它）
+	_canvas = _detail_body_layer
+	_draw_scrollable_body(entry, kind, local, font_body, font_bold)
+	_canvas = null
+
+
+## **可滚动的正文**（第 57 轮）。
+##
+## 三步：
+##   ① 量出内容总高度（`_measure_detail_content()`）；
+##   ② 把正文画在**偏移 `_detail_scroll`** 的位置；
+##   ③ 上下两端画半透明遮罩（没到顶 / 没到底时才画）—— 这就是业主要求的
+##      "半透明遮罩来提示玩家可以拖曳/滚动"。
+func _draw_scrollable_body(entry: Resource, kind: StringName, body: Rect2,
+		font_body: Font, font_bold: Font) -> void:
+	var content_h := _measure_detail_content(entry, kind, body, font_body, font_bold)
+	_detail_content_h = content_h
+	_detail_scroll_max = maxf(0.0, content_h - body.size.y)
+	# 夹住滚动偏移（内容变短时也要夹，否则会露出空白）
+	_detail_scroll = clampf(_detail_scroll, 0.0, _detail_scroll_max)
+	# ① 正文（画在偏移后的位置）
+	var shifted := Rect2(Vector2(body.position.x, body.position.y - _detail_scroll),
+		Vector2(body.size.x, maxf(body.size.y, content_h)))
+	_draw_detail_body_content(entry, kind, shifted, font_body, font_bold)
+	# ② 两端的半透明遮罩（提示"这边还有内容"）
+	_draw_scroll_edge_masks(body)
+
+
+## **正文区里到底画什么**（按当前页签分发）。
+##
+## ⚠ 这一段是第 57 轮从 `_draw_right_panel()` 里**原样搬出来**的 ——
+##   唯一的变化是它收到的 `body` 已经被**滚动偏移**过了。
+func _draw_detail_body_content(entry: Resource, kind: StringName, body: Rect2,
+		font_body: Font, font_bold: Font) -> void:
 	match StringName(_detail_tab):
 		Codex.DETAIL_BRIEF:
 			var brief := Codex.entry_brief(_category, entry)
 			if brief == "":
 				brief = tr("ui.codex.text_missing")
-			_draw_paragraph(font_body, brief, body, _fs(7), COLOR_INK)
+			_draw_paragraph(font_body, brief, body, _fs(7), COLOR_INK, false)
 		Codex.DETAIL_DETAIL:
 			_draw_detail_content(entry, kind, body, font_body, font_bold)
 		Codex.DETAIL_FUSION:
@@ -1641,7 +2002,100 @@ func _draw_right_panel(entry: Resource, kind: StringName, accent: Color,
 			var story := Codex.entry_story(_category, entry)
 			if story == "":
 				story = tr("ui.codex.story_empty")
-			_draw_paragraph(font_body, story, body, _fs(7), COLOR_INK)
+			_draw_paragraph(font_body, story, body, _fs(7), COLOR_INK, false)
+
+
+## **量出当前页签的正文总高度**（第 57 轮）。
+##
+## 判据按页签分：
+##   * 简介 / 故事 —— 长文本：按**换行后**的行数 × 行高；
+##   * 详细 —— 两列数值表：行数 × 行高（行高与 `_draw_detail_content()` 同款）；
+##   * 融合 —— 配方卡片：按配方条数估算。
+##
+## ⚠ 这些是**估算**（不是精确测量）—— 它只用来判断"能不能滚"与"滚多远"，
+##   差一两像素不影响观感（业主要的是"能滚、能提示"）。
+func _measure_detail_content(entry: Resource, kind: StringName, body: Rect2,
+		font_body: Font, font_bold: Font) -> float:
+	var k := _k()
+	var advance := TextDraw.line_advance(_fs(7))
+	match StringName(_detail_tab):
+		Codex.DETAIL_BRIEF:
+			var brief := Codex.entry_brief(_category, entry)
+			if brief == "":
+				brief = tr("ui.codex.text_missing")
+			return _text_height(font_body, brief, body.size.x, _fs(7))
+		Codex.DETAIL_STORY:
+			var story := Codex.entry_story(_category, entry)
+			if story == "":
+				story = tr("ui.codex.story_empty")
+			return _text_height(font_body, story, body.size.x, _fs(7))
+		Codex.DETAIL_DETAIL:
+			if kind in [Codex.KIND_SCENE_ENVIRONMENT, Codex.KIND_SCENE_MECHANIC]:
+				var long_text := Codex.entry_detail_text(_category, entry)
+				if long_text == "":
+					long_text = tr("ui.codex.text_missing")
+				return _text_height(font_body, long_text, body.size.x, _fs(7))
+			var rows := Codex.entry_detail_rows(_category, entry)
+			var row_count := rows.size()
+			if row_count == 0:
+				return advance
+			var row_height := maxf(9.0 * k,
+				minf(13.0 * k, body.size.y / float(maxi(1, row_count))))
+			return float(row_count) * row_height
+		Codex.DETAIL_FUSION:
+			var fusions := Codex.fusion_entries(entry)
+			if fusions.is_empty():
+				return advance
+			var chip_height := minf(46.0 * k, body.size.y * 0.42)
+			return float(fusions.size()) * (chip_height + 5.0 * k) + advance
+	return body.size.y
+
+
+## **一段长文本换行后的总高度**。
+func _text_height(font: Font, text: String, width: float, font_size: int) -> float:
+	if font == null or text == "":
+		return 0.0
+	var lines := TextDraw.wrap_lines(font, text, font_size, width)
+	if lines.is_empty():
+		return 0.0
+	return float(lines.size()) * TextDraw.line_advance(font_size)
+
+
+## **上下两端的半透明遮罩**（第 57 轮：业主要求的"提示可以拖曳/滚动"）。
+##
+## ⚠ **只在真的还有内容的那一端才画**：
+##   还没滚到顶 -> 上端画；还没滚到底 -> 下端画。
+##   两端都到底时（内容装得下）就**什么都不画**（不打扰玩家）。
+func _draw_scroll_edge_masks(body: Rect2) -> void:
+	var k := _k()
+	var mask_h := 10.0 * k
+	if _detail_scroll > 0.5:
+		# 上端：从深到浅（提示"上面还有"）
+		_draw_edge_fade(Rect2(body.position, Vector2(body.size.x, mask_h)), true)
+	if _detail_scroll < _detail_scroll_max - 0.5:
+		# 下端：从浅到深（提示"下面还有"）
+		_draw_edge_fade(Rect2(Vector2(body.position.x, body.end.y - mask_h),
+			Vector2(body.size.x, mask_h)), false)
+
+
+## **一端的渐变遮罩**（`at_top` = 这一端是上边）。
+func _draw_edge_fade(rect: Rect2, at_top: bool) -> void:
+	var steps := 8
+	var canvas := _target()
+	# ⚠ 用**深色**（`COLOR_BORDER`）而不是浅色 —— 米色纸上的浅色遮罩看不见。
+	#   最大不透明度 0.5：足够显眼，又不会挡住正文。
+	var max_alpha := 0.5
+	for step in steps:
+		var t := float(step) / float(steps)
+		var alpha := max_alpha * (1.0 - t)
+		var band := Rect2(Vector2(rect.position.x, rect.position.y + rect.size.y * t),
+			Vector2(rect.size.x, rect.size.y / float(steps) + 1.0))
+		if not at_top:
+			# 下端：顺序反过来（越靠下越深）
+			band = Rect2(Vector2(rect.position.x, rect.position.y + rect.size.y * (1.0 - t)),
+				Vector2(rect.size.x, rect.size.y / float(steps) + 1.0))
+			alpha = max_alpha * t
+		canvas.draw_rect(band, Color(COLOR_BORDER, alpha), true)
 
 
 ## 详情页的一个页签
@@ -1673,14 +2127,14 @@ func _draw_detail_content(entry: Resource, kind: StringName, body: Rect2,
 		var long_text := Codex.entry_detail_text(_category, entry)
 		if long_text == "":
 			long_text = tr("ui.codex.text_missing")
-		_draw_paragraph(font_body, long_text, body, _fs(7), COLOR_INK)
+		_draw_paragraph(font_body, long_text, body, _fs(7), COLOR_INK, false)
 		return
 	if kind == Codex.KIND_PERK:
 		# 增益：一段效果说明 + 一行"尚未接入玩法"的如实提示
 		var perk_text := Codex.entry_detail_text(_category, entry)
 		if perk_text == "":
 			perk_text = tr("ui.codex.text_missing")
-		var used := _draw_paragraph(font_body, perk_text, body, _fs(7), COLOR_INK)
+		var used := _draw_paragraph(font_body, perk_text, body, _fs(7), COLOR_INK, false)
 		var notice := Rect2(
 			Vector2(body.position.x, body.position.y
 				+ float(used) * TextDraw.line_advance(_fs(7)) + 3.0 * k),

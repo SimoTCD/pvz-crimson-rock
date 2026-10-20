@@ -1937,10 +1937,20 @@ func _start_with(plants: Array, special_plants: Array, skipped: bool) -> void:
 			"skipped": skipped}
 		_panel_slide_step = 1.0
 		return
-	# 没有面板（这一关不需要挑卡）/ 面板已经收起来 = 没有可演的退场动画，直接开打。
-	# ⚠ 正常"点了开始游戏"那条路**不会**走到这里：面板滑到终点后会先进入
-	#   `PHASE_STARTING` 过渡（见 `_step_panel_slide()` / `_begin_start_transition()`）。
-	_start_now(plants, special_plants, skipped)
+	# ── 第 57 轮：**没有面板的那条路（跳过选卡）也走同一段过渡** ─────
+	# 业主：*"如果游戏因任何原因而让玩家跳过了选卡并直接开始关卡，
+	# 那么战场右侧迷雾区中的预览僵尸应当和玩家在可以选卡的关卡确认选卡时一样
+	# 随着镜头拉回淡出消失。"*
+	# ⚠ **不重复实现**：这里**不**另写一份淡出逻辑，而是走
+	#   `_begin_start_transition()` —— 它与"玩家点了开始游戏"那条路**是同一段代码**
+	#   （镜头回位 + 名单僵尸淡出 + 空卡槽淡出，见 `_step_start_transition()`）。
+	#   两条路的差别只有"没有面板要滑走"这一件事。
+	#
+	# ⚠ 旧行为是直接 `_start_now()`（跳过整段过渡）—— 那样预览僵尸会**留在场上**，
+	#   直到 `Battle.dismiss_lineup_zombies()` 在正式开始游戏时瞬间收掉。
+	#   业主看到的就是"僵尸没跟着镜头淡出，而是啪地一下没了"。
+	_begin_start_transition({"plants": plants, "special_plants": special_plants,
+		"skipped": skipped})
 
 
 ## 真正把这一局开起来（面板已经滑走 + 过渡已经跑完 / 本来就没有面板）。

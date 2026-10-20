@@ -49,6 +49,15 @@ const PHASE_DONE := 4
 const RESULT_VICTORY := &"victory"
 const RESULT_DEFEAT := &"defeat"
 
+## **清场后延迟多久才真的判胜**（第 57 轮；单位厘秒 = 1/100 秒）。
+##
+## 业主的规格：*"当最后一个僵尸被消灭后，不要立即结束游戏并让玩家获胜，
+## 而是等待1秒之后再进行一次检测，如果1秒后场上真的的确没有任何僵尸了，
+## 那么才结束游戏并让玩家获胜。"*
+##
+## ⚠ **1 秒 = 100 厘秒**（本工程 1 物理步 = 1 厘秒，见文件头）。
+const VICTORY_DELAY_CS := 100
+
 ## 首波倒计时开始了（参数：等待多少厘秒）。调试与自测用。
 signal first_wave_scheduled(wait_cs: int)
 ## 进入了一波（参数：波次序号，**从 1 数起**、是不是旗帜波）。
@@ -156,6 +165,11 @@ var _wave_spawned_count: int = 0
 var _cleared_reported_for: int = -1
 ## "最后一波的第一只僵尸"有没有报过（一关只报一次，见 `final_wave` 信号）
 var _final_wave_announced: bool = false
+## **待决胜利的倒计时**（第 57 轮）：清场之后**还要等 1 秒**才真的判胜。
+##
+## `-1` = 没有待决（正常状态）；`>= 0` = 已经清场，正在等它归零。
+## 这段时间里只要场上又出现僵尸，就立刻改回 `-1`（取消待决，继续打）。
+var _victory_pending_cs: int = -1
 ## 结束原因（`phase == PHASE_DONE` 之后有效）
 var _result: StringName = &""
 ## 本关的随机数发生器（固定种子，见文件头）
@@ -264,9 +278,31 @@ func _tick_wave(cs: int) -> void:
 
 	# ── 最后一波：不判定"提前推进"（8.4 已授权：最后一波不提前推进），
 	#    只能通过清场通关（业主："当且仅当场上已经没有任何敌人的时候，游戏结束，玩家获胜"）
+	#
+	# ⚠ **第 57 轮：清场后不立刻结束，而是等 1 秒再复查**（业主原话：
+	#    *"当游戏进行到最后一波后，当最后一个僵尸被消灭后，不要立即结束游戏并让玩家获胜，
+	#    而是等待1秒之后再进行一次检测，如果1秒后场上真的的确没有任何僵尸了，
+	#    那么才结束游戏并让玩家获胜。"*）。
+	#    为什么需要这 1 秒：可能有僵尸**正在死亡的动画里**、或者是"漏网的一只"
+	#    （例如被弹射、被打飞、还没登记进本波名单的衍生物）。立刻判胜会让玩家
+	#    看到"明明还有一只僵尸，却已经结算通关了"。
+	#    实现：`_victory_pending_cs` 记着"还差多少厘秒才复查"；这段时间里
+	#    **每一步都重新看一次场上** —— 一旦又出现僵尸就取消待决（继续打），
+	#    熬满 1 秒且仍然空场才真正 `_finish(RESULT_VICTORY)`。
 	if _is_last_wave():
 		if _is_field_empty():
-			_finish(RESULT_VICTORY)
+			if _victory_pending_cs < 0:
+				# 第一次清场 -> 开始 1 秒的待决窗口
+				_victory_pending_cs = VICTORY_DELAY_CS
+			else:
+				_victory_pending_cs -= cs
+				if _victory_pending_cs <= 0:
+					# 熬满了 1 秒，此刻仍然空场 -> 真的结束
+					_victory_pending_cs = -1
+					_finish(RESULT_VICTORY)
+		else:
+			# 又出现僵尸了（漏网的那只 / 衍生物）-> 取消待决，继续打
+			_victory_pending_cs = -1
 		return
 
 	# 还没到最小间隔：无论其它条件如何都不能推进（8.2 的"最小间隔时间"）
@@ -338,6 +374,8 @@ func _start_wave(index: int) -> void:
 	_wave_spawned_count = 0
 	_cleared_reported_for = -1
 	_final_wave_announced = false
+	# 第 57 轮：新的一波开始 -> 之前的"待决胜利"作废（那是上一波的状态）。
+	_victory_pending_cs = -1
 	var wave: Resource = level.waves[index] if index < level.waves.size() else null
 	var is_flag: bool = wave != null and wave.is_flag_wave
 	wave_started.emit(index + 1, is_flag)
@@ -688,6 +726,9 @@ func describe() -> String:
 		maxi(0, current_wave_number()), wave_count(), phase_name])
 	if _wait_cs >= 0:
 		parts.append("wait %dcs/%dcs" % [_wait_cs, _wait_total_cs])
+	# 第 57 轮：清场后的 1 秒待决窗口（调试读数里能看到"正在等判胜"）。
+	if _victory_pending_cs >= 0:
+		parts.append("victory-pending %dcs" % _victory_pending_cs)
 	if phase == PHASE_IN_WAVE or phase == PHASE_FLAG_WARNING:
 		parts.append("elapsed %dcs" % _wave_elapsed_cs)
 		if not _is_last_wave():

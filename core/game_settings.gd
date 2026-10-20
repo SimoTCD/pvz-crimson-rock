@@ -403,13 +403,35 @@ static func _apply_field_default(field: String) -> void:
 			pass
 
 
-## ── 设置 <-> 档案 ───────────────────────────────────────────
+## ── 设置 <-> 设备 / 档案 ─────────────────────────────────────
 ##
-## 玩家档案（`core/player_profile.gd`）里的 `settings` 就是本函数的输出。
+## ⚠ **第 57 轮起分成两份**（业主：*"设置项中的所有除"难度"之外的选项都应当改为
+## 跟随当前设备（当前设备的通用设置项和存档储存在一起），而非跟随存档。
+## 现在存档不应再承担储存任何除了难度之外的设置项的功能。难度和现在一样保持跟随存档。"*）：
+##
+## | 归属 | 存哪 | 用哪个函数 |
+## |---|---|---|
+## | **设备设置**（除难度外的全部） | `user://saves/settings.json`（`core/device_settings.gd`） | `to_device_dict()` |
+## | **难度** | 玩家档案的 `settings` 字段 | `to_profile_dict()` |
+##
 ## 读的时候**每一项都做类型夹取**：存档文件是玩家能手工改的文本，
 ## 一个越界的音量或一个不认识的档位不能让游戏崩或表现异常。
 ## 把当前设置打包成字典（写进玩家档案的那一份）。**静态**：本类的状态全是静态变量。
+##
+## ⚠ `to_dict()` **保留** = `to_device_dict()` + 难度（老路径仍然可用；
+##   新代码请用两个分开的函数，别再用它）。
 static func to_dict() -> Dictionary:
+	var result := to_device_dict()
+	# 难度也属于玩家设置（第 31 轮：进关前定下来）
+	#
+	# ⚠ 被 `-- --difficulty` 覆盖过时写**覆盖之前**的那一档：测试参数不该改玩家的设置。
+	result["global_difficulty"] = String(_saved_difficulty if _saved_difficulty != &"" \
+		else global_difficulty)
+	return result
+
+
+## **设备设置那一份**（第 57 轮）：除难度外的全部设置项。
+static func to_device_dict() -> Dictionary:
 	return {
 		"music_volume": music_volume,
 		"music_enabled": music_enabled,
@@ -432,19 +454,34 @@ static func to_dict() -> Dictionary:
 		"skip_tutorial": skip_tutorial,
 		# 调试（第 55 轮，仅内测版有意义；见 core/beta_mode.gd）
 		"debug_quick_profile": debug_quick_profile,
-		# 难度也属于玩家设置（第 31 轮：进关前定下来）
-		#
-		# ⚠ 被 `-- --difficulty` 覆盖过时写**覆盖之前**的那一档：测试参数不该改玩家的设置。
-		"global_difficulty": String(_saved_difficulty if _saved_difficulty != &"" \
-			else global_difficulty),
 		"speed_up_multiplier": speed_up_multiplier,
 		"slow_motion_multiplier": slow_motion_multiplier,
 	}
 
 
-## 从档案里的设置字典恢复（缺项保留当前值 = 缺省值；非法值夹到合法范围）
-## 从档案里的设置字典恢复（缺项保留当前值 = 缺省值；非法值夹到合法范围）。**静态**。
-static func from_dict(data: Dictionary) -> void:
+## **存档那一份**（第 57 轮）：**只有难度**。
+##
+## 业主要求"存档不应再承担储存任何除了难度之外的设置项的功能"——
+## 因此存档的 `settings` 字段从第 57 轮起只装难度这一项。
+static func to_profile_dict() -> Dictionary:
+	return {
+		# ⚠ 被 `-- --difficulty` 覆盖过时写**覆盖之前**的那一档：测试参数不该改玩家的设置。
+		"global_difficulty": String(_saved_difficulty if _saved_difficulty != &"" \
+			else global_difficulty),
+	}
+
+
+## 从设置字典恢复（缺项保留当前值 = 缺省值；非法值夹到合法范围）。**静态**。
+##
+## ⚠ **第 57 轮新增参数 `read_difficulty`**：
+##   业主要求"除难度外的所有设置项都跟随当前设备，只有难度跟随存档"。
+##   于是读设置有两个来源：
+##     * **设备设置**（`core/device_settings.gd`）-> `read_difficulty = false`
+##       （难度**不**从这儿读，它归存档管）；
+##     * **存档设置**（旧存档的 `settings` 字段）-> `read_difficulty = true`
+##       （难度从这儿读）。
+##   旧参数调用（不传）= `read_difficulty = true` = **旧行为**（全读）。
+static func from_dict(data: Dictionary, read_difficulty: bool = true) -> void:
 	if data.is_empty():
 		return
 	music_volume = clampi(int(data.get("music_volume", music_volume)), 0, 100)
@@ -473,8 +510,11 @@ static func from_dict(data: Dictionary) -> void:
 	#   现在补上；旧存档缺这两项时 `data.get(..., 当前值)` 自然保持现状，不会坏档。
 	skip_tutorial = bool(data.get("skip_tutorial", skip_tutorial))
 	debug_quick_profile = bool(data.get("debug_quick_profile", debug_quick_profile))
+	# ⚠ 第 57 轮：**难度只在 `read_difficulty = true` 时才读**。
+	#   业主要求"难度保持跟随存档，其余设置跟随设备"—— 于是设备设置走
+	#   `read_difficulty = false` 那条路，**不会**把难度覆盖成设备上的那一档。
 	var difficulty = data.get("global_difficulty", null)
-	if difficulty != null and Difficulty.is_valid(difficulty):
+	if read_difficulty and difficulty != null and Difficulty.is_valid(difficulty):
 		# ⚠ 被命令行覆盖着的时候**不动** `global_difficulty`（本次会话一律用命令行那一档），
 		#   但仍要把存档里的值记进 `_saved_difficulty`，好让"存回去"时还是原样。
 		if _saved_difficulty != &"":

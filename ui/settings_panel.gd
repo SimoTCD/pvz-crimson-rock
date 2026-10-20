@@ -103,8 +103,9 @@ const FIELD_REPEAT_SEED_SELECTION := &"repeat_last_seed_selection"
 ## 教程关一旦被跳过 / 通关，`scenes/main.gd` 会调 `set_tutorial_resolved(true)`，
 ## 这一行**整行消失**（第 55 轮：隐藏且禁用，见那里的说明）。
 const FIELD_SKIP_TUTORIAL := &"skip_tutorial"
-## **调试：快速档案操作**（第 55 轮，仅内测版）：打开后档案面板的新建 / 删除跳过弹窗。
-## 只在 `core/beta_mode.gd::ENABLED` 为真、且主菜单模式下才建那一行。
+## ⚠ **第 57 轮起设置面板里不再有「调试：快速档案操作」**（业主要求把它移到存档管理页面）。
+## 因此这个字段常量**只留作历史对照**，设置面板**不再建那一行**；
+## 真正读写它的地方是 `ui/profile_panel.gd`（存档管理页面）。
 const FIELD_DEBUG_QUICK_PROFILE := &"debug_quick_profile"
 ## **倍速按钮（`>>`）的倍速**（第 40 轮）
 const FIELD_SPEED := &"speed_up_multiplier"
@@ -127,7 +128,10 @@ const FIELD_RESET := &"reset"
 ##                     （暂停时改难度对本局无效，因此在暂停界面里隐藏且不可改）；
 ##                     「跳过教程关」（第 55 轮起是按钮 + 二次确认）只有主菜单模式显示、
 ##                     且正式冒险解锁后整行消失；「继续冒险时」在正式冒险**未**解锁时
-##                     整行不建；「调试：快速档案操作」只有内测版才有（`BetaMode`）。
+##                     整行不建。
+## ⚠ **第 57 轮：「调试：快速档案操作」已从设置面板移走** ——
+##   它现在住在**存档管理页面**（`ui/profile_panel.gd`），业主要求
+##   *"从设置项中移除。改为在存档管理页面里新建一个调试开关"*。
 ##   * `TAB_ACCESS`  辅助功能（生命值显示、伤害显示、植物卡冷却显示 + 隐藏功能提示）。
 const TAB_AUDIO := 0
 const TAB_VIDEO := 1
@@ -509,11 +513,6 @@ func _build_rows() -> void:
 		_skip_tutorial_button = _add_button_row(game, "ui.settings.skip_tutorial",
 			"ui.settings.skip_tutorial.button",
 			Callable(self, "_show_skip_tutorial_confirm"))
-	# **调试：快速档案操作**（第 55 轮）：只有**内测版**（`BetaMode.ENABLED`）才建
-	# 这一行；正式版把那个常量改成 false，本行连开关带效果一起消失。
-	if BetaMode.ENABLED and _mode == MODE_MENU:
-		_debug_quick_profile_check = _add_toggle_row(game, "ui.settings.debug_quick_profile",
-			FIELD_DEBUG_QUICK_PROFILE)
 	# **倍速按钮的倍速**（第 40 轮业主新增）：固定刻度的滑块
 	_speed_slider = _add_speed_row(game)
 
@@ -757,6 +756,14 @@ func _add_button_row(parent: VBoxContainer, label_key: String, button_key: Strin
 func _add_choice_row(parent: VBoxContainer, label_key: String, options: Array,
 		on_change: Callable, label_of: Callable) -> OptionButton:
 	var row := _make_row(parent, label_key)
+	# ⚠ **第 57 轮：下拉框也要贴右**（业主：*"设置菜单中的下拉框选项卡也应当和其他按钮
+	#   一样是右对齐的"*）。
+	#   开关行早就是贴右的（`_add_toggle_row()` 里那个 `SIZE_EXPAND_FILL` 的 spacer），
+	#   下拉框行却没有 —— 于是它紧跟在标签后面，与其它行参差不齐。
+	#   这里补上**同一个** spacer，两种行就共用同一套对齐规则。
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
 	var option := OptionButton.new()
 	option.custom_minimum_size = Vector2(110.0 * _k(), ROW_HEIGHT * _k() - 3.0 * _k())
 	option.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -1109,14 +1116,11 @@ func refresh_from_settings() -> void:
 			1 if GameSettings.continue_goes_to_level_select else 0)
 	if _repeat_seed_check != null:
 		_repeat_seed_check.button_pressed = GameSettings.repeat_last_seed_selection
-	# 调试：快速档案操作（第 55 轮）：普通开关，跟着真值走
-	if _debug_quick_profile_check != null:
-		_debug_quick_profile_check.button_pressed = GameSettings.debug_quick_profile
 	# 「跳过教程关」第 55 轮起是**按钮**（不是开关）：没有"当前值"要同步，
 	# 建行时文字就定死了（见 `_add_button_row()`）。
 	# 开关按钮的"文字 + 配色"（开 = 黄色 开，关 = 深灰 关）
 	for button in [_music_check, _sfx_check, _health_check, _damage_check, _cooldown_check,
-			_repeat_seed_check, _debug_quick_profile_check]:
+			_repeat_seed_check]:
 		_refresh_toggle_look(button)
 	# ⚠ 关掉"开关"时把滑块也画成灰的（让人一眼看出"这个通道整体静音了"）
 	if _music_slider != null and _music_check != null:

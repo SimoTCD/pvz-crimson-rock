@@ -49,6 +49,14 @@ const Difficulty = preload("res://core/difficulty.gd")
 const RandomNames = preload("res://core/random_names.gd")
 const FadingMessage = preload("res://core/fading_message.gd")
 const GameSettings = preload("res://core/game_settings.gd")
+## 第 57 轮：调试开关是**设备设置**（跟着这台设备走，不跟存档）
+const DeviceSettings = preload("res://core/device_settings.gd")
+## 第 57 轮：内测模式总开关（调试相关的一行只在它为真时才建）
+const BetaMode = preload("res://core/beta_mode.gd")
+## 第 57 轮：关卡表（"全解锁存档"要知道有哪些关卡）
+const CampaignData = preload("res://core/data/campaign_data.gd")
+## 第 57 轮：存档栏那一行的显示内容（名字 + 关卡号 / 周目 / 奖杯）
+const ProfileSummary = preload("res://core/profile_summary.gd")
 ## 提示文本的 `\n` / `\\` 转义（第 40 轮起全工程警告文本的统一约定）
 const TextEscapes = preload("res://core/text_escapes.gd")
 
@@ -176,6 +184,8 @@ func open(campaign = null) -> void:
 	else:
 		_selected_run_id = ""
 	_build_controls()
+	# 第 57 轮：调试开关的初始状态（"全解锁存档"按钮跟着它显示/隐藏）
+	_refresh_debug_buttons()
 	refresh()
 	_layout()
 
@@ -238,6 +248,17 @@ func _build_controls() -> void:
 	_add_button("ui.profile.continue_run", ACTION_CONTINUE, true)
 	_add_button("ui.profile.delete_run", &"delete_run", false)
 	_add_button("ui.profile.close", ACTION_CLOSE, false)
+	# ── 第 57 轮：**调试开关搬到存档管理页面** ──────────────────────
+	# 业主要求：*"「调试：快速档案操作」的设置项从设置项中移除。
+	# 改为在存档管理页面里新建一个调试开关。如果调试开关开启，那么新建的存档
+	# 直接是随机名称（不需要二次确认），删除存档不需要二次确认，并且显示且启用
+	# 一个额外的按钮，可以用来新建一个所有内容都已经解锁、所有关卡都已经解锁并
+	# 通关了的存档。"*
+	# ⚠ 这一行**只在内测版建**（`core/beta_mode.gd::ENABLED`）——
+	#   正式版把那个常量改成 false，这一行连同"全解锁存档"按钮一起消失。
+	if BetaMode.ENABLED:
+		_add_toggle_button("ui.profile.debug_quick", &"debug_quick", false)
+		_add_button("ui.profile.debug_unlock_all", &"debug_unlock_all", false)
 
 
 func _add_button(label_key: String, action: StringName, accent: bool) -> void:
@@ -259,6 +280,47 @@ func _find_button(action: StringName) -> Button:
 		if item["action"] == action:
 			return item["node"]
 	return null
+
+
+## **一个"开关"按钮**（第 57 轮：存档管理页面里的调试开关）。
+##
+## 它是**内置控件**而不是手绘：开关需要能点、能显示开/关两种状态，
+## 而本工程的手绘开关习惯是"文字 + 配色"（见设置面板的 `_refresh_toggle_look()`）。
+## 这里用同样的办法：文字随状态变，靠 `button_pressed` 记真值。
+func _add_toggle_button(label_key: String, action: StringName, accent: bool) -> void:
+	var button := Button.new()
+	button.text = tr(label_key)
+	button.toggle_mode = true
+	button.button_pressed = GameSettings.debug_quick_profile
+	button.custom_minimum_size = Vector2(0.0, 16.0 * _k())
+	if accent:
+		button.theme_type_variation = &"AccentButton"
+	button.focus_mode = Control.FOCUS_NONE
+	button.toggled.connect(func(pressed: bool): _on_toggle(action, pressed))
+	add_child(button)
+	_buttons.append({"node": button, "action": action})
+
+
+## 开关被点动（只在调试开关这一处用）
+func _on_toggle(action: StringName, pressed: bool) -> void:
+	if action == &"debug_quick":
+		GameSettings.debug_quick_profile = pressed
+		# ⚠ 立刻落盘：调试开关是**设备设置**（第 57 轮），跟着这台设备走。
+		DeviceSettings.save_from_game_settings()
+		# 开关状态变了，"全解锁存档"按钮的可见性也要跟着变
+		_refresh_debug_buttons()
+		queue_redraw()
+
+
+## **刷新调试相关按钮的可见性**（调试开关关着时，"全解锁存档"按钮不显示也不可用）。
+func _refresh_debug_buttons() -> void:
+	var unlock_button := _find_button(&"debug_unlock_all")
+	if unlock_button != null:
+		unlock_button.visible = GameSettings.debug_quick_profile
+		unlock_button.disabled = not GameSettings.debug_quick_profile
+	var toggle_button := _find_button(&"debug_quick")
+	if toggle_button != null:
+		toggle_button.set_pressed_no_signal(GameSettings.debug_quick_profile)
 
 
 # ---------------------------------------------------------------------------
@@ -381,6 +443,49 @@ func _on_action(action: StringName) -> void:
 			action_requested.emit(ACTION_CONTINUE)
 		ACTION_CLOSE:
 			action_requested.emit(ACTION_CLOSE)
+		&"debug_unlock_all":
+			_create_unlocked_profile()
+
+
+## **新建一个"全解锁"存档**（第 57 轮：调试开关开启时才可用）。
+##
+## 业主要求：*"显示且启用一个额外的按钮，可以用来新建一个所有内容都已经解锁、
+## 所有关卡都已经解锁并通关了的存档。"*
+##
+## 做法：建一个**普通的新档案**（名字随机、不重名），然后调
+## `PlayerProfile.unlock_everything()`（植物 + 增益全解锁、正式冒险解锁、
+## 所有关卡标记为已通关），最后落盘。
+##
+## ⚠ 名字沿用"调试模式新建档案"的那一套（随机不重名）—— 它本来就是调试功能。
+func _create_unlocked_profile() -> void:
+	if not GameSettings.debug_quick_profile:
+		return
+	var created = ProfileManager.create_profile(_random_free_name())
+	if created == null:
+		_show_message(tr("ui.profile.debug_create_failed"))
+		return
+	created.unlock_everything(_all_level_ids())
+	ProfileManager.save_active()
+	profile_changed.emit()
+	_selected_run_id = ""
+	refresh()
+	_show_message(tr("ui.profile.debug_unlocked_created"))
+
+
+## **关卡表里的全部关卡 id**（"全解锁存档"要用）。
+##
+## ⚠ 关卡表读不到时返回空数组 —— 那时存档只是"植物与增益全解锁"，
+##   关卡不会变成已通关（而不是崩掉）。
+func _all_level_ids() -> Array:
+	var campaign = _campaign
+	if campaign == null:
+		return []
+	var result: Array = []
+	for index in campaign.level_count():
+		var level = campaign.level_at(index)
+		if level != null:
+			result.append(String(level.id))
+	return result
 
 
 ## 一个随机的、不与任何现有档案重名的名字（调试开关的"直接新建"用）
@@ -841,6 +946,18 @@ func _layout() -> void:
 		close_button.position = Vector2(rect.position.x + rect.size.x - (PADDING + 40.0) * k,
 			rect.position.y + (PADDING - 2.0) * k)
 		close_button.size = Vector2(40.0 * k, 16.0 * k)
+	# ── 第 57 轮：调试开关 + "全解锁存档"按钮（**在按钮排上面一行**）─────
+	# 位置有意：按钮排（新建 / 重命名 / 删除）在最下面一行，调试那一行放在它
+	# **上面** —— 调试功能是"平时看不见、开了才用"的东西，不该抢主按钮的位置。
+	# 「全解锁存档」按钮**只有调试开关开着时才显示**（`_refresh_debug_buttons()`）。
+	var debug_toggle := _find_button(&"debug_quick")
+	if debug_toggle != null:
+		debug_toggle.position = Vector2(x, bottom - 18.0 * k)
+		debug_toggle.size = Vector2(_column_width() * 0.5 - 2.0 * k, 16.0 * k)
+	var unlock_button := _find_button(&"debug_unlock_all")
+	if unlock_button != null:
+		unlock_button.position = Vector2(x + _column_width() * 0.5 + 2.0 * k, bottom - 18.0 * k)
+		unlock_button.size = Vector2(_column_width() * 0.5 - 2.0 * k, 16.0 * k)
 	_layout_dialog()
 	queue_redraw()
 
@@ -884,14 +1001,7 @@ func _draw() -> void:
 		draw_rect(row_rect, fill, true)
 		if selected:
 			draw_rect(row_rect, COLOR_OK, false, maxf(1.0, k))
-		var count := 0
-		var profile = ProfileManager.active() if selected else null
-		if profile != null:
-			count = profile.run_count()
-		else:
-			count = _run_count_of(String(entry["id"]))
-		var text := "%s  (%d)" % [String(entry["name"]), count]
-		_draw_row_text(font, small, row_rect, text, COLOR_TEXT if selected else COLOR_TEXT_DIM)
+		_draw_profile_row(font, small, row_rect, String(entry["id"]), selected)
 	# 右边的进度行
 	for index in _run_rows.size():
 		var row: Dictionary = _run_rows[index]
@@ -991,6 +1101,98 @@ func _draw_row_text(font: Font, size: int, rect: Rect2, text: String, color: Col
 	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
 		maxi(1, int(round(k))), COLOR_BORDER)
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+## **一个档案行**（第 57 轮：改成业主要的新格式）。
+##
+## 业主的规格：*"存档栏中，左对齐的部分显示存档名+已经解锁的冒险模式的最新一关的关卡名
+## （教程关为形如"T-1"的形式，正式关卡为形如"1-1"的形式，如果冒险模式的所有关卡已经
+## 全部通关则显示"X周目"……），右对齐的部分显示奖杯数/最大奖杯数。
+## 所以，现在的一个存档大概会显示为：【玩家名 (1-3)        0/0 🏆】"*
+##
+## ⚠ **三段文字、三种颜色**：
+##   ① 档案名 —— **默认颜色**（选中的用亮一点的那档）；
+##   ② `(1-3)` / `2周目` —— **当前存档的难度对应的颜色**
+##      （简单 = 绿 / 普通 = 黄 / 困难 = 红，见 `core/difficulty.gd::COLOR_*`）；
+##   ③ `0/0 🏆` —— **默认颜色**，**右对齐**。
+func _draw_profile_row(font: Font, size: int, rect: Rect2, profile_id: String,
+		selected: bool) -> void:
+	var k := _k()
+	var profile = _profile_by_id(profile_id)
+	var base_color := COLOR_TEXT if selected else COLOR_TEXT_DIM
+	var left := ProfileSummary.left_text(profile, _campaign)
+	var name_text := String(left["name"])
+	var progress_text := String(left["progress"])
+	# ── ① 档案名（默认颜色）
+	var x := rect.position.x + 4.0 * k
+	var y := rect.position.y + 3.0 * k + font.get_ascent(size)
+	draw_string_outline(font, Vector2(x, y), name_text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		size, maxi(1, int(round(k))), COLOR_BORDER)
+	draw_string(font, Vector2(x, y), name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+		base_color)
+	# ── ② 进度（**难度颜色**）
+	if progress_text != "":
+		var px := x + TextMetrics.optical_half_width(font, name_text, size) * 2.0
+		var difficulty := GameSettings.global_difficulty
+		if profile != null and profile.has_method("difficulty_for_display"):
+			difficulty = profile.difficulty_for_display()
+		var accent := Difficulty.color(difficulty)
+		draw_string_outline(font, Vector2(px, y), progress_text, HORIZONTAL_ALIGNMENT_LEFT,
+			-1, size, maxi(1, int(round(k))), COLOR_BORDER)
+		draw_string(font, Vector2(px, y), progress_text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			size, accent)
+	# ── ③ 奖杯（默认颜色，**右对齐**）
+	# ⚠ 奖杯图标是**手绘**的（宽度 = `_trophy_width()`，emoji 在正文字体下是缺字框），
+	#   因此文字与图形之间要**留出图形那么宽**的位置，否则两者会压在一起。
+	var right_text := ProfileSummary.right_text(profile)
+	var half := TextMetrics.optical_half_width(font, right_text, size)
+	var trophy_w := _trophy_width()
+	var rx := rect.end.x - 4.0 * k - trophy_w - half * 2.0
+	draw_string_outline(font, Vector2(rx, y), right_text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		size, maxi(1, int(round(k))), COLOR_BORDER)
+	draw_string(font, Vector2(rx, y), right_text, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+		base_color)
+	_draw_trophy_icon(Vector2(rect.end.x - 4.0 * k - trophy_w, y - font.get_ascent(size) * 0.9),
+		base_color)
+
+
+## **奖杯图形的总宽**（`_draw_trophy_icon()` 画出来的那个宽）。
+func _trophy_width() -> float:
+	return 10.0 * _k()
+
+
+## **手绘一个奖杯**（第 57 轮）。
+##
+## ⚠ 为什么不直接写 "🏆" 文字：emoji 需要 emoji 字体（`core/fonts.gd` 的
+##   `STYLE_EMOJI`），而这里画在**档案行的正文**里（用正文字体）——
+##   于是它会变成 `0x1F3C6` 这样的缺字框。
+##   因此这里手绘：一个杯身 + 两侧把手 + 底座。
+func _draw_trophy_icon(top_left: Vector2, color: Color) -> void:
+	var k := _k()
+	var w := 7.0 * k
+	var h := 8.0 * k
+	# ⚠ 左侧把手会**向左伸出** 1.5k，因此整体右移 1.5k ——
+	#   这样图形实际占的区间正好是 [top_left, top_left + 10k]（= `_trophy_width()`）。
+	var origin := top_left + Vector2(1.5 * k, 0.0)
+	var cup := Rect2(origin, Vector2(w, h * 0.62))
+	draw_rect(cup, color, true)
+	# 两侧把手
+	draw_rect(Rect2(origin + Vector2(-1.5 * k, 1.0 * k), Vector2(1.5 * k, 2.5 * k)),
+		color, true)
+	draw_rect(Rect2(origin + Vector2(w, 1.0 * k), Vector2(1.5 * k, 2.5 * k)), color, true)
+	# 杯柱 + 底座
+	draw_rect(Rect2(origin + Vector2(w * 0.5 - 0.75 * k, h * 0.62),
+		Vector2(1.5 * k, h * 0.2)), color, true)
+	draw_rect(Rect2(origin + Vector2(w * 0.5 - 2.0 * k, h * 0.82),
+		Vector2(4.0 * k, 1.4 * k)), color, true)
+
+
+## **按 id 找到档案对象**（档案栏里画某一行时要用它的名字 / 难度 / 奖杯）。
+func _profile_by_id(profile_id: String):
+	for entry in ProfileManager.profiles():
+		if String(entry["id"]) == profile_id:
+			return ProfileManager.profile_by_id(profile_id)
+	return null
 
 
 func _draw_small(font: Font, size: int, text: String, pos: Vector2,

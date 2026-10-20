@@ -39,6 +39,29 @@ const HARD := &"hard"
 ## 全部难度（顺序 = 下拉框顺序 = 由易到难）
 const ALL: Array[StringName] = [EASY, NORMAL, HARD]
 
+## ── **难度对应的颜色**（第 57 轮新增）──────────────────────────
+##
+## 业主：*"已经解锁的冒险模式的最新一关的关卡名或当前周目数以当前的存档的难度
+## 所对应的颜色（由常量定义和控制，简单、普通、困难分别是绿、黄、红）显示，
+## 其余文本以默认的颜色显示。"*
+##
+## ⚠ **颜色只有这一处说了算**（本工程"一件事只有一个地方改"的规矩）：
+##   界面上不要自己写 `Color(0.4, 0.8, 0.3)`，一律调 `Difficulty.color()`。
+const COLOR_EASY := Color(0.42, 0.78, 0.32)
+const COLOR_NORMAL := Color(0.98, 0.82, 0.25)
+const COLOR_HARD := Color(0.85, 0.30, 0.24)
+
+## 难度 -> 颜色（缺省 = 普通难度的黄）
+const COLORS := {
+	EASY: COLOR_EASY,
+	NORMAL: COLOR_NORMAL,
+	HARD: COLOR_HARD,
+}
+
+## **这个难度对应的颜色**（不认识 / 缺省时 = 普通难度的黄）。
+static func color(value) -> Color:
+	return COLORS.get(normalize(value), COLOR_NORMAL)
+
 ## **难度系数的缺省值**（业主第 29 轮给定）。
 ##
 ## ⚠ 这三个数是**缺省值**，不是"最终平衡值"：关卡可以在 `.tres` 里覆写。

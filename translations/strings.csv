@@ -1,4 +1,4 @@
-﻿keys,zh_CN,en_US
+keys,zh_CN,en_US
 desc.plant.bambooshoots,向前发射威力强大的竹笋火箭弹。命中后炸开一片，并把被波及的僵尸沿弹道方向击退。势如破竹！——叶绿素功能尚未实现。,Launches a bamboo rocket that explodes on impact and knocks the zombies it catches back along its flight path. Plant Food is still not implemented.
 desc.plant.buttercup,被僵尸啃食时，朝它的脸上糊一块黄油，造成伤害并暂时定住它。奶香十足！,Butters the face of any zombie that bites her — damaging it and freezing it in place for a moment.
 desc.plant.cabbagepult,把卷心菜抛过前排，直接砸在后方的僵尸头上。,Lobs cabbages over the front line onto distant zombies.
@@ -134,6 +134,9 @@ ui.attack_form.straight,平射,Straight
 ui.bullet.on_hit.explode,爆炸,Explode
 ui.bullet.on_hit.pierce,穿透,Pierce
 ui.bullet.on_hit.vanish,消失,Vanish
+ui.codex.page_first,最前,First
+ui.codex.page_last,最后,Last
+ui.codex.scroll_hint,可滚动查看更多内容,Scroll for more
 ui.combat.immune,免疫,Immunized
 ui.cooldown.fast,快（5 秒）,Fast (5 s)
 ui.cooldown.medium,中（10 秒）,Medium (10 s)
@@ -224,6 +227,10 @@ ui.profile.close,关闭,Close
 ui.profile.conflict,档案名不能和现有档案重名。你希望把档案重命名成%s吗？,That name is already taken. Do you want to rename it to %s instead?
 ui.profile.continue_run,继续这条进度,Continue this run
 ui.profile.create,新建,New
+ui.profile.debug_create_failed,新建失败。,Failed to create the profile.
+ui.profile.debug_quick,调试：快速档案操作,Debug: quick profiles
+ui.profile.debug_unlock_all,新建全解锁存档,New fully-unlocked profile
+ui.profile.debug_unlocked_created,已新建一个全解锁的存档。,Created a fully-unlocked profile.
 ui.profile.delete,删除,Delete
 ui.profile.delete_confirm,确认删除,Confirm delete
 ui.profile.delete_hint,再次「确认删除」以将这条进度永久删除（不可恢复！）,[Confirm] once more to delete this run (PERMANENTLY!)
@@ -236,6 +243,7 @@ ui.profile.dialog_title_rename,重命名档案,Rename profile
 ui.profile.dice,🎲,🎲
 ui.profile.in_progress,进行中,In progress
 ui.profile.last_profile,无法删除最后一个档案。,Cannot delete the last profile.
+ui.profile.loop_count,%d周目,Loop %d
 ui.profile.name_empty,请先输入档案名。,Please enter a profile name.
 ui.profile.name_hint,输入名字,Type a name
 ui.profile.no_runs,尚无游戏进度,No progress yet
@@ -244,6 +252,7 @@ ui.profile.profiles,玩家档案,Profiles
 ui.profile.rename,重命名,Rename
 ui.profile.runs,游戏进度,Progress
 ui.profile.title,玩家档案与进度,Profiles and progress
+ui.profile.trophy,奖杯,Trophies
 ui.rounding.ceil,向上取整,Round up
 ui.rounding.floor,向下取整,Round down
 ui.rounding.round,四舍五入取整,Round
@@ -276,7 +285,7 @@ ui.settings.continue_to_select.direct,直接开始下一关,Go to next level
 ui.settings.continue_to_select.select,进入选关界面,Select level
 ui.settings.countdown,确定（%d）,OK (%d)
 ui.settings.debug_quick_profile,调试：快速档案操作,Debug: quick profiles
-ui.settings.difficulty,难度,Difficulty
+ui.settings.difficulty,存档难度,Profile Difficulty
 ui.settings.gui_scale,用户界面缩放,User interface scale
 ui.settings.gui_scale.too_large,界面缩放 %d%% 会让设置面板与左侧卡牌被切出屏幕\n（建议不超过 %d%%）。\n确定要改吗？,Scaling the UI to %d%% will push the settings panel and the left card column off screen (max %d%% is recommended).\nApply anyway?
 ui.settings.gui_scale.too_small,界面缩放只有 %d%% 时，界面上的字可能小到看不清。\n确定要改吗？,At %d%% the UI text may be too small to read.\nApply anyway?
@@ -307,9 +316,9 @@ ui.settings.tab.game,游戏选项,Game
 ui.settings.tab.video,视频选项,Video
 ui.settings.title,常规设置,Settings
 ui.settings.undo,撤销变动,Undo change
-ui.settings.volume_toggle,开关这一路声音,Enable or mute this channel
+ui.settings.volume_toggle,开关此路声音,Enable or mute this channel
 ui.settings.window_mode,全屏模式,Fullscreen mode
-ui.settings.window_mode.borderless,无边框,Borderless
+ui.settings.window_mode.borderless,无边框（推荐）,Borderless (Recommended)
 ui.settings.window_mode.exclusive,独占全屏,Exclusive fullscreen
 ui.settings.window_mode.windowed,关,Off
 ui.settings.window_resolution,窗口分辨率,Window resolution
@@ -341,7 +350,7 @@ ui.wave.flag_warning,一大波僵尸正在接近！,A HUGE WAVE OF ZOMBIES IS AP
 ui.wave.label,第 %d / %d 波,Wave %d / %d
 ui.wave.legend,空格/鼠标: 跳过开局动画,
 ui.codex.title,图鉴,Almanac
-ui.codex.index_title,郊区图鉴 · 总览,Suburban Almanac · Index
+ui.codex.index_title,郊区图鉴 · 索引,Suburban Almanac · Index
 ui.codex.category.plants,植物,Plants
 ui.codex.category.zombies,僵尸,Zombies
 ui.codex.category.scenes,场景,Scenes
@@ -473,26 +482,27 @@ story.zombie.imp,小鬼僵尸个头小、跑得快，因此它总被派去干最
 story.zombie.newspaperzombie,报纸僵尸每天读报，虽然它已经很久没有翻开过头版。报纸被撕坏的时候它会非常生气——不是因为失去了武器，而是因为还没读完那一版。,The Newspaper Zombie reads the paper every day though it has not reached the front page in a long time. When the paper is torn it gets furious — not about losing a weapon but about not finishing the article.
 story.zombie.screendoorzombie,铁丝网门僵尸把门当成盾牌，也当成一种身份象征。它会礼貌地敲门，等不到回应就自己拆掉门再进来。它认为这已经足够有教养了。,The Screen Door Zombie treats the door as a shield and as a status symbol. It knocks politely and if nobody answers it removes the door and lets itself in. It considers this good manners.
 story.zombie.skateboardimp,滑板小鬼僵尸相信速度能解决一切问题，包括它自己没想清楚的那些。它在空中跳跃的样子很帅，落地之后通常也很帅，直到它撞上一株植物。,The Skateboard Imp believes speed solves everything including the things it has not figured out. It looks great in the air and usually still looks great after landing — right up until it meets a plant.
-ui.tag.attacker,攻击者,Attacker
-ui.tag.producer,生产者,Producer
-ui.tag.defender,防御者,Defender
-ui.tag.supporter,辅助者,Supporter
-ui.tag.trap,陷阱,Trap
+ui.tag.attacker,攻击型,Attacker
+ui.tag.producer,生产型,Producer
+ui.tag.defender,防御型,Defender
+ui.tag.supporter,辅助型,Supporter
+ui.tag.trap,陷阱型,Trap
 ui.tag.pea,豌豆,Pea
-ui.tag.flower,花,Flower
+ui.tag.flower,花朵,Flower
 ui.tag.imp,小鬼,Imp
-ui.tag.leafy,叶菜,Leafy
+ui.tag.leafy,多叶,Leafy
 ui.tag.rhizome,根茎,Rhizome
-ui.tag.fruit,果实,Fruit
-ui.tag.bean,豆,Bean
-ui.tag.gargantuar,巨人,Gargantuar
+ui.tag.fruit,水果,Fruit
+ui.tag.bean,豆类,Bean
+ui.tag.gargantuar,巨尸,Gargantuar
 ui.tag.nut,坚果,Nut
 ui.tag.mushroom,蘑菇,Mushroom
 ui.tag.berry,浆果,Berry
-ui.tag.thorny,带刺,Thorny
+ui.tag.thorny,多刺,Thorny
 ui.tag.browncollar,棕领,Brown-collar
 ui.tag.special,奇兵,Special
 ui.tag.explosive,爆炸,Explosive
+ui.tag.firetype,火系,Fire
 ui.tag.icetype,冰系,Ice
 ui.tag.electrictype,电系,Electric
-ui.tag.cucurbit,瓜类,Cucurbit
+ui.tag.cucurbit,葫瓜,Cucurbit

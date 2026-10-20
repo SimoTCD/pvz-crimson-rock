@@ -26,6 +26,9 @@ const BATTLE_SCENE = preload("res://gameplay/battle/battle.tscn")
 const VerifyData = preload("res://tools/verify_data.gd")
 ## 玩家设置（第 31 轮起；第 33 轮扩成完整的常规设置）
 const GameSettings = preload("res://core/game_settings.gd")
+
+## 第 57 轮：**设备级设置**（除难度外的全部设置项跟随当前设备）
+const DeviceSettings = preload("res://core/device_settings.gd")
 ## 玩家档案（第 33 轮）：档案与进度的唯一管理者
 const ProfileManager = preload("res://core/profile_manager.gd")
 ## 关卡表（第 33 轮）：冒险模式的关卡顺序
@@ -120,20 +123,41 @@ func _load_campaign() -> void:
 		push_error("[main] 第一个坏掉的根因文件：%s" % campaign_error)
 
 
-## 把当前档案里的设置读进 `GameSettings`（每个档案各一份设置）
+## **把设置读进 `GameSettings`**（第 57 轮：设备设置 + 存档里的难度）。
+##
+## ⚠ **第 57 轮起分成两个来源**（业主要求"除难度外的所有设置项都跟随当前设备，
+##   只有难度跟随存档"）：
+##   ① **设备设置**（`user://saves/settings.json`）—— 音量 / 缩放 / 语言 / 显示开关 ……
+##      ⚠ 读它时**不读难度**（`read_difficulty = false`）；
+##   ② **存档的难度**（`profile.settings`）—— 只有 `global_difficulty` 这一项。
+##
+## ⚠ **顺序有意**：先读设备设置（它把 `global_difficulty` 也带成缺省或设备上的值），
+##   再读存档里的难度覆盖上去 —— 于是"难度跟着存档走"这条仍然成立。
+##
+## ⚠ 老存档兼容：设备设置文件还不存在时，用**当前存档的旧 settings** 当初始值写一份
+##   （见 `core/device_settings.gd::load()` 的 `fallback` 参数），
+##   于是玩家已经调好的音量不会被打回缺省。
 func _load_settings_from_profile() -> void:
+	# ① 设备设置（除难度外的一切）
 	var profile = ProfileManager.active()
-	if profile == null:
-		return
-	GameSettings.from_dict(profile.settings)
+	var legacy: Dictionary = profile.settings if profile != null else {}
+	DeviceSettings.load_device_settings(legacy)
+	DeviceSettings.apply_to_game_settings()
+	# ② 存档里的难度
+	if profile != null:
+		GameSettings.from_dict(profile.settings, true)
 
 
-## 把 `GameSettings` 写回当前档案（改设置之后调它）
+## **把设置写回去**（第 57 轮：设备设置写设备文件，难度写存档）。
+##
+## ⚠ 两条都要写：改音量 -> 设备文件；改难度 -> 存档。
+##   存档那边只写**难度**（`to_profile_dict()`），存档不再承担其余设置项。
 func _save_settings() -> void:
+	DeviceSettings.save_from_game_settings()
 	var profile = ProfileManager.active()
 	if profile == null:
 		return
-	profile.settings = GameSettings.to_dict()
+	profile.settings = GameSettings.to_profile_dict()
 	ProfileManager.save_active()
 
 
@@ -314,6 +338,72 @@ func _open_codex_if_requested() -> void:
 	args.append_array(OS.get_cmdline_user_args())
 	if args.has("--codex"):
 		_open_codex()
+
+
+## ── 第 57 轮：**键盘退出**（主菜单 / 设置面板 / 存档管理面板）──────
+##
+## 业主要求：
+##   * *"我希望让主菜单中的设置界面和存档管理界面也可以通过空格键或ESC键退出。"*
+##   * *"我希望在主菜单中，当玩家按ESC键时，行为应该和玩家点击退出按钮相同。"*
+##
+## 判据（**从上到下，谁开着就处理谁**）：
+##   ① 弹窗类（教程询问 / 图鉴 / 选关）—— 它们各自已经处理 Esc（见各自的
+##      `_unhandled_key_input()`），**这里不插手**（否则会两个地方都退）；
+##   ② 设置面板开着 -> 空格 / ESC = 关闭设置面板；
+##   ③ 存档管理面板开着 -> 空格 / ESC = 关闭存档管理面板；
+##   ④ 其它情况（在主菜单上）-> ESC = **与点击「退出」按钮相同**
+##      （即弹二次确认，而不是直接退出游戏 —— 见 `ACTION_QUIT`）。
+##
+## ⚠ **空格在主菜单上不做事**（业主要求只提到"设置界面和存档管理界面"用空格退出）。
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	match key.keycode:
+		KEY_ESCAPE, KEY_SPACE:
+			_handle_exit_key(key.keycode == KEY_SPACE)
+		_:
+			pass
+
+
+## 上面那个键盘处理的**实际动作**（拆出来是为了能直接测）。
+##
+## `is_space` = 这次按的是空格（空格只在面板里有效，主菜单上不做事）。
+func _handle_exit_key(is_space: bool) -> void:
+	# ① 弹窗类界面各自处理（它们比面板更"上层"）
+	if _overlay_open():
+		return
+	# ② 设置面板
+	if menu_settings != null and menu_settings.is_open():
+		menu_settings.close_panel()
+		_refresh_menu()
+		return
+	# ③ 存档管理面板
+	if profile_panel != null and profile_panel.is_open():
+		profile_panel.close_panel()
+		_refresh_menu()
+		return
+	# ④ 主菜单：ESC = 点「退出」（弹二次确认）
+	if is_space:
+		return
+	if main_menu != null and main_menu.visible:
+		main_menu.show_quit_confirm()
+
+
+## **当前有没有弹窗类界面开着**（教程询问 / 图鉴 / 选关）。
+##
+## ⚠ 它们各自处理 Esc（返回上一级 / 取消），所以主菜单这一层**必须让路** ——
+##   否则在图鉴里按 Esc 会先被这里截走（关掉整个主菜单）。
+func _overlay_open() -> bool:
+	if tutorial_prompt != null and tutorial_prompt.is_open():
+		return true
+	if codex_panel != null and codex_panel.is_open():
+		return true
+	if level_select != null and level_select.is_open():
+		return true
+	return false
 
 
 ## 刷新主菜单上的文案（玩家名 / 进度 / 冒险按钮）

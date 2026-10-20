@@ -127,7 +127,7 @@ const SPECS := {
 	READY: {
 		"font_size": 28,
 		"outline_width": 7,
-		"weight": Fonts.WEIGHT_BLACK,
+		"weight": Fonts.WEIGHT_BOLD,
 		"style": Fonts.STYLE_TERROR,
 		"text_color": Color(1, 0, 0, 1),
 		"outline_color": Color(0, 0, 0, 1),
@@ -135,12 +135,14 @@ const SPECS := {
 		"offset_px": Vector2(0, 0),
 		"width_ratio": 0.9,
 		"label_height": 40.0,
+		"per_locale": {
+		},
 	},
 	# ── ② 开局的第二个词 "SET" ────────────────────────────────
 	SET: {
 		"font_size": 28,
 		"outline_width": 7,
-		"weight": Fonts.WEIGHT_BLACK,
+		"weight": Fonts.WEIGHT_BOLD,
 		"style": Fonts.STYLE_TERROR,
 		"text_color": Color(1, 0, 0, 1),
 		"outline_color": Color(0, 0, 0, 1),
@@ -148,13 +150,15 @@ const SPECS := {
 		"offset_px": Vector2(0, 0),
 		"width_ratio": 0.9,
 		"label_height": 40.0,
+		"per_locale": {
+		},
 	},
 	# ── ③ 开局的第三个词 "PLANT!" ─────────────────────────────
 	# 业主："ready 和 set 的字号一样，plant 的字号更大一些" —— 所以这里字号更大。
 	PLANT: {
 		"font_size": 36,
 		"outline_width": 8,
-		"weight": Fonts.WEIGHT_BLACK,
+		"weight": Fonts.WEIGHT_BOLD,
 		"style": Fonts.STYLE_TERROR,
 		"text_color": Color(1, 0, 0, 1),
 		"outline_color": Color(0, 0, 0, 1),
@@ -162,6 +166,8 @@ const SPECS := {
 		"offset_px": Vector2(0, 0),
 		"width_ratio": 0.9,
 		"label_height": 40.0,
+		"per_locale": {
+		},
 	},
 	# ── ④ 旗帜波预警 "一大波僵尸正在接近！"（第 48 轮起代号 `HUGE_WAVE`）──
 	HUGE_WAVE: {
@@ -206,6 +212,8 @@ const SPECS := {
 		"offset_px": Vector2(0, 0),
 		"width_ratio": 0.9,
 		"label_height": 40.0,
+		"per_locale": {
+		},
 	},
 }
 

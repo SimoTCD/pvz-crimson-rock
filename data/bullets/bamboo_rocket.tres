@@ -21,7 +21,7 @@ on_hit_effects = Array[Dictionary]([{
 "knockbacks": [{
 "direction": &"travel",
 "distance_px": 8.0,
-"duration_cs": 4
+"duration_cs": 6
 }],
 "range": &"potatomine",
 "resistance_penetration": 0,

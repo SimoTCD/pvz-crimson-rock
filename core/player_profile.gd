@@ -142,6 +142,73 @@ var unlocked_perks: Dictionary = {}
 var perk_states: Dictionary = {}
 
 
+## ── **正式冒险关卡解锁**（第 54 轮新增）─────────────────────────
+##
+## 业主要求（第 54 轮）：*"为此需要在玩家档案中新增一个布尔值型变量：已解锁正式冒险关卡。
+## 如果玩家不选择跳过教程关而是直接进入教程关，那么玩家直到通关教程关之前都不会解锁
+## 正式冒险关卡，因此不能进入选关。"*
+##
+## 规则（设计文档 11.14）：
+##   * 缺省 **false**；
+##   * **通关教程关的最后一把**（`CampaignData.is_last_tutorial_level()`，在
+##     `battle.gd::_show_victory()` 里挂钩）-> true；
+##   * **跳过教程关**（首次进入冒险时的询问界面选「跳过教程」，或设置面板的
+##     「跳过教程关」开关，都走 `apply_tutorial_skip()`）-> true；
+##   * 只有它为 true 时，「继续冒险」按钮才可能进入**选关界面**（还要玩家设置里
+##    打开了「继续冒险时 -> 进入选关界面」，见 `GameSettings.continue_goes_to_level_select`）。
+var formal_adventure_unlocked: bool = false
+
+
+## ── **货币（F4 预留，第 54 轮新增）**────────────────────────────
+##
+## 业主要求（第 54 轮）：选关界面上显示玩家的货币数量，**前提是玩家已经解锁货币系统**。
+## 货币系统本身属于路线图 F4（本轮不做），因此这里只放**两个预留字段 + 两个解锁开关**：
+## 每项货币都是"解锁之后才显示"。将来做 F4 时直接复用这四个字段，选关界面一行代码
+## 都不用改（唯一读取点 = 下面的四个访问器）。
+var coins: int = 0
+var coins_unlocked: bool = false
+var gems: int = 0
+var gems_unlocked: bool = false
+
+
+## 正式冒险关卡解锁了吗（选关界面的准入判据；见上面字段说明）
+func is_formal_adventure_unlocked() -> bool:
+	return formal_adventure_unlocked
+
+
+## 解锁正式冒险关卡（幂等）
+func unlock_formal_adventure() -> void:
+	formal_adventure_unlocked = true
+
+
+## **跳过教程关**（首次询问界面与设置开关的**同一个落点**）。
+##
+## 做两件事：
+##   ① 把每个教程关标记为**已通关**（`record_clear()`：有未通关的进度就把它标成已通关，
+##      没有进度就只记 `cleared_levels`）—— 于是"跳过"之后，选关界面里教程关显示为已通关、
+##      "继续冒险"直接奔下一关，**下游每一条规则都不需要为"跳过"开特例**；
+##   ② 解锁正式冒险关卡。
+##
+## `tutorial_ids` 由调用方从 `CampaignData.tutorial_ids()` 取（本文件不认识关卡表）。
+func apply_tutorial_skip(tutorial_ids: Array) -> void:
+	for level_id in tutorial_ids:
+		var id_text := String(level_id)
+		if id_text == "":
+			continue
+		record_clear(StringName(id_text))
+	unlock_formal_adventure()
+
+
+## 金币数量（F4 预留；解锁开关见 `coins_unlocked`）
+func coin_count() -> int:
+	return coins
+
+
+## 宝石数量（F4 预留；解锁开关见 `gems_unlocked`）
+func gem_count() -> int:
+	return gems
+
+
 ## 玩家解锁了这一条增益吗（空字典 = 全部已解锁；与 `is_plant_unlocked()` 同口径）
 func is_perk_unlocked(perk_id) -> bool:
 	if unlocked_perks.is_empty():
@@ -217,6 +284,12 @@ static func create(profile_name := ""):
 	profile.unlocked_plants = {}
 	profile.unlocked_perks = {}
 	profile.perk_states = {}
+	# 第 54 轮新增：正式冒险解锁 + 货币预留字段（旧存档没有它们 -> 缺省值）
+	profile.formal_adventure_unlocked = false
+	profile.coins = 0
+	profile.coins_unlocked = false
+	profile.gems = 0
+	profile.gems_unlocked = false
 	return profile
 
 
@@ -272,6 +345,12 @@ static func from_dict(data: Dictionary):
 			var value = raw_perk_states[key]
 			if value is bool:
 				profile.perk_states[String(key)] = value
+	# 第 54 轮新增的四个字段：旧存档里没有 -> 用缺省（不坏档）
+	profile.formal_adventure_unlocked = bool(data.get("formal_adventure_unlocked", false))
+	profile.coins = int(data.get("coins", 0))
+	profile.coins_unlocked = bool(data.get("coins_unlocked", false))
+	profile.gems = int(data.get("gems", 0))
+	profile.gems_unlocked = bool(data.get("gems_unlocked", false))
 	return profile
 
 
@@ -293,6 +372,11 @@ func to_dict() -> Dictionary:
 		"unlocked_plants": unlocked_plants,
 		"unlocked_perks": unlocked_perks,
 		"perk_states": perk_states,
+		"formal_adventure_unlocked": formal_adventure_unlocked,
+		"coins": coins,
+		"coins_unlocked": coins_unlocked,
+		"gems": gems,
+		"gems_unlocked": gems_unlocked,
 	}
 
 
@@ -575,4 +659,6 @@ static func _new_run_id() -> String:
 
 ## 调试读数
 func describe() -> String:
-	return "profile %s(%s) runs=%d cleared=%d" % [name, id, runs.size(), cleared_levels.size()]
+	return "profile %s(%s) runs=%d cleared=%d formal=%s coins=%d/%s gems=%d/%s" % [
+		name, id, runs.size(), cleared_levels.size(), str(formal_adventure_unlocked),
+		coins, str(coins_unlocked), gems, str(gems_unlocked)]

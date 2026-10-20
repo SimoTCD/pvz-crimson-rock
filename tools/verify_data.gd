@@ -141,6 +141,8 @@ func _run_all() -> void:
 	_check_explosion_ranges(plants, bullets)
 	_check_levels(plants)
 	_check_campaigns()
+	# 第 54 轮新增：关卡 id 命名规范（文件名 / id / name_key 三者一致 + 场景_序号）
+	_check_level_id_naming(translations)
 	_check_translations(translations)
 	_check_code_translation_keys(translations)
 	_check_resource_ids()
@@ -1159,6 +1161,119 @@ func _check_campaign(campaign: Resource, path: String) -> void:
 		if level.waves.is_empty():
 			_problem("%s：第 %d 关（%s）没有波次表（打不起来）"
 				% [where, index + 1, id_text])
+
+
+## **关卡 id 命名规范**（第 54 轮业主确立，规则见设计文档 2.17）。
+##
+## 查两类事（都是"写错了运行时完全静默"的那一类）：
+##   ① **三者一致**：`.tres` 文件名（去扩展名）== `id` == `name_key` 在
+##      `name.level.` 之后的部分。对不上时，`ContentRegistry` 与界面按 id 找得到，
+##      但翻译键对不上 -> 卡槽 / 选关界面显示原始键名，没有任何报错；
+##   ② **冒险关卡的 id 形状**：`场景_第几关`（教程 `tutorial_N` / 正式 `场景_N` /
+##      测试 `test_N`，其他模式暂不确立）—— 序号从 1 开始、同一场景内连续、
+##      一个场景在关卡表里占连续的一段、`tutorial_levels` 之前必须全是教程场景。
+##      选关界面的"场景页签 / 关卡节点"整个建立在 id 的这个形状上（见
+##      `CampaignData.scene_of()`），形状错了界面会静默地少一页 / 多一页。
+func _check_level_id_naming(translations: Dictionary) -> void:
+	_checks_run += 1
+	# ── ① 每个关卡文件：文件名 / id / name_key 三者一致 ──────────
+	var dir := DirAccess.open("res://data/levels")
+	if dir == null:
+		_problem("目录不存在：res://data/levels")
+		return
+	for file_name in dir.get_files():
+		if not file_name.ends_with(".tres"):
+			continue
+		var path := "res://data/levels/" + file_name
+		var level := load(path)
+		if level == null:
+			continue      # 加载失败已由 `_check_all_resources_load()` 报过
+		var base_name := file_name.substr(0, file_name.length() - 5)
+		var id_text := String(level.id)
+		if base_name != id_text:
+			_problem("%s：文件名是「%s」但 id 是「%s」—— 关卡命名规范（设计文档 2.17）"
+				% [path, base_name, id_text]
+				+ "要求 .tres 文件名、id、name_key 在 name.level. 之后的部分三者一致")
+		var wanted_key := "name.level." + id_text
+		if String(level.name_key) != wanted_key:
+			_problem("%s：name_key 是「%s」，按命名规范应为「%s」"
+				% [path, String(level.name_key), wanted_key])
+	# ── ② 关卡表里的 id 形状：场景_序号 ─────────────────────────
+	var campaigns := DirAccess.open("res://data/campaigns")
+	if campaigns == null:
+		return
+	for file_name in campaigns.get_files():
+		if not file_name.ends_with(".tres"):
+			continue
+		var campaign: Resource = load("res://data/campaigns/" + file_name)
+		if campaign == null:
+			continue
+		var where := "关卡表 data/campaigns/%s" % file_name
+		var levels: Array = campaign.levels
+		var numbers := {}        ## 场景 id -> {序号: true}
+		var scene_order: Array = []     ## 场景按第一次出现的顺序
+		var scene_keys_reported := {}   ## 已经报过"缺翻译键"的场景（一个场景只报一次）
+		for index in levels.size():
+			var level: Resource = levels[index]
+			if level == null:
+				continue
+			var id_text := String(level.id)
+			var cut := id_text.rfind("_")
+			if cut <= 0 or cut >= id_text.length() - 1:
+				_problem("%s：第 %d 关的 id「%s」不是「场景_第几关」的形状"
+					% [where, index + 1, id_text]
+					+ "（设计文档 2.17：冒险关卡 id = 场景 + 下划线 + 序号，"
+					+ "如 1_1 / tutorial_1 / test_1）")
+				continue
+			var scene := id_text.substr(0, cut)
+			var number := id_text.substr(cut + 1)
+			if not number.is_valid_int() or int(number) < 1:
+				_problem("%s：第 %d 关的 id「%s」里序号部分「%s」不是正整数"
+					% [where, index + 1, id_text, number]
+					+ "（序号从 1 开始数，见设计文档 2.17）")
+				continue
+			if not numbers.has(scene):
+				numbers[scene] = {}
+				scene_order.append(scene)
+			elif not scene_order.has(scene):
+				_problem("%s：场景「%s」的关卡被第 %d 关（%s）又翻了出来 —— "
+					% [where, scene, index + 1, id_text]
+					+ "一个场景在关卡表里必须是**连续的一段**（选关界面按场景分页）")
+			var seen: Dictionary = numbers[scene]
+			if seen.has(number):
+				_problem("%s：场景「%s」里序号「%s」重复（第 %d 关，%s）"
+					% [where, scene, number, index + 1, id_text])
+			else:
+				seen[number] = true
+			# 场景名的翻译键（选关界面的页签文字；一个场景只报一次）
+			var scene_key := "name.scene." + scene
+			if not translations.has(scene_key) and not scene_keys_reported.has(scene):
+				scene_keys_reported[scene] = true
+				_problem("%s：场景「%s」缺翻译键「%s」（选关界面的页签会显示原始键名）"
+					% [where, scene, scene_key])
+		# 每个场景的序号必须正好是 1..N（不跳号）
+		for scene in numbers.keys():
+			var seen: Dictionary = numbers[scene]
+			for step in range(1, seen.size() + 1):
+				if not seen.has(str(step)):
+					_problem("%s：场景「%s」缺序号「%d」（序号必须从 1 连续编到 %d）"
+						% [where, String(scene), step, seen.size()])
+		# tutorial_levels 与"教程场景"必须对得上
+		var tutorial_count := int(campaign.tutorial_levels)
+		if tutorial_count > 0:
+			for index in levels.size():
+				var level: Resource = levels[index]
+				if level == null:
+					continue
+				var scene := String(CampaignData.scene_of(level))
+				if index < tutorial_count and scene != "tutorial":
+					_problem("%s：第 %d 关（%s）在 tutorial_levels = %d 的范围里，"
+						% [where, index + 1, String(level.id), tutorial_count]
+						+ "但它的场景是「%s」而不是「tutorial」" % scene)
+				if index >= tutorial_count and scene == "tutorial":
+					_problem("%s：第 %d 关（%s）是教程场景，却在 tutorial_levels = %d "
+						% [where, index + 1, String(level.id), tutorial_count]
+						+ "的范围**之后**（要么把它算进教程，要么挪出教程场景）")
 
 
 ## 关卡引用的植物必须真的能用（第 19 轮那个 bug 的症状正是"关卡里有 cost<=0 的植物"）

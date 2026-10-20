@@ -75,6 +75,9 @@ const DEFAULTS := {
 	"speed_up_multiplier": 1.75,
 	# 选卡界面（第 42 轮）：进关时自动重复玩家上一次的选卡，缺省**开**
 	"repeat_last_seed_selection": true,
+	# 教程关（第 54 轮）：跳过教程关（设置里的开关；实际生效还要业主在首次询问界面
+	# 或设置里触发，落点是 PlayerProfile.apply_tutorial_skip()）
+	"skip_tutorial": false,
 }
 
 ## ── **设置分组**（第 40 轮：业主的"恢复默认"按页恢复）────────────
@@ -95,7 +98,7 @@ const GROUPS := {
 	GROUP_DISPLAY: ["gui_scale_percent", "world_zoom", "window_mode", "window_resolution"],
 	GROUP_LANGUAGE: ["language"],
 	GROUP_GAME: ["global_difficulty", "continue_goes_to_level_select", "speed_up_multiplier",
-		"repeat_last_seed_selection"],
+		"repeat_last_seed_selection", "skip_tutorial"],
 	GROUP_ACCESS: ["show_health", "show_damage_numbers", "show_card_cooldown"],
 }
 
@@ -279,6 +282,15 @@ static var continue_goes_to_level_select: bool = bool(DEFAULTS["continue_goes_to
 ## （玩家应当可以在设置里用开关启用或者禁用这个功能，此功能默认开启，
 ## 如果关闭，那么系统每次都留空，而不是自动重复上一次的选卡）。"*
 ##
+## ── **跳过教程关**（第 54 轮新增）────────────────────────────
+##
+## 业主第 54 轮：*"如果玩家不选择跳过教程关而是直接进入教程关，那么玩家直到通关教程关
+## 之前都不会解锁正式冒险关卡"* —— 而"不跳过"的玩家*"还可以在设置-游戏选项中再跳过
+## 教程关"*。这个开关就是那条后路：打开它 = 跳过教程关（把教程关全部标记为已通关 +
+## 解锁正式冒险关卡），实际生效由 `scenes/main.gd` 收到设置变化时调用
+## `PlayerProfile.apply_tutorial_skip()` 完成（那里才拿得到关卡表）。
+static var skip_tutorial: bool = bool(DEFAULTS["skip_tutorial"])
+##
 ## 缺省 **true**（默认开启）。它**只在"玩家确实需要自己挑"时才有意义**：
 ## 如果玩家已解锁的卡数不超过卡槽数（自动全带），这条设置根本不参与。
 ##
@@ -365,6 +377,8 @@ static func _apply_field_default(field: String) -> void:
 			continue_goes_to_level_select = bool(value)
 		"repeat_last_seed_selection":
 			repeat_last_seed_selection = bool(value)
+		"skip_tutorial":
+			skip_tutorial = bool(value)
 		"global_difficulty":
 			global_difficulty = Difficulty.normalize(value)
 		"speed_up_multiplier":
@@ -398,6 +412,8 @@ static func to_dict() -> Dictionary:
 		"continue_goes_to_level_select": continue_goes_to_level_select,
 		# 选卡界面（第 42 轮）：进关时是否自动重复上一次的选卡
 		"repeat_last_seed_selection": repeat_last_seed_selection,
+		# 教程关（第 54 轮）
+		"skip_tutorial": skip_tutorial,
 		# 难度也属于玩家设置（第 31 轮：进关前定下来）
 		#
 		# ⚠ 被 `-- --difficulty` 覆盖过时写**覆盖之前**的那一档：测试参数不该改玩家的设置。
@@ -823,7 +839,7 @@ static func reset_to_defaults(groups: Array, screen_ui_layer_ref = null,
 static func describe() -> String:
 	return ("settings: music=%d%s sfx=%d%s gui=%d%% world=%s window=%s res=%s "
 		+ "health=%s damage=%s cooldown=%s difficulty=%s continue_to_select=%s "
-		+ "repeat_seed=%s lang=%s") % [
+		+ "repeat_seed=%s skip_tutorial=%s lang=%s") % [
 		music_volume, "" if music_enabled else "(mute)",
 		sfx_volume, "" if sfx_enabled else "(mute)",
 		gui_scale_percent, "auto" if world_zoom <= 0 else "%dx" % world_zoom,
@@ -831,7 +847,7 @@ static func describe() -> String:
 		"auto" if window_resolution == "" else window_resolution,
 		str(show_health), str(show_damage_numbers), str(show_card_cooldown),
 		String(global_difficulty), str(continue_goes_to_level_select),
-		str(repeat_last_seed_selection), language]
+		str(repeat_last_seed_selection), str(skip_tutorial), language]
 
 
 ## 设置全局难度。只接受合法记号（不合法时返回 false、不改动）。

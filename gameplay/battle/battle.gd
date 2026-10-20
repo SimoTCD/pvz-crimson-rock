@@ -1134,6 +1134,14 @@ func _show_victory() -> void:
 	var has_next := false
 	if profile != null and level != null:
 		profile.record_clear(level.id, run_id)
+		# ── 第 54 轮：通关**教程关的最后一把** -> 解锁正式冒险关卡（含选关界面）──
+		#   规则见设计文档 11.14：业主要求"直到通关教程关之前都不会解锁正式冒险关卡"。
+		#   判据只有一处（`CampaignData.is_last_tutorial_level()`），与"跳过教程"
+		#   （`PlayerProfile.apply_tutorial_skip()`）互为补充，两者都只写同一个字段。
+		if campaign != null and campaign.is_last_tutorial_level(level.id) \
+				and not profile.is_formal_adventure_unlocked():
+			profile.unlock_formal_adventure()
+			print("[campaign] 教程关完成：正式冒险关卡已解锁（选关界面准入）")
 		ProfileManager.save_active()
 	if campaign != null and level != null:
 		has_next = campaign.next_of_id(level.id) != null

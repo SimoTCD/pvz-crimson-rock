@@ -38,6 +38,10 @@ const ProfilePanel = preload("res://ui/profile_panel.gd")
 const SettingsPanel = preload("res://ui/settings_panel.gd")
 ## **图鉴**（第 53 轮）：主菜单左下角那颗绿色「图鉴」按钮现在真的能打开它了
 const CodexPanel = preload("res://ui/codex_panel.gd")
+## **选关界面**（第 54 轮）：冒险模式的关卡选择（路线图 F3 的最后一块）
+const LevelSelectPanel = preload("res://ui/level_select_panel.gd")
+## **教程关询问界面**（第 54 轮）：第一次进入冒险模式时问"要不要玩教程关"
+const TutorialPrompt = preload("res://ui/tutorial_prompt.gd")
 
 ## 冒险模式的关卡表（第 33 轮只有它一个模式有内容）
 const CAMPAIGN_PATH := "res://data/campaigns/adventure.tres"
@@ -51,6 +55,10 @@ var profile_panel = null
 var menu_settings = null
 ## **图鉴面板**（第 53 轮）：与主菜单 / 档案面板同住菜单那一层
 var codex_panel = null
+## **选关界面**（第 54 轮）：与主菜单同住菜单层；打开时主菜单藏起来
+var level_select = null
+## **教程关询问界面**（第 54 轮）：第一次点「开始冒险」时弹出
+var tutorial_prompt = null
 ## 冒险模式的关卡表（`CampaignData`）
 var campaign: Resource = null
 ## **关卡表加载失败时，第一个坏掉的根因文件**（第 35 轮；"" = 关卡表是好的）
@@ -227,6 +235,24 @@ func _build_menu_ui() -> void:
 	codex_panel.closed.connect(_on_codex_closed)
 	menu_layer.add_child(codex_panel)
 
+	# 选关界面（第 54 轮）：与主菜单同层，打开时主菜单藏起来。
+	# ⚠ 刻意**不接** `closed` 信号：点关卡开打时 `_start_level()` 也会关面板，
+	#   那时不能把主菜单喊出来。"玩家主动返回"一律走 `ACTION_BACK`（返回按钮 / Esc）。
+	level_select = LevelSelectPanel.new()
+	level_select.name = "LevelSelect"
+	level_select.setup(menu_layer)
+	level_select.action_requested.connect(_on_level_select_action)
+	level_select.level_play_requested.connect(_on_level_select_level_play)
+	menu_layer.add_child(level_select)
+
+	# 教程关询问界面（第 54 轮）：整屏弹窗，盖在选关界面 / 主菜单之上
+	tutorial_prompt = TutorialPrompt.new()
+	tutorial_prompt.name = "TutorialPrompt"
+	tutorial_prompt.setup(menu_layer)
+	tutorial_prompt.play_requested.connect(_on_tutorial_play)
+	tutorial_prompt.skip_requested.connect(_on_tutorial_skip)
+	menu_layer.add_child(tutorial_prompt)
+
 
 ## 回到主菜单（进入/离开关卡的唯一入口）
 func _show_main_menu() -> void:
@@ -246,22 +272,35 @@ func _show_main_menu() -> void:
 	if menu_settings != null:
 		menu_settings.close_panel()
 		menu_settings.rebuild_for_scale()
+	# 选关界面 / 教程询问界面（第 54 轮）：回主菜单时一定收起来
+	if level_select != null:
+		level_select.close_panel()
+	if tutorial_prompt != null:
+		tutorial_prompt.close_panel()
 	_refresh_menu()
 
 
 ## **打开图鉴**（第 53 轮）：主菜单左下角绿色「图鉴」按钮的唯一落点。
+## 第 54 轮起，选关界面上也有一个「图鉴」按钮 —— 两者都走这里，
+## 因此"把谁藏起来"要按当前可见的是主菜单还是选关界面来定。
 ##
-## 图鉴是整屏界面，因此打开时把主菜单藏起来（省一次整屏重画，也避免误点）。
+## 图鉴是整屏界面，因此打开时把下面那一层藏起来（省一次整屏重画，也避免误点）。
 func _open_codex() -> void:
 	if codex_panel == null:
 		return
-	if main_menu != null:
+	if main_menu != null and main_menu.visible:
 		main_menu.visible = false
+	elif level_select != null and level_select.is_open():
+		level_select.visible = false
 	codex_panel.open()
 
 
-## 图鉴关闭了 -> 主菜单重新出现
+## 图鉴关闭了 -> 把下面那一层重新显示出来（主菜单或选关界面）
 func _on_codex_closed() -> void:
+	if level_select != null and level_select.is_open():
+		level_select.visible = true
+		level_select.rebuild_for_scale()
+		return
 	if main_menu != null:
 		main_menu.visible = true
 	_refresh_menu()
@@ -322,20 +361,26 @@ func _adventure_button_state(profile) -> Dictionary:
 
 ## **冒险模式现在该玩哪一关**（主菜单文案与"点击之后做什么"共用这一处）
 ##
-## 规则（业主第 33 轮）：
-##   * 没玩过 -> 第一关（"暂定为第一关，因为后续可能会加入教程关"）；
+## 规则（业主第 33 轮 + 第 54 轮修订）：
+##   * 没玩过 -> **第一个还没通关的关**（新玩家 = 第一关；跳过教程的玩家 = 第一个正式关，
+##     因为 `apply_tutorial_skip()` 已把教程关全部标记为已通关）；
 ##   * 有没通关的进度 -> 继续它；
-##   * 最近的进度已通关 -> 下一关；已经在最后一关 -> 就在那一关重玩。
+##   * 最近的进度已通关 -> 往后的第一个**还没通关的**关（跳过教程后，下一关可能
+##     已经是通关状态，此时要继续往后找）；已经在最后一关 -> 就在那一关重玩。
 func _adventure_target(profile) -> Dictionary:
 	if campaign == null or profile == null or campaign.level_count() == 0:
 		return {}
 	var latest: Dictionary = profile.latest_run()
 	if latest.is_empty():
-		return {"level": campaign.first(), "difficulty": GameSettings.global_difficulty,
-			"run": {}}
+		return {"level": campaign.first_uncleared_level(profile),
+			"difficulty": GameSettings.global_difficulty, "run": {}}
 	var current_id := StringName(String(latest.get("level_id", "")))
 	if bool(latest.get("cleared", false)):
 		var next: Resource = campaign.next_of_id(current_id)
+		# 跳过教程之后，紧接着的几个关可能已经被标记为已通关 —— 继续往后找
+		while next != null and profile.has_method("is_cleared") \
+				and bool(profile.is_cleared(next.id)):
+			next = campaign.next_of_id(next.id)
 		if next != null:
 			return {"level": next, "difficulty": GameSettings.global_difficulty, "run": {}}
 		return {"level": campaign.level_by_id(current_id),
@@ -343,7 +388,7 @@ func _adventure_target(profile) -> Dictionary:
 			"run": latest}
 	var level: Resource = campaign.level_by_id(current_id)
 	if level == null:
-		level = campaign.first()
+		level = campaign.first_uncleared_level(profile)
 	return {"level": level, "difficulty": StringName(String(latest.get("difficulty", "normal"))),
 		"run": latest}
 
@@ -389,6 +434,13 @@ func _on_menu_action(action: StringName) -> void:
 
 
 ## 点"开始冒险 / 继续冒险"
+##
+## ── 第 54 轮起的完整判据（设计文档 11.14）──────────────────────
+##   1. 设置「继续冒险时 -> 进入选关界面」**开着**、且**正式冒险已解锁**
+##      （`PlayerProfile.formal_adventure_unlocked`：通关教程关 / 跳过教程）-> **打开选关界面**；
+##   2. 否则，如果这是玩家**第一次**进入冒险（一条进度都没有、正式冒险还没解锁）:
+##      弹出**教程关询问界面**（玩教程关 / 跳过教程），不直接开打；
+##   3. 否则 -> 照旧直接继续（"还没解锁选关"时给一句如实提示，不是静默直接玩）。
 func _start_adventure() -> void:
 	var profile = ProfileManager.ensure_active()
 	if profile == null:
@@ -404,12 +456,130 @@ func _start_adventure() -> void:
 			else:
 				main_menu.show_message(tr("ui.menu.no_campaign"))
 		return
-	# ⚠ 业主要求"继续冒险"按钮可以被设置成"进入选关界面"。选关界面属于下一轮，
-	#   因此这里**如实告诉玩家**并按"直接继续"处理（而不是静默地什么都不做）。
-	if GameSettings.continue_goes_to_level_select and not target["run"].is_empty():
+	# ① 选关界面（设置开着 + 正式冒险已解锁）
+	if GameSettings.continue_goes_to_level_select and profile.is_formal_adventure_unlocked():
+		_open_level_select()
+		return
+	# ② 第一次进入冒险：问要不要玩教程关（有教程关可问时才问）
+	if profile.latest_run().is_empty() and not profile.is_formal_adventure_unlocked() \
+			and not GameSettings.skip_tutorial and campaign != null and campaign.tutorial_levels > 0:
+		_open_tutorial_prompt()
+		return
+	# ③ 设置开着但还没解锁选关：如实告诉玩家为什么这次不进选关
+	if GameSettings.continue_goes_to_level_select and not profile.is_formal_adventure_unlocked():
 		if main_menu != null:
-			main_menu.show_message(tr("ui.menu.level_select_soon"))
+			main_menu.show_message(tr("ui.menu.level_select_locked"))
 	_play_target(profile, target)
+
+
+## **打开选关界面**（第 54 轮）：主菜单藏起来，面板接管。
+func _open_level_select() -> void:
+	if level_select == null or campaign == null:
+		return
+	if main_menu != null:
+		main_menu.visible = false
+		main_menu.close_confirm()
+	if codex_panel != null and codex_panel.is_open():
+		codex_panel.close_panel()
+	level_select.open(campaign, ProfileManager.active())
+
+
+## 选关界面顶栏上的按钮（返回 / 设置 / 图鉴 / 商店）。
+## ⚠ 面板自己的 `closed` 信号**不接**（见 `_build_menu_ui()` 的说明）：
+##   所有的"关闭"都收敛到这一个函数里，点关卡开打那条路不会误回主菜单。
+func _on_level_select_action(action: StringName) -> void:
+	match action:
+		LevelSelectPanel.ACTION_BACK:
+			_show_main_menu()
+		LevelSelectPanel.ACTION_SETTINGS:
+			if menu_settings != null:
+				# 「跳过教程关」那一行的状态由档案决定（已跳过 / 已通关时不可改）
+				menu_settings.set_tutorial_resolved(_tutorial_resolved())
+				menu_settings.open(SettingsPanel.MODE_MENU)
+		LevelSelectPanel.ACTION_CODEX:
+			_open_codex()
+		LevelSelectPanel.ACTION_SHOP:
+			if level_select != null:
+				level_select.show_message(tr("ui.menu.coming_soon"))
+		_:
+			pass
+
+
+## 教程关"已经解决"了吗（跳过或通关都算）—— 设置面板那一行的判据
+func _tutorial_resolved() -> bool:
+	var profile = ProfileManager.active()
+	if profile == null:
+		return false
+	return profile.is_formal_adventure_unlocked()
+
+
+## 玩家在选关界面点了一个关卡 -> 建进度并开打
+func _on_level_select_level_play(level: Resource) -> void:
+	var profile = ProfileManager.ensure_active()
+	if profile == null or level == null:
+		return
+	if level_select != null:
+		level_select.close_panel()
+	_play_level_resource(profile, level)
+
+
+## 从"一个关卡资源"开打（选关界面与教程询问的"跳过"都走这里）
+func _play_level_resource(profile, level: Resource) -> void:
+	if profile == null or level == null:
+		return
+	var run: Dictionary = profile.new_run(level.id, level.resource_path,
+		GameSettings.global_difficulty)
+	ProfileManager.save_active()
+	_play_run(run)
+
+
+## **打开教程关询问界面**（第 54 轮）：第一次点「开始冒险」时弹。
+func _open_tutorial_prompt() -> void:
+	if tutorial_prompt == null:
+		return
+	if main_menu != null:
+		main_menu.close_confirm()
+	tutorial_prompt.open()
+
+
+## 玩家选了「玩教程关」-> 从教程关第一把开始
+func _on_tutorial_play() -> void:
+	var profile = ProfileManager.ensure_active()
+	if profile == null:
+		return
+	if tutorial_prompt != null:
+		tutorial_prompt.close_panel()
+	var first: Resource = campaign.first() if campaign != null else null
+	if first == null:
+		_show_main_menu()
+		return
+	_play_level_resource(profile, first)
+
+
+## 玩家选了「跳过教程」（或之后在设置里打开「跳过教程关」）-> 同一个落点：
+## 教程关全部标记为已通关 + 解锁正式冒险，然后从第一个正式关开始。
+func _on_tutorial_skip() -> void:
+	var profile = ProfileManager.ensure_active()
+	if profile == null:
+		return
+	if tutorial_prompt != null:
+		tutorial_prompt.close_panel()
+	_apply_tutorial_skip(profile)
+	var first_formal: Resource = campaign.first_non_tutorial() if campaign != null else null
+	if first_formal == null:
+		_show_main_menu()
+		return
+	_play_level_resource(profile, first_formal)
+
+
+## **跳过教程关**（询问界面与设置开关的同一个落点）。
+func _apply_tutorial_skip(profile) -> void:
+	if campaign == null:
+		return
+	profile.apply_tutorial_skip(campaign.tutorial_ids())
+	GameSettings.skip_tutorial = true
+	ProfileManager.save_active()
+	_refresh_menu()
 
 
 ## 按"该玩哪一关"的描述真正进关（必要时先建一条新进度）
@@ -453,6 +623,11 @@ func _start_level(level_path: String, difficulty: StringName, run_id: String) ->
 		profile_panel.close_panel()
 	if menu_settings != null:
 		menu_settings.close_panel()
+	# 选关界面 / 教程询问界面（第 54 轮）：进关前一定收干净
+	if level_select != null:
+		level_select.close_panel()
+	if tutorial_prompt != null:
+		tutorial_prompt.close_panel()
 	battle = BATTLE_SCENE.instantiate()
 	battle.name = "Battle"
 	battle.level_path = level_path
@@ -572,6 +747,14 @@ func _on_menu_settings_changed(field: StringName) -> void:
 			# （恢复默认可能同时改了界面缩放 / 画面倍数 / 窗口模式 / 语言）
 			GameSettings.apply_all(menu_layer, get_viewport())
 			_refresh_after_reset()
+		SettingsPanel.FIELD_SKIP_TUTORIAL:
+			# 第 54 轮：玩家在设置里打开「跳过教程关」-> 立刻生效。
+			# ⚠ **关掉它不做任何事**：跳过是单向门（教程关已标记为已通关，
+			#   没有"反跳过"），面板那一行也会变成不可点的"开"（`set_tutorial_resolved`）。
+			if GameSettings.skip_tutorial:
+				var profile = ProfileManager.active()
+				if profile != null and not profile.is_formal_adventure_unlocked():
+					_apply_tutorial_skip(profile)
 		_:
 			pass
 	_save_settings()
@@ -589,6 +772,10 @@ func _refresh_after_reset() -> void:
 		profile_panel.rebuild_for_scale.call_deferred()
 	if codex_panel != null:
 		codex_panel.rebuild_for_scale.call_deferred()
+	if level_select != null:
+		level_select.rebuild_for_scale.call_deferred()
+	if tutorial_prompt != null:
+		tutorial_prompt.rebuild_for_scale.call_deferred()
 
 
 func _on_menu_settings_action(action: StringName) -> void:
@@ -622,6 +809,10 @@ func _refresh_after_language_change() -> void:
 		profile_panel.rebuild_for_scale.call_deferred()
 	if codex_panel != null:
 		codex_panel.rebuild_for_scale.call_deferred()
+	if level_select != null:
+		level_select.rebuild_for_scale.call_deferred()
+	if tutorial_prompt != null:
+		tutorial_prompt.rebuild_for_scale.call_deferred()
 
 
 ## 档案面板换了当前档案 -> 重新读设置并应用到界面

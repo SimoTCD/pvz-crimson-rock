@@ -84,6 +84,9 @@ const FIELD_DIFFICULTY := &"global_difficulty"
 const FIELD_CONTINUE_TO_SELECT := &"continue_goes_to_level_select"
 ## **自动重复上一次的选卡**（第 42 轮）：游戏页里的一个开关，缺省开
 const FIELD_REPEAT_SEED_SELECTION := &"repeat_last_seed_selection"
+## **跳过教程关**（第 54 轮）：游戏页里的开关，**只有主菜单模式建这一行**
+## （暂停时不建 = 隐藏且不可改，与难度同一套做法；生效落点是档案字段）
+const FIELD_SKIP_TUTORIAL := &"skip_tutorial"
 ## **倍速按钮（`>>`）的倍速**（第 40 轮）
 const FIELD_SPEED := &"speed_up_multiplier"
 ## **"恢复默认"专用**（第 40 轮）：它一次会改动很多字段（界面缩放 / 画面倍数 / 窗口模式 /
@@ -193,6 +196,12 @@ var _difficulty_option: OptionButton = null
 var _continue_option: OptionButton = null
 ## **自动重复上一次的选卡**（第 42 轮）：游戏页里的一个开关
 var _repeat_seed_check: Button = null
+## **跳过教程关**（第 54 轮）：游戏页里的开关，**只有主菜单模式建**
+## （它改的是"从哪一关开始冒险"这种流程决定，与难度同理——暂停时不建）。
+## 教程关一旦被跳过 / 通关，调用方（`scenes/main.gd`）会调
+## `set_tutorial_resolved(true)`，这一行就变成"已跳过 / 已完成"且不可再改。
+var _skip_tutorial_check: Button = null
+var _tutorial_resolved: bool = false
 
 ## ── 分类页签（第 38 轮）──────────────────────────────────────
 ## `_tab_ids` / `_page_boxes` / `_tab_buttons` **同一个下标对应同一页**；
@@ -294,6 +303,16 @@ func is_open() -> bool:
 
 func mode() -> int:
 	return _mode
+
+
+## **教程关已经被跳过 / 通关了吗**（第 54 轮；由 `scenes/main.gd` 在打开面板前调）。
+##
+## 为 true 时「跳过教程关」那一行恒为"开"且不可点 —— 跳过是**单向门**
+## （教程关已被标记为已通关，没有"反跳过"这件事）。
+func set_tutorial_resolved(value: bool) -> void:
+	_tutorial_resolved = value
+	if _open and _skip_tutorial_check != null:
+		refresh_from_settings()
 
 
 # ---------------------------------------------------------------------------
@@ -447,6 +466,11 @@ func _build_rows() -> void:
 	# 放在游戏页（与难度、继续冒险、倍速同一页），因为它是"进关行为的偏好"。
 	_repeat_seed_check = _add_toggle_row(game, "ui.settings.repeat_seed_selection",
 		FIELD_REPEAT_SEED_SELECTION)
+	# **跳过教程关**（第 54 轮）：与难度一样**只在主菜单模式建**（暂停时不建 =
+	# 隐藏且不可改）—— 它决定"从哪一关开始冒险"，属于流程决定而非本局设置。
+	if _mode == MODE_MENU:
+		_skip_tutorial_check = _add_toggle_row(game, "ui.settings.skip_tutorial",
+			FIELD_SKIP_TUTORIAL)
 	# **倍速按钮的倍速**（第 40 轮业主新增）：固定刻度的滑块
 	_speed_slider = _add_speed_row(game)
 
@@ -544,6 +568,7 @@ func _clear_refs() -> void:
 	_difficulty_option = null
 	_continue_option = null
 	_repeat_seed_check = null
+	_skip_tutorial_check = null
 	_tab_bar = null
 	_pages = null
 	_tab_ids.clear()
@@ -653,6 +678,10 @@ func _add_toggle_row(parent: VBoxContainer, label_key: String, field: StringName
 			FIELD_REPEAT_SEED_SELECTION:
 				# 第 42 轮：进关时是否自动重复上一次的选卡（缺省开）
 				GameSettings.repeat_last_seed_selection = pressed
+			FIELD_SKIP_TUTORIAL:
+				# 第 54 轮：跳过教程关（实际生效由 scenes/main.gd 收到信号后调
+				# PlayerProfile.apply_tutorial_skip() 完成——那里才拿得到关卡表）
+				GameSettings.skip_tutorial = pressed
 		_refresh_toggle_look(check)
 		_emit(field))
 	return check
@@ -1014,9 +1043,14 @@ func refresh_from_settings() -> void:
 			1 if GameSettings.continue_goes_to_level_select else 0)
 	if _repeat_seed_check != null:
 		_repeat_seed_check.button_pressed = GameSettings.repeat_last_seed_selection
+	# 跳过教程关（第 54 轮）：教程关一旦被跳过 / 通关（`_tutorial_resolved`），
+	# 这一行恒为"开"且不可再点——跳过是**单向门**（教程关已标记为已通关，反不回去）。
+	if _skip_tutorial_check != null:
+		_skip_tutorial_check.button_pressed = GameSettings.skip_tutorial or _tutorial_resolved
+		_skip_tutorial_check.disabled = _tutorial_resolved
 	# 开关按钮的"文字 + 配色"（开 = 黄色 开，关 = 深灰 关）
 	for button in [_music_check, _sfx_check, _health_check, _damage_check, _cooldown_check,
-			_repeat_seed_check]:
+			_repeat_seed_check, _skip_tutorial_check]:
 		_refresh_toggle_look(button)
 	# ⚠ 关掉"开关"时把滑块也画成灰的（让人一眼看出"这个通道整体静音了"）
 	if _music_slider != null and _music_check != null:
@@ -1361,11 +1395,14 @@ func _reset_current_page() -> void:
 ##
 ## ⚠ 难度（业主第 46 轮）：它在暂停界面里**整行都不显示**，因此任何"恢复默认"
 ##   （本页 / 全部）都不该偷偷把它改掉 —— 改难度只有主菜单一条路。
+## ⚠ 跳过教程关（第 54 轮）：同理 —— 它也只在主菜单模式建那一行（见 `_build_rows()`），
+##   因此暂停里的"恢复默认"同样要跳过它，否则会把玩家看不见的设置悄悄改掉。
 func _fields_of_groups(groups: Array) -> Array:
 	# ⚠ 统一转成 `String` 再比：分组表里存的是字符串，而 `FIELD_*` 是 StringName
 	var skipped: Array[String] = []
 	if _mode == MODE_PAUSE:
 		skipped.append(String(FIELD_DIFFICULTY))
+		skipped.append(String(FIELD_SKIP_TUTORIAL))
 	var fields: Array = []
 	for group in groups:
 		for field in GameSettings.fields_of(group):

@@ -534,21 +534,32 @@ const BEHAVIOR_TOKENS: Array[StringName] = [
 ##   （而且那段时间普通行为是被冻结的）。混在一个目录里会让人以为它们同源。
 const PLANT_FOOD_BEHAVIOR_DIR := "res://gameplay/plant_food_behaviors/"
 
-## ── 已实现的叶绿素效果行为（第 50 轮把"只有豌豆射手"扩成六株）──────
+## ── 已实现的叶绿素效果行为（第 50 轮把"只有豌豆射手"扩成六株，
+##    第 56 轮再扩成十一株）──────────────────────────────────
 ##
 ## 判据仍然是"**取值名 = 文件名**"，下面这几个常量只是让 `--verify` 与调试读数
 ## 不必到处写裸字符串。`PLANT_FOOD_BEHAVIOR_TOKENS` 必须与目录里的文件一一对应
 ## （自测里有一条断言检查这件事，与普通行为的 `BEHAVIOR_TOKENS` 同一个做法）。
-##   1. `plant_food_volley`       匀速齐射（豌豆射手）
-##   2. `plant_food_sun`          在给定的几个时刻各产一次阳光（向日葵）
-##   3. `plant_food_armor`        立刻回满血 + 获得护甲（坚果墙 / 高坚果）
-##   4. `plant_food_mine_toss`    立刻准备好 + 朝一个格子扔出地雷土豆（土豆地雷）
-##   5. `plant_food_freeze_volley`矩形冰冻爆炸 + 延迟齐射（寒冰射手）
+##   1. `plant_food_volley`          匀速齐射（豌豆射手）
+##   2. `plant_food_sun`             在给定的几个时刻各产一次阳光（向日葵）
+##   3. `plant_food_armor`           立刻回满血 + 获得护甲（坚果墙 / 高坚果）
+##   4. `plant_food_mine_toss`       立刻准备好 + 朝一个格子扔出地雷土豆（土豆地雷）
+##   5. `plant_food_freeze_volley`   矩形冰冻爆炸 + 延迟齐射（寒冰射手）
+##   6. `plant_food_delayed_shot`    在第 N 厘秒打一颗指定子弹（竹筒炮手）
+##   7. `plant_food_volley_finisher` 匀速齐射 + 末尾再打一颗大的（双发射手）
+##   8. `plant_food_butter_burst`    回满血 + 偏心爆炸，范围内全体糊黄油（黄油毛茛）
+##   9. `plant_food_screen_burst`    叶绿素时间结束时炸一次全屏（冰冻生菜）
+##  10. `plant_food_screen_lob`      向场上每一个敌人各投掷一颗（卷心菜 / 玉米投手）
 const PLANT_FOOD_BEHAVIOR_VOLLEY := &"plant_food_volley"
 const PLANT_FOOD_BEHAVIOR_SUN := &"plant_food_sun"
 const PLANT_FOOD_BEHAVIOR_ARMOR := &"plant_food_armor"
 const PLANT_FOOD_BEHAVIOR_MINE_TOSS := &"plant_food_mine_toss"
 const PLANT_FOOD_BEHAVIOR_FREEZE_VOLLEY := &"plant_food_freeze_volley"
+const PLANT_FOOD_BEHAVIOR_DELAYED_SHOT := &"plant_food_delayed_shot"
+const PLANT_FOOD_BEHAVIOR_VOLLEY_FINISHER := &"plant_food_volley_finisher"
+const PLANT_FOOD_BEHAVIOR_BUTTER_BURST := &"plant_food_butter_burst"
+const PLANT_FOOD_BEHAVIOR_SCREEN_BURST := &"plant_food_screen_burst"
+const PLANT_FOOD_BEHAVIOR_SCREEN_LOB := &"plant_food_screen_lob"
 
 const PLANT_FOOD_BEHAVIOR_TOKENS: Array[StringName] = [
 	PLANT_FOOD_BEHAVIOR_VOLLEY,
@@ -556,6 +567,11 @@ const PLANT_FOOD_BEHAVIOR_TOKENS: Array[StringName] = [
 	PLANT_FOOD_BEHAVIOR_ARMOR,
 	PLANT_FOOD_BEHAVIOR_MINE_TOSS,
 	PLANT_FOOD_BEHAVIOR_FREEZE_VOLLEY,
+	PLANT_FOOD_BEHAVIOR_DELAYED_SHOT,
+	PLANT_FOOD_BEHAVIOR_VOLLEY_FINISHER,
+	PLANT_FOOD_BEHAVIOR_BUTTER_BURST,
+	PLANT_FOOD_BEHAVIOR_SCREEN_BURST,
+	PLANT_FOOD_BEHAVIOR_SCREEN_LOB,
 ]
 
 ## 前摇结束后是否**杀死自己**（业主：土豆地雷与冰冻生菜都是"前摇后杀死自身"，
@@ -829,6 +845,45 @@ const PLANT_FOOD_BEHAVIOR_TOKENS: Array[StringName] = [
 ## 两份护甲的数据（生命值 1500 / 2500、对穿刺伤害 10 防御）在 `data/armors/` 里，
 ## 代码里没有任何"坚果墙专用的数值"。
 @export var plant_food_armor: Resource = null
+
+
+# ---------------------------------------------------------------------------
+# 第 56 轮新增的三个字段（"打哪颗子弹 / 打多快 / 齐射多久"）
+# ---------------------------------------------------------------------------
+##
+## 三者的共同点：**都是"某一株植物在叶绿素时间里额外要做的那一下"的参数**。
+## 缺省值全部表示"不额外指定"，因此第 34/50 轮那六株植物逐字不变。
+
+## **叶绿素效果里用的那颗子弹**（第 56 轮新增）。
+##
+## 使用者：
+##   * 竹筒炮手   -> `he_bamboo_rocket`（高爆竹筒火箭弹，**打出去**）
+##   * 双发射手   -> `big_pea`（大豌豆，**打出去**）
+##   * 黄油毛茛   -> `butter`（**不发射**，而是范围内全体**直接命中**，
+##     见 `plant_food_butter_burst.gd`）
+##   * 卷心菜投手 -> `big_cabbage`；玉米投手 -> `butter`（各投掷一次）
+##
+## 缺省 **null = 不额外指定**（`plant_food_volley` 那几种效果仍然发植物自己那份，
+## 见 `PlantData.bullet()`）。
+## ⚠ 它的伤害与命中效应**全部由这颗子弹自己定义**（第 17 轮确立的职责划分），
+##   植物这一侧只提供"什么时候打、往哪打、打多快"。
+@export var plant_food_bullet: Resource = null
+
+## **那一发的飞行速度**（虚拟像素 / 厘秒；第 56 轮新增）。
+##
+## 缺省 **0 = 用植物平时的速度**（`shot_speed_px_per_cs()`，也就是普攻的速度）。
+## 只有竹筒炮手写它：业主第 56 轮给了 `"speed_px_per_cs": 1.92`
+## （它的普攻竹笋火箭弹是 1.44）；业主说"除此之外都使用和普攻相同的发射参数"，
+## 因此双发射手的大豌豆**不写**本字段。
+@export var plant_food_shot_speed_px_per_cs: float = 0.0
+
+## **齐射段本身持续多久**（厘秒；第 56 轮新增；缺省 **0 = 一直到叶绿素时间结束**）。
+##
+## 缺省值对得上豌豆射手（30 颗铺满 150 厘秒）与寒冰射手（从第 50 厘秒起
+## 铺满剩下的 150 厘秒），但**对不上双发射手**：业主要它"在**前 150 厘秒**期间
+## 匀速射出 20 颗"，而它的叶绿素时间一共 250 厘秒 —— 若沿用缺省，
+## 20 颗豌豆会被摊到 250 厘秒上，与规格不符。因此它写 `150`。
+@export var plant_food_volley_duration_cs: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -1285,6 +1340,14 @@ func describe_behavior() -> String:
 			parts.append("pf_sun=%s" % str(plant_food_sun_times_cs))
 		if not plant_food_effects.is_empty():
 			parts.append("pf_fx x%d" % plant_food_effects.size())
+		# 第 56 轮：把"额外打的那颗子弹 / 它的速度 / 齐射段时长"也打出来 ——
+		# 否则这一轮新增的五株植物在调试读数里与前六株长得一样。
+		if plant_food_bullet != null:
+			parts.append("pf_bullet=%s" % str(plant_food_bullet.id))
+			if plant_food_shot_speed_px_per_cs > 0.0:
+				parts.append("pf_speed=%.2f" % plant_food_shot_speed_px_per_cs)
+		if plant_food_volley_duration_cs > 0:
+			parts.append("pf_volley_dur=%dcs" % plant_food_volley_duration_cs)
 	if parts.is_empty():
 		return "none"
 	return ",".join(parts)

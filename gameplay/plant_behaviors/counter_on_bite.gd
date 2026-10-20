@@ -33,7 +33,6 @@ extends Node
 
 const EntityCondition = preload("res://core/entity_condition.gd")
 const Effects = preload("res://core/effects.gd")
-const Damage = preload("res://core/damage.gd")
 
 ## 距离下一次可以反击还有多少厘秒（调试 / 自测用）
 var cooldown_remaining_cs: int = 0
@@ -86,16 +85,10 @@ func on_eaten(source) -> void:
 		return
 
 	var bullet: Resource = data.bite_counter_bullet
-	var hit_point: Vector2 = source.position
-	# 伤害 -> 命中效应（黄油糊脸）的顺序与普通子弹命中完全一致，走的是**同一个**
-	# `Effects.resolve_hit_effects()`；唯一的区别是伤害来源为"直击本体"。
-	Effects.resolve_hit_effects(
-		source, hit_point,
-		bullet.normalized_damages(),
-		bullet.condition_effects(),
-		bullet.explosion_effects(),
-		[source],
-		Damage.direct_source())
+	# ⚠ 第 56 轮起走 `Effects.resolve_direct_hit()` —— 黄油毛茛叶绿素时间里的
+	# "范围内全体糊脸"是同一件事的第二处用法，两者共用那一个入口
+	# （理由见 `core/effects.gd` 里那个函数的注释）。
+	Effects.resolve_direct_hit(source, bullet)
 	counters += 1
 	cooldown_remaining_cs = maxi(0, int(data.bite_counter_cooldown_cs))
 

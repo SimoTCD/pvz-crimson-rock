@@ -23,8 +23,12 @@ projectile_attack = {
 "target_mode": &"enemy"
 }
 behaviors = Array[StringName]([&"projectile_attack"])
+plant_food_duration_cs = 50
+plant_food_behavior = &"plant_food_screen_lob"
+plant_food_action_cs = 25
+plant_food_bullet = ExtResource("3_butter")
 id = &"kernelpult"
 name_key = "name.plant.kernelpult"
-design_note = "玉米投手（业主第 49 轮的规格）：行为、攻击方式、索敌范围、自身属性等等都和卷心菜投手一样，只有两个区别 —— ① 阳光消耗是 3（卷心菜投手是 4）；② 每次攻击时投掷一颗玉米粒，有 25% 的概率改为投掷一块黄油。因此本文件照抄 cabbagepult.tres 的投掷配置（attack_form = lob、间隔 300 厘秒、target_mode = enemy、预判移动目标），只把子弹换成 kernel.tres，并新增 alternate_bullet = butter.tres + alternate_chance = 0.25。⚠ 每次发射**独立**掷骰：一轮里第 1 颗黄油、第 2 颗玉米粒也是可能的（规则在 PlantData.bullet_for_shot()）。⚠ 黄油与玉米粒的伤害 / 命中效应全在各自的 BulletData 里，本植物不覆写任何伤害。"
+design_note = "玉米投手（业主第 49 轮的规格）：行为、攻击方式、索敌范围、自身属性等等都和卷心菜投手一样，只有两个区别 —— ① 阳光消耗是 3（卷心菜投手是 4）；② 每次攻击时投掷一颗玉米粒，有 25% 的概率改为投掷一块黄油。因此本文件照抄 cabbagepult.tres 的投掷配置（attack_form = lob、间隔 300 厘秒、target_mode = enemy、预判移动目标），只把子弹换成 kernel.tres，并新增 alternate_bullet = butter.tres + alternate_chance = 0.25。⚠ 每次发射**独立**掷骰：一轮里第 1 颗黄油、第 2 颗玉米粒也是可能的（规则在 PlantData.bullet_for_shot()）。⚠ 黄油与玉米粒的伤害 / 命中效应全在各自的 BulletData 里，本植物不覆写任何伤害。⚠ 第 56 轮：叶绿素功能已实装 —— 喂它进入持续 **50 厘秒**的叶绿素时间，在**第 25 厘秒**向**全屏中的每一个敌人各投掷一块黄油**（butter：50 点钝击伤害 + 6 秒黄油糊脸）。它与卷心菜投手是**同一个效果**（plant_food_screen_lob），只有「投什么」不同 —— 业主对两株给的是逐字相同的规格，代码里因此没有任何「玉米投手专用」的分支。落地为 plant_food_duration_cs = 50、plant_food_behavior = &\"plant_food_screen_lob\"、plant_food_action_cs = 25、plant_food_bullet = butter.tres。"
 description_key = "desc.plant.kernelpult"
 story_key = "story.plant.kernelpult"

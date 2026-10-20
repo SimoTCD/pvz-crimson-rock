@@ -38,6 +38,14 @@ const PlantLayers = preload("res://core/plant_layers.gd")
 ## 占用格子的调试显示颜色
 ## 占用格子的调试显示颜色。用高亮青色，容易被看见（调试用，不是美术）。
 const COLOR_OCCUPIED := Color(0.35, 1.0, 1.0, 0.85)
+## **叶绿素时间里那一格的底色**（第 56 轮新增；业主：*"该植物所在格子的背景底色
+## （通常是青色）变为亮白色。"*）。
+##
+## ⚠ 它是"格子的底色"，**不是**植物本体的颜色 —— 植物的占位图形与文字
+## 在叶绿素时间里保持原本的颜色（见 `gameplay/entities/plant.gd` 的
+## `_wanted_visual_color()` / `_wanted_text_color()`，第 50 轮那一版已按业主要求注释掉）。
+## 透明度沿用 `COLOR_OCCUPIED`，两者只是"同一块底色的两种状态"。
+const COLOR_OCCUPIED_PLANT_FOOD := Color(1.0, 1.0, 1.0, 0.85)
 
 ## 草坪**位置或尺寸**变了（换关卡、或运行期切换基准分辨率）。
 ##
@@ -211,4 +219,21 @@ func _draw() -> void:
 	for key in _occupants.keys():
 		var cell_xy: Vector2i = key
 		var top_left: Vector2 = grid.cell_to_world(cell_xy.x, cell_xy.y)
-		draw_rect(Rect2(top_left, Vector2(cell, cell)), COLOR_OCCUPIED)
+		# 第 56 轮：这一格里有植物正在叶绿素时间里时，底色改成**亮白色**
+		# （业主：*"该植物所在格子的背景底色（通常是青色）变为亮白色。"*）。
+		# ⚠ 一格可以有多株植物（分层），只要**有一株**在叶绿素时间就整格变白 ——
+		#   底色是"格子"的属性，不是"某一株"的属性。
+		draw_rect(Rect2(top_left, Vector2(cell, cell)),
+			COLOR_OCCUPIED_PLANT_FOOD if _cell_in_plant_food(cell_xy) else COLOR_OCCUPIED)
+
+
+## **这一格是否有植物正处于叶绿素时间**（第 56 轮）。
+##
+## 判据问植物自己（`is_plant_food_active()`，由 `core/entity_condition.gd` 的状态表给出），
+## 因此"叶绿素时间"这条规则**只有一份实现**；网格只负责"这一格要不要画成白色"。
+## 用 `has_method` 探测，于是将来格子里出现别的东西（墓碑、花盆……）也天然安全。
+func _cell_in_plant_food(cell_xy: Vector2i) -> bool:
+	for occupant in occupants(cell_xy.x, cell_xy.y):
+		if occupant.has_method("is_plant_food_active") and occupant.is_plant_food_active():
+			return true
+	return false

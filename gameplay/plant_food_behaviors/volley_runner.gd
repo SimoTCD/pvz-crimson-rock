@@ -22,13 +22,19 @@ extends RefCounted
 ##   *"请保证X次被完整的执行，一次也不要漏。为此，这里的「匀速」可以并不是真正意义上的
 ##   绝对匀速，只需要给玩家呈现出的效果大致是匀速的即可。"*
 ##
+## ── 第 56 轮：真正的"打一发"搬进 `single_shot_runner.gd` ───────
+##   业主要三种"在某时刻打一颗特定子弹"的叶绿素效果（竹筒炮手的高爆竹筒火箭弹、
+##   双发射手的大豌豆），"出弹点 / 方向 / 速度 / 纵向偏移"这一整套算式因此有了
+##   **三个**使用者。它已抽到 `SingleShotRunner.fire_now()`，本文件只保留
+##   **"什么时候该发第几颗"**（按时间比例算累计应发数）这一件事。
+##   两个齐射类效果与三个单发类效果因此共用同一份发射实现，
+##   不会出现"豌豆射手的齐射与竹筒炮手的单发落点算法不一致"这种分叉
+##   （PROJECT_RULES："同一件事只允许有一个实现"）。
+##
 ## ── 它自己定义"从哪发、往哪发、发什么" ──────────────────────
 ##   · **哪一行**：植物自己那一行（`plant.cell.y`）；
-##   · **方向**：植物数据里声明的**第一个**平射方向（缺省 `right`），
-##     因此右射的植物朝右齐射，将来左射的植物也自动正确；
-##   · **子弹**：植物自己那份（`PlantData.bullet()`）—— 与普通攻击用的是同一颗；
-##   · **有几颗 / 偏移多大 / 起点**：由调用方在 `configure()` 里给
-##     （缺省全部从 `PlantData` 读）。
+##   · **方向 / 子弹 / 速度 / 起点 / 偏移**：全部由 `SingleShotRunner` 处理，
+##     参数在下面的 `configure()` 里给（缺省全部从 `PlantData` 读）。
 ##
 ## ── 乱数：确定性 ────────────────────────────────────────────
 ##   纵向偏移是**表现**，但用的是固定种子（由植物所在格位算出），
@@ -36,16 +42,17 @@ extends RefCounted
 ##
 ## 实现约定：不使用 class_name，一律通过 preload 引用。
 
-## 方向清单（植物没声明方向时用它的缺省：向右）
-const Directions = preload("res://core/directions.gd")
+## **真正的"打一发"**（第 56 轮；出弹点 / 方向 / 速度 / 偏移的唯一实现）
+const SingleShotRunner = preload("res://gameplay/plant_food_behaviors/single_shot_runner.gd")
 
 ## `PlantData.plant_food_shot_count` 没写时用几颗
 const DEFAULT_SHOTS := 30
-## 乱数种子的固定盐（保证"种子非 0"，Godot 把 0 当作未初始化）
-const RNG_SALT := 20240501
 
 ## 本次叶绿素效果一共发射了几颗（调试 / 自测用）
 var shots_fired: int = 0
+
+## **真正的"打一颗"**（第 56 轮；与三个单发类效果共用同一份发射实现）
+var _shooter = SingleShotRunner.new()
 
 var _plant = null
 ## 已经过去了多少厘秒（从叶绿素时间开始算，封顶 = 总时长）
@@ -58,9 +65,6 @@ var _duration_cs: int = 1
 var _total_shots: int = 0
 ## 已经打了几颗
 var _fired: int = 0
-## 纵向随机偏移上限（虚拟像素）
-var _spread_px: float = 0.0
-var _rng := RandomNumberGenerator.new()
 
 
 ## **配置一次齐射**（由叶绿素效果模块在 `begin()` 里调用）。
@@ -78,7 +82,7 @@ func configure(plant, start_cs: int = -1, duration_cs: int = -1,
 		_start_cs = 0
 		_duration_cs = 1
 		_total_shots = 0
-		_spread_px = 0.0
+		_shooter.configure(null, 0, null, 0.0, 0.0)
 		return
 	var total_cs: int = maxi(1, int(_plant.data.plant_food_duration_cs))
 	_start_cs = maxi(0, start_cs if start_cs >= 0
@@ -89,17 +93,17 @@ func configure(plant, start_cs: int = -1, duration_cs: int = -1,
 	_total_shots = total_shots if total_shots >= 0 \
 		else int(_plant.data.plant_food_shots(DEFAULT_SHOTS))
 	_total_shots = maxi(0, _total_shots)
-	_spread_px = spread_px if spread_px >= 0.0 \
-		else maxf(0.0, float(_plant.data.plant_food_spread_px))
+	# 齐射**一律用植物自己那份子弹与速度**（null / 0 = 让 SingleShotRunner 读缺省），
+	# 纵向偏移按这里解析出的值显式给出（两个缺省来源不同，见上）。
+	_shooter.configure(_plant, 0, null, 0.0, spread_px)
 
 
-## **开始**（每次被喂叶绿素都重来一遍：计时、颗数、乱数序列全部复位）。
+## **开始**（每次被喂叶绿素都重来一遍：计时与颗数全部复位）。
 func begin() -> void:
 	_elapsed_cs = 0
 	_fired = 0
 	shots_fired = 0
-	_rng = RandomNumberGenerator.new()
-	_rng.seed = _seed_for_plant()
+	_shooter.begin()
 
 
 ## **由调用方每个物理步调用一次**（只在叶绿素时间里）。
@@ -121,53 +125,15 @@ func tick(cs: int) -> void:
 		_fired += 1
 
 
-## 发射一颗（真正的发射）。没有子弹管理器 / 没有子弹数据时安静地什么都不做
-## （无头单测里没有战斗场景，这一条让"计时与颗数"仍然可以被独立断言）。
+## 发射一颗（真正的发射）。
+##
+## ⚠ 第 56 轮起这一行只做"计数"：**怎么打**全部由 `SingleShotRunner.fire_now()`
+##   完成（与竹筒炮手 / 双发射手的单发同一份实现）。它返回"是不是真的打出去"，
+##   没有子弹管理器 / 没有子弹数据时安静地返回 false（无头单测里没有战斗场景，
+##   这一条让"计时与颗数"仍然可以被独立断言）。
 func _fire_one() -> void:
-	if _plant == null or not is_instance_valid(_plant) or _plant.data == null:
-		return
-	var manager = _plant.find_projectile_manager()
-	if manager == null:
-		return
-	var data = _plant.data
-	var bullet: Resource = data.bullet()
-	if bullet == null:
-		return
-	var direction: Vector2 = _fire_direction()
-	var speed: float = data.shot_speed_px_per_cs()
-	var origin: Vector2 = _plant.position + direction * data.shot_offset_px()
-	var spec := {
-		"speed_px_per_cs": speed,
-		# 飞行方向 = 初速度向量（与 `projectile_attack.gd` 完全同一套写法）
-		"velocity_px_per_cs": direction * speed,
-		"source": _plant,
-	}
-	manager.fire(_plant.cell.y, origin.x, origin.y + _spread_offset_px(), bullet, spec)
-	shots_fired += 1
-
-
-## **每一颗该往哪个方向飞**：植物自己声明的第一个平射方向；没声明就向右。
-func _fire_direction() -> Vector2:
-	var declared: Array = _plant.data.line_directions()
-	if declared.is_empty():
-		return Directions.RIGHT
-	return declared[0]
-
-
-## **这一颗的纵向随机偏移**（虚拟像素）。
-func _spread_offset_px() -> float:
-	if _spread_px <= 0.0:
-		return 0.0
-	return _rng.randf_range(-_spread_px, _spread_px)
-
-
-## 由**植物所在格位**算出的固定种子（同一格的齐射每次都一样，见文件头"确定性"）。
-func _seed_for_plant() -> int:
-	if _plant == null:
-		return RNG_SALT
-	var value := absi(int(_plant.cell.x) * 73856093 ^ int(_plant.cell.y) * 19349663)
-	value = value ^ RNG_SALT
-	return value if value != 0 else RNG_SALT
+	if _shooter.fire_now():
+		shots_fired += 1
 
 
 ## 调试显示用

@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
 [ext_resource type="Resource" path="res://data/bullets/cabbage.tres" id="2_bullet"]
+[ext_resource type="Resource" path="res://data/bullets/big_cabbage.tres" id="3_big_cabbage"]
 
 [resource]
 script = ExtResource("1_plant_data")
@@ -20,8 +21,12 @@ projectile_attack = {
 "target_mode": &"enemy"
 }
 behaviors = Array[StringName]([&"projectile_attack"])
+plant_food_duration_cs = 50
+plant_food_behavior = &"plant_food_screen_lob"
+plant_food_action_cs = 25
+plant_food_bullet = ExtResource("3_big_cabbage")
 id = &"cabbagepult"
 name_key = "name.plant.cabbagepult"
-design_note = "卷心菜投手（业主第 22 轮的规格）：消耗 4 阳光，攻击间隔 3 秒（300 厘秒），攻击方式是**向前方的第一个敌人投掷卷心菜**。它是本工程第一株采用投掷（lob）形态的植物，因此它的 projectile_attack 用的是投掷那一套键：target_mode = 0（锁定敌人）、locks_per_throw = 1（一次只锁定一个落点）、shots_per_lock = 1（每个落点一颗）、impact_haste = 1.0（平常的命中速度）、lead_moving_target = true（预判运动中的目标）。speed_px_per_cs 对投掷**没有意义**（投掷的两个初速度由 projectile_ballistics.gd 按落点算），故不写。数值：原版卷心菜投手 100 阳光 / 3 秒，本作按「原版 25 = 本作 1」的比例是 4 阳光，间隔 3 秒与原版一致。⚠ 第 34 轮更新：`cost` 改名为 `sun_cost`，并**显式写上 `cooldown_cs = &\"fast\"`**（第 34 轮把冷却的字段缺省值从 500 改成了 0 = 不受冷却限制，因此原来靠缺省拿到的 5 秒冷却必须写出来，行为才与第 33 轮一致）。植物类型用缺省（ordinary）。投掷弹道的两个常量（飞行时间 FLIGHT_TIME_CS = 120 厘秒、弧顶 ARC_APEX_PX = 56 像素）在 core/projectile_ballistics.gd 里，业主第 24 轮要求「调高弧线并告诉我调哪个数」，因此它们是**唯一的手调入口**，见设计文档 16.21 与 16.24。"
+design_note = "卷心菜投手（业主第 22 轮的规格）：消耗 4 阳光，攻击间隔 3 秒（300 厘秒），攻击方式是**向前方的第一个敌人投掷卷心菜**。它是本工程第一株采用投掷（lob）形态的植物，因此它的 projectile_attack 用的是投掷那一套键：target_mode = 0（锁定敌人）、locks_per_throw = 1（一次只锁定一个落点）、shots_per_lock = 1（每个落点一颗）、impact_haste = 1.0（平常的命中速度）、lead_moving_target = true（预判运动中的目标）。speed_px_per_cs 对投掷**没有意义**（投掷的两个初速度由 projectile_ballistics.gd 按落点算），故不写。数值：原版卷心菜投手 100 阳光 / 3 秒，本作按「原版 25 = 本作 1」的比例是 4 阳光，间隔 3 秒与原版一致。⚠ 第 34 轮更新：`cost` 改名为 `sun_cost`，并**显式写上 `cooldown_cs = &\"fast\"`**（第 34 轮把冷却的字段缺省值从 500 改成了 0 = 不受冷却限制，因此原来靠缺省拿到的 5 秒冷却必须写出来，行为才与第 33 轮一致）。植物类型用缺省（ordinary）。投掷弹道的两个常量（飞行时间 FLIGHT_TIME_CS = 120 厘秒、弧顶 ARC_APEX_PX = 56 像素）在 core/projectile_ballistics.gd 里，业主第 24 轮要求「调高弧线并告诉我调哪个数」，因此它们是**唯一的手调入口**，见设计文档 16.21 与 16.24。⚠ 第 56 轮：叶绿素功能已实装 —— 喂它进入持续 **50 厘秒**的叶绿素时间，在**第 25 厘秒**向**全屏中的每一个敌人各投掷一颗大卷心菜**（big_cabbage：100 点钝击伤害，见 data/bullets/big_cabbage.tres）。业主用词是「每个敌人都投掷一颗」，因此这里是**一只僵尸吃一颗**，而不是「一颗卷心菜打全场」；落点逐颗按那一只僵尸所在行重算（投掷只打「预期行」，不逐颗给地面线就会打空）。落地为 plant_food_duration_cs = 50、plant_food_behavior = &\"plant_food_screen_lob\"、plant_food_action_cs = 25、plant_food_bullet = big_cabbage.tres。"
 description_key = "desc.plant.cabbagepult"
 story_key = "story.plant.cabbagepult"

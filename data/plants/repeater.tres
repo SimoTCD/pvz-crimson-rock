@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
 [ext_resource type="Resource" path="res://data/bullets/pea.tres" id="2_bullet"]
+[ext_resource type="Resource" path="res://data/bullets/big_pea.tres" id="3_big_pea"]
 
 [resource]
 script = ExtResource("1_plant_data")
@@ -19,8 +20,14 @@ projectile_attack = {
 "speed_px_per_cs": 0.96
 }
 behaviors = Array[StringName]([&"projectile_attack"])
+plant_food_duration_cs = 250
+plant_food_behavior = &"plant_food_volley_finisher"
+plant_food_action_cs = 225
+plant_food_shot_count = 20
+plant_food_volley_duration_cs = 150
+plant_food_bullet = ExtResource("3_big_pea")
 id = &"repeater"
 name_key = "name.plant.repeater"
-design_note = "双发射手（第 34 轮更新）：① `cost` 改名为 `sun_cost`；② **显式写上 `cooldown_cs = &\"fast\"`**（冷却的字段缺省值在第 34 轮从 500 改成了 0 = 不受限制）；③ `card_plantable = false` 这个旧字段**已删除**，改由**植物类型**表达 —— 业主第 34 轮明确「目前的双发射手就应该是融合植物」：plant_type = &\"fusional\"。融合植物的表现是「底色紫、**不能被携带进卡槽**、只能用普通植物融合种出来」，因此它不再出现在左边的普通植物卡槽里（第 33 轮之前它靠 card_plantable 达到同样的效果）。玩家想把它改回普通植物只需要把 plant_type 改成 &\"ordinary\"。"
+design_note = "双发射手（第 34 轮更新）：① `cost` 改名为 `sun_cost`；② **显式写上 `cooldown_cs = &\"fast\"`**（冷却的字段缺省值在第 34 轮从 500 改成了 0 = 不受限制）；③ `card_plantable = false` 这个旧字段**已删除**，改由**植物类型**表达 —— 业主第 34 轮明确「目前的双发射手就应该是融合植物」：plant_type = &\"fusional\"。融合植物的表现是「底色紫、**不能被携带进卡槽**、只能用普通植物融合种出来」，因此它不再出现在左边的普通植物卡槽里（第 33 轮之前它靠 card_plantable 达到同样的效果）。玩家想把它改回普通植物只需要把 plant_type 改成 &\"ordinary\"。⚠ 第 56 轮：叶绿素功能已实装 —— 喂它进入持续 **250 厘秒**的叶绿素时间。① 在**前 150 厘秒**期间在本行**匀速射出 20 颗豌豆**（与豌豆射手的叶绿素效果共用同一份 volley_runner.gd，含 ±2 像素的纵向随机偏移，不足以换行；20 颗**保证一次不漏**）；② 在**第 225 厘秒**射出一颗**大豌豆**（big_pea：160 点钝击伤害），发射参数与普攻完全相同（速度 0.96，因此**不写** plant_food_shot_speed_px_per_cs）。⚠ 齐射只占前 150 厘秒而不是铺满 250 厘秒，所以必须显式写 plant_food_volley_duration_cs = 150（缺省是「一直到叶绿素时间结束」，那是豌豆射手与寒冰射手的情形）。落地为 plant_food_duration_cs = 250、plant_food_behavior = &\"plant_food_volley_finisher\"、plant_food_shot_count = 20、plant_food_volley_duration_cs = 150、plant_food_action_cs = 225、plant_food_bullet = big_pea.tres。"
 description_key = "desc.plant.repeater"
 story_key = "story.plant.repeater"

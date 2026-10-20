@@ -832,6 +832,41 @@ static func resolve_hit_effects(hit_target, hit_point: Vector2, direct_damages: 
 
 
 # ---------------------------------------------------------------------------
+# 「直接命中」（第 56 轮新增；黄油毛茛的反击与它的叶绿素效果共用）
+# ---------------------------------------------------------------------------
+##
+## **"向某只生物脸上糊一块黄油"这类效果的唯一入口**。
+##
+## ## 它是什么
+##   把一颗子弹的**伤害 / 命中状态 / 命中效应**一次性结算到**某一只**目标身上，
+##   **中间不生成任何飞行的子弹**。因此它与普通命中唯一的区别是：
+##   ① 目标由调用方直接给出（不是"飞过去撞上谁"）；
+##   ② 命中点就是目标自己的位置。
+##
+## ## 为什么值得抽出来（PROJECT_RULES："同一件事只允许有一个实现"）
+##   第 49 轮黄油毛茛的**被啃反击**、第 56 轮黄油毛茛**叶绿素时间里的范围糊脸**
+##   是同一件事的两处用法（业主对后者原话：*"如同黄油毛茛被啃食时的反击一样"*），
+##   两处都要把"子弹数据的三张表 + `Damage.direct_source()`"这套参数原样传给
+##   `resolve_hit_effects()`。抄一遍就会漂移 —— 例如将来给 `butter.tres`
+##   加一条命中效应时，其中一处漏掉。
+##
+## `source` 留空（null）时用**直击本体**（`Damage.direct_source()`，
+## 绕过所有不是防护全身的防具），那正是"糊脸"的语义；
+## 需要别的来源种类时显式传。
+static func resolve_direct_hit(hit_target, bullet, source = null) -> Array:
+	if hit_target == null or bullet == null:
+		return []
+	var damage_source = source if source != null else Damage.direct_source()
+	return resolve_hit_effects(
+		hit_target, hit_target.position,
+		bullet.normalized_damages(),
+		bullet.condition_effects(),
+		bullet.explosion_effects(),
+		[hit_target],
+		damage_source)
+
+
+# ---------------------------------------------------------------------------
 # 显示
 # ---------------------------------------------------------------------------
 

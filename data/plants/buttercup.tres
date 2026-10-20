@@ -13,8 +13,21 @@ tags = Array[StringName]([&"defender", &"flower"])
 behaviors = Array[StringName]([&"counter_on_bite"])
 bite_counter_bullet = ExtResource("2_butter")
 bite_counter_cooldown_cs = 150
+plant_food_duration_cs = 75
+plant_food_behavior = &"plant_food_butter_burst"
+plant_food_action_cs = 50
+plant_food_bullet = ExtResource("2_butter")
+plant_food_effects = Array[Dictionary]([{
+"center": &"cell",
+"damage": 0,
+"damage_type": &"",
+"range": &"cherrybomb",
+"resistance_penetration": 0,
+"conditions": [],
+"type": "explosion"
+}])
 id = &"buttercup"
 name_key = "name.plant.buttercup"
-design_note = "黄油毛茛（buttercup，第 49 轮实装功能；第 44 轮的原占位数据保留数值）：业主第 49 轮的规格 —— 当黄油毛茛被一个僵尸啃食时，如果这次啃食没有杀死黄油毛茛，那么它会**立即**进行一次反击，向这个僵尸的脸上糊上一块黄油（黄油直接命中，绕过所有不是防护全身的防具；只有防护全身的防具才能尝试为僵尸本体吸收伤害）。反击冷却 150 厘秒；**不主动攻击**，只在被啃食时反击。落地：behaviors = counter_on_bite、bite_counter_bullet = butter.tres、bite_counter_cooldown_cs = 150。它没有 attack_form / attack_interval_cs（没有主动攻击形态），也没有 bullet_data（反击的数值全在 butter.tres 里）。数值 1 阳光 / 750 生命 / slow 冷却 / 开局进度 0.5 沿用第 44 轮的占位数据，业主本轮没有要求改。⚠ 被冻结或被黄油糊脸时不能反击（两者都禁止常规行为），但**冷却会在冻结期间冻结**（与攻击周期的规则一致）。"
+design_note = "黄油毛茛（buttercup，第 49 轮实装功能；第 44 轮的原占位数据保留数值）：业主第 49 轮的规格 —— 当黄油毛茛被一个僵尸啃食时，如果这次啃食没有杀死黄油毛茛，那么它会**立即**进行一次反击，向这个僵尸的脸上糊上一块黄油（黄油直接命中，绕过所有不是防护全身的防具；只有防护全身的防具才能尝试为僵尸本体吸收伤害）。反击冷却 150 厘秒；**不主动攻击**，只在被啃食时反击。落地：behaviors = counter_on_bite、bite_counter_bullet = butter.tres、bite_counter_cooldown_cs = 150。它没有 attack_form / attack_interval_cs（没有主动攻击形态），也没有 bullet_data（反击的数值全在 butter.tres 里）。数值 1 阳光 / 750 生命 / slow 冷却 / 开局进度 0.5 沿用第 44 轮的占位数据，业主本轮没有要求改。⚠ 第 56 轮：叶绿素功能已实装 —— 喂它进入持续 **75 厘秒**的叶绿素时间。① **开始那一刻把自己的生命值恢复至满**（Plant.heal_to_full()，与坚果墙的护甲效果共用同一个入口）；② 在**第 50 厘秒**制造一场爆炸，范围是**樱桃炸弹型**（plant_food_effects 里那一条 range = cherrybomb：圆形半径 50、波及同行与上下各一行），中心在**它所在格右侧第二个格的正中心**（= 自己格中心右侧 64 像素；越出战斗区域时夹到同一行最右格）；③ **所有处于爆炸范围内的敌人**都被**直接**糊上一块黄油——走的是 Effects.resolve_direct_hit()，与「被啃食时的反击」**同一个入口**（伤害绕过所有非全身防具，并施加 6 秒 buttered）。因此那场爆炸本身 damage = 0：它只负责**圈出谁被波及**，伤害与状态全部来自黄油。落地为 plant_food_duration_cs = 75、plant_food_behavior = 「plant_food_butter_burst」、plant_food_action_cs = 50、plant_food_bullet = butter.tres。⚠ 被冻结或被黄油糊脸时不能反击（两者都禁止常规行为），但**冷却会在冻结期间冻结**（与攻击周期的规则一致）。"
 description_key = "desc.plant.buttercup"
 story_key = "story.plant.buttercup"

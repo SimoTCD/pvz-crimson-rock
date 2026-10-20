@@ -221,6 +221,8 @@ var _last_condition_signature: String = ""
 var _last_sub_text: String = ""
 ## 受击闪烁已经过去多少厘秒；**-1 表示当前没有在闪**（第 20 轮）
 var _flash_age_cs: int = -1
+## 上一次同步时"是否处于叶绿素时间"（第 56 轮；翻转时通知网格重画那一格的底色）
+var _last_plant_food_active: bool = false
 
 
 ## 由种植管理器在 add_child() **之前**调用。
@@ -603,6 +605,9 @@ func tick(cs: int = 1) -> void:
 	_sync_pre_cast_visual()
 	EntityCondition.tick(conditions, cs)
 	_refresh_condition_visual()
+	# 第 56 轮：叶绿素时间开始 / 结束的那一刻，让**所在格的底色**跟着翻一次
+	# （格子底色由网格画，网格只认"格子里有没有植物"，见 `_sync_plant_food_cell_visual()`）。
+	_sync_plant_food_cell_visual()
 	# 每帧同步一次"生命值开关 -> 文字上移"：开关随时可能被按键切换，
 	# 而 `is_equal_approx` 的提前返回让常态下这里只是一次比较（见 `_sync_name_offset()`）。
 	_sync_name_offset()
@@ -1325,8 +1330,16 @@ func _sync_armed_visual() -> void:
 ## 叶绿素时间是"条件的组合在变"（剩余时间每步都在变），
 ## 因此 `_refresh_condition_visual()` 每一步都会走到这里 —— 与填充色同一节奏。
 func _wanted_text_color() -> Color:
-	if is_plant_food_active():
-		return TEXT_COLOR_ON_BRIGHT_BODY
+	# ⚠ **第 56 轮：业主改了叶绿素时间的视觉规则** ——
+	#   *"该植物所在格子的背景底色（通常是青色）变为亮白色。
+	#     该植物的占位图形和其文本颜色依然保持原本的颜色。"*
+	# 因此**名字这一段时间不再变色**：底色变白的是**格子**（由
+	# `gameplay/battle/grid_manager.gd` 画，见那里的 `COLOR_OCCUPIED` 一支），
+	# 而不是植物本体。下面这段是第 50 轮那版"底色变白 -> 名字改深色"的配套代码，
+	# **按业主要求保留为注释**（将来若要让植物本体也变白，这一行取消注释即可）。
+	#
+	# if is_plant_food_active():
+	# 	return TEXT_COLOR_ON_BRIGHT_BODY
 	return TEXT_COLOR_DEFAULT
 
 
@@ -1354,9 +1367,17 @@ func _wanted_visual_color() -> Color:
 	#   换的仍然是**底色那一层**（因此"是否准备好"的调暗、状态染色、前摇渐变
 	#   照旧叠在它上面）—— 否则被冻住的豌豆射手在叶绿素时间里会看不出被冻住。
 	var ready_color := base if armed else base.darkened(0.55)
-	if is_plant_food_active():
-		ready_color = PlantTypes.PLANT_FOOD_BODY_COLOR if armed \
-			else PlantTypes.PLANT_FOOD_BODY_COLOR.darkened(0.55)
+	# ⚠ **第 56 轮：叶绿素时间不再改变植物本体的底色**（业主：*"该植物所在格子的背景底色
+	#   （通常是青色）变为亮白色。该植物的占位图形和其文本颜色依然保持原本的颜色。"*）。
+	#   变白的是**它所在那一格的底色**，由 `gameplay/battle/grid_manager.gd` 画
+	#   （那一格被占用时平时是青色，叶绿素时间里改成亮白）。
+	#
+	#   第 50~55 轮的那一版（把植物本体刷成亮白）按业主要求**保留为注释**，
+	#   将来若要恢复"本体变白"，取消下面三行的注释即可。
+	#
+	# if is_plant_food_active():
+	# 	ready_color = PlantTypes.PLANT_FOOD_BODY_COLOR if armed \
+	# 		else PlantTypes.PLANT_FOOD_BODY_COLOR.darkened(0.55)
 	# 状态染色叠在"是否准备好"之上（寒冷 / 冻结优先显示，否则玩家看不出状态）
 	var color := HealthLabels.color_for_condition(conditions, ready_color)
 	# 前摇期间：从上面那个颜色**匀速**渐变到黄色（业主第 28 轮的要求）
@@ -1411,6 +1432,25 @@ func _refresh_condition_visual() -> void:
 	_visual.butter_face_side = 0.0
 	_sync_armed_visual()
 	_refresh_health_labels()
+
+
+## **叶绿素时间里"它所在那一格的底色"要变**（第 56 轮新增）。
+##
+## 业主：*"该植物所在格子的背景底色（通常是青色）变为亮白色。"*
+## 那一格的底色是 `gameplay/battle/grid_manager.gd` 画的（被占用的格子平时是青色），
+## 而网格**只认"格子里有没有植物"**，不知道"植物此刻在不在叶绿素时间"。
+## 因此由本类在**状态翻转的那一刻**通知它重画（"信号优先于每帧轮询"，见 PROJECT_RULES）。
+##
+## ⚠ 只在**翻转**时通知：叶绿素时间持续期间剩余时间每步都在变，若每步都通知，
+##   就是"每帧轮询"的另一种写法。常态下这里只是一次布尔比较。
+func _sync_plant_food_cell_visual() -> void:
+	var active := is_plant_food_active()
+	if active == _last_plant_food_active:
+		return
+	_last_plant_food_active = active
+	var grid_host = find_grid_host()
+	if grid_host != null and grid_host.has_method("queue_redraw"):
+		grid_host.queue_redraw()
 
 
 func _refresh_health_labels() -> void:

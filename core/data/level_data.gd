@@ -51,6 +51,20 @@ const SPAWN_BUDGET_FACTOR_DEFAULT := 1.0
 @export var id: StringName = &""
 ## 关卡名走国际化键（11.1）
 @export var name_key: String = ""
+## **本关是否用自定义名称覆盖关卡名的显示**（第 60 轮新增，缺省 `false`）。
+##
+## 业主第 60 轮的规格：*"关卡可以显式指定是否用自定义的名称覆盖显示的名称
+## （自定义的名称原则上应当受语言文件的控制）（缺省值为 false）
+## （若为 true，覆盖整个关卡名称的显示）"*。
+##
+##   * `false`（缺省）—— 关卡名按模式规则生成（冒险模式 `第 %s 关` /
+##     `Level %s`，其余模式显示原始 id，见 `ui/level_title.gd::display_name()`）；
+##   * `true`         —— **整段覆盖**成 `name_key` 在语言文件里的译文
+##     （于是"这个关卡叫什么都行"由数据 + 语言文件决定，代码里没有第二套规则）。
+##
+## ⚠ `name_key` 为空时这一条**不生效**（没有可覆盖的译文），自动退回上面的
+##   模式规则 —— 与 `@export` 其它字段一样"没写就是没写"，不会报错。
+@export var custom_name: bool = false
 ## 设计备注（检查器里可见）
 @export_multiline var design_note: String = ""
 

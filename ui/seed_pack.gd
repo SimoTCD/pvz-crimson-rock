@@ -58,12 +58,12 @@ const KeyHints = preload("res://core/key_hints.gd")
 const TimeFormat = preload("res://core/time_format.gd")
 ## GUI 缩放的唯一入口（第 39 轮：卡牌尺寸、间距、字号都要跟着它走）
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
-## 警告文本的 `\n` / `\\` 转义（第 40 轮）
-const TextEscapes = preload("res://core/text_escapes.gd")
 ## **文字打印的唯一实现**（第 41 轮）：按墨迹居中、先描边再字身、行距都在它里面
 const TextDraw = preload("res://core/text_draw.gd")
-## **会自己消失的提示**（第 41 轮）：保持 2.5 秒 + 匀速淡出 0.5 秒，规则只有一份
-const FadingMessage = preload("res://core/fading_message.gd")
+## **关卡内提示**（第 60 轮）："为什么不能种 / 不能选"改显示在屏幕底部
+## 那条黑色半透明条里（`ui/level_tip.gd`），不再画在卡槽自己下面。
+## 为 null 时（无头自测直接实例化本控件）什么都不显示，也不会报错。
+const LevelTip = preload("res://ui/level_tip.gd")
 ## 植物类型的唯一清单（第 34 轮）：底色、可携带性、卡槽分组都在它里面
 const PlantTypes = preload("res://core/plant_types.gd")
 ## 叶绿素的颜色（黄绿色）与"奇兵植物卡消耗圆"的颜色（紫色），第 34 轮
@@ -284,20 +284,24 @@ var _hand = null
 ## 这一列实际画出来的卡（= 本关可用植物里**类型对上**的那些）
 var _cards: Array = []
 
-## 卡片区下方那一行"为什么不能种 / 选"（第 41 轮：改成会自己消失的提示）
-var _message := FadingMessage.new()
+## **关卡内提示**（第 60 轮）："为什么不能种 / 不能选"不再由本类保存，
+## 而是转给 Battle 注入的屏幕底部黑条（`ui/level_tip.gd`）。
+## 为 null（无头自测直接实例化本控件）时什么都不显示，也不会报错。
+var _tip = null
 
 
 ## 由 Battle 在 add_child() 之前调用。
 ##
 ## `hand_ref` 可以留空（无头自测）：那时本类自己建一个 Hand（见 `_ensure_hand()`）。
 ## `screen_ui_ref`（第 39 轮）= 屏幕 UI 层，用来算 GUI 缩放；留空 = 按 100% 画。
-func setup(planting, level, sun_energy, hand_ref = null, screen_ui_ref = null) -> void:
+## `tip`（第 60 轮）= 屏幕底部的关卡内提示条；留空 = "不能种"类原因不再显示。
+func setup(planting, level, sun_energy, hand_ref = null, screen_ui_ref = null, tip = null) -> void:
 	_planting = planting
 	_level = level
 	_sun_energy = sun_energy
 	_hand = hand_ref
 	_screen_ui = screen_ui_ref
+	_tip = tip
 	_ensure_hand()
 	_rebuild_cards()
 
@@ -570,9 +574,6 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_layout()
-	# 提示的寿命走**真实时间**（厘秒），见 `core/fading_message.gd` 的说明。
-	# `_delta` 换成 `delta` 是有意的：本函数要推进它。
-	_message.age(delta * 100.0)
 	queue_redraw()
 
 
@@ -663,16 +664,15 @@ func selected_data() -> Resource:
 	return card_data(selected_index())
 
 
-## 当前显示的提示文本（空串 = 没有提示）。
-## ⚠ 第 41 轮起提示会**自己消失**，所以这个函数在 3 秒之后会返回空串
-##   （调试读数与自测想知道"刚刚是谁报的错"要看它当时的值）。
-func message() -> String:
-	return _message.text
-
-
-## 当前提示的不透明度（0 = 正在淡出到透明）
-func message_alpha() -> float:
-	return _message.alpha()
+## 把"为什么不能种 / 不能选"显示到**屏幕底部的提示条**里（第 60 轮）。
+##
+## ⚠ 默认时长 + 不闪烁 + 可被"手取到东西 / 种植 / 喂叶绿素 / 铲除"提前收走
+##   （提前消失的条件住在 `ui/level_tip.gd`，收走的时机在 `battle.gd`）。
+## ⚠ `_tip` 为 null（无头自测直接实例化本控件）时什么都不显示。
+func _show_tip(text: String) -> void:
+	if _tip == null:
+		return
+	_tip.show_tip(text, LevelTip.DEFAULT_DURATION_CS, false, true)
 
 
 # ---------------------------------------------------------------------------
@@ -687,7 +687,6 @@ func select(index: int) -> bool:
 	if index < 0 or index >= card_count():
 		return false
 	_ensure_hand()
-	_message.clear()
 	return _hand.select_card(global_slot(index))
 
 
@@ -767,7 +766,7 @@ func _column_size() -> Vector2:
 func _layout() -> void:
 	var visible_rect := get_viewport().get_visible_rect()
 	var card := CARD_SIZE * _k()
-	size = _column_size() + Vector2(0.0, _px(MESSAGE_AREA_HEIGHT))
+	size = _column_size()
 	# 第 47 轮：局前模式下可以临时停到**左列**的位置（奇兵页签时奇兵卡槽挪到左边）。
 	# ⚠ 位置仍然只从本类的 `CARD_LEFT` / `CARD_TOP` 来 —— 调用方不写死新坐标。
 	if prebattle_dock == DOCK_LEFT_COLUMN:
@@ -779,10 +778,6 @@ func _layout() -> void:
 			roundf(visible_rect.position.y + _px(RIGHT_TOP)))
 		return
 	position = visible_rect.position + Vector2(_px(CARD_LEFT), _px(CARD_TOP))
-
-
-## 卡片区下方留给"失败原因"文字的高度
-const MESSAGE_AREA_HEIGHT := 10.0
 
 
 ## **画这一列的按键提示**（第 59 轮）。
@@ -870,12 +865,11 @@ func _on_card_clicked(index: int) -> void:
 	# 玩家想放下这张卡时，即使它此刻因为冷却/阳光不可用，也应该能取消选中）
 	if selected_index() == index:
 		clear_selection()
-		_message.clear()
 		return
 	var reason: String = _planting.card_block_reason(data, global_slot(index))
 	if reason != "":
-		# 不可用的卡点不动，只把原因显示出来（第 41 轮起它会自己淡出消失）
-		_message.show(tr(reason))
+		# 不可用的卡点不动，只把原因显示出来（第 60 轮起显示在屏幕底部黑条里）
+		_show_tip(tr(reason))
 		return
 	select(index)
 
@@ -898,7 +892,7 @@ func try_plant(cell: Vector2i) -> bool:
 	var index := selected_index()
 	var data := card_data(index)
 	if data == null:
-		_message.show(tr("ui.seedpack.no_selection"))
+		_show_tip(tr("ui.seedpack.no_selection"))
 		return false
 	if _planting == null:
 		# 没有规则层（无头自测里直接实例化本控件）：什么都不做，也不要崩
@@ -906,12 +900,11 @@ func try_plant(cell: Vector2i) -> bool:
 	var slot := global_slot(index)
 	var reason: String = _planting.plantability(data, cell, slot)
 	if reason != "":
-		_message.show(tr(reason))
+		_show_tip(tr(reason))
 		return false
 	var plant: Node = _planting.plant(data, cell, slot)
 	if plant == null:
 		return false
-	_message.clear()
 	clear_selection()
 	return true
 
@@ -988,7 +981,6 @@ func _draw() -> void:
 	#   常规植物卡（数字键）在**列表的右边**；奇兵植物卡（QWER）在**左边**。
 	#   ⚠ 只在**正式战斗**里画（局前选卡阶段不画 —— 那时还没有卡组）。
 	_draw_key_hints()
-	_draw_message(regular)
 
 
 ## 局前滑入时"藏到屏幕下方"的距离（**画布像素**）：整屏高。
@@ -1246,41 +1238,12 @@ func _ray_to_rect_edge(dir: Vector2, half: Vector2) -> Vector2:
 	return dir * t
 
 
-## 卡片区下方显示"为什么不能种 / 不能选"（阳光不足 / 冷却中 / 次数用完 / 该格已被占用 …）
-##
-## ── 第 41 轮的两处改动（业主的规格）──────────────────────────
-##   ① **会自己消失**：保持 2.5 秒 + 匀速淡出 0.5 秒，规则在
-##      `core/fading_message.gd`（业主："阳光不足、冷却时间未到等其他提示
-##      也请一并修改成这个原则"）。在此之前这行字会一直挂着。
-##   ② 绘制走 `TextDraw`（唯一实现），多行的行距也跟着
-##      `TextDraw.line_advance()` 走 —— 不再自己写 `size + 2`。
-##
-## `\n` 显式换行仍然支持（第 40 轮业主："警告文本全部支持多行"）。
-func _draw_message(font: Font) -> void:
-	if font == null or not _message.is_visible():
-		return
-	var k := _k()
-	var size := _fs(6)
-	var alpha := _message.alpha()
-	var y := roundf(_column_size().y + 7.0 * k)
-	var advance := TextDraw.line_advance(size) * k
-	for line in TextEscapes.lines(_message.text):
-		var baseline := Vector2(0.0, roundf(y))
-		var fill := FadingMessage.COLOR_TEXT
-		fill.a *= alpha
-		var outline := FadingMessage.COLOR_OUTLINE
-		outline.a *= alpha
-		TextDraw.draw(self, font, line, baseline, size, fill,
-			maxi(1, int(round(2.0 * k))), outline)
-		y += advance
-
-
 ## 调试读数
 func describe() -> String:
-	return "pack anchor=%s base=%d types=%s cards=%d shown=%d hand=%s msg=%s prebattle=%s" % [
+	return "pack anchor=%s base=%d types=%s cards=%d shown=%d hand=%s prebattle=%s" % [
 		"right" if anchor == ANCHOR_RIGHT else "left", slot_base,
 		str(allowed_types), _cards.size(), card_count(),
-		hand().describe(), _message.describe(),
+		hand().describe(),
 		("dock=%s reveal=%.2f enabled=%s" % [
 			"left" if prebattle_dock == DOCK_LEFT_COLUMN else "official",
 			_prebattle_reveal, str(prebattle_enabled)]) if prebattle_edit else "off"]

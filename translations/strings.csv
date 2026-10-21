@@ -165,6 +165,8 @@ ui.hud.sun,阳光 %d,Sun: %d
 ui.language.button,中/En,中/En
 ui.language.en_US,英语 (English),English
 ui.language.zh_CN,简体中文,Simplified Chinese (简体中文)
+ui.level.name_format,第 %s 关,Level %s
+ui.level.tutorial_word,教程,Tutorial
 ui.level_intro.house,%s 的房子,%s's House
 ui.lifecycle.plant,种！,PLANT!
 ui.lifecycle.ready,各就位……,Ready...

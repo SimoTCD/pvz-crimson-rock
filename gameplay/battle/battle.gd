@@ -45,6 +45,13 @@ const WaveBanner = preload("res://ui/wave_banner.gd")
 const BigTextBanner = preload("res://ui/big_text_banner.gd")
 ## 叶绿素计数 HUD（第 29 轮）：贴屏幕右侧，给右上角的倍速/暂停按钮留位
 const PlantFoodHud = preload("res://ui/plant_food_hud.gd")
+## **关卡内提示**（第 60 轮）：屏幕底部一条黑色 50% 底条 + 居中文字。
+## 第 41 轮起散在卡槽 / 叶绿素 HUD 里的提示全部换成它（单一一处实现）。
+const LevelTip = preload("res://ui/level_tip.gd")
+## **关卡名称 + 难度**（第 60 轮）：屏幕上方居中，游戏正式开始后才显示
+const LevelTitle = preload("res://ui/level_title.gd")
+## **波次进度条**（第 60 轮）：标题下方，第一波开始后才显示
+const WaveProgressBar = preload("res://ui/wave_progress_bar.gd")
 ## 右上角三个按钮：慢动作 / 加速 / 暂停（第 31 轮）
 const SpeedControls = preload("res://ui/speed_controls.gd")
 ## 暂停与失败界面（第 31 轮）
@@ -240,6 +247,13 @@ var final_wave_banner = null
 var _final_wave_pending: bool = false
 ## 叶绿素计数 HUD（第 29 轮）
 var plant_food_hud = null
+## **关卡内提示**（第 60 轮）：屏幕底部那条黑色半透明条。
+## 关卡内一切提示（为什么不能种 / 没有叶绿素 / …）都走它显示。
+var level_tip = null
+## **关卡名称 + 难度**（第 60 轮）：屏幕上方居中，READY SET PLANT 播完才显示
+var level_title = null
+## **波次进度条**（第 60 轮）：标题下方，第一波开始后才显示
+var wave_progress = null
 ## 小推车（第 31 轮，见 gameplay/battle/mower_manager.gd）
 var mower_manager = null
 ## 小推车层（第 29 轮建的空容器，第 31 轮起真的有内容）
@@ -477,6 +491,29 @@ func _build_nodes() -> void:
 	sun_hud.setup(sun_energy, screen_ui_layer)
 	screen_ui_layer.add_child(sun_hud)
 
+	# SECTION: 关卡名称 / 难度 / 波次进度条 / 关卡内提示（第 60 轮）
+	#
+	# ⚠ 四个都建在**这里**（而不是等到波次管理器之后）：标题与提示不依赖波次，
+	#   而波次进度条虽然要接 `wave_director` 的信号，却可以**先建控件、后接信号**
+	#   （`setup()` 在下面波次管理器建好后才调，见那里的顺序说明）。
+	# ⚠ **关卡内提示建在铲子按钮之前**：底条会盖住右下角那块区域
+	#   （`ui/shovel_button.gd` 的 `MARGIN = 8`），而 CanvasLayer 里**后建的
+	#   兄弟画在上层** —— 于是铲子画在底条之上，按钮永远清晰，不会被
+	#   半透明黑条糊住。提示本身不吃鼠标（`MOUSE_FILTER_IGNORE`），
+	#   底条区域里的点击照样命中铲子。
+	level_tip = LevelTip.new()
+	level_tip.name = "LevelTip"
+	level_tip.setup(screen_ui_layer)
+	screen_ui_layer.add_child(level_tip)
+
+	# 关卡名称 + 难度（第 60 轮）：屏幕上方居中。**游戏正式开始前隐藏** ——
+	# `reveal()` 由 `_on_ready_set_plant_finished()` 在 READY SET PLANT 播完时调。
+	# `campaign` 决定"是不是冒险模式"（命名规则见 `ui/level_title.gd`）。
+	level_title = LevelTitle.new()
+	level_title.name = "LevelTitle"
+	level_title.setup(level, campaign, screen_ui_layer)
+	screen_ui_layer.add_child(level_title)
+
 	debug_overlay = DebugOverlay.new()
 	debug_overlay.name = "DebugOverlay"
 	# 注意顺序：必须先在 add_child() 之前 setup()。
@@ -572,6 +609,16 @@ func _build_nodes() -> void:
 	# ⚠ 第 34 轮：计数搬到了记账处（叶绿素有了消耗方），波次管理器只负责"加"
 	wave_director.set_plant_food_bank(plant_food_bank)
 	add_child(wave_director)
+
+	# **波次进度条**（第 60 轮）：画在屏幕 UI 层上，排在关卡标题下方。
+	# ⚠ 必须建在 `wave_director` **之后**：`setup()` 要接它的三个信号
+	#   （`wave_started` / `wave_deployed` / `wave_cleared`）。而 `begin()`
+	#   要等 READY SET PLANT 播完才发生（见 `_on_ready_set_plant_finished()`），
+	#   因此第一波的信号不会被漏掉。
+	wave_progress = WaveProgressBar.new()
+	wave_progress.name = "WaveProgressBar"
+	wave_progress.setup(level, wave_director, screen_ui_layer)
+	screen_ui_layer.add_child(wave_progress)
 
 	# **临时调试**（G4 阶段随 `gameplay/debug_zombie_spawner.gd` 一起删除）：
 	# `-- --flag-demo` / `-- --wave-demo` 把波次的时间参数改小，
@@ -751,7 +798,9 @@ func _make_seed_pack(node_name: String, slot_base: int, anchor: int, types: Arra
 	# ⚠ 顺序：`slot_base` / `anchor` / `allowed_types` 必须在 `setup()` **之前**设好
 	#   （`setup()` 里就会按类型过滤出卡组），而 `setup()` 又必须在 `add_child()` 之前。
 	# 第 39 轮多传一个"屏幕 UI 层"：卡牌的尺寸 / 间距 / 字号都要乘 GUI 缩放
-	pack.setup(planting, level, sun_energy, hand, screen_ui_layer)
+	# 第 60 轮再多传一个"关卡内提示"：卡槽那句"为什么不能种"改成显示在
+	#   屏幕底部那条黑条里（`ui/level_tip.gd`），不再画在卡槽自己下面。
+	pack.setup(planting, level, sun_energy, hand, screen_ui_layer, level_tip)
 	# 卡牌上的"剩余冷却秒数"要读显示开关（第 17 轮）
 	pack.setup_battle_ui(battle_ui)
 	screen_ui_layer.add_child(pack)
@@ -942,6 +991,24 @@ func _on_hand_changed() -> void:
 		plant_food_hud.set_selected(hand != null and hand.is_plant_food())
 	if debug_overlay != null and hand != null:
 		debug_overlay.note_click(hand.describe())
+	# 第 60 轮：手里拿了东西（卡 / 铲子 / 叶绿素）-> 关卡内提示提前消失
+	# （业主的四个时机之一，见 `ui/level_tip.gd` 文件头）。
+	# ⚠ `Hand._apply()` 是幂等的：空手时右键**不**发 `changed`，因此这条
+	#   只在"真的选了 / 换了 / 取消了一件东西"时触发，不会误伤。
+	_dismiss_level_tip()
+
+
+## **关卡内提示的提前消失**（第 60 轮业主规定的四个时机共用这一个入口）：
+##   ① 玩家的"手"选取任何可用物（`_on_hand_changed()`）；
+##   ② 种植植物（`_on_plant_planted()`）；
+##   ③ 给植物应用叶绿素（`_feed_plant_food()` 成功时）；
+##   ④ 铲除植物（`_use_shovel()` 真铲掉了东西时）。
+##
+## ⚠ 只对**声明了 `dismiss_early`** 的那一条提示生效（`ui/level_tip.gd`），
+##   没声明的一句会显示满自己的持续时间。
+func _dismiss_level_tip() -> void:
+	if level_tip != null and is_instance_valid(level_tip):
+		level_tip.request_dismiss()
 
 
 ## **铲子当前是否被选中**（第 34 轮起它只是"问手"的一种读法）
@@ -1023,6 +1090,8 @@ func refresh_all_creature_display() -> int:
 func _on_plant_planted(plant, _data) -> void:
 	if plant != null and plant.has_signal("damaged"):
 		plant.damaged.connect(_on_creature_damaged)
+	# 第 60 轮：种下植物 -> 关卡内提示提前消失（业主的四个时机之二）
+	_dismiss_level_tip()
 
 
 ## 新僵尸生成：同上。
@@ -1069,6 +1138,10 @@ func _on_ready_set_plant_finished() -> void:
 	var specials: Array = _pending_lineup.get("special_plants", [])
 	_seed_card_accounts(plants, specials)
 	_pending_lineup = {}
+	# 第 60 轮：**游戏正是从这一刻开始**（业主："正式开始后（READY SET PLANT
+	# 播完后）一起显示"）—— 关卡名称与难度在此现身。
+	if level_title != null and is_instance_valid(level_title):
+		level_title.reveal()
 	if wave_director != null:
 		wave_director.begin()
 
@@ -2103,10 +2176,13 @@ func toggle_plant_food() -> void:
 	hand.select_plant_food()
 
 
-## 叶绿素不够时的那一句提示（文案的键在 `core/plant_food_bank.gd`，单一来源）
+## 叶绿素不够时的那一句提示（第 60 轮起改走屏幕底部那条提示黑条，
+## 文案的键仍在 `core/plant_food_bank.gd`，单一来源不变）
 func _show_plant_food_empty() -> void:
-	if plant_food_hud != null:
-		plant_food_hud.show_hint(PlantFoodBank.EMPTY_TEXT_KEY)
+	if level_tip != null and is_instance_valid(level_tip):
+		# 与卡槽那句"为什么不能种"同一条规格：5 秒、不闪、可被四个时机提前收掉
+		level_tip.show_tip(tr(PlantFoodBank.EMPTY_TEXT_KEY),
+			LevelTip.DEFAULT_DURATION_CS, false, true)
 	if debug_overlay != null:
 		debug_overlay.note_click("plant food empty -> %s" % tr(PlantFoodBank.EMPTY_TEXT_KEY))
 
@@ -2138,6 +2214,11 @@ func _use_shovel(cell: Vector2i):
 	if debug_overlay != null:
 		debug_overlay.note_click("shovel cell(%d,%d) -> %s" % [
 			cell.x, cell.y, "removed" if removed != null else "nothing"])
+	# 第 60 轮：真铲掉了东西 -> 关卡内提示提前消失（业主的四个时机之四）。
+	# ⚠ 与 `_clear_hand()` 分开写：铲子**没收掉东西**时也会 `_clear_hand()`
+	#   （"点不合法位置取消铲子"），但那不该让提示消失 —— 业主列的是"铲除植物"。
+	if removed != null:
+		_dismiss_level_tip()
 	_clear_hand()
 	return removed
 
@@ -2179,4 +2260,7 @@ func _feed_plant_food(cell: Vector2i, source: String = "left") -> String:
 	if reason != "":
 		# 无效的喂食：把原因打出来（玩家能在控制台里看到"为什么喂不了"）。
 		print("[plantfood] %s @cell(%d,%d)" % [tr(reason), cell.x, cell.y])
+		return reason
+	# 第 60 轮：喂成功了 -> 关卡内提示提前消失（业主的四个时机之三）
+	_dismiss_level_tip()
 	return reason

@@ -65,16 +65,54 @@ static func on_level_unlocked(profile, level, campaign = null) -> Dictionary:
 	var result := _empty_result()
 	if profile == null or level == null:
 		return result
-	# ① 僵尸：这一关**会出的全部种类**（`spawnable_zombies()` = 在册 ∧ 未被本关禁用）。
-	#   ⚠ 用 `spawnable_zombies()` 而不是 `unlocked_zombies()`：前者是"这一关允许谁出场"
-	#   （含"这一关禁用掉的"之外的都在册僵尸），后者是"这一关的波次实际会解锁谁"。
-	#   业主要求的是"**这个新关卡会出的**所有种类的僵尸"——被本关禁用的那些**不会出**，
-	#   因此不该解锁（否则图鉴里会出现一只这一关永远见不到的怪）。
-	if level.has_method("spawnable_zombies"):
-		for zombie in level.spawnable_zombies():
+	# ① 僵尸：这一关**实际会出的**那些（`unlocked_zombies()` —— 由波次的解锁累积推导）。
+	#
+	# ⚠ **为什么用 `unlocked_zombies()` 而不是 `spawnable_zombies()`**（第 58 轮自测抓到）：
+	#   `spawnable_zombies()` 回答的是"这一关**允许**谁出场"= 在册 ∧ 未被 `banned_zombies` 禁掉。
+	#   而**没有写 `banned_zombies` 的关卡**（绝大多数关卡都不写）会让它返回**全部九种僵尸** ——
+	#   于是"解锁教程-1"会把读报僵尸、滑板小鬼、铁桶……**一次性全部解锁为可查看**，
+	#   与业主"当玩家解锁一个新的关卡时，这个新关卡**会出的**所有种类的僵尸"完全不符。
+	#   `unlocked_zombies()` 走的是出怪队列的累积规则（先解锁后锁定、按 id 去重），
+	#   它回答的正是"**这一关真的会出哪些**"—— 与业主要的判据一字对应。
+	#   ⚠ 它按**这一局的难度**推导（默认 `LevelData.active_difficulty()`），
+	#     因此"简单难度不解锁路障僵尸"这类按难度解锁的写法同样正确。
+	#
+	# 然后**再减一遍** `banned_zombies`：`unlocked_zombies()` 自己已经减过一次，
+	# 这里多减一次是为了"波次解锁了但本关禁掉"那种写法也不至于解锁（第 44 轮的语义）。
+	if level.has_method("unlocked_zombies"):
+		for zombie in level.unlocked_zombies():
 			var id_text := _id_of(zombie)
-			if id_text != "" and profile.set_zombie_unlocked(id_text, true):
+			if id_text == "":
+				continue
+			if level.has_method("is_zombie_banned") and level.is_zombie_banned(zombie):
+				continue
+			if profile.set_zombie_unlocked(id_text, true):
 				result["zombies"].append(id_text)
+	# ①b **旗帜僵尸**：业主第 58 轮"**教程-2开始有旗帜波（大波），并开始出旗帜僵尸**"。
+	#
+	# ⚠ 它**不出现在 `unlocked_zombies()` 里** —— 波次数据从没有 `unlock` 过它，
+	#   它是由**旗帜波的缺额外出怪**带出来的（`LevelData.flag_default_extra_spawns()`，
+	#   业主第 29 轮定的缺省规则"旗帜波为一个旗帜僵尸"）。
+	#   判据因此是"**这一关有没有旗帜波**"，而不是"波次里有没有解锁它"。
+	#   ⚠ 没写 `default_flag_extra_spawns` 时 `flag_default_extra_spawns()` 返回业主的缺省值，
+	#     因此这一段对**所有有旗帜波的关卡**都成立（不需要每关重复登记）。
+	# ⚠ 直接读 `level.waves` 而**不用 `has_method("waves")`** ——
+	#   `waves` 是 `@export var`（**属性**）而不是函数，`has_method()` 对属性**永远返回 false**，
+	#   于是这一整段会被静默跳过（`has_method` 只认 `func`）。第 58 轮自测抓到的就是这个。
+	#   `null` 保护即可（替身关卡可能没有 waves）。
+	for wave in level.waves:
+		if wave == null or not bool(wave.is_flag_wave):
+			continue
+		for entry in level.flag_default_extra_spawns():
+			if not (entry is Dictionary):
+				continue
+			var flag_zombie = ContentRegistry.resolve_zombie(
+				entry.get("zombie") if entry.get("zombie") != null else entry.get("zombie_id"))
+			var flag_text := _id_of(flag_zombie)
+			if flag_text == "" or profile.is_zombie_unlocked(flag_text):
+				continue
+			if profile.set_zombie_unlocked(flag_text, true):
+				result["zombies"].append(flag_text)
 	# ② 场地：这一关的**地图类型**对应的图鉴场景条目。
 	#   判据 = `MapTypes` 里的 `codex_entry_id()`（草坪 -> `lawn`）；
 	#   认不出地图类型时按"什么都不解锁"处理（不猜）。

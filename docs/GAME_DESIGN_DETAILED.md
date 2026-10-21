@@ -11029,8 +11029,12 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 
 - 时机 = **关卡从"锁定"变成"可玩"**的那一刻（不是通关那一刻）——
   这样玩家在选关界面就能通过图鉴预习下一关的怪。
-- 判据 = `LevelData.spawnable_zombies()`（在册 ∧ 未被本关禁用）——
-  被本关禁用的**不会出场**，因此不解锁。
+- 判据 = `LevelData.unlocked_zombies()`（波次解锁累积 = **这一关真的会出哪些**）。
+  ⚠ **不能用 `spawnable_zombies()`**：它答的是"这一关**允许**谁出场"，
+  而绝大多数关卡不写 `banned_zombies`，于是它会返回**全部九种僵尸**。
+- ⚠ **旗帜僵尸是例外**：它不由波次 `unlock`，而是由**旗帜波的缺额外出怪**带出来
+  （`flag_default_extra_spawns()`，业主第 29 轮的缺省规则）——
+  因此判据是"**这一关有没有旗帜波**"。
 - **场地**同一时机解锁，判据 = 该关的**地图类型**（`MapTypes.codex_entry_id()`）。
 - ⚠ **第一关永远是可玩的**，因此它从来没有触发过上面那条；
   `on_level_cleared()` 里额外兜底一次，否则新玩家通关教程-1 后图鉴里仍然一只僵尸都看不到。
@@ -11206,6 +11210,8 @@ fire 伤害 -> **复燃**。**首次出场 = 1-3**。
 |---|---|---|
 | `ui/level_select_panel.gd` 的货币小签 | `_profile.get("coins_unlocked")` —— `_profile` 是 **Object** 而不是 Dictionary，对它调 `.get()` 是**运行时错误**，也就是说这段代码以前根本走不到 | 改读字段 `_profile.coins_unlocked`，并加上"货币功能已解锁"这一道判据 |
 | 火炭熄灭判据只查 `CHILLED` | 被冻结（但没被冻冷）的烧烤僵尸火炭不熄 | 两个状态都查 |
+| `Progression` 里 `has_method("waves")` | `waves` 是 **`@export var`（属性）**，`has_method()` 只认 `func` -> 旗帜僵尸那一段被**静默跳过**，教程-2 不解锁旗帜僵尸 | 直接读 `level.waves`（本工程自己的数据类不做 `has_method` 守卫） |
+| `Progression` 用 `spawnable_zombies()` 判"会出哪些僵尸" | 它答的是"**允许**谁出场"；没写 `banned_zombies` 的关卡会返回**全部九种** -> 解锁教程-1 就把读报 / 滑板 / 铁桶全点亮 | 改用 `unlocked_zombies()`（波次解锁累积 = 真的会出哪些）；旗帜僵尸另按"**有没有旗帜波**"判 |
 
 **门禁与验证**：临时自测（第 58 轮）**80+ 项断言 / 0 失败**（新档案初始状态、存档只留难度、
 地图与叶绿素、11 关奖励表逐条比对、逐关推进的解锁链、图鉴置灰四类判据、标签页整页置灰、

@@ -33,6 +33,8 @@ const BattleUi = preload("res://gameplay/battle_ui.gd")
 const DebugPlaceholderSpawner = preload("res://gameplay/debug_placeholder_spawner.gd")
 const DebugZombieSpawner = preload("res://gameplay/debug_zombie_spawner.gd")
 const SeedPack = preload("res://ui/seed_pack.gd")
+## 第 59 轮：按键提示的键位表（奇兵植物的 Q W E R T …）
+const KeyHints = preload("res://core/key_hints.gd")
 ## 波次推进（第 29 轮，路线图 E1~E3）：数据 -> 判定 -> 生成
 const WaveDirector = preload("res://gameplay/battle/wave_director.gd")
 ## 开局动画 "READY... SET... PLANT!"（第 29 轮）
@@ -638,6 +640,11 @@ func _build_nodes() -> void:
 	if _feature_unlocked(Unlocks.SPECIAL_PLANTS):
 		special_pack = _make_seed_pack("SpecialPack", SeedPack.SLOT_BASE_RIGHT,
 			SeedPack.ANCHOR_RIGHT, [PlantTypes.SPECIAL], false)
+		# ⚠ 第 59 轮：奇兵植物列收**字母键**（`Q W E R T …`）——
+		#   常规植物列收数字键（`1 2 3 …`），两列各管各的。
+		#   键位表与提示文字的唯一实现是 `core/key_hints.gd`。
+		if special_pack != null:
+			special_pack.letter_keys = true
 		seed_packs = [seed_pack, special_pack]
 	else:
 		seed_packs = [seed_pack]
@@ -1593,6 +1600,14 @@ func _input(event: InputEvent) -> void:
 			if slot > 0 and seed_pack != null:
 				seed_pack.select_by_number(slot)
 				get_viewport().set_input_as_handled()
+				return
+			# ⚠ 第 59 轮：**字母键**（奇兵植物的 `Q W E R T …`）。
+			#   与数字键**同一套**（都调卡槽的 `select_by_letter()`），
+			#   键位表在 `core/key_hints.gd`（与画在卡上的提示**同一份**）。
+			var letter_slot := _letter_key_slot(key_event.physical_keycode)
+			if letter_slot > 0 and special_pack != null:
+				special_pack.select_by_letter(letter_slot)
+				get_viewport().set_input_as_handled()
 		return
 
 	# ── **第 42 轮**：关卡开始之前的流程期间的鼠标 ────────────────
@@ -1715,6 +1730,17 @@ func _number_key_slot(physical_keycode: int) -> int:
 	if physical_keycode >= KEY_KP_1 and physical_keycode <= KEY_KP_9:
 		return physical_keycode - KEY_KP_1 + 1
 	return 0
+
+
+## 把"字母键"换算成卡槽序号（1 起）；不是字母键时返回 0。
+##
+## 第 59 轮：奇兵植物用 `Q W E R T …`（与画在卡上的提示**同一份键位表**，
+## 见 `core/key_hints.gd::SPECIAL_KEYS`）。
+##
+## ⚠ 只用**大写字母的物理键位**（`KEY_Q` 等）—— 与数字键那条一样按物理键位判，
+##   因此**不区分 Shift**（按下 Shift 也会选中同一张卡）。
+func _letter_key_slot(physical_keycode: int) -> int:
+	return KeyHints.special_slot_of_key(physical_keycode)
 
 
 ## 把鼠标事件的坐标换算成世界坐标。

@@ -40,8 +40,13 @@ const TUTORIAL_PREFIX := "T"
 
 ## **存档栏左对齐那一段**（不含难度着色的部分由调用方拆开画）。
 ##
-## 返回 `{"name": 档案名, "progress": 进度文字, "colored": true}`：
-## `progress` 就是要用**难度颜色**画的那一段（`(1-3)` 或 `2周目`）。
+## 返回 `{"name": 档案名, "progress": 进度文字}`：
+## `progress` 就是要用**难度颜色**画的那一段（`(1-3)` 或 `(2周目)`）。
+##
+## ⚠ 第 59 轮：**`name` 末尾带一个空格** —— 业主要求
+##   *"`(X周目)` 或 `(X-X)` 和玩家的存档名称之前应当有一个空格"*。
+##   那个空格放在**名字这一侧**（而不是进度段的前面），因为进度段是要单独
+##   用难度颜色画的：空格跟着名字走，颜色切换时它不会跟着变色。
 ##
 ## `campaign` = 关卡表（可以为空 -> 只显示档案名）。
 ## `profile` = 这个档案（`core/player_profile.gd`）。
@@ -51,10 +56,15 @@ static func left_text(profile, campaign) -> Dictionary:
 	if profile != null:
 		name_text = String(profile.name)
 		progress_text = progress_label(profile, campaign)
+		if progress_text != "":
+			name_text += " "
 	return {"name": name_text, "progress": progress_text}
 
 
-## **进度那一段**（`(1-3)` 或 `2周目`；没有可显示的 -> 空串）。
+## **进度那一段**（`(1-3)` 或 `(2周目)`；没有可显示的 -> 空串）。
+##
+## ⚠ 第 59 轮：**周目也要用半角括号括起来**（业主：*"「X周目」也应当有半角括号括起来"*）——
+##   于是两种情况的口径统一成 `(X-X)` / `(X周目)`。
 static func progress_label(profile, campaign) -> String:
 	if profile == null or campaign == null:
 		return ""
@@ -84,12 +94,14 @@ static func level_label(level) -> String:
 	return "%s-%s" % [scene, number]
 
 
-## **周目文字**（`2周目`）。
+## **周目文字**（`(2周目)`）。
+##
+## ⚠ 第 59 轮：**带半角括号**（业主要求，与 `(1-3)` 的口径统一）。
 ##
 ## X = **玩家目前可以游玩的最高周目数** = 已通关的周目数 + 1
 ## （还没通关 = 1 周目；刚通关一周目 = 2 周目 —— 业主要的就是后者）。
 static func loop_label(profile, campaign) -> String:
-	return "%d周目" % playable_loop(profile, campaign)
+	return "(%d周目)" % playable_loop(profile, campaign)
 
 
 ## **玩家目前可以游玩的最高周目数**（还没通关 = 1）。

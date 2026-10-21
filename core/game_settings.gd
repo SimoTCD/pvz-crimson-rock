@@ -69,6 +69,8 @@ const DEFAULTS := {
 	"show_health": false,
 	"show_damage_numbers": false,
 	"show_card_cooldown": false,
+	# 按键提示（第 59 轮）：缺省**开**（业主要"自正式开始游戏起"一直标着）
+	"show_key_hints": true,
 	# 游戏
 	"continue_goes_to_level_select": false,
 	"global_difficulty": Difficulty.NORMAL,
@@ -103,7 +105,8 @@ const GROUPS := {
 	GROUP_LANGUAGE: ["language"],
 	GROUP_GAME: ["global_difficulty", "continue_goes_to_level_select", "speed_up_multiplier",
 		"repeat_last_seed_selection", "skip_tutorial"],
-	GROUP_ACCESS: ["show_health", "show_damage_numbers", "show_card_cooldown"],
+	GROUP_ACCESS: ["show_health", "show_damage_numbers", "show_card_cooldown",
+		"show_key_hints"],
 }
 
 ## 玩家全局难度（设置界面做出之前的唯一入口是命令行 / 这里）
@@ -273,6 +276,11 @@ static var language: String = String(DEFAULTS["language"])
 static var show_health: bool = bool(DEFAULTS["show_health"])
 static var show_damage_numbers: bool = bool(DEFAULTS["show_damage_numbers"])
 static var show_card_cooldown: bool = bool(DEFAULTS["show_card_cooldown"])
+## **是否显示按键提示**（第 59 轮：设置 -> 辅助功能 -> 「显示按键提示」）。
+##
+## 缺省**开**（业主：*"自正式开始游戏起，应当在所有的地方都加上按键提示"*）。
+## 唯一读取点是 `core/key_hints.gd::enabled()`。
+static var show_key_hints: bool = bool(DEFAULTS["show_key_hints"])
 
 ## ── 主菜单的行为开关（第 33 轮）────────────────────────────
 ## "继续冒险"按钮：false = 直接继续游戏（缺省），true = 进入选关界面。
@@ -387,6 +395,8 @@ static func _apply_field_default(field: String) -> void:
 			show_damage_numbers = bool(value)
 		"show_card_cooldown":
 			show_card_cooldown = bool(value)
+		"show_key_hints":
+			show_key_hints = bool(value)
 		"continue_goes_to_level_select":
 			continue_goes_to_level_select = bool(value)
 		"repeat_last_seed_selection":
@@ -447,6 +457,8 @@ static func to_device_dict() -> Dictionary:
 		"show_health": show_health,
 		"show_damage_numbers": show_damage_numbers,
 		"show_card_cooldown": show_card_cooldown,
+		# 按键提示（第 59 轮）
+		"show_key_hints": show_key_hints,
 		"continue_goes_to_level_select": continue_goes_to_level_select,
 		# 选卡界面（第 42 轮）：进关时是否自动重复上一次的选卡
 		"repeat_last_seed_selection": repeat_last_seed_selection,
@@ -500,6 +512,8 @@ static func from_dict(data: Dictionary, read_difficulty: bool = true) -> void:
 	show_health = bool(data.get("show_health", show_health))
 	show_damage_numbers = bool(data.get("show_damage_numbers", show_damage_numbers))
 	show_card_cooldown = bool(data.get("show_card_cooldown", show_card_cooldown))
+	# 按键提示（第 59 轮）
+	show_key_hints = bool(data.get("show_key_hints", show_key_hints))
 	continue_goes_to_level_select = bool(data.get(
 		"continue_goes_to_level_select", continue_goes_to_level_select))
 	repeat_last_seed_selection = bool(data.get(

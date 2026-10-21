@@ -25,6 +25,8 @@ extends Control
 
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const Fonts = preload("res://core/fonts.gd")
+## 第 59 轮：按键提示（慢动作 = S / 倍速 = V）
+const KeyHints = preload("res://core/key_hints.gd")
 
 ## 按钮被点击 / 快捷键被按下时发出（参数：`ACTION_*`）
 signal action_requested(action: StringName)
@@ -213,6 +215,19 @@ func _draw() -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(1, int(round(k))), COLOR_OUTLINE)
 		draw_string(font, pos, glyphs[index],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, COLOR_GLYPH)
+		# ⚠ 第 59 轮：**按键提示**画在按钮的**右下角**（业主要求）。
+		#   慢动作 = `S`、倍速 = `V`、暂停 = 无提示（业主要求里只提了前两个）。
+		#   ⚠ 两者**共用一个字号常量**（业主要求"慢动作和倍速按钮的按键提示的字号共用一个常量"）。
+		var key_text := ""
+		if index == 0:
+			key_text = KeyHints.SLOW_KEY
+		elif index == 1:
+			key_text = KeyHints.FAST_KEY
+		if key_text != "":
+			var hint_size: int = KeyHints.SIZE_SPEED if _screen_ui == null \
+				else _screen_ui.font_size(KeyHints.SIZE_SPEED)
+			KeyHints.draw_hint(self, null, key_text, rect, KeyHints.ALIGN_BOTTOM_RIGHT,
+				hint_size, k, Vector2(0.0, 0.0))
 
 
 ## 调试读数

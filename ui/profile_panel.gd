@@ -67,6 +67,18 @@ signal action_requested(action: StringName)
 
 const ACTION_CONTINUE := &"continue"
 const ACTION_CLOSE := &"close"
+## **取用这个档案**（第 59 轮：双击档案行 / 按回车）。
+##
+## 与 `ACTION_CLOSE` 的区别：它**先选中那个档案**（`ProfileManager.select_profile()`），
+## 再让调用方关闭面板 —— 业主的原话：*"双击一个档案应当可以直接选择并取用这个档案，
+## 并关闭这个界面"*。
+const ACTION_USE_PROFILE := &"use_profile"
+
+## ── 双击判定（第 59 轮）──────────────────────────────────────
+## 两次点击之间最多隔这么久（毫秒）算"双击"（系统默认约 500，这里略短一点，手感更跟手）
+const DOUBLE_CLICK_MS := 350
+## 两次点击的位置差不超过这么多（虚拟像素）才算"同一处"
+const DOUBLE_CLICK_DIST := 6.0
 
 ## ── 弹窗种类（第 55 轮）──────────────────────────────────────
 const DIALOG_NEW := 1          ## 起名（新建档案）
@@ -125,6 +137,12 @@ var _selected_run_id: String = ""
 var _pending_delete: Dictionary = {}
 ## 悬停行：`{"side": "profile"/"run", "index": 0}`
 var _hover: Dictionary = {}
+## ── 第 59 轮：**双击判定**的状态 ──────────────────────────────
+## 上一次左键点击的时间（毫秒）与位置（用于判断"这是不是第二下"）
+var _last_click_ms: int = -1
+var _last_click_pos: Vector2 = Vector2.ZERO
+## 上一次双击命中的**档案 id**（双击的两次必须是同一行）
+var _last_click_profile: String = ""
 
 var _profile_rows: Array = []
 var _run_rows: Array = []
@@ -513,8 +531,19 @@ func _gui_input(event: InputEvent) -> void:
 	_pending_delete = {}
 	if String(hit["side"]) == "profile":
 		var entry: Dictionary = _profile_rows[int(hit["index"])]
-		if String(entry["id"]) != ProfileManager.active_id():
-			ProfileManager.select_profile(String(entry["id"]))
+		var profile_id := String(entry["id"])
+		# ⚠ **第 59 轮：双击 = 直接取用这个档案并关闭面板**
+		#   （业主：*"双击一个档案应当可以直接选择并取用这个档案，并关闭这个界面"*）。
+		#   判据：与上一下点击**时间够近** + **位置够近** + **同一行**。
+		if _is_double_click(mouse.position, profile_id):
+			_use_profile(profile_id)
+			return
+		# 记下这一下（给"双击的第二下"判定用）
+		_last_click_ms = Time.get_ticks_msec()
+		_last_click_pos = mouse.position
+		_last_click_profile = profile_id
+		if profile_id != ProfileManager.active_id():
+			ProfileManager.select_profile(profile_id)
 			_selected_run_id = ""
 			profile_changed.emit()
 		refresh()
@@ -522,6 +551,38 @@ func _gui_input(event: InputEvent) -> void:
 	var row: Dictionary = _run_rows[int(hit["index"])]
 	_selected_run_id = String(row["run"].get("id", ""))
 	refresh()
+
+
+## **这一下是不是"双击的第二下"**（第 59 轮）。
+##
+## 三个条件都要成立：距上一下够近（时间 + 位置）、而且是**同一行**。
+func _is_double_click(pos: Vector2, profile_id: String) -> bool:
+	if _last_click_ms < 0:
+		return false
+	if profile_id != _last_click_profile:
+		return false
+	var now := Time.get_ticks_msec()
+	if now - _last_click_ms > DOUBLE_CLICK_MS:
+		return false
+	if pos.distance_to(_last_click_pos) > DOUBLE_CLICK_DIST * _k():
+		return false
+	return true
+
+
+## **取用这个档案**（第 59 轮：双击 / 回车都走这里）。
+##
+## 做两件事：① 把它设为当前档案（`ProfileManager.select_profile()`）；
+## ② 通知调用方**关闭面板**（`ACTION_USE_PROFILE`）。
+func _use_profile(profile_id: String) -> void:
+	if profile_id == "":
+		return
+	if profile_id != ProfileManager.active_id():
+		ProfileManager.select_profile(profile_id)
+		_selected_run_id = ""
+		profile_changed.emit()
+	_last_click_ms = -1
+	_last_click_profile = ""
+	action_requested.emit(ACTION_USE_PROFILE)
 
 
 ## 命中哪一行的哪一侧（`{}` = 没命中）
@@ -752,12 +813,23 @@ func _dialog_message() -> String:
 ## ⚠ 起名弹窗里 Enter 由输入框的 `text_submitted` 先接住（见 `_open_dialog()`），
 ##   这里兜底的是"输入框没拿到焦点"与删除 / 重名两个没有输入框的弹窗。
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not _open or _dialog_kind == 0:
+	if not _open:
 		return
 	if not (event is InputEventKey):
 		return
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:
+		return
+	# ⚠ 第 59 轮：**没有弹窗时**，回车 = **取用当前选中的档案并关闭面板**
+	#   （业主：*"按回车键（大键盘/小键盘上的回车键都可以）应当可以直接取用
+	#   当前已经选中的档案，并关闭这个界面"*）。
+	#   ⚠ 大键盘（`KEY_ENTER`）与小键盘（`KEY_KP_ENTER`）都认。
+	if _dialog_kind == 0:
+		if key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER \
+				or key.physical_keycode == KEY_ENTER or key.physical_keycode == KEY_KP_ENTER:
+			accept_event()
+			_use_profile(ProfileManager.active_id())
+			return
 		return
 	match key.keycode:
 		KEY_ENTER, KEY_KP_ENTER:
@@ -1144,16 +1216,29 @@ func _draw_profile_row(font: Font, size: int, rect: Rect2, profile_id: String,
 	# ── ③ 奖杯（默认颜色，**右对齐**）
 	# ⚠ 奖杯图标是**手绘**的（宽度 = `_trophy_width()`，emoji 在正文字体下是缺字框），
 	#   因此文字与图形之间要**留出图形那么宽**的位置，否则两者会压在一起。
+	# ⚠ 第 59 轮：业主要求"奖杯数量和奖杯图标之间也应当留一个空格" ——
+	#   因此留白 = **一个空格** + 图形本身的宽度。
 	var right_text := ProfileSummary.right_text(profile)
 	var half := TextMetrics.optical_half_width(font, right_text, size)
 	var trophy_w := _trophy_width()
-	var rx := rect.end.x - 4.0 * k - trophy_w - half * 2.0
+	var space_w := _trophy_space_width(font, size)
+	var rx := rect.end.x - 4.0 * k - trophy_w - space_w - half * 2.0
 	draw_string_outline(font, Vector2(rx, y), right_text, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		size, maxi(1, int(round(k))), COLOR_BORDER)
 	draw_string(font, Vector2(rx, y), right_text, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
 		base_color)
 	_draw_trophy_icon(Vector2(rect.end.x - 4.0 * k - trophy_w, y - font.get_ascent(size) * 0.9),
 		base_color)
+
+
+## **奖杯数字与奖杯图标之间那一个空格的宽度**（第 59 轮）。
+##
+## 用**当前字体**量一个空格的实际宽度（不同字体的空格宽度不一样，
+## 写死一个虚拟像素数会在某些字体下留得太多或太少）。
+func _trophy_space_width(font: Font, size: int) -> float:
+	if font == null:
+		return 2.0 * _k()
+	return TextMetrics.optical_half_width(font, " ", size) * 2.0
 
 
 ## **奖杯图形的总宽**（`_draw_trophy_icon()` 画出来的那个宽）。

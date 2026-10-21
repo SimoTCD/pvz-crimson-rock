@@ -53,6 +53,8 @@ extends Control
 
 const GameConstants = preload("res://core/game_constants.gd")
 const Fonts = preload("res://core/fonts.gd")
+## 第 59 轮：按键提示（数字键 / QWER）
+const KeyHints = preload("res://core/key_hints.gd")
 const TimeFormat = preload("res://core/time_format.gd")
 ## GUI 缩放的唯一入口（第 39 轮：卡牌尺寸、间距、字号都要跟着它走）
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
@@ -220,6 +222,10 @@ var allowed_types: Array = [PlantTypes.ORDINARY]
 ## 数字键 `1`~`9` 能不能选这一列（第 19 轮业主："按 1 就选第一个植物"——
 ## 那说的是**左边那一列**；右列只能点，因此它的本字段为 false）
 var number_keys: bool = true
+## **这一列管不管字母键**（第 59 轮：奇兵植物列 = `Q W E R T …`）。
+##
+## 与 `number_keys` 是**两列各管各的**：左边那列收数字键，右边那列收字母键。
+var letter_keys: bool = false
 ## 玩家能带几张（来自 GameConstants.CARD_SLOTS_DEFAULT，升级后可变大）
 ##
 ## ⚠ **第 42 轮起它的角色变了**：选卡界面会把"这一局实际带了哪几张"直接写进
@@ -713,6 +719,24 @@ func select_by_number(slot: int) -> bool:
 	return true
 
 
+## **按字母键选中第 `slot` 张卡**（第 59 轮：奇兵植物的 `Q W E R T …`）。
+##
+## 与 `select_by_number()` 是**同一套**（都调 `_on_card_clicked()`）——
+## 因此"按 Q"与"点一下那张卡"的行为完全一致（选中 / 再按取消）。
+##
+## ⚠ 字母键只服务**奇兵植物卡槽**那一列（`letter_keys`）—— 与数字键那条一样，
+##   两列各管各的键（业主第 59 轮明确：常规植物用数字键、奇兵植物用 QWER）。
+##
+## 返回 true 表示"这个按键被消费了"。
+func select_by_letter(slot: int) -> bool:
+	if not letter_keys:
+		return false
+	if slot <= 0 or slot > card_count():
+		return false
+	_on_card_clicked(slot - 1)
+	return true
+
+
 # ---------------------------------------------------------------------------
 # 布局（跟着可见虚拟范围走；切换基准分辨率后会自动重算）
 # ---------------------------------------------------------------------------
@@ -759,6 +783,47 @@ func _layout() -> void:
 
 ## 卡片区下方留给"失败原因"文字的高度
 const MESSAGE_AREA_HEIGHT := 10.0
+
+
+## **画这一列的按键提示**（第 59 轮）。
+##
+## 业主要求：*"常规植物卡（数字键12345……，大键盘或小键盘皆可）列表的右边、
+## 奇兵植物卡的左边（QWERT……）"*。
+##
+## | 这一列 | 键位 | 提示位置 | 字号 |
+## |---|---|---|---|
+## | 常规植物（左列） | `1` `2` `3` … | 卡的**右边** | `KeyHints.SIZE_REGULAR_CARD` |
+## | 奇兵植物（右列） | `Q` `W` `E` … | 卡的**左边** | `KeyHints.SIZE_SPECIAL_CARD` |
+##
+## ⚠ **只画真的存在的卡**（`card_count()`）—— 局前选卡阶段的空槽不画提示。
+## ⚠ 提示画在**本地坐标**（`_card_rect()` 就是本地坐标），因此不用换算屏幕位置。
+func _draw_key_hints() -> void:
+	if prebattle_edit:
+		return
+	if not KeyHints.enabled():
+		return
+	var k := _k()
+	var is_special := slot_base == SLOT_BASE_RIGHT
+	var font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	for index in card_count():
+		var rect := _card_rect(index)
+		var text := ""
+		var size := 0
+		if is_special:
+			text = KeyHints.special_card_key(index)
+			size = KeyHints.SIZE_SPECIAL_CARD
+		else:
+			text = KeyHints.regular_card_key(index)
+			size = KeyHints.SIZE_REGULAR_CARD
+		if text == "":
+			continue
+		# 常规卡在左列 -> 提示画在**右边**；奇兵卡在右列 -> 提示画在**左边**
+		# （右列贴屏幕边缘，提示只能往里放）。
+		var align := KeyHints.ALIGN_RIGHT_OF
+		if is_special:
+			align = KeyHints.ALIGN_LEFT_OF
+		KeyHints.draw_hint(self, font, text, rect, align, _fs(size), k,
+			Vector2(1.0 * k, 0.0))
 
 
 func _card_index_at(point: Vector2) -> int:
@@ -919,6 +984,10 @@ func _draw() -> void:
 			# 第 51 轮：局前模式下"还没带满"的那几个槽画成空卡槽
 			# （`slot_count() > card_count()` 只可能发生在 `prebattle_edit`）
 			_draw_empty_slot(rect)
+	# ⚠ 第 59 轮：**按键提示**（画在卡牌之上 —— 业主要求"悬浮在按钮自身的上层"）。
+	#   常规植物卡（数字键）在**列表的右边**；奇兵植物卡（QWER）在**左边**。
+	#   ⚠ 只在**正式战斗**里画（局前选卡阶段不画 —— 那时还没有卡组）。
+	_draw_key_hints()
 	_draw_message(regular)
 
 

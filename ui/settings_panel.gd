@@ -93,6 +93,8 @@ const FIELD_WINDOW_MODE := &"window_mode"
 const FIELD_SHOW_HEALTH := &"show_health"
 const FIELD_SHOW_DAMAGE := &"show_damage_numbers"
 const FIELD_SHOW_COOLDOWN := &"show_card_cooldown"
+## **按键提示**（第 59 轮）：辅助功能页的一个开关
+const FIELD_SHOW_KEY_HINTS := &"show_key_hints"
 const FIELD_DIFFICULTY := &"global_difficulty"
 const FIELD_CONTINUE_TO_SELECT := &"continue_goes_to_level_select"
 ## **自动重复上一次的选卡**（第 42 轮）：游戏页里的一个开关，缺省开
@@ -169,6 +171,18 @@ const TITLE_HEIGHT := 18.0
 ## 左边那列"设置名"的宽度（右列是控件）
 const LABEL_WIDTH := 104.0
 const ROW_HEIGHT := 17.0
+## ── 第 59 轮：下拉框的**宽度分组** ──────────────────────────
+##
+## 业主要求：*"同一类菜单设置项中的所有下拉菜单框的长度都是取给定值和最长值之间的最大值"*。
+## "同一类"= **同一页**（视频页的几个显示类下拉框 / 游戏页的几个行为类下拉框）。
+const GROUP_CHOICE_VIDEO := "video"
+const GROUP_CHOICE_GAME := "game"
+
+## **下拉框的缺省宽度**（第 59 轮：宽度自适应的下限）
+##
+## 业主要求：*"在任何语言中，同一类菜单设置项中的所有下拉菜单框的长度都是取
+## 给定值和最长值之间的最大值"* —— 这个"给定值"就是它。
+const CHOICE_WIDTH := 110.0
 const ROW_SEPARATION := 2.0
 
 ## "继续冒险"行为下拉的取值：0 = 直接游玩下一关（默认），1 = 进入选关界面。
@@ -217,6 +231,8 @@ var _window_mode_option: OptionButton = null
 var _health_check: Button = null
 var _damage_check: Button = null
 var _cooldown_check: Button = null
+## **按键提示开关**（第 59 轮，辅助功能页）
+var _key_hints_check: Button = null
 var _difficulty_option: OptionButton = null
 ## "继续冒险"行为下拉（第 38 轮：从开关改成下拉，见 `ui.settings.continue_to_select`）
 var _continue_option: OptionButton = null
@@ -228,6 +244,20 @@ var _repeat_seed_check: Button = null
 ## （业主要求"隐藏(并禁用)"）—— 跳过是单向门，没有"反跳过"这件事。
 var _skip_tutorial_button: Button = null
 ## **调试：快速档案操作**（第 55 轮）：游戏页里的开关，仅内测版 + 主菜单模式才建
+##
+## ── 第 59 轮：下拉框的**宽度自适应** ───────────────────────────
+##
+## 业主要求：*"设置界面的选项卡的下拉菜单框在英文下长短不一。应当让其自适应为：
+## 在任何语言中，同一类菜单设置项中的所有下拉菜单框的长度都是取给定值和最长值之间的
+## 最大值，从而使其在规定右对齐的基础上，左边也可以自然地对齐。"*
+##
+## 做法：建行时把每个下拉框登记进 `_choice_groups`（页 id -> 该页的下拉框列表），
+## 全部建完之后按页算一次统一宽度（= max(缺省宽度, 该页最长选项文字的宽度)），
+## 再写回每个下拉框的 `custom_minimum_size`。
+##
+## ⚠ **"最长"要按当前语言量**（英文的 "Borderless (Recommended)" 明显比中文长）——
+##   所以每次重建页面都要重量一次（语言变了也要重算）。
+var _choice_groups: Dictionary = {}
 var _debug_quick_profile_check: Button = null
 var _tutorial_resolved: bool = false
 
@@ -432,6 +462,9 @@ func _build_rows() -> void:
 		_reset_button.queue_free()
 		_reset_button = null
 	_clear_refs()
+	# 第 59 轮：下拉框的宽度分组是**每次重建页面重新登记**的
+	# （语言变了要重量一次，见 `_apply_choice_group_widths()`）。
+	_choice_groups.clear()
 	var k := _k()
 	_root_box = VBoxContainer.new()
 	_root_box.name = "Rows"
@@ -462,22 +495,22 @@ func _build_rows() -> void:
 	var video := _add_page(TAB_VIDEO, "ui.settings.tab.video")
 	_gui_option = _add_choice_row(video, "ui.settings.gui_scale", GameSettings.GUI_SCALE_OPTIONS,
 		func(value: int): _on_gui_scale_selected(value), func(value: int) -> String:
-			return "%d%%" % value)
+			return "%d%%" % value, GROUP_CHOICE_VIDEO)
 	_zoom_option = _add_choice_row(video, "ui.settings.world_zoom", GameSettings.WORLD_ZOOM_OPTIONS,
 		func(value: int): _on_world_zoom_selected(value), func(value: int) -> String:
-			return _world_zoom_label(value))
+			return _world_zoom_label(value), GROUP_CHOICE_VIDEO)
 	# ⚠ **仅电脑**：手机没有"关 / 无边框 / 独占全屏"这三态，也不谈窗口尺寸，不建这两行
 	if GameSettings.is_desktop():
-		_resolution_option = _add_resolution_row(video)
+		_resolution_option = _add_resolution_row(video, GROUP_CHOICE_VIDEO)
 		_window_mode_option = _add_choice_row(video, "ui.settings.window_mode",
 			GameSettings.WINDOW_MODE_OPTIONS,
 			func(value: int): _on_window_mode_selected(value),
-			func(value: int) -> String: return _window_mode_label(value))
+			func(value: int) -> String: return _window_mode_label(value), GROUP_CHOICE_VIDEO)
 	# **语言**（第 39 轮）：选项文字是"语言自称"（简体中文 / English），
 	# 于是看不懂当前语言的玩家也认得出自己的那一项。
 	_language_option = _add_choice_row(video, "ui.settings.language", _language_options(),
 		func(value: int): _on_language_selected(value),
-		func(value: int) -> String: return _language_label(value))
+		func(value: int) -> String: return _language_label(value), GROUP_CHOICE_VIDEO)
 
 	# ── 游戏选项页（**两种模式都有**，第 46 轮）─────────────────
 	var game := _add_page(TAB_GAME, "ui.settings.tab.game")
@@ -489,7 +522,8 @@ func _build_rows() -> void:
 	if _mode == MODE_MENU:
 		_difficulty_option = _add_choice_row(game, "ui.settings.difficulty", _difficulty_options(),
 			func(value: int): _emit(FIELD_DIFFICULTY), func(value: int) -> String:
-				return Difficulty.display_name(Difficulty.ALL[clampi(value, 0, 2)]))
+				return Difficulty.display_name(Difficulty.ALL[clampi(value, 0, 2)]),
+			GROUP_CHOICE_GAME)
 	# **"继续冒险时"**（第 55 轮起条件可见）：正式冒险**还没解锁**时这一行**整行不建**
 	# （业主要求"隐藏(并禁用)"）—— 进选关界面这条路还没开通（选关界面要求正式冒险已解锁，
 	# 见设计文档 11.14），给玩家一个改了没用的设置没有意义。已解锁
@@ -498,7 +532,7 @@ func _build_rows() -> void:
 		_continue_option = _add_choice_row(game, "ui.settings.continue_to_select",
 			CONTINUE_OPTIONS,
 			func(value: int): _emit(FIELD_CONTINUE_TO_SELECT),
-			func(value: int) -> String: return _continue_label(value))
+			func(value: int) -> String: return _continue_label(value), GROUP_CHOICE_GAME)
 	# **自动重复上一次的选卡**（第 42 轮业主新增，缺省开）：
 	# 放在游戏页（与难度、继续冒险、倍速同一页），因为它是"进关行为的偏好"。
 	_repeat_seed_check = _add_toggle_row(game, "ui.settings.repeat_seed_selection",
@@ -521,6 +555,8 @@ func _build_rows() -> void:
 	_health_check = _add_toggle_row(access, "ui.settings.show_health", FIELD_SHOW_HEALTH)
 	_damage_check = _add_toggle_row(access, "ui.settings.show_damage", FIELD_SHOW_DAMAGE)
 	_cooldown_check = _add_toggle_row(access, "ui.settings.show_cooldown", FIELD_SHOW_COOLDOWN)
+	# **按键提示**（第 59 轮）：业主要求"按键提示功能应当可以在设置-辅助功能中开启或关闭"。
+	_key_hints_check = _add_toggle_row(access, "ui.settings.show_key_hints", FIELD_SHOW_KEY_HINTS)
 	# 隐藏功能的提示（第 40 轮业主："在合适的位置，通过警告文本将这个隐藏功能告诉玩家"）。
 	# 放在**辅助功能**页：玩家的界面一旦被改坏，会来这里找"能不能恢复"。
 	_add_hidden_hint(access)
@@ -538,6 +574,10 @@ func _build_rows() -> void:
 			["ui.pause.restart", ACTION_RESTART, false],
 			["ui.pause.resume", ACTION_RESUME, true],
 		])
+
+	# ⚠ 第 59 轮：**所有行都建完之后**再算下拉框的统一宽度
+	#   （必须等全部登记完 —— 分组宽度是"该组里最长的那个"决定的）。
+	_apply_choice_group_widths()
 
 	_select_tab_if_available(_active_tab)
 
@@ -604,6 +644,7 @@ func _clear_refs() -> void:
 	_health_check = null
 	_damage_check = null
 	_cooldown_check = null
+	_key_hints_check = null
 	# 隐藏功能提示是**行里的子控件**（跟着 `_root_box` 一起被释放），引用要清掉
 	_hidden_hint_control = null
 	_hidden_hint_lines.clear()
@@ -718,6 +759,9 @@ func _add_toggle_row(parent: VBoxContainer, label_key: String, field: StringName
 				GameSettings.show_damage_numbers = pressed
 			FIELD_SHOW_COOLDOWN:
 				GameSettings.show_card_cooldown = pressed
+			FIELD_SHOW_KEY_HINTS:
+				# 第 59 轮：按键提示的开 / 关（唯一读取点是 core/key_hints.gd）
+				GameSettings.show_key_hints = pressed
 			FIELD_REPEAT_SEED_SELECTION:
 				# 第 42 轮：进关时是否自动重复上一次的选卡（缺省开）
 				GameSettings.repeat_last_seed_selection = pressed
@@ -753,8 +797,12 @@ func _add_button_row(parent: VBoxContainer, label_key: String, button_key: Strin
 
 
 ## 一个"下拉"行。`options` 是**值**列表；`label_of` 把值转成显示文字。
+##
+## ⚠ 第 59 轮新增参数 `group_id`：**同一组**（= 同一类菜单设置项）的下拉框
+##   最后会被调成**同一个宽度**（见 `_apply_choice_group_widths()`）。
+##   传空串 = 不参与分组（自己一个宽度）。
 func _add_choice_row(parent: VBoxContainer, label_key: String, options: Array,
-		on_change: Callable, label_of: Callable) -> OptionButton:
+		on_change: Callable, label_of: Callable, group_id: String = "") -> OptionButton:
 	var row := _make_row(parent, label_key)
 	# ⚠ **第 57 轮：下拉框也要贴右**（业主：*"设置菜单中的下拉框选项卡也应当和其他按钮
 	#   一样是右对齐的"*）。
@@ -765,12 +813,15 @@ func _add_choice_row(parent: VBoxContainer, label_key: String, options: Array,
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 	var option := OptionButton.new()
-	option.custom_minimum_size = Vector2(110.0 * _k(), ROW_HEIGHT * _k() - 3.0 * _k())
+	option.custom_minimum_size = Vector2(CHOICE_WIDTH * _k(), ROW_HEIGHT * _k() - 3.0 * _k())
 	option.size_flags_horizontal = Control.SIZE_SHRINK_END
 	row.add_child(option)
+	var texts: Array[String] = []
 	for index in options.size():
 		var value: int = options[index]
-		option.add_item(String(label_of.call(value)), index)
+		var text := String(label_of.call(value))
+		texts.append(text)
+		option.add_item(text, index)
 	option.item_selected.connect(func(index: int):
 		if _refreshing:
 			return
@@ -779,7 +830,73 @@ func _add_choice_row(parent: VBoxContainer, label_key: String, options: Array,
 		# ⚠ 只在这里发一次：`on_change` 就是"通知调用方"的那一步
 		#   （早先的写法在这后面又 `_emit()` 了一次，会重复应用+重复落盘）
 		on_change.call(value))
+	# 第 59 轮：登记进分组（宽度稍后统一算）
+	_register_choice_group(group_id, option, texts)
 	return option
+
+
+## **把一个下拉框登记进它的分组**（第 59 轮）。
+func _register_choice_group(group_id: String, option: OptionButton, texts: Array) -> void:
+	if group_id == "" or option == null:
+		return
+	if not _choice_groups.has(group_id):
+		_choice_groups[group_id] = []
+	var list: Array = _choice_groups[group_id]
+	list.append({"option": option, "texts": texts})
+
+
+## **按分组给每个下拉框算统一宽度**（第 59 轮）。
+##
+## 宽度 = max(`CHOICE_WIDTH`（缺省值）, 该组里**最长选项文字**的实际宽度 + 内边距)。
+##
+## ⚠ **按当前语言量**：英文的 "Borderless (Recommended)" 明显比中文的
+##   "无边框（推荐）"长 —— 换语言后要重量一次（`_rebuild_pages()` 每次都会调它）。
+## ⚠ 宽度取 **max(缺省值, 该组最长选项)**，因此**同一组里的下拉框一样宽** ——
+##   右边缘本来就对齐（`SIZE_SHRINK_END`），左边缘于是也自然对齐了。
+## ⚠ 换语言后要重量（英文的选项普遍更长）—— `_build_rows()` 每次重建都会重算。
+func _apply_choice_group_widths() -> void:
+	for group_id in _choice_groups.keys():
+		var list: Array = _choice_groups[group_id]
+		var needed := CHOICE_WIDTH * _k()
+		for entry in list:
+			var option: OptionButton = entry["option"]
+			if option == null or not is_instance_valid(option):
+				continue
+			# ⚠ **直接读控件当前的项**（而不是建行时记下的快照）——
+			#   "窗口分辨率"那一列的选项是**后来**才装进去的
+			#   （`_rebuild_resolution_options()`），快照那时还是空的。
+			for index in option.item_count:
+				var w := _choice_text_width(option, option.get_item_text(index))
+				needed = maxf(needed, w)
+		for entry in list:
+			var option2: OptionButton = entry["option"]
+			if option2 == null or not is_instance_valid(option2):
+				continue
+			var current := option2.custom_minimum_size.x
+			var height := option2.custom_minimum_size.y
+			option2.custom_minimum_size = Vector2(maxf(current, needed), height)
+
+
+## **一段选项文字在某个下拉框里需要多宽**（第 59 轮）。
+##
+## = 文字本身的宽度 + 下拉框自身的左右内边距（箭头那一块）。
+## 用控件的字体量（`OptionButton` 的主题字体），量出来最准。
+func _choice_text_width(option: OptionButton, text: String) -> float:
+	if option == null or text == "":
+		return 0.0
+	var font := option.get_theme_font("font")
+	if font == null:
+		return 0.0
+	var font_size := option.get_theme_font_size("font")
+	if font_size <= 0:
+		# ⚠ 本面板没有 `_fs()`（那是别的面板的助手）；用 `_text_size()` 兜底。
+		font_size = _text_size()
+	var text_w := 0.0
+	for line in text.split("\n"):
+		text_w = maxf(text_w, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			font_size).x)
+	# 左右各留一点余量（箭头 + 内边距）
+	return text_w + 12.0 * _k()
 
 
 ## 一行"**倍速按钮的倍速**"（第 40 轮业主新增）。
@@ -904,14 +1021,14 @@ func _place_reset_button() -> void:
 ##   而本函数是**另写的一份**建行代码（值是字符串，不能直接用 `_add_choice_row()`），
 ##   于是"窗口分辨率"这一行被漏掉 —— 它紧跟在标签后面，与其它行参差不齐。
 ##   现在两处用**同一个** spacer，对齐规则回到一处。
-func _add_resolution_row(parent: VBoxContainer) -> OptionButton:
+func _add_resolution_row(parent: VBoxContainer, group_id: String = "") -> OptionButton:
 	var row := _make_row(parent, "ui.settings.window_resolution")
 	# 与 `_add_choice_row()` 同一个 spacer（见上面的说明）
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 	var option := OptionButton.new()
-	option.custom_minimum_size = Vector2(110.0 * _k(), ROW_HEIGHT * _k() - 3.0 * _k())
+	option.custom_minimum_size = Vector2(CHOICE_WIDTH * _k(), ROW_HEIGHT * _k() - 3.0 * _k())
 	option.size_flags_horizontal = Control.SIZE_SHRINK_END
 	row.add_child(option)
 	option.item_selected.connect(func(index: int):
@@ -919,7 +1036,24 @@ func _add_resolution_row(parent: VBoxContainer) -> OptionButton:
 			return
 		var value := _resolution_value_at(index)
 		_on_window_resolution_selected(value))
+	# 第 59 轮：登记进宽度分组（它的选项文字是**字符串**，与整数那套不同，
+	# 但"按最长选项定宽"这条规则一样）。
+	_register_choice_group(group_id, option, _resolution_option_texts())
 	return option
+
+
+## **窗口分辨率那一列的选项文字**（第 59 轮：给宽度自适应量长度用）。
+##
+## ⚠ 直接读 `OptionButton` **已经装进去的项**（`get_item_text()`）——
+##   而不是从 `_resolution_options` 反推：那一列还有"自动"与"自定义"两项，
+##   它们不在 `_resolution_options` 里（那个数组只存分辨率字符串）。
+func _resolution_option_texts() -> Array:
+	var result: Array = []
+	if _resolution_option == null:
+		return result
+	for index in _resolution_option.item_count:
+		result.append(_resolution_option.get_item_text(index))
+	return result
 
 
 ## **"用户界面缩放"被玩家选中某一档**（第 40 轮起会警告过大 / 过小）。
@@ -1118,6 +1252,8 @@ func refresh_from_settings() -> void:
 		_damage_check.button_pressed = GameSettings.show_damage_numbers
 	if _cooldown_check != null:
 		_cooldown_check.button_pressed = GameSettings.show_card_cooldown
+	if _key_hints_check != null:
+		_key_hints_check.button_pressed = GameSettings.show_key_hints
 	if _difficulty_option != null:
 		_select_option(_difficulty_option, _difficulty_options(),
 			Difficulty.index_of(GameSettings.global_difficulty))
@@ -1130,7 +1266,7 @@ func refresh_from_settings() -> void:
 	# 建行时文字就定死了（见 `_add_button_row()`）。
 	# 开关按钮的"文字 + 配色"（开 = 黄色 开，关 = 深灰 关）
 	for button in [_music_check, _sfx_check, _health_check, _damage_check, _cooldown_check,
-			_repeat_seed_check]:
+			_key_hints_check, _repeat_seed_check]:
 		_refresh_toggle_look(button)
 	# ⚠ 关掉"开关"时把滑块也画成灰的（让人一眼看出"这个通道整体静音了"）
 	if _music_slider != null and _music_check != null:
@@ -1194,6 +1330,9 @@ func _refresh_resolution_selection() -> void:
 	var index := _resolution_options.find(GameSettings.window_resolution)
 	_resolution_option.select(index if index >= 0 else 0)
 	_resolution_option.disabled = GameSettings.window_mode != GameSettings.WINDOW_MODE_WINDOWED
+	# ⚠ 第 59 轮：分辨率的选项是**刚刚**才装进去的（上面那行），
+	#   因此宽度要在这里**重量一次**（否则它按"空列表"算出来的宽度偏小）。
+	_apply_choice_group_widths()
 
 
 func _difficulty_options() -> Array:

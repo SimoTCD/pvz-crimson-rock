@@ -938,6 +938,12 @@ func _on_profile_panel_action(action: StringName) -> void:
 			if profile_panel != null:
 				profile_panel.close_panel()
 			_refresh_menu()
+		ProfilePanel.ACTION_USE_PROFILE:
+			# 第 59 轮：**取用这个档案**（双击档案行 / 按回车）——
+			# 档案本身已经被档案面板切好了，这里只负责**关闭面板**。
+			if profile_panel != null:
+				profile_panel.close_panel()
+			_refresh_menu()
 		ProfilePanel.ACTION_CONTINUE:
 			var run: Dictionary = profile_panel.selected_run() if profile_panel != null else {}
 			if run.is_empty():

@@ -27,6 +27,8 @@ extends Control
 
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const Fonts = preload("res://core/fonts.gd")
+## 第 59 轮：按键提示（铲子 = D）
+const KeyHints = preload("res://core/key_hints.gd")
 const TextMetrics = preload("res://core/text_metrics.gd")
 
 ## 按钮被点击时发出（参数：`ACTION_*`）
@@ -143,6 +145,11 @@ func _draw() -> void:
 		font_size, maxi(1, int(round(k))), COLOR_OUTLINE)
 	draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		font_size, COLOR_GLYPH_SELECTED if selected else COLOR_GLYPH_IDLE)
+	# ⚠ 第 59 轮：**按键提示**（`D`）画在按钮的**右下角**（业主要求）。
+	var hint_size: int = KeyHints.SIZE_SHOVEL if _screen_ui == null \
+		else _screen_ui.font_size(KeyHints.SIZE_SHOVEL)
+	KeyHints.draw_hint(self, null, KeyHints.SHOVEL_KEY, rect, KeyHints.ALIGN_BOTTOM_RIGHT,
+		hint_size, k, Vector2(0.0, 0.0))
 
 
 ## 调试读数

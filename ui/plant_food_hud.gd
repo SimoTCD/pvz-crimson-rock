@@ -31,6 +31,8 @@ extends Control
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 ## 字体（第 41 轮：提示文字要自己画，所以这里也要取字体）
 const Fonts = preload("res://core/fonts.gd")
+## 第 59 轮：按键提示（叶绿素 = F）
+const KeyHints = preload("res://core/key_hints.gd")
 ## 叶绿素的唯一颜色出处（与奇兵植物卡的底色同源，第 34 轮）
 const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 ## **会自己消失的提示**（第 41 轮）：保持 2.5 秒 + 匀速淡出 0.5 秒
@@ -336,6 +338,14 @@ func _draw() -> void:
 	# 描边画在外圈（12.6：图形要描边），因此先画大一圈的深色、再画填充
 	draw_circle(center, dot_radius, COLOR_OUTLINE)
 	draw_circle(center, maxf(0.0, dot_radius - 1.0 * k), COLOR_TEXT)
+	# ⚠ 第 59 轮：**按键提示**（`F`）画在**左边**（业主要求"叶绿素按钮的左边"）。
+	#   ⚠ 只显示 `F`，**不显示鼠标中键**（业主明说）—— 但鼠标中键**照常能用**
+	#     （那是 `Battle` 里的另一条路，与这个提示无关）。
+	KeyHints.draw_hint(self, null, KeyHints.PLANT_FOOD_KEY,
+		Rect2(Vector2.ZERO, size), KeyHints.ALIGN_LEFT_OF,
+		ScreenUiLayer.FONT_SIZE_BODY if _screen_ui == null
+			else _screen_ui.font_size(KeyHints.SIZE_PLANT_FOOD), k,
+		Vector2(1.0 * k, 0.0))
 	_draw_hint(k, row_height)
 
 

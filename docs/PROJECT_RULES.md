@@ -104,7 +104,7 @@ defect. Before touching any of these, edit the file in the right-hand column —
 | --- | --- |
 | **Font styles** (which font families a style falls back through, per language) | `core/fonts.gd` -> `FAMILIES` (plus `STYLES` / `STYLE_HINT`) |
 | **Drawing any text** (wrap, line spacing, ink-centred alignment, outline) | `core/text_draw.gd` (see `docs/STYLE_GUIDE.md` 2.4) |
-| **Transient player hints** (how long a hint stays and how it fades) | `core/fading_message.gd` |
+| **Transient player hints** (how long a hint stays and how it fades) | `core/fading_message.gd`; **in-battle hints** (why-can't-I-plant / no-plant-food, round 60 onward) are `ui/level_tip.gd` |
 | Cooldown tiers (`none` / `fast` / ...) | `core/cooldowns.gd` |
 | Damage type list and its bright/dark colours | `core/damage_types.gd` |
 | Explosion geometry and hit tests | `core/effects.gd` |

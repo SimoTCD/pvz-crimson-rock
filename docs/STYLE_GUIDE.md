@@ -262,7 +262,7 @@
 | 受击闪烁（白色遮罩） | `gameplay/placeholder_visual.gd` 的 `FLASH_COLOR`；**节奏**在 `ui/hit_flash.gd`（4 个时序常量） |
 | 前摇渐变的目标色（绿→黄的那个黄） | `gameplay/entities/plant.gd` 的 `PRE_CAST_TINT_COLOR` |
 | **爆炸范围调试图形**的颜色（按伤害类型） | `core/damage_types.gd` 的 `BRIGHT_COLORS`（经 `core/effects.gd::debug_color()`）—— 不造成伤害时用**无类型**的亮色 |
-| 提示（阳光不足 / 没有叶绿素 / 尚未开放）的颜色 | `core/fading_message.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE`（**单一来源**） |
+| 提示（阳光不足 / 没有叶绿素 / 尚未开放）的颜色 | **关卡内提示**（第 60 轮起）：`ui/level_tip.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE` / `COLOR_BAR`；**其余界面**的提示：`core/fading_message.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE`（各自单一来源） |
 | **图鉴**的底色 / 石头标题 / 纸张 / 强调色 / 翻页箭头 | `ui/codex_panel.gd` 顶部的 `COLOR_BOARD` / `COLOR_TEAL` / `COLOR_PAPER` / `COLOR_STONE` / `COLOR_ACCENT` / `COLOR_ARROW` 等（见 6.15） |
 
 ---
@@ -278,7 +278,7 @@
 | 换**某一处**文字的字体样式（家族链） | 那一处的 `Fonts.of_style(样式, 字重)`；样式本身在 `core/fonts.gd` 的 `FAMILIES` 里加一行（见 2.1） |
 | 加一个**新字体样式** | `core/fonts.gd`：`STYLE_*` 常量 + `STYLES` + `FAMILIES` + `STYLE_HINT` 四处（`-- --verify` 会查清单一致） |
 | **换掉** `burbank_big` 用的家族 | `core/fonts.gd` 的 `FAMILIES[burbank_big]["*"]`（所有语言共用那一份） |
-| **提示**停留多久 / 淡出多久 | `core/fading_message.gd` 的 `HOLD_CS` / `FADE_CS`（现在 250 / 50 厘秒） |
+| **提示**停留多久 / 淡出多久 | **关卡内提示**（第 60 轮起）：`ui/level_tip.gd` 的 `DEFAULT_DURATION_CS`（500 厘秒，无淡出 —— 到点整条收）；**其余界面**的提示：`core/fading_message.gd` 的 `HOLD_CS` / `FADE_CS`（现在 250 / 50 厘秒） |
 | **爆炸范围调试图形**的停留时长 / 不透明度 / 描边 | `gameplay/battle_ui.gd` 的 `DEBUG_SHAPE_CS` / `DEBUG_SHAPE_ALPHA` / `DEBUG_SHAPE_OUTLINE_ALPHA` |
 | 让**血条数字**更清楚 | `ui/creature_health_labels.gd` 的 `FONT_SIZE`（4 → 5）与 `OUTLINE_WIDTH` |
 | 让**子弹**的描边更细/更粗 | `gameplay/placeholder_visual.gd` 的 `style_for()` → `CATEGORY_PROJECTILE` 的 `outline_width`（现在是 1） |
@@ -337,6 +337,11 @@
    `is_visible()` / `alpha()` / `text`。配色用它给的两个常量
    （`COLOR_TEXT` / `COLOR_OUTLINE`），**不要在各自的界面里另挑一个黄色**。
    ⚠ 它走的是**界面自己的真实时间**（不是游戏时间）：暂停时提示照样到点消失。
+   ⚠ **第 60 轮起分了两支**（业主要了两套不同的提示样式）：
+   **关卡内**（战斗中：为什么不能种 / 不能选 / 没有叶绿素）改走
+   **`ui/level_tip.gd`**（黑色 50% 底条 + 500 厘秒 + 可提前消失，见 **6.20**）；
+   **其余界面**（主菜单 / 档案 / 选卡 / 选关）仍走 `core/fading_message.gd`，
+   规则一字未动。两支都遵守"单一来源"：配色 / 时长只在自己文件顶部改。
 ---
 
 ## 6. 「大字号演出」动画：五个横幅（第 29 轮新增；第 48 轮增到五个）
@@ -983,3 +988,70 @@
 >   左列的常规卡提示画在**右边**（业主要求的"列表的右边"）。
 > ⚠ **键位表不是连续的** —— 换算必须用 `KeyHints.special_key_code()`（显式查表），
 >   **不能**写 "KEY_A + 下标"（会撞上 `D` 铲子 / `S` 慢动作 / `V` 倍速 / `F` 叶绿素）。
+
+---
+
+### 6.20 关卡内提示 / 关卡标题 / 波次进度条（第 60 轮新增，全部纯代码绘制）
+
+三个新控件都在 `ui/` 下、都**不用 `class_name`**（preload 引用）、都只画在
+`screen_ui_layer`（CanvasLayer）里、都 `MOUSE_FILTER_IGNORE`。
+颜色 / 尺寸 / 时长全部集中在各自文件顶部的常量里（注释标了**可调**的
+就是业主明说"由你暂定、我之后自己调"的那些）。
+
+#### (a) 关卡内提示：`ui/level_tip.gd`
+
+| 元素 | 值 | 常量 |
+|---|---|---|
+| 底条 | **纯黑 50% 不透明度**，宽 = 整个可见虚拟范围，贴底边缘之上 2 | `COLOR_BAR` / `BOTTOM_MARGIN` |
+| 底条高度 | 文字块总高度 + 上下各 3（业主："具体由你暂定……你写好注释即可"） | `PAD_Y` |
+| 文字颜色 | **`#f4e4b4`**（业主指定） | `COLOR_TEXT` |
+| 外描边 | **纯黑**，宽 2 | `COLOR_OUTLINE` / `OUTLINE` |
+| 字体 | `Fonts.STYLE_BURBANK_BIG` + `WEIGHT_BOLD`，字号 **7** | `FONT_SIZE` |
+| 对齐 | **完全不透明、居中**；多行走 `core/text_draw.gd`（`\n` 手动 + 自动换行，最大宽 = 屏宽 − 2×16） | `SIDE_MARGIN` |
+| 闪烁 | 缺省**不闪**；开时基础色 ↔ **纯白**匀速均匀**三角波**，周期 **150 厘秒** | `COLOR_FLICKER` / `FLICKER_CYCLE_CS` |
+| 持续时间 | 缺省 **500 厘秒**（单条可覆盖；无淡出，到点整条收） | `DEFAULT_DURATION_CS` |
+| 时间基准 | `_process`（**真实时间**：暂停 / 慢动作也照常消失） | — |
+
+#### (b) 关卡标题：`ui/level_title.gd`
+
+| 元素 | 值 | 常量 |
+|---|---|---|
+| 位置 | 屏幕**上方居中**，距上边缘 6（左上是阳光 HUD、右上是三按钮，都不抢） | `TOP_MARGIN` |
+| 显示时机 | `visible = false` 起步；READY SET PLANT 播完（`reveal()`）才显示 | — |
+| 关卡名 | **白字 + 黑外描边** | `COLOR_NAME` / `COLOR_OUTLINE` / `OUTLINE` |
+| 难度 | **黑描边**，颜色 = `core/difficulty.gd` 的 `COLOR_EASY/NORMAL/HARD`（绿 / 黄 / 红） | — |
+| 字体 | 同上（burbank big 粗体），字号 **8** | `FONT_SIZE` |
+| 两段间距 | 5（规格示例 `第 1-1 关  (简单)` 里那两个空格的视觉等价物） | `NAME_DIFF_GAP` |
+
+文案：冒险中文 `第 %s 关` / 英文 `Level %s`（`ui.level.name_format`）；
+`tutorial` → `ui.level.tutorial_word`（`教程` / `Tutorial`）；
+`custom_name = true` 的关卡整段覆盖成 `name_key` 的译文。
+
+#### (c) 波次进度条：`ui/wave_progress_bar.gd`
+
+| 元素 | 值 | 常量 |
+|---|---|---|
+| 位置 | 标题下方 3、水平居中；控件比条本身高 7 一截给"浮出"的旗 | `TITLE_GAP` / `FLAG_FLOAT_H` |
+| 尺寸 | 140 × 6 | `BAR_WIDTH` / `BAR_HEIGHT` |
+| 空 / 暗底色 | `(0.10, 0.12, 0.10, 0.75)` + 深色描边（12.6：图形一律加深色描边） | `COLOR_EMPTY` / `COLOR_BORDER` |
+| 填充 | **亮绿** `(0.36, 0.80, 0.30)`，**从右往左**长；填充 = 已清场波数 / 总波数 | `COLOR_FILL` |
+| 普通波刻痕 | **33% 不透明白**竖线，画在自已格中心（规格"不明显"） | `COLOR_TICK` |
+| 旗帜波 | **`#d42a2a`** 红旗；`wave_deployed`（僵尸真正生成）时 **100 厘秒**升旗，从条内浮出条外 | `COLOR_FLAG` / `FLAG_RISE_CS` |
+| 显示时机 | 第一波开始（`wave_started(1, …)`）后才现形 | — |
+
+#### (d) 想改什么 → 去哪
+
+| 我想…… | 动这个 |
+|---|---|
+| 底条的颜色 / 不透明度 / 离屏幕底的距离 | `ui/level_tip.gd` 的 `COLOR_BAR` / `BOTTOM_MARGIN` |
+| 提示文字的颜色 / 字号 / 描边宽度 | 同文件 `COLOR_TEXT` / `FONT_SIZE` / `OUTLINE` |
+| 提示显示多久 / 闪多快 | 同文件 `DEFAULT_DURATION_CS` / `FLICKER_CYCLE_CS` |
+| 标题离屏幕上边缘多远 / 两段之间多远 | `ui/level_title.gd` 的 `TOP_MARGIN` / `NAME_DIFF_GAP` |
+| 波次条的长宽 / 颜色 / 旗子大小与升旗时长 | `ui/wave_progress_bar.gd` 顶部的 `BAR_*` / `COLOR_*` / `FLAG_*` |
+| 某一关的关卡名整段换掉 | 那份 `.tres` 的 `custom_name = true` + `name_key`（译文进 `translations/strings.csv`） |
+
+> ⚠ **关卡名与难度的两段拼接**按**墨迹半宽**各算自己半边中心
+> （`ui/level_title.gd::_draw()`，与 `core/text_metrics.gd` 同一个口径）——
+> 不要按整字宽居中，那样两段之间会出现一大块空白。
+> ⚠ **波次条的填充节奏**是"清一波长一格"（不是随时间推进）：
+> 想要后者得改 `_on_wave_cleared()` 的语义，属于玩法表现变更，先问业主。

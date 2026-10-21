@@ -479,6 +479,24 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
   于是玩家在叶绿素系统还没解锁时就拿到了叶绿素。关卡级开关让"本关不发"
   成为**关卡的一个属性**，新加的波次自动继承。
 
+### 4.5 ★ 第 60 轮：关卡在屏幕上**显示成什么名字**
+
+战斗中屏幕上方那行 `第 1-1 关  (普通)` 的**关卡名**由三个规则依次决定
+（实现 `ui/level_title.gd::display_name()`，设计文档 **16.64** ②）：
+
+| 优先级 | 写法 | 屏幕上显示 |
+|---|---|---|
+| 1 | `custom_name = true` + `name_key = "<你自己的键>"` | **整段覆盖** = `name_key` 在 `translations/strings.csv` 里的译文 |
+| 2 | 什么都不写（冒险模式） | `第 %s 关`（中）/ `Level %s`（英），`%s` 由 `id` 生成：`_` → `-`、数字原样、`tutorial` → `教程` / `Tutorial` |
+| 3 | 非冒险模式（调试 / 直开） | 原始 `id` 原样显示 |
+
+- **`custom_name = true` 但 `name_key` 是空串**：这一条**不生效**，自动退回第 2 条
+  （不会报错，与其它字段一样"没写就是没写"）；
+- 自定义键名**自己起**（不用遵守 `name.level.<id>` 那套），但**必须写进
+  `translations/strings.csv` 的中英两列**，否则那一列语言显示键名本身；
+- ⚠ `name_key` 在**规则 2** 下仍是 `name.level.<id>`（第 54 轮命名规范要查它），
+  只是那时它**不参与**屏幕显示 —— 别为了显示效果去改 `name_key`，用 `custom_name`。
+
 ### `.tres` 里的 id 编号约定
 
 同一份 `.tres` 里会有多个 `[ext_resource]`，**id 只是文件内部的别名**，
@@ -847,6 +865,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | --- | --- | --- | --- |
 | `id` | StringName | `&""` |  |
 | `name_key` | String | （空字符串） |  |
+| `custom_name` | bool | `false` |  |
 | `design_note` | String | （空字符串） |  |
 | `map_type` | StringName | `&"lawn"` | 枚举：`lawn` |
 | `lawn_rows` | int | `0` |  |
@@ -1126,9 +1145,12 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
    `tutorial_1` / 测试 `test_1`，序号从 1 数起）。
    ⚠ 不再需要 `available_plants`（留空 = 全部在册植物）、不再需要 `zombie_roster`
    （已删除，开场名单由波次推导）。
+   ⚠ 屏幕上那行关卡名**默认由 `id` 生成**（`1_1` -> `第 1-1 关`）；
+   要整段换掉就写 `custom_name = true` + 自己的 `name_key`（见 **4.5**）。
 2. 把这个关卡加进 `data/campaigns/adventure.tres` 的 `levels`（同一场景连续一段；
    测试关不要加）。
 3. `strings.csv` 加 `name.level.<id>`（+ 新场景的话再加 `name.scene.<场景>`）+ `--import`。
+   （用了 `custom_name` 的话加的是**你自己那个键**，见 **4.5**。）
 
 ### 9.4 id 引用速查（第 44 轮起 `.tres` 里推荐这么写）
 

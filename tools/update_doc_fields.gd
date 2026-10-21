@@ -46,6 +46,7 @@ const CLASSES: Array = [
 	["融合配方 FusionRecipe", "res://core/data/fusion_recipe.gd"],
 	["预制爆炸范围 ExplosionRange（第 47 轮）", "res://core/data/explosion_range.gd"],
 	["图鉴条目 CodexEntry（第 53 轮；场景 / 增益）", "res://core/data/codex_entry.gd"],
+	["通关奖励 LevelReward（第 58 轮）", "res://core/data/level_reward.gd"],
 ]
 
 ## 缺省值里这些"空"的写法统一成中文，读起来比 `[]` / `{}` 清楚

@@ -506,3 +506,26 @@ ui.tag.firetype,火系,Fire
 ui.tag.icetype,冰系,Ice
 ui.tag.electrictype,电系,Electric
 ui.tag.cucurbit,葫瓜,Cucurbit
+ui.tag.coalcarrier,持炭者,Coal Carrier
+name.level.1_3,关卡 1-3,Level 1-3
+name.level.1_4,关卡 1-4,Level 1-4
+name.level.1_5,关卡 1-5,Level 1-5
+name.level.1_6,关卡 1-6,Level 1-6
+name.level.1_7,关卡 1-7,Level 1-7
+name.level.1_8,关卡 1-8,Level 1-8
+name.zombie.barbecuingzombie,烧烤僵尸,Barbecuing Zombie
+desc.zombie.barbecuingzombie,手持烧红火炭的僵尸。它不会啃食，而是把火炭按在植物上，每 33 厘秒造成 100 点火焰伤害。任何冰霜伤害或寒冷、冻结状态都会让它的火炭熄灭（熄灭后不会自行复燃，它只能像普通僵尸那样啃食）；火焰伤害则会让火炭重新燃起。,"A zombie carrying a glowing coal. It never bites — it presses the coal onto your plants for 100 fire damage every 33 centiseconds. Any cold damage, or being chilled or frozen, extinguishes the coal for good (after which it bites like an ordinary zombie); fire damage relights it."
+story.zombie.barbecuingzombie,别人告诉它，炭火只要一直吹着就永远不会灭。它不太确定这话是什么意思，但它记住了前半句。,"Someone told it that a coal never goes out as long as you keep blowing on it. It was never sure what that meant, but it remembered the first half."
+name.codex.shovel,铲子,Shovel
+brief.codex.shovel,挖掉一株你已经不需要的植物。,Dig up a plant you no longer need.
+detail.codex.shovel,解锁后，战斗界面右下角会出现铲子按钮（快捷键 D）。点它再点一株植物即可挖掉它；点不合法位置或再次点击按钮即可取消选择。挖掉植物不返还阳光与叶绿素。,"Once unlocked, a shovel button appears in the bottom-right of the battle screen (shortcut D). Click it and then click a plant to dig it up; click an invalid spot or the button again to cancel. Digging up a plant refunds neither sun nor plant food."
+name.codex.mower_perk,割草机,Lawn Mower
+brief.codex.mower_perk,每关一次性的最后防线：一只僵尸走到最左端时启动。,A one-use last line of defence per level: it fires when a zombie reaches the far left.
+detail.codex.mower_perk,解锁后，每一关的草坪左侧都会停着一台割草机。当有僵尸走进最左边三列时它会跟到那一行；一旦僵尸真的走到草坪左边缘，它就冲出去碾死沿途所有僵尸，然后离场且不会恢复。一关只有一台，用完就没了。,"Once unlocked, every level starts with a lawn mower parked at the left of the lawn. It tracks the row of the closest zombie within the leftmost three columns; the moment a zombie actually reaches the lawn's left edge it launches, crushes every zombie in its path, and leaves the field for good. There is one per level and it does not come back."
+ui.unlock.shovel,铲子,Shovel
+ui.unlock.mower,割草机,Lawn Mower
+ui.unlock.plant_food,叶绿素,Plant Food
+ui.unlock.special_plants,奇兵植物,Special Plants
+ui.unlock.currency,货币,Currency
+ui.unlock.codex,图鉴,Almanac
+ui.unlock.fusion,融合种植,Fusion

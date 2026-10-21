@@ -898,8 +898,18 @@ func _place_reset_button() -> void:
 ##
 ## ⚠ 与普通 `_add_choice_row` 不同：值是**字符串**（`""` = 自动 / `"1280x720"` / 自定义），
 ##   而且"自定义"这一项是**按当前窗口尺寸现算**的（玩家拖动窗口边框 -> 记成自定义）。
+##
+## ⚠ **第 58 轮：这里也要补上贴右的 spacer**（业主：*"视频设置中的窗口设置选项的下拉菜单
+##   应当和其他下拉菜单一样保持右对齐"*）。第 57 轮只给 `_add_choice_row()` 补了 spacer，
+##   而本函数是**另写的一份**建行代码（值是字符串，不能直接用 `_add_choice_row()`），
+##   于是"窗口分辨率"这一行被漏掉 —— 它紧跟在标签后面，与其它行参差不齐。
+##   现在两处用**同一个** spacer，对齐规则回到一处。
 func _add_resolution_row(parent: VBoxContainer) -> OptionButton:
 	var row := _make_row(parent, "ui.settings.window_resolution")
+	# 与 `_add_choice_row()` 同一个 spacer（见上面的说明）
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
 	var option := OptionButton.new()
 	option.custom_minimum_size = Vector2(110.0 * _k(), ROW_HEIGHT * _k() - 3.0 * _k())
 	option.size_flags_horizontal = Control.SIZE_SHRINK_END

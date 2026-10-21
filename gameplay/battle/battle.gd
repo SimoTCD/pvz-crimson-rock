@@ -63,6 +63,10 @@ const ProfileManager = preload("res://core/profile_manager.gd")
 const Hand = preload("res://gameplay/battle/hand.gd")
 ## **叶绿素**的记账处（第 34 轮）：种奇兵植物与喂植物都花它
 const PlantFoodBank = preload("res://core/plant_food_bank.gd")
+## **玩法功能记号**（第 58 轮：铲子 / 割草机 / 叶绿素 / 奇兵栏 …… 的解锁判据）
+const Unlocks = preload("res://core/unlocks.gd")
+## **进度推进**（第 58 轮：通关时把"关卡数据定义的奖励"落到档案上）
+const Progression = preload("res://core/progression.gd")
 ## 植物类型的唯一清单（第 34 轮）：两列卡槽各收哪几类由它决定
 const PlantTypes = preload("res://core/plant_types.gd")
 ## **关卡开始之前的流程**（第 42 轮）：开场运镜 / 僵尸名单 / 选卡界面
@@ -530,12 +534,20 @@ func _build_nodes() -> void:
 	# SECTION: 小推车（第 31 轮，路线图 E4 / 7 节）
 	# ⚠ 顺序：它要用 `zombie_manager`（每步问"场上有哪些僵尸"）与 `grid_manager`
 	#   （通道位置由网格算出来），因此必须在两者之后。
-	mower_manager = MowerManager.new()
-	mower_manager.name = "MowerManager"
-	mower_manager.z_index = GameConstants.Z_MOWER
-	mower_layer = mower_manager
-	mower_manager.setup(grid_manager, mower_layer, zombie_manager)
-	add_child(mower_manager)
+	# ⚠ **第 58 轮：割草机受功能解锁约束**（业主：*"割草机不解锁（这里需要把割草机
+	#   做成一个增益放到图鉴里去）"*）。未解锁时**整块都不建** —— 不只是"不显示"，
+	#   而是场上真的没有小推车：于是僵尸走到最左端时 `_on_zombie_reached_house()`
+	#   直接判负（业主要的"没有小推车可用"就是这种手感）。
+	#   ⚠ 但 `mower_manager` / `zombie_manager.mower_handler` / `mower_layer`
+	#   **仍然要存在**（可以是 null），因为僵尸侧每步都会问
+	#   `has_mower_for_row()` —— 让那一层用 `has_method` 判空（它本来就是鸭子类型）。
+	if _feature_unlocked(Unlocks.MOWER):
+		mower_manager = MowerManager.new()
+		mower_manager.name = "MowerManager"
+		mower_manager.z_index = GameConstants.Z_MOWER
+		mower_layer = mower_manager
+		mower_manager.setup(grid_manager, mower_layer, zombie_manager)
+		add_child(mower_manager)
 	# "僵尸走到最左端 -> 先问小推车 -> 再判失败"（7.2 / 13 节的接入点）：
 	# 把小推车注册给僵尸管理器，于是 `zombie_reached_house` 只在**小推车管不了**时才发。
 	zombie_manager.mower_handler = mower_manager
@@ -597,10 +609,15 @@ func _build_nodes() -> void:
 	#
 	# ⚠ 第 34 轮起它同时是**可被选中的"叶绿素工具"**：注入记账处（数量由它报），
 	#   而"有没有被选中"由 `_on_hand_changed()` 同步（点击由 `_handle_ui_input()` 转交）。
-	plant_food_hud = PlantFoodHud.new()
-	plant_food_hud.name = "PlantFoodHud"
-	plant_food_hud.setup(screen_ui_layer, plant_food_bank)
-	screen_ui_layer.add_child(plant_food_hud)
+	# ⚠ **第 58 轮：叶绿素 HUD 受功能解锁约束**（业主：*"叶绿素功能不解锁（玩家拥有的
+	#   叶绿素数量不显示，而且玩家即使获得叶绿素也不能使用）"*）。
+	#   未解锁时**整块不建** —— 因此屏幕上根本没有那一行，数量不会显示。
+	#   "也不能使用"由 `hand` 那一条保证（见 `_can_pick_plant_food()`）。
+	if _feature_unlocked(Unlocks.PLANT_FOOD):
+		plant_food_hud = PlantFoodHud.new()
+		plant_food_hud.name = "PlantFoodHud"
+		plant_food_hud.setup(screen_ui_layer, plant_food_bank)
+		screen_ui_layer.add_child(plant_food_hud)
 
 	# SECTION: 植物卡槽（路线图 B2；第 34 轮拆成两列）
 	# 竖排卡牌列，挂在屏幕 UI 层上（坐标 = 虚拟画布坐标，天然悬浮于世界之上）。
@@ -614,9 +631,16 @@ func _build_nodes() -> void:
 	#   （`slots` 只用来给"没有选卡入口"的自测当裁剪量）。
 	seed_pack = _make_seed_pack("SeedPack", SeedPack.SLOT_BASE_LEFT,
 		SeedPack.ANCHOR_LEFT, [PlantTypes.ORDINARY], true)
-	special_pack = _make_seed_pack("SpecialPack", SeedPack.SLOT_BASE_RIGHT,
-		SeedPack.ANCHOR_RIGHT, [PlantTypes.SPECIAL], false)
-	seed_packs = [seed_pack, special_pack]
+	# ⚠ **第 58 轮：奇兵植物栏受功能解锁约束**（业主：*"奇兵植物栏都不解锁（当玩家获得
+	#   第一个奇兵植物时才解锁奇兵植物栏）"*）。
+	#   未解锁时**第二列不建**（`special_pack` 保持 null，`seed_packs` 里也没有它）——
+	#   于是选卡界面不会有第二个页签、战场上右侧不会出现那列卡槽。
+	if _feature_unlocked(Unlocks.SPECIAL_PLANTS):
+		special_pack = _make_seed_pack("SpecialPack", SeedPack.SLOT_BASE_RIGHT,
+			SeedPack.ANCHOR_RIGHT, [PlantTypes.SPECIAL], false)
+		seed_packs = [seed_pack, special_pack]
+	else:
+		seed_packs = [seed_pack]
 
 	# SECTION: 倍率按钮与暂停/失败界面（第 31 轮）
 	# ⚠ 挂屏幕 UI 层：坐标 = 虚拟画布坐标，天然悬浮于世界之上。
@@ -628,11 +652,15 @@ func _build_nodes() -> void:
 	screen_ui_layer.add_child(speed_controls)
 
 	# 铲子按钮（第 32 轮）：**右下角**。与选卡互斥，唯一状态在"手"里（第 34 轮）。
-	shovel_button = ShovelButton.new()
-	shovel_button.name = "ShovelButton"
-	shovel_button.setup(screen_ui_layer)
-	shovel_button.action_requested.connect(_on_shovel_action)
-	screen_ui_layer.add_child(shovel_button)
+	# ⚠ **第 58 轮：铲子受功能解锁约束**（业主：*"铲子功能不解锁（这里需要把铲子做成
+	#   一个增益放到图鉴里去）"*）。未解锁时**按钮不建**，玩家按 D 也选不中它
+	#   （后者由 `_on_shovel_action()` 里的同一条判据保证）。
+	if _feature_unlocked(Unlocks.SHOVEL):
+		shovel_button = ShovelButton.new()
+		shovel_button.name = "ShovelButton"
+		shovel_button.setup(screen_ui_layer)
+		shovel_button.action_requested.connect(_on_shovel_action)
+		screen_ui_layer.add_child(shovel_button)
 	# ⚠ 第 34 轮：UI 建好之后必须**立刻把选中态同步一遍**。
 	#   第 32 轮那版是"谁改了状态谁负责同步"，因此只要有一条路忘了，
 	#   屏幕上就会留下"按钮亮着、其实没选中"。现在唯一的写入点是 `hand`，
@@ -1133,7 +1161,18 @@ func _show_victory() -> void:
 	var summary := ""
 	var has_next := false
 	if profile != null and level != null:
+		# ⚠ 第 58 轮：**"是不是第一次通关"要在记通关之前问** ——
+		#   `record_clear()` 会把 `cleared_levels[这一关]` 置 true，之后再问就永远是 true。
+		#   首次 / 重复决定发哪一份奖励（`LevelReward` 的说明：二者互斥）。
+		var first_time: bool = not bool(profile.is_cleared(level.id))
 		profile.record_clear(level.id, run_id)
+		# ── 第 58 轮：**把关卡数据定义的通关奖励落到档案上** ──────────
+		#   业主要求：*"让关卡文件去定义玩家首次通关这个关卡后可以解锁 / 获得什么东西，
+		#   以及除了首次之后的每次通关这个关卡后可以解锁 / 获得什么东西。"*
+		#   规则本体在 `core/progression.gd`（这里只调它并把结果打印成调试读数；
+		#   将来的"解锁了什么"提示面板读同一个返回值即可）。
+		var unlocked := Progression.on_level_cleared(profile, level, first_time)
+		_log_unlocks(level, first_time, unlocked)
 		# ── 第 54 轮：通关**教程关的最后一把** -> 解锁正式冒险关卡（含选关界面）──
 		#   规则见设计文档 11.14：业主要求"直到通关教程关之前都不会解锁正式冒险关卡"。
 		#   判据只有一处（`CampaignData.is_last_tutorial_level()`），与"跳过教程"
@@ -1150,6 +1189,23 @@ func _show_victory() -> void:
 	if game_flow_ui != null:
 		game_flow_ui.show_victory(summary, has_next)
 	_refresh_speed_ui()
+
+
+## **把这一趟新解锁的东西打印成一行调试读数**（第 58 轮）。
+##
+## ⚠ 业主还没要求"解锁提示"界面，因此本轮**只有日志**：把返回的五个数组原样打出来，
+##   方便业主在实机窗口里跑一关就看到"到底解锁了什么"。
+##   将来做提示面板时，直接读 `Progression.on_level_cleared()` 的同一个返回值即可。
+func _log_unlocks(level: Resource, first_time: bool, unlocked: Dictionary) -> void:
+	var parts := PackedStringArray()
+	for key in ["plants", "features", "perks", "zombies", "scenes"]:
+		var items: Array = unlocked.get(key, [])
+		if not items.is_empty():
+			parts.append("%s=[%s]" % [key, ",".join(PackedStringArray(items))])
+	if parts.is_empty():
+		return
+	print("[unlock] %s %s: %s" % [String(level.id),
+		"首次通关" if first_time else "重复通关", " ".join(parts)])
 
 
 ## 通关界面那行进度摘要（"已通关 N/M 关 · 下一关：第 K 关"之类）
@@ -1970,7 +2026,26 @@ func _on_zombie_reached_house(zombie) -> void:
 func toggle_shovel() -> void:
 	if hand == null:
 		return
+	# ⚠ 第 58 轮：铲子没解锁时**选不中**（按钮不建，但快捷键 `D` 仍会走到这里）。
+	if not _feature_unlocked(Unlocks.SHOVEL):
+		return
 	hand.select_shovel()
+
+
+## **某个玩法功能解锁了吗**（第 58 轮新增；本关的铲子 / 小推车 / 叶绿素 / 奇兵栏
+## 与图鉴、货币、融合都由它判）。
+##
+## ⚠ **没有档案时按"未解锁"处理**（与 `core/codex.gd::entry_locked()` 同一口径）：
+##   无头自测直接实例化战斗场景时 `ProfileManager` 未必有活动档案，
+##   那种情况下"什么都不解锁"最安全（玩家看不到铲子与割草机，
+##   但自测可以显式建一个档案来测它们）。
+func _feature_unlocked(feature_id) -> bool:
+	var profile = active_profile()
+	if profile == null:
+		return false
+	if not profile.has_method("is_feature_unlocked"):
+		return false
+	return bool(profile.is_feature_unlocked(feature_id))
 
 
 ## 切换叶绿素（快捷键 `F` / 点右侧那一行 = 同一条路）
@@ -1988,6 +2063,10 @@ func toggle_shovel() -> void:
 ##     3. 否则照旧选中。
 func toggle_plant_food() -> void:
 	if hand == null:
+		return
+	# ⚠ 第 58 轮：叶绿素系统没解锁时**根本拿不起来**（业主：*"玩家即使获得叶绿素
+	#   也不能使用"*）。HUD 那一行本来就不建，但快捷键 `F` 仍会走到这里。
+	if not _feature_unlocked(Unlocks.PLANT_FOOD):
 		return
 	if hand.is_plant_food():
 		hand.select_plant_food()

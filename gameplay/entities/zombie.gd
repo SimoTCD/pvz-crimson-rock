@@ -290,6 +290,24 @@ var _rage_mode: int = RAGE_NORMAL
 ## confused 还剩多少厘秒（只有"能行动"时才倒数，于是冻结会连它一起冻住）
 var _confused_left_cs: int = 0
 
+# ── 火炭（第 58 轮新增：烧烤僵尸的核心运行时状态）──────────────────
+#
+# ⚠ **只有 `data.has_braised_coal` 的僵尸才读这两个字段**；其余僵尸恒为
+#   "没火炭"，`_tick_behavior()` 里那条分支永远进不去。
+#
+# 业主要求：*"一旦烧烤僵尸受到任何 cold damage，或者进入 chilled 或 frozen 状态，
+# 他的火炭就会被熄灭，火炭熄灭后不会自行复燃……对他造成 fire damage 会使其火炭复燃"*
+#
+# 于是"火炭亮着"这件事有**三个**入口与**两个**出口，缺一不可：
+#   亮：① 出场（`setup()`）；② 受到 `fire` 伤害（`take_damage()` 里复燃）；
+#   灭：① 受到任何 `cold` 伤害；② 进入 `chilled` / `frozen` 状态。
+# ⚠ "不会自行复燃"= 除了 `fire` 伤害**没有任何**路径会把它点亮 ——
+#   因此本文件里**没有**"倒计时结束后自动复燃"那种写法。
+var _coal_lit: bool = false
+## 火炭攻击的累计时间（与 `_eat_timer_cs` **刻意分开**：
+##   火炭熄灭之后 `_eat_timer_cs` 才开始跑，两个计时器不共享）
+var _coal_timer_cs: int = 0
+
 ## 上一次 `take_damage()` 是否被某件**独立防具**吸收（每次结算开头清零）。
 ## 唯一读取方是冰豌豆的"不给寒冷"规则，见 `hit_absorbed_by_independent_armor()`。
 var _last_hit_absorbed_by_independent_armor: bool = false
@@ -309,6 +327,9 @@ func setup(zombie_data: Resource, row_index: int) -> void:
 	_skate_elapsed_cs = 0
 	_rage_mode = RAGE_NORMAL
 	_confused_left_cs = 0
+	# 第 58 轮：火炭**出场时是亮的**（业主："初始时用铁钳拿着烧红的火炭"）
+	_coal_lit = data != null and bool(data.has_braised_coal)
+	_coal_timer_cs = 0
 	_last_hit_absorbed_by_independent_armor = false
 	# 报纸被打掉这件事由自己的 `armor_destroyed` 信号驱动（防具在承伤时发它）
 	if not armor_destroyed.is_connected(_on_armor_destroyed):
@@ -541,6 +562,12 @@ func take_damage(raw_damage: int, damage_type: StringName, resistance_penetratio
 	# 1) 状态系统先知道"受到了什么类型的伤害"（解除规则由状态自己定义）
 	EntityCondition.on_damage_taken(conditions, damage_type)
 
+	# 1b) 第 58 轮：**火炭对伤害类型的反应**（冷伤害熄灭 / 火伤害复燃）。
+	#     ⚠ 放在"状态系统"之后、"防具承伤"之前：规则只关心"挨到了什么类型"，
+	#     与这一击最终被哪件防具吸收掉**无关**（业主要求"受到任何 cold damage"
+	#     就熄灭 —— 被护甲挡下的冷箭也算"受到了冷伤害"）。
+	_update_coal_on_damage(damage_type)
+
 	# 2) 依次经过每一件**参与承伤**的防具，超出其剩余生命值的部分继续往下走
 	#
 	# 注：这里的各段扣减只用于**记账**（血量 / 防具耐久）。
@@ -689,7 +716,17 @@ func kill() -> void:
 ##   - `grid.cell_center(x, y)` / `grid.is_valid_cell(x, y)` / `grid.origin`
 ##   - `get_occupant(x, y)`（某一格的植物，没有则 null）
 func advance(cs: int, grid_host) -> void:
-	if cs <= 0 or not is_alive() or grid_host == null:
+	if cs <= 0 or not is_alive():
+		return
+
+	# ⚠ 第 58 轮：**进入 chilled / frozen 就熄灭火炭**，每步检查一次。
+	#   放在 `_tick_behavior()` **之前**：那样"这一步刚被冻住"就立刻不再攻击，
+	#   而不是先用火炭再打一下（业主要求熄灭之后只能啃食）。
+	# ⚠ **刻意放在 `grid_host == null` 的早退之前**：熄灭是"这只僵尸自己的状态反应"，
+	#   与场上有没有网格无关；而把它放在早退之后会让"没有网格的调用"
+	 #   （自测 / 调试推进）永远熄不掉火炭 —— 那是一条只在测试里出现的分歧。
+	_update_coal_on_condition()
+	if grid_host == null:
 		return
 
 	# ⚠ **顺序很重要**（第 16 轮实测出的 bug）：先读"本步生效的状态规则"，
@@ -795,7 +832,13 @@ func _tick_behavior(cs: int, grid_host, move_scale: float) -> void:
 		return
 
 	if _target != null:
-		_eat(cs)
+		# ⚠ 第 58 轮：**火炭亮着时改按火炭，不做常规啃食**（业主第 58 轮规格）。
+		#   火炭熄灭之后自然落回 `_eat()` —— 那是"火炭熄灭后他只能发动正常的和普通
+		#   僵尸一样的啃食攻击"这条规则的实现（不需要另开一条分支）。
+		if _has_lit_coal():
+			_attack_with_coal(cs)
+		else:
+			_eat(cs)
 		return
 
 	# 2) 没有目标就往朝向那一边走
@@ -1439,6 +1482,145 @@ func _take_eaten_reaction(plant_node) -> void:
 		return
 	if plant_node.has_method("take_eaten"):
 		plant_node.take_eaten(self)
+
+
+# ---------------------------------------------------------------------------
+# 第 58 轮：火炭（烧烤僵尸 Barbecuing Zombie）
+# ---------------------------------------------------------------------------
+#
+# ── 业主要求（原文）────────────────────────────────────────────────
+#   *"他是初始时用铁钳拿着烧红的火炭……但是他遇到植物时不会进行常规的啃食攻击，
+#   而是把火炭按在植物上，每33厘秒为一个攻击周期，每次攻击造成100点fire damage。
+#   但是一旦烧烤僵尸受到任何 cold damage，或者进入 chilled 或 frozen 状态，
+#   他的火炭就会被熄灭，火炭熄灭后不会自行复燃，火炭熄灭后他只能发动正常的和普通僵尸
+#   一样的啃食攻击。对他造成 fire damage 会使其火炭复燃。"*
+#
+# ## 四条规则分别落在哪里 ───────────────────────────────────────────
+# | 规则 | 落点 |
+# |---|---|
+# | 出场时火炭是亮的 | `setup()` 里 `_coal_lit = data.has_braised_coal` |
+# | 遇植物不啃食、改按火炭 | `_tick_behavior()` 的 `_has_lit_coal()` 分支 |
+# | 受到 cold 伤害 / 进入 chilled·frozen -> 熄灭且**不自行复燃** | `_update_coal_on_damage()` + `_update_coal_on_condition()` |
+# | 受到 fire 伤害 -> 复燃 | `_update_coal_on_damage()` |
+#
+# ⚠ **"不自行复燃"是这一节最重要的约束**：全文件里点亮 `_coal_lit` 的地方
+#   **只有两处**（`setup()` 的初始点亮、`take_damage()` 里 fire 伤害的复燃），
+#   没有任何"过几秒自己烧回来"的路径。
+
+## **这一只是否手持火炭**（数据字段的唯一读取入口）
+func _has_coal() -> bool:
+	return data != null and bool(data.has_braised_coal)
+
+
+## **火炭现在是不是亮着的**（攻击分支的唯一判据）
+func _has_lit_coal() -> bool:
+	return _has_coal() and _coal_lit
+
+
+## **火炭当前亮着吗**（调试 / 图鉴 / 自测读数用；只读，不改）
+func is_coal_lit() -> bool:
+	return _has_lit_coal()
+
+
+## **火炭攻击**：每 `coal_attack_interval_cs` 把火炭按在植物上，造成 `coal_attack_damage`
+## 点 `coal_damage_type` 伤害。
+##
+## ⚠ 与 `_eat()` **刻意平行但不共用**：两者都用"累加到间隔就出手"的写法，
+##   但计时器不同（`_coal_timer_cs` vs `_eat_timer_cs`）、伤害类型不同、伤害值不同。
+##   合共用一个计时器会让"火炭熄灭后接着啃食"时继承半截进度，手感不可预测。
+## ⚠ **寒冷仍然让它变慢**：业主第 17 轮定的"寒冷 = 攻击间隔 ×2"是全局规则，
+##   烧烤僵尸不该例外（`_coal_attack_interval_cs()` 与 `_current_eat_interval_cs()`
+##   用**同一个**倍率函数，见下面）。
+func _attack_with_coal(cs: int) -> void:
+	if _target == null or not is_instance_valid(_target):
+		_target = null
+		return
+	var interval := _coal_attack_interval_cs()
+	_coal_timer_cs += cs
+	while _coal_timer_cs >= interval:
+		_coal_timer_cs -= interval
+		# ⚠ 火炭可能在**这一次等待期间**被熄灭了（例如被冰豌豆打中）：
+		#   那就立刻交还给常规啃食，并且**不消耗**这一拍（业主没有规定这种情况，
+		#   少打一下比凭空多打一下更合理 —— 熄灭火炭的那一击本身已经是玩家的回报）。
+		if not _has_lit_coal():
+			_coal_timer_cs = 0
+			return
+		if not is_instance_valid(_target) or not _target.is_alive():
+			_target = null
+			return
+		_target.take_damage(_coal_damage(), data.coal_damage_type, 0)
+		ate.emit(self, _target)
+		# 被"烧"的植物可能反咬一口（亡语：冰冻生菜 —— 它能给这只僵尸**降温**，
+		# 那是第 17 轮"状态由效应给出"的又一处自然体现）
+		_take_eaten_reaction(_target)
+		if not is_instance_valid(_target) or not _target.is_alive():
+			_target = null
+			return
+
+
+## **火炭攻击的间隔**（寒冷 ×2 与常规啃食同一套规则）
+func _coal_attack_interval_cs() -> int:
+	var base: int = maxi(1, int(data.coal_attack_interval_cs))
+	if _is_chilled():
+		# ⚠ 与 `_current_eat_interval_cs()` **同一个**倍率常量（`EntityCondition`），
+		#   而不是另抄一份 —— "寒冷让攻击变慢"在代码里就只有一处定义。
+		base = int(round(float(base) * EntityCondition.CHILLED_ATTACK_INTERVAL_MULTIPLIER))
+	return maxi(1, base)
+
+
+## **火炭攻击的伤害值**
+func _coal_damage() -> int:
+	return maxi(0, int(data.coal_attack_damage))
+
+
+## **受到伤害之后更新火炭**（`take_damage()` 的第 3 步调用；**只在真挨了一下时**调）。
+##
+## 两条规则（业主要求）：
+##   * 受到**任何** `cold` 伤害 -> **熄灭**；
+##   * 受到 `fire` 伤害 -> **复燃**。
+##
+## ⚠ 顺序有意：**先熄后点**。若同一击既是 cold 又是 fire（不可能，但数据脏时可能），
+##   结果是"亮着" —— 与"火炭被火点着"这个物理直觉一致。
+## ⚠ **免疫某类型时 `take_damage()` 会提前 return**，于是那一击**不算**"受到伤害"，
+##   火炭也不会熄 —— 这与"被免疫的攻击没有真的打到你"一致。
+func _update_coal_on_damage(damage_type: StringName) -> void:
+	if not _has_coal():
+		return
+	var token := DamageTypes.normalize(damage_type)
+	if token == DamageTypes.COLD:
+		_coal_lit = false
+		_coal_timer_cs = 0
+	elif token == DamageTypes.FIRE:
+		_coal_lit = true
+
+
+## **进入 chilled / frozen 状态时熄灭火炭**（每步 `advance()` 调一次；**只在状态变化时**做事）。
+##
+## ⚠ 为什么每步都问而不是只在施加状态的那一刻：状态可能由**效应**（亡语爆炸、
+##   冰冻生菜）施加，那条路径**不经过** `take_damage()` 的类型判断，
+##   于是"进入 chilled 就熄灭"必须由"持续观察当前状态"来兜住
+##   （`EntityCondition` 自己的规则，见 `core/entity_condition.gd`）。
+func _update_coal_on_condition() -> void:
+	if not _has_coal() or not _coal_lit:
+		return
+	if _is_chilled():
+		_coal_lit = false
+		_coal_timer_cs = 0
+
+
+## **这只僵尸现在处于寒冷 / 冻结吗**（火炭熄灭的两条判据之一）
+##
+## ⚠ **两个状态都要查**，这是第 58 轮自测当场抓到的错：`CHILLED` 与 `FROZEN` 在
+##   `core/entity_condition.gd` 里是**两个独立的状态**（冻结不会自动带上寒冷），
+##   只判 `CHILLED` 会让"被冻住但没被冻冷"的烧烤僵尸的火炭**不熄**，
+##   而业主要求的原话是"进入 chilled **或** frozen 状态，他的火炭就会被熄灭"。
+##
+## ⚠ 读的是**状态系统**（`EntityCondition`），因此"寒冷 / 冻结"这两个状态的全部规则
+##   ——包括将来可能有的"抗寒冷"—— 只有 `core/entity_condition.gd` 一处定义。
+func _is_chilled() -> bool:
+	if EntityCondition.has(conditions, EntityCondition.CHILLED):
+		return true
+	return EntityCondition.has(conditions, EntityCondition.FROZEN)
 
 
 # ---------------------------------------------------------------------------

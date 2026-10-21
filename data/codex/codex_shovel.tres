@@ -1,0 +1,17 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/codex_entry.gd" id="1_codex_entry"]
+
+[resource]
+script = ExtResource("1_codex_entry")
+id = &"shovel"
+kind = &"perk"
+name_key = "name.codex.shovel"
+brief_key = "brief.codex.shovel"
+detail_key = "detail.codex.shovel"
+display_order = 10
+icon_color = Color(0.72, 0.76, 0.82, 1)
+icon_shape = &"rect"
+icon_size = Vector2(24, 20)
+perk_enabled_by_default = true
+design_note = "**铲子**（第 58 轮业主新增：*\"铲子功能不解锁（这里需要把铲子做成一个增益放到图鉴里去）\"*）。这一条**既是玩法功能、也是图鉴增益**：真正的解锁开关是 `core/unlocks.gd::SHOVEL`，本条目通过 `Unlocks.FEATURE_PERK_IDS` 与它绑定 —— 因此解锁铲子功能时，本条目**自动**一起解锁（见 `core/progression.gd::_apply_reward()`），不会出现\"铲子能用了但图鉴里还灰着\"。通关**教程-2**解锁（业主：*\"通关 教程-2 解锁植物 坚果墙，并解锁铲子功能\"*）。⚠ `perk_enabled_by_default = true`：解锁后它**默认是启用的**（铲子理应一直可用，玩家可以在图鉴里显式关掉以免误触）。⚠ 本条目**不驱动玩法** —— 铲子的实际功能由战斗层读功能解锁判定（`battle.gd::_feature_unlocked()`），图鉴里的开关只作用于玩家自己的偏好记录。"

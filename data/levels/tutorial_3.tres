@@ -1,49 +1,45 @@
-[gd_resource type="Resource" load_steps=7 format=3]
+[gd_resource type="Resource" load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
 [ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
 [ext_resource type="Resource" path="res://data/plants/sunflower.tres" id="101_sunflower"]
 [ext_resource type="Resource" path="res://data/plants/peashooter.tres" id="102_peashooter"]
 [ext_resource type="Resource" path="res://data/plants/wallnut.tres" id="103_wallnut"]
-[ext_resource type="Resource" path="res://data/plants/snowpea.tres" id="104_snowpea"]
-[ext_resource type="Resource" path="res://data/plants/cabbagepult.tres" id="105_cabbagepult"]
+[ext_resource type="Resource" path="res://data/plants/potatomine.tres" id="104_potatomine"]
 
 [sub_resource type="Resource" id="WaveData_w1"]
 script = ExtResource("2_wave_data")
-design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 1。"
+design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 1。⚠ **本关不发叶绿素**（业主第 58 轮），由关卡级开关 `suppress_plant_food = true` 统一压制。"
 spawn_budget = 1
 unlock_zombies = [&"zombie"]
 
 [sub_resource type="Resource" id="WaveData_w2"]
 script = ExtResource("2_wave_data")
-design_note = "第 2 波：解锁路障僵尸，预算 [1, 2, 2]。"
+design_note = "第 2 波：解锁路障僵尸，预算 [1, 2, 2]。⚠ 本关**不发叶绿素**（关卡级开关），因此删掉了原来的 `plant_food_this_wave = 1`。"
 spawn_budget = [1, 2, 2]
 unlock_zombies = [&"coneheadzombie"]
 
 [sub_resource type="Resource" id="WaveData_w3"]
 script = ExtResource("2_wave_data")
-design_note = "第 3 波：不解锁新僵尸，预算 3，带 1 个叶绿素。"
+design_note = "第 3 波：不解锁新僵尸，预算 3。⚠ 不发叶绿素（关卡级开关）。"
 spawn_budget = 3
-plant_food_this_wave = 1
 
 [sub_resource type="Resource" id="WaveData_w4"]
 script = ExtResource("2_wave_data")
-design_note = "第 4 波（最后一波，旗帜波）：预算 [3, 4, 5]。通关本关 = 教程完成 -> 解锁正式冒险关卡与选关界面（见设计文档 11.14）。"
+design_note = "第 4 波（最后一波，旗帜波）：预算 [3, 4, 5]。通关本关 = **教程完成** -> ① 解锁正式冒险关卡与选关界面（设计文档 11.14）；② 按业主第 58 轮的关卡奖励表解锁植物 土豆地雷 / 图鉴功能 / 货币功能。⚠ 不发叶绿素（关卡级开关）。"
 is_flag_wave = true
 spawn_budget = [3, 4, 5]
-plant_food_this_wave = [1, 1, 2]
 
 [resource]
 script = ExtResource("1_level_data")
 id = &"tutorial_3"
 name_key = "name.level.tutorial_3"
-design_note = "教程关 3（第 54 轮新建的占位关卡，业主之后自行调整设计）。目标：引入寒冰射手（减速）与卷心菜投手（抛掷）。可携带植物限定为向日葵 / 豌豆射手 / 坚果墙 / 寒冰射手 / 卷心菜投手五株；四波，最后一波是旗帜波。命名规范见设计文档 2.17。"
+design_note = "教程关 3（第 54 轮新建的占位关卡，业主之后自行调整设计；**第 58 轮按业主新规格改造**）。⚠ **第 58 轮业主给出的五条改造**（原话逐条对应）：① **地图和教程-2 一样** -> `centered_lawn_rows = 3`（中间 3 行草坪，其余 2 行裸泥土地）；② **僵尸不提供叶绿素** -> `suppress_plant_food = true`；③ **首次通关**解锁植物 **土豆地雷** + **图鉴功能** + **货币功能（coins and gems）** -> `first_clear_reward_ids = [\"potatomine\", \"codex\", \"currency\"]`；④ **不解锁融合种植功能** —— 图鉴里的**融合页签依然被锁定、无法查看**（融合要到 1-5 才解锁，见 `core/codex.gd`）；⑤ 通关本关**可以正式开启冒险关卡**（`CampaignData.is_last_tutorial_level()` 那条既有规则照旧生效，`first_clear_reward_ids` 里刻意**没有**写任何\"正式冒险\"相关的记号 —— 它不是一条奖励，而是通关教程关最后一关的自然结果）。⚠ **可携带植物名单本轮改成\"玩家到这一关为止真正解锁的那几株\"**（向日葵 / 豌豆射手 / 坚果墙 / 土豆地雷）：第 58 轮之前这里写的是白名单 [向日葵, 豌豆射手, 坚果墙, 寒冰射手, 卷心菜投手]，而**寒冰射手要到 1-5 才解锁**、卷心菜投手本轮业主根本没提 —— 白名单**不再绕过解锁判定**（见 `available_plant_list()` 的第 58 轮说明），照旧写着会让玩家在这一关提前拿到寒冰射手。⚠ 卷心菜投手与寒冰射手两个 ext_resource 已**从本文件删除**（.tres 里未被引用的 ext_resource 只会白占 load_steps，而业主也说了这五株里只有寒冰射手属于 1-5 的奖励）。命名规范见设计文档 2.17。"
 available_plants = Array[Resource]([
     ExtResource("101_sunflower"),
     ExtResource("102_peashooter"),
     ExtResource("103_wallnut"),
-    ExtResource("104_snowpea"),
-    ExtResource("105_cabbagepult")
+    ExtResource("104_potatomine")
 ])
 zombie_lineup = Array[Dictionary]([{
 "count": 2,
@@ -52,6 +48,9 @@ zombie_lineup = Array[Dictionary]([{
 "count": 2,
 "zombie_id": &"coneheadzombie"
 }])
+centered_lawn_rows = 3
+suppress_plant_food = true
+first_clear_reward_ids = ["potatomine", "codex", "currency"]
 waves = Array[Resource]([
     SubResource("WaveData_w1"),
     SubResource("WaveData_w2"),

@@ -55,6 +55,8 @@ const AttackForm = preload("res://core/attack_form.gd")
 const EntitySize = preload("res://core/entity_size.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
 const GameConstants = preload("res://core/game_constants.gd")
+## **玩法功能记号**（第 58 轮：图鉴的「铲子 / 割草机 / 叶绿素」三条增益与功能同锁）
+const Unlocks = preload("res://core/unlocks.gd")
 
 # ---------------------------------------------------------------------------
 # 大类（= 总览页的四个大按钮）
@@ -383,11 +385,23 @@ static func entry_detail_text(category_value, entry) -> String:
 
 
 ## 详情页要显示哪几个页签：`[{id, name}]`
-static func detail_tabs(category_value) -> Array:
+##
+## ## ⚠ 第 58 轮：**融合页签受功能解锁约束** ────────────────────────
+##   业主要求：*"通关 1-5 解锁寒冰射手，并解锁融合种植功能，**且图鉴里的融合页面
+##   自此可以被查看**"*，以及关于教程-3 的*"但不解锁融合种植功能，**图鉴里的融合页面
+##   依然被锁定，无法查看**"*。
+##
+##   这两条合起来说明**融合页签与融合功能由同一个开关控制**（因此 `core/unlocks.gd`
+##   里**没有**"融合页签"这个独立记号）。于是本函数多一个 `profile` 参数：
+##   `profile == null` 或没有档案时**照旧显示**融合页签（无头自测与调试演示走这条路），
+##   与本文件"`profile` 为 null = 全部解锁"的既有约定一致。
+static func detail_tabs(category_value, profile = null) -> Array:
 	var ids: Array = []
 	match _category(category_value):
 		CATEGORY_PLANTS, CATEGORY_ZOMBIES:
 			ids = [DETAIL_BRIEF, DETAIL_DETAIL, DETAIL_FUSION, DETAIL_STORY]
+			if not fusion_tab_visible(profile):
+				ids.erase(DETAIL_FUSION)
 		CATEGORY_SCENES:
 			ids = [DETAIL_BRIEF, DETAIL_DETAIL, DETAIL_STORY]
 		CATEGORY_PERKS:
@@ -396,6 +410,18 @@ static func detail_tabs(category_value) -> Array:
 	for tab_id in ids:
 		result.append({"id": tab_id, "name": _t(detail_tab_name_key(tab_id))})
 	return result
+
+
+## **融合页签现在能不能看**（业主第 58 轮：与**融合种植功能**同一个开关）。
+##
+## `profile` 为 null / 没有 `is_feature_unlocked()` 方法 -> 返回 **true**
+## （无头自测与调试演示：那里根本没有"解锁"这回事）。
+static func fusion_tab_visible(profile) -> bool:
+	if profile == null:
+		return true
+	if not profile.has_method("is_feature_unlocked"):
+		return true
+	return bool(profile.is_feature_unlocked(Unlocks.FUSION))
 
 
 static func detail_tab_name_key(tab_id) -> String:
@@ -454,19 +480,116 @@ static func entry_icon(category_value, entry) -> Dictionary:
 
 ## 这一条现在**锁定**了吗（未解锁）。
 ##
-## 目前植物与增益都没有解锁入口，缺省全部解锁（见 `core/player_profile.gd`）；
-## 僵尸与场景永远不锁。`profile` 可以为 null（= 没有档案 = 全部解锁）。
+## ## 第 58 轮：四类全部有锁 ───────────────────────────────────────
+##   业主要求：
+##   * 植物：*"总是只显示玩家已经解锁可用的植物（玩家还没有解锁的植物在图鉴里置灰且
+##     无法点击查看详述，但只是置灰，不隐藏）"*
+##   * 僵尸：*"玩家没有解锁可查看的僵尸在图鉴里置灰，不可预览且不可被点击，只让玩家
+##     知道'这里有个没被解锁的僵尸'，但玩家不知道具体是什么"*
+##   * 场地：*"未解锁的场地在图鉴里置灰，不可预览且不可被点击，只让玩家知道'这里有个
+##     没被解锁的东西'，但玩家不知道具体是什么"*
+##   * 增益：*"未解锁的增益在图鉴里置灰，不可预览且不可被点击"*
+##
+## ⚠ **置灰 ≠ 隐藏**：条目照旧出现在列表里（`tabs()` 照旧返回全部条目），
+##   置灰与不可点击由本函数 + `entry_is_hidden_name()` 负责，
+##   因此"这里有个没被解锁的东西"这件事玩家看得到、点不了。
+##
+## ⚠ **僵尸与场地的名字也要藏起来**（业主要求"玩家不知道具体是什么"）——
+##   因此界面画置灰条目时**必须**调 `entry_display_name()` 而不是 `entry_name()`。
+##   （植物与增益的名字照旧显示：业主只对僵尸 / 场地提了"不知道具体是什么"。）
+##
+## ⚠ **增益里"铲子 / 割草机 / 叶绿素"三条**同时受**功能解锁**约束
+##   （`Unlocks.feature_of_perk()`）—— 业主要求把它们做成增益，
+##   那它们就该与功能**同时**可用，不可能出现"铲子能用了但图鉴里还灰着"。
+##
+## `profile` 可以为 null（= 没有档案 = 全部解锁，与本文件既有约定一致）。
 static func entry_locked(category_value, entry, profile) -> bool:
 	if entry == null:
 		return false
 	if profile == null:
 		return false
+	if not profile.has_method("is_plant_unlocked"):
+		return false
 	match entry_kind(category_value, entry):
 		KIND_PLANT:
-			return not profile.is_plant_unlocked(entry.id)
+			return not bool(profile.is_plant_unlocked(entry.id))
+		KIND_ZOMBIE:
+			return not _zombie_unlocked(profile, entry.id)
 		KIND_PERK:
-			return not profile.is_perk_unlocked(entry.id)
+			# 铲子 / 割草机 / 叶绿素：先看功能解锁，再看增益自己的名单
+			var feature := Unlocks.feature_of_perk(entry_id(entry))
+			if feature != &"" and profile.has_method("is_feature_unlocked") \
+					and not bool(profile.is_feature_unlocked(feature)):
+				return true
+			return not bool(profile.is_perk_unlocked(entry.id))
+		KIND_SCENE_ENVIRONMENT, KIND_SCENE_MECHANIC:
+			return not _scene_unlocked(profile, entry.id)
 	return false
+
+
+## 僵尸可查看吗（`profile` 没有那个方法时按"可查看"处理，兼容旧档案对象）
+static func _zombie_unlocked(profile, zombie_id) -> bool:
+	if not profile.has_method("is_zombie_unlocked"):
+		return true
+	return bool(profile.is_zombie_unlocked(zombie_id))
+
+
+## 场地（场景）可查看吗（同上）
+static func _scene_unlocked(profile, entry_id_value) -> bool:
+	if not profile.has_method("is_codex_entry_unlocked"):
+		return true
+	return bool(profile.is_codex_entry_unlocked(entry_id_value))
+
+
+## **这一条在列表里显示的名字**（**界面画卡片时必须用这个**，见 `entry_locked()` 的说明）。
+##
+## 未解锁的**僵尸与场地**返回空串 —— 界面于是只画一个"没解锁"的占位块，
+## 玩家看不到名字、也看不到预览（业主要求"玩家不知道具体是什么"）。
+## 已解锁时返回正常名字，与 `entry_name()` 逐字相同。
+static func entry_display_name(category_value, entry, profile) -> String:
+	if entry_locked(category_value, entry, profile):
+		match entry_kind(category_value, entry):
+			KIND_ZOMBIE, KIND_SCENE_ENVIRONMENT, KIND_SCENE_MECHANIC:
+				return ""
+	return entry_name(category_value, entry)
+
+
+## **未解锁的僵尸 / 场地能不能看预览**（**界面画占位图形时必须用这个**）。
+##
+## 业主要求"不可预览"：因此未解锁时**不画**那个形状（连剪影都不给），
+## 只画一个统一的"未解锁"色块 —— 玩家知道"这里有一个"，但看不出是什么。
+static func entry_preview_allowed(category_value, entry, profile) -> bool:
+	if entry == null:
+		return false
+	match entry_kind(category_value, entry):
+		KIND_ZOMBIE, KIND_SCENE_ENVIRONMENT, KIND_SCENE_MECHANIC:
+			return not entry_locked(category_value, entry, profile)
+	return true
+
+
+## **这个标签页现在点得了吗**（第 58 轮：**整页都没解锁时置灰且不可点击**）。
+##
+## 业主要求：*"如果一个标签页里的所有植物都没有被解锁，那么这个标签页置灰且不可被点击，
+## 但不隐藏"*
+##
+## ⚠ 判据是"这一页**一条都没解锁**"（不是"这一页是空的"）：一个空标签页
+##   （`entries` 为空，例如还没有 BOSS）当然也没有可解锁的东西，
+##   于是它会**被置灰** —— 这与业主要求一致（玩家点进去只会看到"空"），
+##   而且比"能点进去看到一片空白"更诚实。
+static func tab_locked(category_value, tab_id, profile) -> bool:
+	var entries := entries_of_tab(category_value, tab_id)
+	for entry in entries:
+		if not entry_locked(category_value, entry, profile):
+			return false
+	return true
+
+
+## **这个大类里有至少一条已解锁的条目吗**（总览页的卡片该不该置灰）。
+static func category_locked(category_value, profile) -> bool:
+	for tab in tabs(category_value):
+		if not tab_locked(category_value, tab["id"], profile):
+			return false
+	return true
 
 
 # ---------------------------------------------------------------------------

@@ -276,6 +276,55 @@ armors = Array[Resource]([ExtResource("2_armor")])
 ⚠ 它**只影响图鉴分组，不参与任何玩法规则**（没有专属血量 / 抗性 / 出场规则）；缺省 false
 = 常规僵尸。将来做真正的 BOSS 时，这个字段同时给图鉴与玩法判断用，**仍然只有这一处**。
 
+### 3.1 ★ 第 58 轮：火炭（烧烤僵尸 Barbecuing Zombie）
+
+业主要求的新机制（设计文档 **11.15**）：*速度 0.1、生命 350、cold damage weakness 0.5
+（受到 1.5 倍 cold 伤害）、初始时用铁钳拿着烧红的火炭；遇到植物时**不进行常规啃食**，
+而是把火炭按在植物上，每 33 厘秒一次、每次 100 点 fire damage；**一旦受到任何 cold 伤害，
+或者进入 chilled 或 frozen 状态，火炭就会熄灭，熄灭后不会自行复燃**，熄灭后只能发动
+和普通僵尸一样的啃食；**受到 fire 伤害会使火炭复燃**。*
+
+**数据**（`data/zombies/barbecuingzombie.tres`）：
+
+```ini
+health = 350
+move_speed_px_per_cs = 0.1
+has_braised_coal = true          # 这一只是否手持火炭（缺省 false = 普通僵尸）
+coal_attack_interval_cs = 33     # 火炭攻击间隔（厘秒）
+coal_attack_damage = 100         # 每次伤害
+coal_damage_type = &"fire"       # 伤害类型（也决定"什么伤害会复燃"）
+coal_reach_px = 8.0              # 遇到植物的判定距离（占位值，业主未给）
+vulnerability_multipliers = {&"cold": 0.5}   # cold damage weakness 0.5
+```
+
+⚠ **"cold damage weakness 0.5"用 `vulnerability_multipliers` 表达**，不是 `weaknesses`：
+前者的语义是"提高每一击的百分比"（0.5 = ×1.5），后者是"从每一击里**加上**一个固定值"。
+判据在 `core/damage.gd` 的第二段乘算。
+
+⚠ **啃食一整套用缺省值**（业主要求"和普通僵尸一样"）—— 火炭亮着时根本不会去啃。
+
+**代码落点**（`gameplay/entities/zombie.gd` 的"火炭"一节）：
+
+| 规则 | 落点 |
+| --- | --- |
+| 出场时火炭是亮的 | `setup()` 里 `_coal_lit = data.has_braised_coal` |
+| 遇植物不啃食、改按火炭 | `_tick_behavior()` 的 `_has_lit_coal()` 分支 |
+| cold 伤害 / chilled·frozen -> 熄灭且**不自行复燃** | `_update_coal_on_damage()` + `_update_coal_on_condition()` |
+| fire 伤害 -> 复燃 | `_update_coal_on_damage()` |
+
+⚠ **"不自行复燃"是最重要的约束**：全文件里点亮 `_coal_lit` 的地方**只有两处**
+（出场、fire 伤害复燃），没有任何"过几秒自己烧回来"的路径。
+
+⚠ **`chilled` 与 `frozen` 是两个独立状态**（冻结**不会**自动带上寒冷）——
+  熄灭判据必须两个都查。这是第 58 轮自测当场抓到的错（只判 `CHILLED` 会让
+  "被冻住但没被冻冷"的烧烤僵尸火炭不熄）。
+
+⚠ `_update_coal_on_condition()` 刻意放在 `advance()` 里 **`grid_host == null` 早退之前**：
+熄灭是"这只僵尸自己的状态反应"，与场上有没有网格无关。
+
+⚠ **暂不引入美术素材**，外观照旧由 `PlaceholderVisual` 画成体型 `medium` 的占位块
+（业主原话："外观可以不用管"）。
+
 ---
 
 ## 4. 新增一个关卡
@@ -341,6 +390,94 @@ armors = Array[Resource]([ExtResource("2_armor")])
    - 测试关（`test_N`）**不要**注册进冒险关卡表。
 
 ⚠ 忘了第 3 步 = 新关卡谁也进不去；`--verify` 会检查"关卡表里的关卡都能加载"。
+
+### 4.1 ★ 第 58 轮：关卡的**通关奖励**（解锁什么由关卡文件自己定义）
+
+业主要求（设计文档 **11.15**）：*"在每个关卡通关的时候，让关卡文件去定义玩家首次通关这个
+关卡后可以解锁 / 获得什么东西，以及除了首次之后的每次通关这个关卡后可以解锁 / 获得什么东西。"*
+
+**写法（推荐 id 字符串，不需要导入任何资源）**：
+
+```gdscript
+# data/levels/1_1.tres
+first_clear_reward_ids = ["iceberglettuce"]   # 首次通关：解锁冰冻生菜
+repeat_clear_reward_ids = []                  # 之后每次通关：留空
+```
+
+三条必须知道的规则：
+
+| 规则 | 说明 |
+| --- | --- |
+| **首次与重复互斥** | 首次通关**只**给 `first_clear`，**不叠加** `repeat` |
+| **都是"解锁"，不是"发放"** | 目前只支持解锁植物 / 功能 / 增益；金币宝石是 F4 预留字段 |
+| **僵尸不在这里** | 僵尸是"**解锁关卡**时"就解锁为可查看的（见 4.3），与通关奖励是两件事 |
+
+`kind` 由 id 自动推断（`core/data/level_data.gd::_reward_from_id()`）：
+功能记号 → `feature`；在册植物 → `plant`；其余 → `perk`。
+需要显式指定种类时用资源写法（元素是 `LevelReward`）：
+
+```gdscript
+[ext_resource type="Resource" path="res://data/rewards/r_snowpea.tres" id="3_r_snowpea"]
+first_clear_rewards = Array[Resource]([ExtResource("3_r_snowpea")])
+```
+
+**七种"功能"记号**（`core/unlocks.gd::ALL`，**唯一出处**）：
+
+| 记号 | 业主要求的名字 | 解锁之后 |
+| --- | --- | --- |
+| `shovel` | 铲子 | 右下角出现铲子按钮；同时点亮图鉴「铲子」增益 |
+| `mower` | 割草机 | 每关建小推车；同时点亮图鉴「割草机」增益 |
+| `plant_food` | 叶绿素 | 叶绿素 HUD 可见、僵尸携带的叶绿素会发、可以种奇兵植物 |
+| `special_plants` | 奇兵植物栏 | 选卡界面出现第二个页签、战场上多一列卡槽 |
+| `currency` | 货币 | 选关界面显示金币 / 宝石 |
+| `codex` | 图鉴 | 主菜单与选关界面出现图鉴按钮 |
+| `fusion` | 融合种植 | 可以融合种植；**图鉴里的融合页签同时变为可查看** |
+
+⚠ `feature` 与 `perk` 怎么选：**铲子 / 割草机 / 叶绿素这类"既是功能又是图鉴增益"的**
+写 `feature`（会自动连带点亮对应增益，见 `core/unlocks.gd::FEATURE_PERK_IDS`）；
+只有"纯增益、不是玩法功能"的才写 `perk`。
+
+### 4.2 ★ 第 58 轮：只有中间几行草坪（裸泥土地）
+
+教程关只启用**中间几行**草坪，其余是**裸泥土地**——既不能种植物，也不会出僵尸：
+
+```gdscript
+centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1 写 1）
+```
+
+- **写"几行"而不是"哪几行"**：业主要求的表述一直是"中间 N 行"，而 5 行草坪的
+  居中集合是唯一的；写成行号名单会在将来做 6 行地图时**静默错位**。
+- **必须是奇数**（`4` 会得到"上面 2 行、下面 1 行"这种不对称结果）——
+  `--verify` 会报出来。
+- 缺省 `0` = 全部行都是草坪（绝大多数关卡的样子，逐字不变）。
+- 唯一读取入口：`LevelData.is_lawn_row()`。种植（`planting.gd`）、出怪
+  （`wave_spawn_queue.gd`）、自测都问它。
+
+### 4.3 ★ 第 58 轮：僵尸与场地在**解锁关卡**时就解锁
+
+业主要求：*"当玩家解锁一个新的关卡时，这个新关卡会出的所有种类的僵尸都会被解锁为
+玩家可查看"*；场地（场景）同理。
+
+- **判据 = `LevelData.spawnable_zombies()`**（在册 ∧ 未被本关禁用），
+  也就是"这一关允许谁出场"—— 被本关禁用的那些**不会出**，因此不解锁。
+- 落点：`core/progression.gd::on_level_unlocked()`，由战斗层在关卡开始时调用。
+- ⚠ **第一关永远是可玩的**（`CampaignData.is_level_unlocked()` 的既有规则），
+  因此它**从来没有触发过** `on_level_unlocked()` ——
+  `on_level_cleared()` 里额外兜底一次，否则新玩家通关教程-1 之后图鉴里仍然一只僵尸都看不到。
+
+### 4.4 ★ 第 58 轮：僵尸出场顺序与"本关不发叶绿素"
+
+- **僵尸出场**用 `banned_zombies` 表达（"这一关不要谁"），波次用 `unlock_zombies`
+  表达"第几波开始出谁"。第 58 轮业主指定的顺序见设计文档 **11.15** 的表。
+- **本关不发叶绿素**用关卡级开关表达，**不要**逐波写 `plant_food_this_wave = 0`：
+
+  ```gdscript
+  suppress_plant_food = true   # 本关所有波次一律不发叶绿素
+  ```
+
+  为什么不用逐波写 0：业主后续给关卡加一波怪时很容易忘了把叶绿素也写 0，
+  于是玩家在叶绿素系统还没解锁时就拿到了叶绿素。关卡级开关让"本关不发"
+  成为**关卡的一个属性**，新加的波次自动继承。
 
 ### `.tres` 里的 id 编号约定
 
@@ -601,6 +738,11 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `rage_move_speed_px_per_cs` | float | `0.125` |  |
 | `rage_eat_damage` | int | `75` |  |
 | `rage_eat_interval_cs` | int | `50` |  |
+| `has_braised_coal` | bool | `false` |  |
+| `coal_attack_interval_cs` | int | `33` |  |
+| `coal_attack_damage` | int | `100` |  |
+| `coal_damage_type` | StringName | `&"fire"` | 枚举：`fire` |
+| `coal_reach_px` | float | `8.0` |  |
 | `spawn_cost` | int | `1` |  |
 | `spawn_weight` | float | `1.0` |  |
 | `armors` | Array | （空数组） |  |
@@ -687,6 +829,8 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `map_type` | StringName | `&"lawn"` | 枚举：`lawn` |
 | `lawn_rows` | int | `0` |  |
 | `lawn_cols` | int | `0` |  |
+| `centered_lawn_rows` | int | `0` |  |
+| `suppress_plant_food` | bool | `false` |  |
 | `initial_sun` | int | `3` |  |
 | `initial_sun_progress` | int | `0` |  |
 | `sun_rate` | int | `4` |  |
@@ -695,6 +839,10 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `banned_plants` | Array | （空数组） |  |
 | `banned_zombies` | Array | （空数组） |  |
 | `waves` | Array | （空数组） |  |
+| `first_clear_rewards` | Array | （空数组） |  |
+| `repeat_clear_rewards` | Array | （空数组） |  |
+| `first_clear_reward_ids` | Array | （空数组） |  |
+| `repeat_clear_reward_ids` | Array | （空数组） |  |
 | `zombie_lineup` | Array | （空数组） |  |
 | `zombie_lineup_overridden` | bool | `false` |  |
 | `unlimited_spawning` | bool | `false` |  |
@@ -785,6 +933,16 @@ armors = Array[Resource]([ExtResource("2_armor")])
 | `icon_shape` | StringName | `&"rect"` | 枚举：`rect` / `circle` / `star` / `bamboo` |
 | `icon_size` | Vector2 | `(40.0, 40.0)` |  |
 | `perk_enabled_by_default` | bool | `false` |  |
+| `design_note` | String | （空字符串） |  |
+
+### 通关奖励 LevelReward（第 58 轮）
+
+`res://core/data/level_reward.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `kind` | StringName | `&"plant"` | 枚举：`plant` / `feature` / `perk` |
+| `target_id` | StringName | `&""` |  |
 | `design_note` | String | （空字符串） |  |
 
 <!-- FIELDS:END -->

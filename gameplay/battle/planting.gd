@@ -86,6 +86,8 @@ const Fusion = preload("res://core/fusion.gd")
 ## ⚠ 与 `Battle.active_profile()` **同一个来源**（都是 `ProfileManager.active()`），
 ##   但本文件不依赖 Battle —— 种植规则层不该认识战斗场景。
 const ProfileManager = preload("res://core/profile_manager.gd")
+## **玩法功能记号**（第 58 轮：融合种植功能没解锁时不能融合）
+const Unlocks = preload("res://core/unlocks.gd")
 
 ## 种植成功（参数：植物节点、它用的数据）
 signal planted(plant, data)
@@ -373,6 +375,16 @@ func plantability(data: Resource, cell: Vector2i, card_slot: int = NO_CARD_SLOT)
 		return KEY_INVALID_PLANT
 	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
 		return KEY_INVALID_CELL
+	# ⚠ 第 58 轮：**裸泥土地上不能种植物**（业主：*"教程-1 的地图只启用中间1 行草坪
+	#   （其余4 行草坪为裸泥土地）"*）。
+	#   判据 = `LevelData.is_lawn_row()`（唯一读取入口），放在"格子是否合法"之后、
+	#   "这一格放不放得下"之前 —— 于是点裸泥土地与点网格外**同一条反馈**
+	#   （`KEY_INVALID_CELL`），不需要新增一条文案键。
+	#   ⚠ `_level == null`（自测的替身关卡 / 无头自检）时不拦：
+	#     那时没有"裸泥土地"这个概念，第 42 轮之前的行为逐字不变。
+	if _level != null and _level.has_method("is_lawn_row") \
+			and not bool(_level.is_lawn_row(cell.y)):
+		return KEY_INVALID_CELL
 	if not cell_accepts(data, cell):
 		if fusion_preview(data, cell).is_empty():
 			return KEY_CELL_OCCUPIED
@@ -573,11 +585,20 @@ func spawn_free_plant(data: Resource, cell: Vector2i) -> Node:
 func fusion_preview(data: Resource, cell: Vector2i) -> Dictionary:
 	if data == null or _grid_manager == null:
 		return {}
+	# ⚠ **第 58 轮：融合种植功能没解锁时，一律不能融合**（业主：*"不解锁融合种植功能"*，
+	#   它要到通关 1-5 才解锁）。判据放在**最前面**—— 早于任何配方查询，
+	#   于是未解锁时既不会命中配方、也不会消耗阳光 / 叶绿素 / 次数 / 冷却
+	#   （调用方看到空预览，按"这一格已经被占用"处理，与配方不命中的结果完全一致）。
+	#   ⚠ 没有 `is_feature_unlocked` 方法时（无头自测的替身档案）按"已解锁"处理，
+	#   与 `core/codex.gd::entry_locked()` 同一口径。
+	var profile = _active_profile()
+	if profile != null and profile.has_method("is_feature_unlocked") \
+			and not bool(profile.is_feature_unlocked(Unlocks.FUSION)):
+		return {}
 	if not _grid_manager.grid.is_valid_cell(cell.x, cell.y):
 		return {}
 	if cell_accepts(data, cell):
 		return {}      # 这一格本来就放得下 A：按普通种植走
-	var profile = _active_profile()
 	for occupant in _grid_manager.occupants(cell.x, cell.y):
 		if occupant == null or not is_instance_valid(occupant):
 			continue

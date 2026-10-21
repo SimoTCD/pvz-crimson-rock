@@ -108,6 +108,11 @@ const ICETYPE := &"icetype"
 const ELECTRICTYPE := &"electrictype"
 ## 瓜类（南瓜头 / 窝瓜）
 const CUCURBIT := &"cucurbit"
+## **持炭者**（第 58 轮：烧烤僵尸 Barbecuing Zombie）。
+## ⚠ 它**不是**一个"种族 / 类属"（不进 `CATEGORY_TAGS`）—— 烧烤僵尸仍然是僵尸，
+##   只是手里多了一件东西。因此它只登记为预定义标签，让 `--verify` 不再报
+##   "未预定义标签"警告；界面上不拿它做分组（见 `CATEGORY_TAGS` 的说明）。
+const COALCARRIER := &"coalcarrier"
 
 ## 全部「种族 / 类属」标签（**字母序**）
 const CATEGORY_TAGS: Array[StringName] = [
@@ -133,6 +138,7 @@ const ALL: Array[StringName] = [
 	BEAN,
 	BERRY,
 	BROWNCOLLAR,
+	COALCARRIER,
 	CUCURBIT,
 	DEFENDER,
 	ELECTRICTYPE,
@@ -155,7 +161,7 @@ const ALL: Array[StringName] = [
 ]
 
 ## 下拉框 / 提示串（`@export_custom` 要一个逗号分隔的字符串；顺序 = `ALL`）
-const HINT := "attacker,bean,berry,browncollar,cucurbit,defender,electrictype,explosive,flower,fruit,gargantuar,icetype,imp,leafy,mushroom,nut,pea,producer,rhizome,special,supporter,thorny,trap"
+const HINT := "attacker,bean,berry,browncollar,coalcarrier,cucurbit,defender,electrictype,explosive,flower,fruit,gargantuar,icetype,imp,leafy,mushroom,nut,pea,producer,rhizome,special,supporter,thorny,trap"
 
 ## 玩家可见的标签名走国际化键（11.1：代码里不得出现自然语言字面串）。
 ##
@@ -186,6 +192,8 @@ const NAME_KEYS := {
 	ICETYPE: "ui.tag.icetype",
 	ELECTRICTYPE: "ui.tag.electrictype",
 	CUCURBIT: "ui.tag.cucurbit",
+	# ── 第 58 轮：烧烤僵尸的"持炭者"
+	COALCARRIER: "ui.tag.coalcarrier",
 }
 
 

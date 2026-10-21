@@ -151,6 +151,105 @@ func _run_all() -> void:
 	_check_retired_field_names()
 	# 第 42 轮续新增的一条
 	_check_seed_select_layout()
+	# 第 58 轮新增：解锁体系（功能清单与关卡奖励表必须自洽）
+	_check_unlocks()
+
+
+## ── 第 58 轮：**解锁体系**的自检 ──────────────────────────────────
+##
+## 为什么必须查（业主第 58 轮一次性引入七种功能解锁 + 关卡奖励表）：
+##   * **奖励里的 id 解析不出来** = 那一格解锁**永远不会发生**，而且**运行时没有任何报错**
+##     （`Progression._apply_reward()` 认不出就跳过）—— 这与第 35 轮"业主少写一个逗号"
+##     是同一类事故，只是更隐蔽：它不会让关卡加载失败，只会让一个解锁**静默失效**。
+##   * **`centered_lawn_rows` 是偶数** = 上下不对称的裸泥土地（业主要的是"中间 N 行"）。
+##   * **写了功能记号但图鉴里没有对应增益** = 铲子能用了，图鉴里那条还是灰的。
+##   * **同一关的 `first_clear` 与 `repeat` 同时给了 `currency`** = 重复刷币的形状。
+func _check_unlocks() -> void:
+	_checks_run += 1
+	var Unlocks = load("res://core/unlocks.gd")
+	var ContentRegistry = load("res://core/content_registry.gd")
+	var CodexRegistry = load("res://core/codex_registry.gd")
+
+	# ① 每个功能记号在 `FEATURE_PERK_IDS` 里有对应增益的，那条增益**必须在册**
+	for feature_value in Unlocks.ALL:
+		var perk_id: String = String(Unlocks.perk_id_of(feature_value))
+		if perk_id == "":
+			continue
+		if CodexRegistry.by_id(perk_id) == null:
+			_problem("功能 %s 声明的图鉴增益「%s」不在 data/codex/ 里（解锁它时图鉴不会跟着亮）"
+				% [String(feature_value), perk_id])
+	# ② 每个功能记号都有玩家可见的名字（`NAME_KEYS` + 翻译键）
+	var translations := _load_translation_keys()
+	for feature_value in Unlocks.ALL:
+		var key := String(Unlocks.name_key(feature_value))
+		if key == "":
+			_problem("功能 %s 没有 name_key（界面无法显示它的名字）" % String(feature_value))
+			continue
+		if not translations.has(key):
+			_problem("功能 %s 的名字键 %s 不在 translations/strings.csv 里"
+				% [String(feature_value), key])
+
+	# ③ 每一关的奖励：id 必须解析得出来；`centered_lawn_rows` 必须是奇数
+	#
+	# ⚠ 遍历方式与 `_check_campaigns()` **刻意不同**：那里逐个 `load()` 文件，
+	#   这里直接扫 `res://data/levels/` —— 因为**奖励是关卡的字段**，
+	#   关卡**不在任何关卡表里**（`test_1` 就是这种）时也该被检查到。
+	var dir := DirAccess.open("res://data/levels")
+	if dir == null:
+		_problem("目录不存在：res://data/levels")
+		return
+	for file_name in dir.get_files():
+		if not file_name.ends_with(".tres"):
+			continue
+		var level = load("res://data/levels/" + file_name)
+		if level == null:
+			continue      # 加载失败已由 `_check_all_resources_load()` 报过
+		var level_id := String(level.id)
+		var centered := int(level.centered_lawn_rows)
+		# 奇数才对应"从正中间往上下各展开"
+		if centered > 0 and centered % 2 == 0:
+			_problem("关卡 %s 的 centered_lawn_rows = %d 必须是**奇数**"
+				% [level_id, centered])
+		if centered > level.resolved_lawn_rows():
+			_problem("关卡 %s 的 centered_lawn_rows = %d 超过本关总行数 %d"
+				% [level_id, centered, level.resolved_lawn_rows()])
+		_check_reward_ids(level.resolved_first_clear_rewards(), level_id, "first_clear",
+			Unlocks, ContentRegistry, CodexRegistry)
+		_check_reward_ids(level.resolved_repeat_clear_rewards(), level_id, "repeat_clear",
+			Unlocks, ContentRegistry, CodexRegistry)
+
+
+## 逐条核对一个关卡的奖励表（`_check_unlocks()` 的逐条落点）
+func _check_reward_ids(rewards: Array, level_id: String, which: String,
+		Unlocks, ContentRegistry, CodexRegistry) -> void:
+	for reward in rewards:
+		if reward == null:
+			_problem("关卡 %s 的 %s 奖励里有 null" % [level_id, which])
+			continue
+		if not reward.is_applicable():
+			_problem("关卡 %s 的 %s 奖励「%s」不适用（`target_id` 为空，或 kind=feature "
+				% [level_id, which, String(reward.target_id)]
+				+ "但那个记号不是合法功能）")
+			continue
+		var id_text := String(reward.target_id).strip_edges()
+		match reward.kind_of():
+			"plant":
+				if ContentRegistry.resolve_plant(StringName(id_text)) == null:
+					_problem("关卡 %s 的 %s 奖励要解锁植物「%s」，但它不在 data/plants/ 里"
+						% [level_id, which, id_text])
+			"feature":
+				if not Unlocks.is_valid(id_text):
+					_problem("关卡 %s 的 %s 奖励要解锁功能「%s」，但它不在 core/unlocks.gd::ALL 里"
+						% [level_id, which, id_text])
+			"perk":
+				# 功能记号被当成增益是允许的（`_apply_reward()` 会纠正），
+				# 因此只有"既不是功能、也不在册"才报。
+				if Unlocks.is_valid(id_text):
+					continue
+				if CodexRegistry.by_id(id_text) == null:
+					_problem("关卡 %s 的 %s 奖励要解锁增益「%s」，但它既不是功能记号、"
+						% [level_id, which, id_text]
+						+ "也不在 data/codex/ 里")
 
 
 ## **选卡界面的三段比例自检**（第 42 轮续新增）。

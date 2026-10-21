@@ -345,12 +345,40 @@ static func _row_count(level: Resource) -> int:
 	return maxi(1, int(level.lawn_rows))
 
 
-## 随机一个合法行：`randi_range(0, rows - 1)`。
-static func _random_row(level: Resource, rng) -> int:
+## **本关真正能出僵尸的行**（升序；第 58 轮新增）。
+##
+## ⚠ 教程关只启用**中间几行**草坪，其余是**裸泥土地**（`LevelData.is_lawn_row()`）——
+##   裸泥土地上**既不能种植物、也不会出僵尸**（业主第 58 轮的原话只说"其余4 行草坪
+##   为裸泥土地"，但"僵尸不会走进一片空地"是同一件事的两面：那一行没有植物，
+##   僵尸走过去也没有任何意义）。
+##   ⚠ `has_method` 守卫：自测里的替身关卡可能只有 `lawn_rows`，
+##   那时退回"全部行都能出怪"（第 42 轮之前的行为，逐字不变）。
+static func _spawnable_rows(level: Resource) -> Array[int]:
 	var rows := _row_count(level)
-	if rows <= 1:
-		return 0
-	return rng.randi_range(0, rows - 1)
+	if level == null or not level.has_method("is_lawn_row"):
+		var all: Array[int] = []
+		for row in rows:
+			all.append(row)
+		return all
+	var result: Array[int] = []
+	for row in rows:
+		if bool(level.is_lawn_row(row)):
+			result.append(row)
+	# ⚠ 一行都没有（例如数据写了个大于总行数的 `centered_lawn_rows`）：
+	#   退回第 0 行，而不是"这一关一只僵尸都不出"—— 那样玩家会遇到
+	#   "永远等不到僵尸、也永远通不了关"的死局。`--verify` 会报那个数据错误。
+	if result.is_empty():
+		result.append(0)
+	return result
+
+
+## 随机一个**能出僵尸**的行（`randi_range(第一行, 最后一行)`，因为 `_spawnable_rows()`
+## 返回的是**连续**的一段 —— 居中展开的定义保证了这一点）。
+static func _random_row(level: Resource, rng) -> int:
+	var rows := _spawnable_rows(level)
+	if rows.size() <= 1:
+		return rows[0] if not rows.is_empty() else 0
+	return rows[rng.randi_range(0, rows.size() - 1)]
 
 
 ## **整波错峰**（业主规则第 8 条；第 32 轮把作用范围从"同一行"改成"一整波"）。

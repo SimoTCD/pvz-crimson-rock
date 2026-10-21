@@ -8,20 +8,19 @@
 
 [sub_resource type="Resource" id="WaveData_w1"]
 script = ExtResource("2_wave_data")
-design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 1。"
+design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 1。⚠ **本关不发叶绿素**（业主第 58 轮），由关卡级开关 `suppress_plant_food = true` 统一压制。"
 spawn_budget = 1
 unlock_zombies = [&"zombie"]
 
 [sub_resource type="Resource" id="WaveData_w2"]
 script = ExtResource("2_wave_data")
-design_note = "第 2 波：解锁路障僵尸（三档都解锁），预算 [1, 2, 2]，带 1 个叶绿素。"
+design_note = "第 2 波：解锁路障僵尸（三档都解锁），预算 [1, 2, 2]。⚠ 第 58 轮起本波**不发叶绿素**（关卡级开关），因此删掉了原来的 `plant_food_this_wave = 1`。"
 spawn_budget = [1, 2, 2]
 unlock_zombies = [&"coneheadzombie"]
-plant_food_this_wave = 1
 
 [sub_resource type="Resource" id="WaveData_w3"]
 script = ExtResource("2_wave_data")
-design_note = "第 3 波（最后一波，旗帜波）：预算 [2, 3, 3]。旗帜波缺额外出怪 = 一只旗帜僵尸（业主规定的缺省值，见 LevelData.flag_default_extra_spawns）。"
+design_note = "第 3 波（最后一波，**旗帜波 / 大波**）：预算 [2, 3, 3]。⚠ 第 58 轮业主要求\"**教程-2开始有旗帜波（大波），并开始出旗帜僵尸**\"—— 旗帜波的缺额外出怪 = 一只旗帜僵尸（业主规定的缺省值，见 `LevelData.flag_default_extra_spawns`），因此本关第一次出现旗帜僵尸。"
 is_flag_wave = true
 spawn_budget = [2, 3, 3]
 
@@ -29,7 +28,7 @@ spawn_budget = [2, 3, 3]
 script = ExtResource("1_level_data")
 id = &"tutorial_2"
 name_key = "name.level.tutorial_2"
-design_note = "教程关 2（第 54 轮新建的占位关卡，业主之后自行调整设计）。目标：在教程 1 的基础上引入坚果墙（挡僵尸）与路障僵尸（防具）。可携带植物限定为向日葵 / 豌豆射手 / 坚果墙三株；三波，最后一波是旗帜波。命名规范见设计文档 2.17。"
+design_note = "教程关 2（第 54 轮新建的占位关卡，业主之后自行调整设计；**第 58 轮按业主新规格改造**）。目标：在教程 1 的基础上引入坚果墙（挡僵尸）与路障僵尸（防具）。可携带植物限定为向日葵 / 豌豆射手 / 坚果墙三株；三波，最后一波是旗帜波。命名规范见设计文档 2.17。⚠ **第 58 轮业主给出的四条改造**（原话逐条对应）：① `centered_lawn_rows = 3` -> **只启用中间 3 行草坪**（索引 1 / 2 / 3），其余 2 行是**裸泥土地**；② `suppress_plant_food = true` -> **僵尸不提供叶绿素**；③ `first_clear_reward_ids = [\"wallnut\", \"shovel\"]` -> **首次通关解锁植物 坚果墙 + 解锁铲子功能**（铲子同时会点亮图鉴里那条「铲子」增益，见 `core/unlocks.gd::FEATURE_PERK_IDS`）；④ **开始有旗帜波（大波）**，因此最后一次通关是旗帜波并首次出现**旗帜僵尸**。⚠ 与教程-1 不同，本关**有三行草坪**，因此僵尸可以从三条路来。"
 available_plants = Array[Resource]([
     ExtResource("101_sunflower"),
     ExtResource("102_peashooter"),
@@ -42,6 +41,9 @@ zombie_lineup = Array[Dictionary]([{
 "count": 1,
 "zombie_id": &"coneheadzombie"
 }])
+centered_lawn_rows = 3
+suppress_plant_food = true
+first_clear_reward_ids = ["wallnut", "shovel"]
 waves = Array[Resource]([
     SubResource("WaveData_w1"),
     SubResource("WaveData_w2"),

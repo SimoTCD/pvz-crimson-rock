@@ -1,14 +1,13 @@
-[gd_resource type="Resource" load_steps=3 format=3]
+[gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
 [ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
 
 [sub_resource type="Resource" id="WaveData_w1"]
 script = ExtResource("2_wave_data")
-design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 [1, 2, 2]。"
+design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 [1, 2, 2]。⚠ 本关**不发叶绿素**（业主第 58 轮：叶绿素系统要到 1-3 才解锁）—— 由关卡级开关 `suppress_plant_food = true` 压制。"
 spawn_budget = [1, 2, 2]
 unlock_zombies = [&"zombie"]
-plant_food_this_wave = [0, 1, 1]
 
 [sub_resource type="Resource" id="WaveData_w2"]
 script = ExtResource("2_wave_data")
@@ -18,10 +17,9 @@ unlock_zombies = [&"coneheadzombie"]
 
 [sub_resource type="Resource" id="WaveData_w3"]
 script = ExtResource("2_wave_data")
-design_note = "第 3 波：解锁铁桶僵尸（本关第二种带防具的怪），预算 [2, 3, 3]。"
+design_note = "第 3 波：解锁**小鬼僵尸**（业主第 58 轮：\"1-2开始出小鬼僵尸\"），预算 [2, 3, 3]。"
 spawn_budget = [2, 3, 3]
-unlock_zombies = [&"bucketheadzombie"]
-plant_food_this_wave = 1
+unlock_zombies = [&"imp"]
 
 [sub_resource type="Resource" id="WaveData_w4"]
 script = ExtResource("2_wave_data")
@@ -45,27 +43,33 @@ spawn_budget = 7
 
 [sub_resource type="Resource" id="WaveData_w8"]
 script = ExtResource("2_wave_data")
-design_note = "第 8 波（最后一波，旗帜波）：预算 [7, 8, 9]，叶绿素 [1, 2, 3]。"
+design_note = "第 8 波（最后一波，旗帜波）：预算 [7, 8, 9]。清场通关 -> **首次解锁割草机**（业主第 58 轮：割草机同时会点亮图鉴里那条「割草机」增益）。⚠ 不发叶绿素（关卡级开关）。"
 is_flag_wave = true
 spawn_budget = [7, 8, 9]
-plant_food_this_wave = [1, 2, 3]
 
 [resource]
 script = ExtResource("1_level_data")
 id = &"1_2"
 name_key = "name.level.1_2"
-design_note = "正式冒险第 1 个场景的第 2 关（第 54 轮新建的占位关卡，业主之后自行调整设计）。可用植物留空 = 全部在册植物；出普通 / 路障 / 铁桶三种僵尸（banned_zombies 禁掉铁丝网门 / 报纸 / 滑板小鬼 / 小鬼），八波、最后一波旗帜波。命名规范见设计文档 2.17。"
-banned_zombies = ["screendoorzombie", "newspaperzombie", "skateboardimp", "imp"]
-zombie_lineup = Array[Dictionary]([{
+design_note = "正式冒险第 1 个场景的第 2 关（第 54 轮新建的占位关卡；**第 58 轮按业主新规格改造**）。⚠ **第 58 轮业主给出的三条**：① **首次通关解锁割草机** -> `first_clear_reward_ids = [\"mower\"]`（`mower` 是 `core/unlocks.gd` 里的**功能记号**，解锁它会连带点亮图鉴里那条「割草机」增益 —— 业主原话：\"割草机不解锁（这里需要把割草机做成一个增益放到图鉴里去）\"）；② **僵尸出场**：业主第 58 轮\"1-2开始出小鬼僵尸\" -> 本关新增 **imp**；路障僵尸沿用（教程-3 起），其余（铁桶 / 铁丝网门 / 报纸 / 滑板小鬼 / 旗帜 / 烧烤）仍然禁用；③ 5 行完整草坪（不写 `centered_lawn_rows`）。⚠ 仍然**不发叶绿素**（要到 1-3 才解锁）。⚠ **首次通关之前**玩家没有割草机：这一关的僵尸一旦走到最左端就直接判负（场上真的没有小推车，不是\"有但不显示\"）—— 这正是业主想要的新手难度曲线。"
+banned_zombies = ["bucketheadzombie", "screendoorzombie", "newspaperzombie", "skateboardimp", "flagzombie", "barbecuingzombie"]
+zombie_lineup = Array[Dictionary]([
+{
 "count": 3,
 "zombie_id": &"zombie"
-}, {
+},
+{
 "count": 2,
 "zombie_id": &"coneheadzombie"
-}, {
+},
+{
 "count": 1,
-"zombie_id": &"bucketheadzombie"
-}])
+"zombie_id": &"imp"
+}
+])
+suppress_plant_food = true
+first_clear_reward_ids = ["mower"]
+repeat_clear_reward_ids = []
 waves = Array[Resource]([
     SubResource("WaveData_w1"),
     SubResource("WaveData_w2"),

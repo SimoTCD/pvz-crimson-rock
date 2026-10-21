@@ -7,22 +7,20 @@
 
 [sub_resource type="Resource" id="WaveData_w1"]
 script = ExtResource("2_wave_data")
-design_note = "第 1 波（占位设计，业主之后自行调整）：只解锁普通僵尸，预算 1（三档通用）。首波倒计时缩短到 1200 厘秒，让教程开局快一点。"
+design_note = "第 1 波（占位设计，业主之后自行调整）：只解锁普通僵尸，预算 1（三档通用）。首波倒计时缩短到 1200 厘秒，让教程开局快一点。⚠ **本关不发叶绿素**（业主第 58 轮：\"教程-1的……僵尸不提供叶绿素\"），由关卡级开关 `suppress_plant_food = true` 统一压制 —— 因此波次里的 `plant_food_this_wave` 一个字都不必写（新增波次自动继承这条规则）。"
 spawn_budget = 1
 unlock_zombies = [&"zombie"]
-plant_food_this_wave = 0
 
 [sub_resource type="Resource" id="WaveData_w2"]
 script = ExtResource("2_wave_data")
-design_note = "第 2 波（最后一波）：预算按难度 [1, 2, 2]，普通与困难各带 1 个叶绿素。清场即通关。"
+design_note = "第 2 波（最后一波）：预算按难度 [1, 2, 2]。清场即通关。⚠ 业主第 58 轮明确本关**没有旗帜波（大波）** —— 因此这里不写 `is_flag_wave`（缺省 false）。⚠ 同样不发叶绿素（关卡级开关，见上面那条）。"
 spawn_budget = [1, 2, 2]
-plant_food_this_wave = [0, 1, 1]
 
 [resource]
 script = ExtResource("1_level_data")
 id = &"tutorial_1"
 name_key = "name.level.tutorial_1"
-design_note = "教程关 1（第 54 轮新建的占位关卡，业主之后自行调整设计）。目标：教玩家种向日葵（产阳光）与豌豆射手（攻击）。因此本关**显式限定可携带植物**（available_plants 写成白名单，只放这两株 + 卡片槽位由玩家带几株），出怪只有普通僵尸、两波、强度最低。命名规范见设计文档 2.17：文件名 / id / name_key 后缀一致，教程关 id = tutorial_N。地图类型缺省 lawn（5 行 9 列），其余字段全部走缺省值。"
+design_note = "教程关 1（第 54 轮新建的占位关卡，业主之后自行调整设计；**第 58 轮按业主新规格改造**）。目标：教玩家种向日葵（产阳光）与豌豆射手（攻击）。因此本关**显式限定可携带植物**（available_plants 写成白名单，只放这两株 + 卡片槽位由玩家带几株），出怪只有普通僵尸、两波、强度最低。命名规范见设计文档 2.17：文件名 / id / name_key 后缀一致，教程关 id = tutorial_N。⚠ **第 58 轮业主给出的四条改造**（原话逐条对应）：① `centered_lawn_rows = 1` -> **只启用中间 1 行草坪**（5 行里的索引 2），其余 4 行是**裸泥土地**（既不能种植物，也不会出僵尸；见 `LevelData.is_lawn_row()`）；② `suppress_plant_food = true` -> **僵尸不提供叶绿素**（叶绿素系统要到 1-3 才解锁）；③ `first_clear_reward_ids = [\"sunflower\"]` -> **首次通关解锁植物 向日葵**；④ **没有旗帜波**（两波都是普通波）。⚠ 裸泥土地那一行写的是**行数**而不是行号 —— 业主的表述一直是\"中间 N 行\"，且行号名单会在将来做 6 行地图时静默错位。地图类型缺省 lawn（5 行 9 列），其余字段全部走缺省值。"
 available_plants = Array[Resource]([
     ExtResource("101_sunflower"),
     ExtResource("102_peashooter")
@@ -31,6 +29,9 @@ zombie_lineup = Array[Dictionary]([{
 "count": 1,
 "zombie_id": &"zombie"
 }])
+centered_lawn_rows = 1
+suppress_plant_food = true
+first_clear_reward_ids = ["sunflower"]
 next_wave_countdown_first_wave = 1200
 waves = Array[Resource]([
     SubResource("WaveData_w1"),

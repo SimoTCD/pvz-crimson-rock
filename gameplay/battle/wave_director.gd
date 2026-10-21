@@ -428,6 +428,17 @@ func _assign_plant_food() -> void:
 	var wave := current_wave()
 	if wave == null:
 		return
+	# ⚠ 第 58 轮：**关卡可以声明"本关不发叶绿素"**（业主：*"教程-1 的地图只启用中间1 行
+	#   草坪（其余4 行草坪为裸泥土地），且僵尸不提供叶绿素。"*）。教程关因此整关不发 ——
+	#   而叶绿素系统要到 **1-3** 才解锁（业主：*"通关1-3解锁叶绿素系统，自此可以有
+	#   僵尸携带叶绿素"*），在那之前发了也只是玩家看得见却用不了的东西。
+	#   ⚠ 判据放在**这里**（发放的那一刻）而不是 `plant_food_for()` 里，
+	#     于是波次数据里的 `plant_food_this_wave` 照旧是"这一波本该发多少"，
+	 #     关卡开关在它**之上**统一压制 —— 新加的波次自动继承，不用逐波改数据。
+	if level != null and level.has_method("allows_plant_food") \
+			and not bool(level.allows_plant_food()):
+		_plant_food_carryover = 0
+		return
 	var quota: int = _plant_food_carryover + int(wave.plant_food_for(level.active_difficulty()))
 	_plant_food_carryover = 0
 	if quota <= 0 or _queue.is_empty():

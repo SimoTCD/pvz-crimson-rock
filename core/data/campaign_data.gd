@@ -27,6 +27,9 @@ extends Resource
 ##   const CampaignData = preload("res://core/data/campaign_data.gd")
 ## 引用。
 
+## **地图类型**（第 58 轮：`scenes_of_level()` 要它把地图类型翻成图鉴场地条目 id）
+const MapTypes = preload("res://core/map_types.gd")
+
 ## 资源 ID（2.1）
 @export var id: StringName = &""
 ## 名字走国际化键（11.1）
@@ -158,6 +161,34 @@ func first_uncleared_level(profile) -> Resource:
 		if level != null and not bool(profile.is_cleared(level.id)):
 			return level
 	return first()
+
+
+# ---------------------------------------------------------------------------
+# 场景（第 58 轮新增：**解锁一关时解锁它会用到的场地**）
+# ---------------------------------------------------------------------------
+##
+## ── 业主要求 ────────────────────────────────────────────────────
+##   *"已经解锁可查看的场地（未解锁的场地在图鉴里置灰，不可预览且不可被点击，
+##   只让玩家知道"这里有个没被解锁的东西"，但玩家不知道具体是什么）"*
+##
+##   业主没有单独说场地的解锁时机。判据取**"这一关的地图类型"**：
+##   玩家看到"这一关是草坪地图"就等于看到了草坪 —— 于是"解锁一关"与
+##   "解锁该关的场地"是同一个时刻（见 `core/progression.gd::on_level_unlocked()`）。
+##
+## ## 为什么这里只给"草坪"，不给"雾 / 墓碑 / 潮汐" ───────────────────
+##   那三者**不是地图类型**，而是**地图里的机制**（`codex_gravestone` 等条目的 kind
+##   是 `scene_mechanic`），它们由关卡的**机制开关**决定，而那套开关（墓碑格、
+##   潮汐、雾浓度）**在本工程里还没有数据**。因此现在只有地图类型这一路。
+##   ⚠ 将来做完那套开关，这里要扩成"地图类型 + 本关启用的机制"两条，
+##     而**调用方（`Progression`）一个字都不用改** —— 它只读这个函数的返回值。
+func scenes_of_level(level: Resource) -> Array:
+	var result: Array = []
+	if level == null:
+		return result
+	var entry_id := MapTypes.codex_entry_id(level.map_type)
+	if entry_id != &"":
+		result.append(String(entry_id))
+	return result
 
 
 # ---------------------------------------------------------------------------

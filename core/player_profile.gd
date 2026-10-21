@@ -40,6 +40,8 @@ extends RefCounted
 const SaveStore = preload("res://core/save_store.gd")
 ## 第 57 轮：存档栏要用"这个档案的难度"决定颜色
 const Difficulty = preload("res://core/difficulty.gd")
+## 第 58 轮：**玩法功能**的记号清单（铲子 / 割草机 / 叶绿素 / 奇兵栏 / 货币 / 图鉴 / 融合）
+const Unlocks = preload("res://core/unlocks.gd")
 
 ## 档案文件里的结构版本（与 SaveStore 的 `format` 是两件事：这里是"档案内容"的版本）
 const CONTENT_VERSION := 1
@@ -80,41 +82,70 @@ var last_seed_selection: Dictionary = {}
 ##     · **这一关有哪些**（`LevelData.available_plant_list()`）：由"在册内容 +
 ##       本字段 + 本关禁用名单"算出来。
 ##
-## ── ⚠ 空字典 = **全部已解锁**（缺省，也是目前唯一会出现的状态）────
-##   目前游戏里**还没有**任何"解锁植物"的入口（升级 / 商店 / 关卡奖励都还没做），
-##   因此缺省必须是"全都解锁"，否则这一拆分会让所有玩家突然少掉植物。
-##   将来做解锁时只需要往这里写 id：`{"peashooter": true}`（一旦非空，
-##   判据就变成"名单里有没有它"）。
+## ## ⚠⚠ **第 58 轮：空字典不再是"全部已解锁"** ──────────────────────
+##   业主要求：*"当一个新存档被创建时，玩家应当是除了豌豆射手之外，什么东西都没有
+##   解锁的：所有植物（豌豆射手除外）都未解锁。"*
+##
+##   这与第 44 轮的缺省**正好相反**（那时缺省必须是"全都解锁"，否则所有玩家会突然少掉
+##   植物 —— 那时游戏里也确实还没有任何解锁入口）。现在解锁入口由**关卡通关奖励**提供
+##   （`core/data/level_reward.gd`），"空 = 全部已解锁"这个历史包袱可以撤掉了。
+##
+##   新的判据靠 `unlock_rules_version`：
+##     * **0（旧存档）**：空字典 = 全部已解锁（第 44~57 轮的语义，逐字兼容旧档）；
+##     * **1（新存档）**：名单即一切，空字典 = **一株都没解锁**。
+##   旧存档**不会**因为这次改动突然少掉植物 —— 它仍然是"全解锁"，
+##   而新档案按业主的要求只有豌豆射手。
 var unlocked_plants: Dictionary = {}
+
+## **解锁规则的版本**（第 58 轮新增；0 = 旧语义"空 = 全部解锁"，1 = 新语义"名单即一切"）。
+##
+## ⚠ 这是**迁移开关**，不是玩法参数：它只被 `is_plant_unlocked()` /
+##   `is_perk_unlocked()` 读一次，用来区分"这一份档案是旧存档还是新档案"。
+##   旧存档保持 0（= 全解锁，玩家不会因为升级游戏而丢掉已有的植物）。
+@export var unlock_rules_version: int = 0
+
+## 新规则下的版本号（第 58 轮）
+const UNLOCK_RULES_PROGRESSIVE := 1
+
+## 新存档里**唯一**解锁的那株植物（业主第 58 轮：*"除了豌豆射手之外，什么东西都没有解锁"*）。
+const STARTER_PLANT_ID := &"peashooter"
 
 
 ## **玩家解锁了这一株吗**（**唯一**判据；`LevelData._is_plant_unlocked()` 调它）。
 ##
-## 空字典 = 全部已解锁（见字段说明）。
+## 语义见 `unlocked_plants` 的说明：`unlock_rules_version` 为 0（旧存档）时，
+## 空字典 = 全部已解锁；为 1（新存档）时名单即一切。
 func is_plant_unlocked(plant_id) -> bool:
-	if unlocked_plants.is_empty():
-		return true
+	if unlock_rules_version < UNLOCK_RULES_PROGRESSIVE:
+		if unlocked_plants.is_empty():
+			return true
+		return bool(unlocked_plants.get(String(plant_id), false))
 	return bool(unlocked_plants.get(String(plant_id), false))
 
 
-## 解锁 / 锁定一株植物（`unlocked_plants` 非空之后才开始按名单判定）。
-##
-## ⚠ 从"空（= 全部解锁）"变成"非空"的那一次**会静默锁掉其余所有植物** ——
-##   这是将来做解锁系统时必须显式处理的迁移（先 `unlock_all_plants()` 铺一遍），
-##   因此这里把这个陷阱写在注释里，而不是让调用方自己踩。
-func set_plant_unlocked(plant_id, value: bool) -> void:
+## 解锁 / 锁定一株植物。**返回是否真的改动了**（已经解锁时再解锁返回 false）——
+## `core/progression.gd` 用它判断"这次是不是新解锁的"（用来决定要不要弹解锁提示）。
+func set_plant_unlocked(plant_id, value: bool) -> bool:
 	var id_text := String(plant_id)
 	if id_text == "":
-		return
+		return false
+	var was := bool(unlocked_plants.get(id_text, false))
+	if value == was:
+		return false
 	if value:
 		unlocked_plants[id_text] = true
 	else:
 		unlocked_plants.erase(id_text)
+	return true
 
 
-## 把"全部已解锁"这个缺省表达出来（清空名单）
+## 把"全部已解锁"这个缺省表达出来（**第 58 轮起它同时把规则切回旧语义**）。
+##
+## ⚠ 只有两个调用方：调试用的 `unlock_everything()` 与将来的"全解锁"作弊开关。
+##   正常玩法**不应该**调它 —— 新存档的植物解锁应当由关卡奖励一笔一笔加。
 func unlock_all_plants() -> void:
 	unlocked_plants.clear()
+	unlock_rules_version = 0
 
 
 ## 调试读数：解锁名单（空 = 全部）
@@ -138,10 +169,134 @@ func unlocked_plant_ids() -> Array:
 ##     以后改数据缺省值的影响。写入时若与缺省值相同就**删掉覆盖项**
 ##     （见 `set_perk_enabled()`），避免表里堆满无意义的记录。
 
-## 玩家解锁了哪些增益（`perk id` -> true；**空 = 全部已解锁**）
+## 玩家解锁了哪些增益（`perk id` -> true；**空 = 全部已解锁**，仅旧档案）
 var unlocked_perks: Dictionary = {}
 ## 玩家手动切换过的增益状态（`perk id` -> true / false；不在表里 = 用数据缺省）
 var perk_states: Dictionary = {}
+
+
+# ---------------------------------------------------------------------------
+# 第 58 轮：功能 / 僵尸 / 图鉴条目的解锁
+# ---------------------------------------------------------------------------
+#
+# ── 为什么这三组字段的缺省与植物相反 ──────────────────────────────
+#   植物在第 44~57 轮用"空名单 = 全部已解锁"（见 `unlocked_plants`），
+#   那是因为当时**根本没有解锁入口**。现在有了（关卡通关奖励），
+#   所以这三组的缺省必须是**"什么都没有"** —— 新存档就该是空的。
+#   ⚠ 旧存档（`unlock_rules_version == 0`）不迁移到"部分解锁"：
+#     业主第 58 轮只要求"**新**存档"的状态，旧存档继续全解锁（见下面的
+#     `migrate_legacy_unlocks()`），避免升级游戏就把玩家已有的内容清空。
+
+## **玩家已解锁的玩法功能**（`Unlocks` 记号 -> true）。
+##
+## 清单在 `core/unlocks.gd`（铲子 / 割草机 / 叶绿素 / 奇兵植物栏 / 货币 / 图鉴 / 融合）。
+## ⚠ **缺省 = 未解锁**（没有"空 = 全部"这种特殊含义）——见上面的说明。
+var unlocked_features: Dictionary = {}
+
+## **玩家可以查看的僵尸**（`僵尸 id` -> true）。
+##
+## 业主要求：*"当玩家解锁一个新的关卡时，这个新关卡会出的所有种类的僵尸都会被解锁为
+## 玩家可查看"；玩家没有解锁可查看的僵尸在图鉴里置灰，不可预览且不可被点击，
+## 只让玩家知道"这里有个没被解锁的僵尸"，但玩家不知道具体是什么。"*
+##
+## ⚠ 注意最后半句：**图鉴不显示未解锁僵尸的名字与预览**，只显示"这里有一个"。
+##   因此这一组字段**只被图鉴的置灰判据读**，界面任何地方都不该拿它取名字。
+var unlocked_zombies: Dictionary = {}
+
+## **玩家已解锁可查看的图鉴条目**（`data/codex/*.tres` 的 `id` -> true）。
+##
+## 覆盖两类：**场景**（场地：草坪 / 房屋 / 雾 / 小推车通道……）与将来可能直接解锁的增益。
+## 业主要求：*"已经解锁可查看的场地（未解锁的场地在图鉴里置灰，不可预览且不可被点击，
+## 只让玩家知道"这里有个没被解锁的东西"，但玩家不知道具体是什么）"*
+var unlocked_codex_entries: Dictionary = {}
+
+
+## **这个玩法功能解锁了吗**（**唯一**判据；界面与玩法都调它）。
+##
+## ⚠ **缺省 = 未解锁**：这是与植物相反的**故意**设计（见上面那组字段的说明），
+##   因此这里**没有**"名单为空 = 全部已解锁"的分支。
+##   旧档案靠 `migrate_legacy_unlocks()` 一次性铺满全部功能（见那里）。
+func is_feature_unlocked(feature_id) -> bool:
+	if unlock_rules_version < UNLOCK_RULES_PROGRESSIVE:
+		# 旧档案：还没引入功能解锁时，游戏里这些功能全部是开着的
+		return true
+	var token := Unlocks.normalize(feature_id)
+	if token == &"":
+		return false       # 认不出的记号 = 未解锁（绝不猜）
+	return bool(unlocked_features.get(String(token), false))
+
+
+## 解锁一个玩法功能。**返回是否真的改动了**（幂等 —— `core/progression.gd` 靠它
+## 判断"这次是不是新解锁的"）。
+func unlock_feature(feature_id) -> bool:
+	var token := Unlocks.normalize(feature_id)
+	if token == &"":
+		return false
+	var id_text := String(token)
+	var was := bool(unlocked_features.get(id_text, false))
+	unlocked_features[id_text] = true
+	return not was
+
+
+## 这个僵尸可以查看了吗（图鉴判据；见 `unlocked_zombies` 的说明）
+func is_zombie_unlocked(zombie_id) -> bool:
+	if unlock_rules_version < UNLOCK_RULES_PROGRESSIVE:
+		return true
+	return bool(unlocked_zombies.get(String(zombie_id), false))
+
+
+## 解锁一只僵尸的查看权。**返回是否真的改动了**（幂等）
+func set_zombie_unlocked(zombie_id, value: bool = true) -> bool:
+	var id_text := String(zombie_id).strip_edges()
+	if id_text == "":
+		return false
+	var was := bool(unlocked_zombies.get(id_text, false))
+	if value == was:
+		return false
+	if value:
+		unlocked_zombies[id_text] = true
+	else:
+		unlocked_zombies.erase(id_text)
+	return true
+
+
+## 这条图鉴条目可以查看了吗（场地 / 增益；见 `unlocked_codex_entries` 的说明）
+func is_codex_entry_unlocked(entry_id) -> bool:
+	if unlock_rules_version < UNLOCK_RULES_PROGRESSIVE:
+		return true
+	return bool(unlocked_codex_entries.get(String(entry_id), false))
+
+
+## 解锁一条图鉴条目的查看权。**返回是否真的改动了**（幂等）
+func set_codex_entry_unlocked(entry_id, value: bool = true) -> bool:
+	var id_text := String(entry_id).strip_edges()
+	if id_text == "":
+		return false
+	var was := bool(unlocked_codex_entries.get(id_text, false))
+	if value == was:
+		return false
+	if value:
+		unlocked_codex_entries[id_text] = true
+	else:
+		unlocked_codex_entries.erase(id_text)
+	return true
+
+
+## **旧档案的一次性迁移**（第 58 轮；`from_dict()` 与 `create()` 都调它，幂等）。
+##
+## 业主要求新存档从零开始，但**不能**让升级前的玩家突然丢掉已有的植物与功能。
+## 因此这里把"规则版本为 0"的旧档案原样留在旧语义上：
+##   * `is_plant_unlocked` / `is_feature_unlocked` / `is_zombie_unlocked` /
+##     `is_codex_entry_unlocked` 在版本为 0 时一律返回 true（= 全部已解锁）；
+##   * 版本**不**被抬高，于是旧档案永远走那条"全解锁"的路。
+##
+## ⚠ 反过来，**新档案**（`create()`）会显式置 `UNLOCK_RULES_PROGRESSIVE`
+##   并只放豌豆射手 —— 那是业主要的状态。
+func migrate_legacy_unlocks() -> void:
+	if unlock_rules_version >= UNLOCK_RULES_PROGRESSIVE:
+		return
+	# 旧档案保持 0：不改任何名单（`is_*` 会按"全解锁"处理）
+	unlock_rules_version = 0
 
 
 ## ── **正式冒险关卡解锁**（第 54 轮新增）─────────────────────────
@@ -206,19 +361,27 @@ func apply_tutorial_skip(tutorial_ids: Array) -> void:
 ## 业主要求：*"显示且启用一个额外的按钮，可以用来新建一个所有内容都已经解锁、
 ## 所有关卡都已经解锁并通关了的存档。"*
 ##
-## 做四件事：
-##   ① **植物全解锁**（`unlock_all_plants()`：清空"未解锁名单"= 全部已解锁）；
+## 做六件事：
+##   ① **植物全解锁**（`unlock_all_plants()`：清空名单 + 把规则切回旧语义）；
 ##   ② **增益全解锁**（`unlock_all_perks()`：同上）；
-##   ③ **正式冒险解锁**（`unlock_formal_adventure()`）；
-##   ④ **所有关卡标记为已通关**（`level_ids` 是关卡表里的全部关卡 id）。
+##   ③ **全部玩法功能解锁**（第 58 轮新增：铲子 / 割草机 / 叶绿素 / 奇兵栏 / 货币 / 图鉴 / 融合）；
+##   ④ **僵尸全解锁**（第 58 轮：图鉴里每一只都能查看）；
+##   ⑤ **图鉴条目全解锁**（第 58 轮：场地全部可查看）；
+##   ⑥ **正式冒险解锁 + 所有关卡标记为已通关**（`level_ids` 是关卡表里的全部关卡 id）。
+##
+## ⚠ **顺序有意**：①② 会把 `unlock_rules_version` 置回 0（旧语义"空 = 全部已解锁"），
+##   因此 ③④⑤ 写进名单的内容**实际上不会被读**（旧语义下名单被忽略）——
+##   保留它们是为了让这个调试档案的状态在存档文件里**显式可见**
+##   （读文件的人一眼看出"这是全解锁档案"，而不是靠"版本为 0"去推断）。
+##   若将来把旧语义彻底删掉，这里的 ③④⑤ 就成了真正生效的那一半。
 ##
 ## ⚠ **本函数不认识关卡表**（`level_ids` 由调用方从 `CampaignData` 取）——
 ##   档案这一层只管"把这些 id 标记成已通关"，不关心关卡从哪来。
-## ⚠ **僵尸没有"解锁"概念**（图鉴里的僵尸条目本来就是全部可见的），
-##   因此"所有内容都已解锁"指的是植物与增益这两样有解锁名单的东西。
 func unlock_everything(level_ids: Array) -> void:
 	unlock_all_plants()
 	unlock_all_perks()
+	for feature_value in Unlocks.ALL:
+		unlocked_features[String(feature_value)] = true
 	unlock_formal_adventure()
 	for level_id in level_ids:
 		var id_text := String(level_id)
@@ -249,27 +412,34 @@ func gem_count() -> int:
 	return gems
 
 
-## 玩家解锁了这一条增益吗（空字典 = 全部已解锁；与 `is_plant_unlocked()` 同口径）
+## 玩家解锁了这一条增益吗（旧档案 = 全部已解锁；新档案 = 名单即一切）
 func is_perk_unlocked(perk_id) -> bool:
-	if unlocked_perks.is_empty():
-		return true
+	if unlock_rules_version < UNLOCK_RULES_PROGRESSIVE:
+		if unlocked_perks.is_empty():
+			return true
+		return bool(unlocked_perks.get(String(perk_id), false))
 	return bool(unlocked_perks.get(String(perk_id), false))
 
 
-## 解锁 / 锁定一条增益（`unlocked_perks` 非空之后才开始按名单判定）
-func set_perk_unlocked(perk_id, value: bool) -> void:
+## 解锁 / 锁定一条增益。**返回是否真的改动了**（幂等）
+func set_perk_unlocked(perk_id, value: bool) -> bool:
 	var id_text := String(perk_id)
 	if id_text == "":
-		return
+		return false
+	var was := bool(unlocked_perks.get(id_text, false))
+	if value == was:
+		return false
 	if value:
 		unlocked_perks[id_text] = true
 	else:
 		unlocked_perks.erase(id_text)
+	return true
 
 
-## 把"全部已解锁"这个缺省表达出来（清空名单）
+## 把"全部已解锁"这个缺省表达出来（**第 58 轮起它同时把规则切回旧语义**）
 func unlock_all_perks() -> void:
 	unlocked_perks.clear()
+	unlock_rules_version = 0
 
 
 ## **这一条增益现在是启用还是禁用**（图鉴与将来的玩法共用这**一个**判据）。
@@ -309,6 +479,18 @@ func perk_state_ids() -> Array:
 # ---------------------------------------------------------------------------
 
 ## 新档案（自动起名与时间戳）。`profile_name` 为空时叫「玩家」。
+##
+## ## ⚠ 第 58 轮：**新档案从"几乎什么都没有"开始** ──────────────────
+##   业主要求：*"当一个新存档被创建时，玩家应当是除了豌豆射手之外，什么东西都没有解锁的：
+##   所有植物（豌豆射手除外）都未解锁。铲子功能不解锁……割草机不解锁……叶绿素功能不解锁
+##   （玩家拥有的叶绿素数量不显示，而且玩家即使获得叶绿素也不能使用）。奇兵植物栏都不解锁
+##   （当玩家获得第一个奇兵植物时才解锁奇兵植物栏）。货币功能不解锁。图鉴功能不解锁。
+##   不解锁融合种植功能。"*
+##
+##   于是这里把 `unlock_rules_version` 置为 `UNLOCK_RULES_PROGRESSIVE`（新语义 =
+##   "名单即一切"），并只放**豌豆射手**一株植物。三个功能名单
+##   （`unlocked_features` / `unlocked_zombies` / `unlocked_codex_entries`）全部留空 ——
+##   它们的缺省就是"什么都没有"，因此**不需要**在这里写任何解锁。
 static func create(profile_name := ""):
 	var profile = new()
 	profile.id = _new_id()
@@ -321,9 +503,18 @@ static func create(profile_name := ""):
 	profile.runs = []
 	profile.cleared_levels = {}
 	profile.last_seed_selection = {}
-	profile.unlocked_plants = {}
+	# ⚠ 第 58 轮：**新规则** + 只有豌豆射手（业主原话：除了豌豆射手之外什么都没有解锁）
+	profile.unlock_rules_version = UNLOCK_RULES_PROGRESSIVE
+	profile.unlocked_plants = {String(STARTER_PLANT_ID): true}
+	# 增益：与植物同口径（第 58 轮起新档案**一条增益都没解锁**）。
+	# ⚠ 铲子 / 割草机这两条增益由**功能解锁**连带点亮（见 `core/unlocks.gd`
+	#   的 `FEATURE_PERK_IDS` 与 `core/progression.gd::_apply_reward()`），
+	#   因此这里**不**单独把它们写进来 —— 否则会出现"铲子还不能用，图鉴里却已解锁"的矛盾。
 	profile.unlocked_perks = {}
 	profile.perk_states = {}
+	profile.unlocked_features = {}
+	profile.unlocked_zombies = {}
+	profile.unlocked_codex_entries = {}
 	# 第 54 轮新增：正式冒险解锁 + 货币预留字段（旧存档没有它们 -> 缺省值）
 	profile.formal_adventure_unlocked = false
 	profile.coins = 0
@@ -351,6 +542,20 @@ static func from_dict(data: Dictionary):
 	profile.last_used_at = int(data.get("last_used_at", profile.created_at))
 	var raw_settings = data.get("settings", {})
 	profile.settings = raw_settings if raw_settings is Dictionary else {}
+	# ⚠ **第 58 轮：存档里的 `settings` 只保留难度**（业主：*"现在存档不应再承担储存任何
+	#   除了难度之外的设置项的功能"*，以及 *"删除目前所有存档中的除'难度'之外的
+	#   选项的设置项"*）。
+	#
+	#   第 57 轮起新写入的档案本来就只写难度（`GameSettings.to_profile_dict()`），
+	#   但**第 57 轮之前**写下的老档案里还留着十九项。这一行在**读**的时候把它们丢掉，
+	#   于是"下一次这个档案被保存时"磁盘上的文件自然就干净了 ——
+	#   不需要写一个单独的迁移脚本，也不会出现"迁移脚本忘了跑"的情况。
+	#
+	#   ⚠ **难度本身照旧保留**（业主：*"难度和现在一样保持跟随存档"*）。
+	#   ⚠ 那些被丢掉的设置**并没有丢**：第 57 轮的 `DeviceSettings.load_device_settings(fallback)`
+	#     会用**当前存档的旧 settings** 当初始值写进设备设置文件
+	#     （`user://saves/settings.json`），因此玩家已经调好的音量 / 缩放 / 语言不会被打回缺省。
+	profile.settings = only_difficulty_settings(profile.settings)
 	var raw_runs = data.get("runs", [])
 	profile.runs = []
 	if raw_runs is Array:
@@ -364,6 +569,10 @@ static func from_dict(data: Dictionary):
 			if bool(raw_cleared[key]):
 				profile.cleared_levels[String(key)] = true
 	profile.last_seed_selection = normalize_seed_selection(data.get("last_seed_selection", {}))
+	# ⚠ 第 58 轮：**先定规则版本，再读名单**（名单怎么解读取决于版本）。
+	#   旧档案没有 `unlock_rules_version` 字段 -> 缺省 0 = 旧语义"空 = 全部已解锁"，
+	#   因此升级游戏不会让玩家突然少掉植物 / 增益。
+	profile.unlock_rules_version = int(data.get("unlock_rules_version", 0))
 	profile.unlocked_plants = {}
 	var raw_unlocked = data.get("unlocked_plants", {})
 	if raw_unlocked is Dictionary:
@@ -385,6 +594,12 @@ static func from_dict(data: Dictionary):
 			var value = raw_perk_states[key]
 			if value is bool:
 				profile.perk_states[String(key)] = value
+	# 第 58 轮新增的三组解锁名单（旧存档没有 -> 空字典；版本为 0 时"空 = 全部已解锁"）
+	profile.unlocked_features = _true_keys(data.get("unlocked_features", {}))
+	profile.unlocked_zombies = _true_keys(data.get("unlocked_zombies", {}))
+	profile.unlocked_codex_entries = _true_keys(data.get("unlocked_codex_entries", {}))
+	# 旧档案的一次性迁移（幂等；当前实现是"保持旧语义"，见那个函数的说明）
+	profile.migrate_legacy_unlocks()
 	# 第 54 轮新增的四个字段：旧存档里没有 -> 用缺省（不坏档）
 	profile.formal_adventure_unlocked = bool(data.get("formal_adventure_unlocked", false))
 	profile.coins = int(data.get("coins", 0))
@@ -409,9 +624,13 @@ func to_dict() -> Dictionary:
 		"runs": clean_runs,
 		"cleared_levels": cleared_levels,
 		"last_seed_selection": normalize_seed_selection(last_seed_selection),
+		"unlock_rules_version": unlock_rules_version,
 		"unlocked_plants": unlocked_plants,
 		"unlocked_perks": unlocked_perks,
 		"perk_states": perk_states,
+		"unlocked_features": unlocked_features,
+		"unlocked_zombies": unlocked_zombies,
+		"unlocked_codex_entries": unlocked_codex_entries,
 		"formal_adventure_unlocked": formal_adventure_unlocked,
 		"coins": coins,
 		"coins_unlocked": coins_unlocked,
@@ -661,6 +880,39 @@ func run_count() -> int:
 # 内部
 # ---------------------------------------------------------------------------
 
+## **只保留难度那一个键**（第 58 轮新增；`from_dict()` 读存档时调用）。
+##
+## 业主要求：存档不再承担难度之外任何设置项的储存。于是这里把别的一切丢掉。
+## 为什么不"读出来之后再慢慢搬"：那些值**已经被** `DeviceSettings` 在
+## `scenes/main.gd::_load_settings_from_profile()` 里当作 `fallback` 写进设备设置文件，
+## 所以它们有地方可去，不必留在存档里。
+##
+## ⚠ **认不得的键也一并丢掉**（存档文件是玩家能手改的文本）：判据是
+##   "这个键是不是 `global_difficulty`"，而不是"这个键是不是我认识的设置项"——
+##   后者会让一个手改出来的 `foo = 1` 永远留在存档里。
+static func only_difficulty_settings(raw: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	var raw_value = raw.get("global_difficulty", null)
+	if raw_value != null and Difficulty.is_valid(raw_value):
+		result["global_difficulty"] = String(Difficulty.normalize(raw_value))
+	return result
+
+
+## **把"可能是任何东西"的值变成"值为真的那些键"**（第 58 轮新增，三组解锁名单共用）。
+##
+## 存档文件是玩家能手改的文本，因此"这一项是数字 / 字符串 / null"都是**预期之内**的脏数据。
+## 这里一律只保留 `bool(value)` 为真的键，其余丢掉 —— 与 `from_dict()` 里
+## `unlocked_plants` / `unlocked_perks` 的处理**完全同一套**（抽出来是为了三处不各写一遍）。
+static func _true_keys(raw) -> Dictionary:
+	var result: Dictionary = {}
+	if not (raw is Dictionary):
+		return result
+	for key in (raw as Dictionary).keys():
+		if bool((raw as Dictionary)[key]):
+			result[String(key)] = true
+	return result
+
+
 ## 一条进度的字段归一（读旧文件时补齐缺的键，且**只保留认识的键**）
 static func _normalize_run(raw: Dictionary) -> Dictionary:
 	return {
@@ -699,6 +951,9 @@ static func _new_run_id() -> String:
 
 ## 调试读数
 func describe() -> String:
-	return "profile %s(%s) runs=%d cleared=%d formal=%s coins=%d/%s gems=%d/%s" % [
-		name, id, runs.size(), cleared_levels.size(), str(formal_adventure_unlocked),
+	return "profile %s(%s) runs=%d cleared=%d rules=v%d plants=%d features=%d zombies=%d codex=%d formal=%s coins=%d/%s gems=%d/%s" % [
+		name, id, runs.size(), cleared_levels.size(), unlock_rules_version,
+		unlocked_plants.size(), unlocked_features.size(),
+		unlocked_zombies.size(), unlocked_codex_entries.size(),
+		str(formal_adventure_unlocked),
 		coins, str(coins_unlocked), gems, str(gems_unlocked)]

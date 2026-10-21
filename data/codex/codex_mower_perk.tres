@@ -1,0 +1,17 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/codex_entry.gd" id="1_codex_entry"]
+
+[resource]
+script = ExtResource("1_codex_entry")
+id = &"mower_perk"
+kind = &"perk"
+name_key = "name.codex.mower_perk"
+brief_key = "brief.codex.mower_perk"
+detail_key = "detail.codex.mower_perk"
+display_order = 11
+icon_color = Color(0.78, 0.30, 0.26, 1)
+icon_shape = &"rect"
+icon_size = Vector2(28, 28)
+perk_enabled_by_default = true
+design_note = "**割草机 / 小推车**（第 58 轮业主新增：*\"割草机不解锁（这里需要把割草机做成一个增益放到图鉴里去）\"*）。与铲子同一套做法：真正的开关是 `core/unlocks.gd::MOWER`，本条目通过 `Unlocks.FEATURE_PERK_IDS` 与它绑定，因此解锁时自动一起解锁。通关 **1-2** 解锁（业主：*\"通关1-2解锁割草机\"*）。⚠ **id 刻意不叫 `lawn_mower`**：`data/codex/codex_lawn_mower.tres` 已经占了那个 id（它是 `scene_mechanic`，介绍\"草坪通道里那台小推车\"这个**场地机制**），而 `data/codex/` 的 id 必须全局唯一 —— 本条目是**玩法开关**，那一条是**场地介绍**，是两件事。⚠ 未解锁时场上**真的没有小推车**（不是\"有但不显示\"）：`battle.gd` 整块不建 `MowerManager`，僵尸走到最左端直接判负。⚠ 本条目**不驱动玩法**（与铲子同一条理由）。"

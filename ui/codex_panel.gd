@@ -351,10 +351,19 @@ func open_category(category_value) -> void:
 
 
 ## 切到某个小类标签页（同时回到第一页）
+##
+## ⚠ **第 58 轮：锁定的那一页切不过去**（业主：*"置灰且不可被点击"*）。
+##   正常路径已经被 `_hit_test()` 拦住了（热区 `enabled = false`），
+##   但这一层仍要判 —— 因为 `select_tab()` 是**公开方法**（自测 / 键盘导航 / 将来的
+##   "自动跳到第一个可用页"都会调它）。`has_method` 守卫：老档案对象没有那条方法时
+##   按"不拦"处理。
 func select_tab(tab_id) -> void:
 	var wanted := StringName(tab_id)
 	if wanted == _tab_id:
 		return
+	if _profile != null and _profile.has_method("is_feature_unlocked"):
+		if Codex.tab_locked(_category, wanted, _profile):
+			return
 	for tab in Codex.tabs(_category):
 		if tab["id"] == wanted:
 			_tab_id = wanted
@@ -385,7 +394,7 @@ func open_detail(index: int) -> void:
 	if entries.is_empty():
 		return
 	_detail_index = clampi(index, 0, entries.size() - 1)
-	var tabs := Codex.detail_tabs(_category)
+	var tabs := Codex.detail_tabs(_category, _profile)
 	_detail_tab = StringName(tabs[0]["id"]) if not tabs.is_empty() else Codex.DETAIL_BRIEF
 	_view = VIEW_DETAIL
 	_idle_t = 0.0
@@ -417,7 +426,7 @@ func set_detail_tab(tab_id) -> void:
 	var wanted := StringName(tab_id)
 	if wanted == _detail_tab:
 		return
-	for tab in Codex.detail_tabs(_category):
+	for tab in Codex.detail_tabs(_category, _profile):
 		if tab["id"] == wanted:
 			_detail_tab = wanted
 			# 第 57 轮：切页签 -> 滚动归零（每个页签各从头看）
@@ -529,6 +538,18 @@ func _current_entry() -> Resource:
 	return entries[_detail_index]
 
 
+## **当前标签页里的第 `index` 条**（`index` 是**条目列表**的下标，不是页内槽位）。
+##
+## 第 58 轮新增：建热区时要按"这一条锁没锁"决定它能不能点，
+## 而那需要拿到**条目资源本身** —— 此前只有 `_current_entry()`（详情页用，
+## 它读的是 `_detail_index`），列表页没有对应的取法。
+func _entry_at(index: int) -> Resource:
+	var entries := current_entries()
+	if index < 0 or index >= entries.size():
+		return null
+	return entries[index]
+
+
 ## 当前所有可点击热区的 id（自测用）
 func hotspot_ids() -> Array:
 	var result: Array = []
@@ -567,7 +588,7 @@ func list_card_rects() -> Array:
 ## 详情页四个页签的矩形（自测用）
 func detail_tab_rects() -> Array:
 	var result: Array = []
-	for tab in Codex.detail_tabs(_category):
+	for tab in Codex.detail_tabs(_category, _profile):
 		result.append(_detail_tab_rect(tab["id"]))
 	return result
 
@@ -811,7 +832,7 @@ func _detail_right_rect() -> Rect2:
 
 func _detail_tab_rect(tab_id) -> Rect2:
 	var right := _detail_right_rect()
-	var tabs := Codex.detail_tabs(_category)
+	var tabs := Codex.detail_tabs(_category, _profile)
 	if tabs.is_empty():
 		return Rect2()
 	var gap := 2.0 * _k()
@@ -911,7 +932,12 @@ func _rebuild_hotspots() -> void:
 			var tab_rects := _tab_rects()
 			var all_tabs := Codex.tabs(_category)
 			for index in mini(tab_rects.size(), all_tabs.size()):
-				_add_hotspot(HID_TAB + String(all_tabs[index]["id"]), tab_rects[index])
+				# ⚠ 第 58 轮：**整页都没解锁的标签页不可点击**（业主：*"如果一个标签页里的
+				#   所有植物都没有被解锁，那么这个标签页置灰且不可被点击，但不隐藏"*）。
+				#   `enabled = false` 让 `_hit_test()` 跳过它（见 `_add_hotspot()`）。
+				var tab_locked := Codex.tab_locked(_category, all_tabs[index]["id"], _profile)
+				_add_hotspot(HID_TAB + String(all_tabs[index]["id"]), tab_rects[index],
+					not tab_locked)
 			for slot in _page_indices().size():
 				var entry_index := int(_page_indices()[slot])
 				if _category == Codex.CATEGORY_PERKS:
@@ -921,7 +947,12 @@ func _rebuild_hotspots() -> void:
 					_add_hotspot(HID_PERK_TOGGLE + str(entry_index),
 						_perk_toggle_rect(row))
 				else:
-					_add_hotspot(HID_CARD + str(entry_index), _card_rect(slot))
+					# ⚠ 第 58 轮：**未解锁的条目不可点击**（业主：*"置灰且无法点击查看详述"*）。
+					#   注意**只**禁用"打开详情"这一步：条目仍然出现在列表里（不隐藏），
+					#   仍然会画出来（画的那一半在 `_draw_entry_card()`）。
+					var card_entry := _entry_at(entry_index)
+					var card_locked := Codex.entry_locked(_category, card_entry, _profile)
+					_add_hotspot(HID_CARD + str(entry_index), _card_rect(slot), not card_locked)
 			if page_count() > 1:
 				var pager := _pager_button_rects()
 				_add_hotspot(HID_PAGE_PREV, pager["prev"], _page > 0)
@@ -929,7 +960,7 @@ func _rebuild_hotspots() -> void:
 		VIEW_DETAIL:
 			_add_hotspot(HID_BACK, _back_rect())
 			_add_hotspot(HID_CLOSE, _close_rect())
-			for tab in Codex.detail_tabs(_category):
+			for tab in Codex.detail_tabs(_category, _profile):
 				_add_hotspot(HID_DETAIL_TAB + String(tab["id"]),
 					_detail_tab_rect(tab["id"]))
 			var count := current_entries().size()
@@ -945,9 +976,15 @@ func _rebuild_hotspots() -> void:
 
 
 ## 命中哪个热区（`""` = 没命中）。后加的热区先判（"浮层在上"）。
+##
+## ⚠ **第 58 轮：`enabled = false` 的热区一律跳过**（业主：置灰且不可点击）。
+##   在这里判而不是在每个 `_activate()` 分支里判 —— 于是"置灰 = 点不动"只有**一处**，
+##   新增禁用热区时不会漏掉某一处。
 func _hit_test(pos: Vector2) -> String:
 	for index in range(_hotspots.size() - 1, -1, -1):
 		var item: Dictionary = _hotspots[index]
+		if not bool(item.get("enabled", true)):
+			continue
 		if (item["rect"] as Rect2).has_point(pos):
 			return String(item["id"])
 	return ""
@@ -1546,21 +1583,32 @@ func _draw_list_page() -> void:
 
 
 ## 一个小类标签（横向，等宽）。选中的那个：亮底 + 深字 + 底部黄线
+##
+## ⚠ **第 58 轮：整页都没解锁的标签页置灰**（业主：*"那么这个标签页置灰且不可被点击，
+##   但不隐藏"*）。置灰 = 底色压暗 + 文字变暗 + 不画那条黄线；**它照旧占一个位置**
+##   （不隐藏），只是点不动（`_rebuild_hotspots()` 那边 `enabled = false`）。
 func _draw_tab(tab: Dictionary, rect: Rect2, font_bold: Font) -> void:
 	var k := _k()
 	var active: bool = tab["id"] == _tab_id
 	var hovered := _hover_id == HID_TAB + String(tab["id"])
+	var locked := Codex.tab_locked(_category, tab["id"], _profile)
 	var fill := COLOR_TEAL_LIGHT
 	if active:
 		fill = COLOR_PAPER
 	elif hovered:
 		fill = COLOR_TEAL_LIGHT.lightened(0.12)
+	if locked and not active:
+		fill = fill.darkened(0.45)
 	_draw_round(rect, fill, 3.0 * k, COLOR_BORDER, maxf(1.0, 1.2 * k))
 	if active:
 		draw_rect(Rect2(Vector2(rect.position.x + 2.0 * k, rect.end.y - 3.0 * k),
 			Vector2(rect.size.x - 4.0 * k, 2.0 * k)), COLOR_ACCENT, true)
+	# 文字颜色：锁定的那一页用更暗的字（与置灰底色配套）
+	var text_color := COLOR_INK if active else COLOR_TEXT_LIGHT
+	if locked and not active:
+		text_color = COLOR_TEXT_LIGHT.darkened(0.45)
 	_draw_line(font_bold, String(tab["name"]), rect, _fs(7),
-		COLOR_INK if active else COLOR_TEXT_LIGHT, true,
+		text_color, true,
 		maxi(1, int(round(k))) if not active else 0, COLOR_TEXT_SHADOW)
 
 
@@ -1644,6 +1692,11 @@ func _draw_entry_card(index: int, rect: Rect2, font_body: Font, font_bold: Font)
 		return
 	var entry: Resource = entries[index]
 	var hovered := _hover_id == HID_CARD + str(index)
+	# ⚠ 第 58 轮：**未解锁的条目整体降饱和**（业主：*"在图鉴里置灰"*）。
+	#   置灰画在**最上层**（`_draw_round` 盖一层半透明黑），因此这里的底色仍按类型走，
+	#   玩家能看出"这是一张僵尸卡 / 一张植物卡"，但看不出细节 —— 这正是业主要的
+	#   "只让玩家知道这里有个没被解锁的东西"。
+	var locked := Codex.entry_locked(_category, entry, _profile)
 	var icon := Codex.entry_icon(_category, entry)
 	var type_color: Color = icon["color"]
 	# 卡片底色 = 条目类型色（植物 = 卡牌底色；僵尸红；场景青；增益金）
@@ -1659,24 +1712,29 @@ func _draw_entry_card(index: int, rect: Rect2, font_body: Font, font_bold: Font)
 	_draw_round(art_rect, type_color.darkened(0.62), 2.0 * k, COLOR_BORDER,
 		maxf(1.0, k))
 	# 占位图形（等比缩放进立绘框）
-	var body_size: Vector2 = Codex.entry_body_size(_category, entry)
-	var art_center := art_rect.get_center()
-	var fit := minf(art_rect.size.x * 0.72 / maxf(1.0, body_size.x),
-		art_rect.size.y * 0.82 / maxf(1.0, body_size.y))
-	var shape_size := body_size * fit
-	_draw_shape(Rect2(art_center - shape_size * 0.5, shape_size),
-		StringName(icon["shape"]), type_color, COLOR_BORDER, maxf(1.0, 1.5 * k))
+	# ⚠ 第 58 轮：**未解锁的僵尸 / 场地不画预览**（业主：*"不可预览"*）——
+	#   判据走 `Codex.entry_preview_allowed()`，那一处是"能不能看剪影"的唯一判据。
+	if Codex.entry_preview_allowed(_category, entry, _profile):
+		var body_size: Vector2 = Codex.entry_body_size(_category, entry)
+		var art_center := art_rect.get_center()
+		var fit := minf(art_rect.size.x * 0.72 / maxf(1.0, body_size.x),
+			art_rect.size.y * 0.82 / maxf(1.0, body_size.y))
+		var shape_size: Vector2 = body_size * fit
+		_draw_shape(Rect2(art_center - shape_size * 0.5, shape_size),
+			StringName(icon["shape"]), type_color, COLOR_BORDER, maxf(1.0, 1.5 * k))
 	# 名字（底部两行以内）
+	# ⚠ 第 58 轮：**未解锁的僵尸 / 场地连名字都不显示**（业主：*"玩家不知道具体是什么"*）
+	#   —— 走 `entry_display_name()`，它对锁定条目返回空串，于是这里是一张**无名的灰卡**。
 	var name_rect := Rect2(
 		Vector2(rect.position.x + 2.0 * k, art_rect.end.y + 1.0 * k),
 		Vector2(rect.size.x - 4.0 * k,
 			maxf(1.0, rect.end.y - art_rect.end.y - 2.0 * k)))
-	_draw_wrapped_centered(font_bold, Codex.entry_name(_category, entry), name_rect,
-		_fs(7), COLOR_TEXT_LIGHT, 2)
+	_draw_wrapped_centered(font_bold, Codex.entry_display_name(_category, entry, _profile),
+		name_rect, _fs(7), COLOR_TEXT_LIGHT, 2)
 	# 右上角消耗徽章（植物：阳光 / 叶绿素；参考图 2 的代价圆）
 	_draw_card_badge(entry, rect, icon, font_bold)
 	# 锁定标记
-	if Codex.entry_locked(_category, entry, _profile):
+	if locked:
 		_draw_round(rect.grow(-1.0 * k), Color(0.1, 0.1, 0.1, 0.45), 2.0 * k)
 		_draw_line(font_bold, tr("ui.codex.locked"), rect, _fs(6), COLOR_ACCENT)
 	if hovered:
@@ -1907,7 +1965,7 @@ func _draw_right_panel(entry: Resource, kind: StringName, accent: Color,
 	_draw_round(right.grow(-1.0 * k), COLOR_PAPER, 5.0 * k, COLOR_BORDER,
 		maxf(1.0, 2.0 * k))
 	# 页签（横向 4 个 / 3 个 / 2 个，等宽弹性）
-	var tabs := Codex.detail_tabs(_category)
+	var tabs := Codex.detail_tabs(_category, _profile)
 	for tab in tabs:
 		_draw_detail_tab(tab, _detail_tab_rect(tab["id"]), accent, font_bold)
 	var body := _detail_body_rect()

@@ -1,0 +1,87 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
+[ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
+
+[sub_resource type="Resource" id="WaveData_w1"]
+script = ExtResource("2_wave_data")
+design_note = "第 1 波（占位设计，业主之后自行调整）：解锁普通僵尸，预算 [2, 2, 3]。⚠ **本关不发叶绿素**（业主第 58 轮：\"通关1-3解锁叶绿素系统，自此可以有僵尸携带叶绿素\"—— 是**通关之后**才解锁，所以这一关**自己**仍然不发）—— 由关卡级开关 `suppress_plant_food = true` 压制。"
+spawn_budget = [2, 2, 3]
+unlock_zombies = [&"zombie"]
+
+[sub_resource type="Resource" id="WaveData_w2"]
+script = ExtResource("2_wave_data")
+design_note = "第 2 波：解锁路障僵尸，预算 2。⚠ 不发叶绿素（关卡级开关）。"
+spawn_budget = 2
+unlock_zombies = [&"coneheadzombie"]
+
+[sub_resource type="Resource" id="WaveData_w3"]
+script = ExtResource("2_wave_data")
+design_note = "第 3 波：解锁**烧烤僵尸 Barbecuing Zombie**（业主第 58 轮：\"1-3开始出烧烤僵尸\"），预算 3。⚠ 这是它在本工程里的**首次出场**，图鉴也会在解锁本关时把它解锁为可查看。"
+spawn_budget = 3
+unlock_zombies = [&"barbecuingzombie"]
+
+[sub_resource type="Resource" id="WaveData_w4"]
+script = ExtResource("2_wave_data")
+design_note = "第 4 波：解锁小鬼僵尸，预算 [3, 4, 4]。⚠ 不发叶绿素（关卡级开关）。"
+spawn_budget = [3, 4, 4]
+unlock_zombies = [&"imp"]
+
+[sub_resource type="Resource" id="WaveData_w5"]
+script = ExtResource("2_wave_data")
+design_note = "第 5 波：预算 5。"
+spawn_budget = 5
+
+[sub_resource type="Resource" id="WaveData_w6"]
+script = ExtResource("2_wave_data")
+design_note = "第 6 波：预算 6。"
+spawn_budget = 6
+
+[sub_resource type="Resource" id="WaveData_w7"]
+script = ExtResource("2_wave_data")
+design_note = "第 7 波：预算 7。"
+spawn_budget = 7
+
+[sub_resource type="Resource" id="WaveData_w8"]
+script = ExtResource("2_wave_data")
+design_note = "第 8 波（最后一波，旗帜波）：预算 [7, 8, 9]。清场通关 -> **首次解锁叶绿素系统**（业主第 58 轮），从 1-4 起僵尸才真的开始携带叶绿素。⚠ 本关同样不发（关卡级开关）。"
+is_flag_wave = true
+spawn_budget = [7, 8, 9]
+
+[resource]
+script = ExtResource("1_level_data")
+id = &"1_3"
+name_key = "name.level.1_3"
+design_note = "正式冒险第 1 个场景的第 3 关（第 58 轮新建的占位关卡，业主之后自行调整设计）。⚠ **本关是叶绿素系统的分水岭**（业主第 58 轮）：**首次通关解锁叶绿素系统** -> `first_clear_reward_ids = [\"plant_food\"]`。⚠ **业主的措辞是\"通关1-3解锁叶绿素系统，**自此**可以有僵尸携带叶绿素\"** —— \"自此\"指的是**通关之后**，因此本关**自己不发**叶绿素（`suppress_plant_food = true`），**1-4 起才真的开始发**。若把配额写在本关，玩家会在叶绿素 HUD 还不存在时看到僵尸身上闪光。⚠ **业主特别要求**本关引入新僵尸 **烧烤僵尸 Barbecuing Zombie**：速度 0.1、生命 350、cold damage weakness 0.5（受到 1.5 倍 cold 伤害）、火炭攻击每 33 厘秒一次、每次 100 点 fire damage；火炭**受到任何 cold 伤害或进入 chilled / frozen 状态就熄灭且不会自行复燃**（此后只能常规啃食），**受到 fire 伤害会复燃**。数据在 `data/zombies/barbecuingzombie.tres`，状态机在 `gameplay/entities/zombie.gd` 的\"火炭\"一节。⚠ **暂不引入美术素材**，外观照旧是体型 medium 的占位块（业主原话：\"外观可以不用管\"）。⚠ 5 行完整草坪。"
+banned_zombies = ["bucketheadzombie", "screendoorzombie", "newspaperzombie", "skateboardimp", "flagzombie"]
+zombie_lineup = Array[Dictionary]([
+{
+"count": 3,
+"zombie_id": &"zombie"
+},
+{
+"count": 2,
+"zombie_id": &"coneheadzombie"
+},
+{
+"count": 2,
+"zombie_id": &"imp"
+},
+{
+"count": 1,
+"zombie_id": &"barbecuingzombie"
+}
+])
+suppress_plant_food = true
+first_clear_reward_ids = ["plant_food"]
+repeat_clear_reward_ids = []
+waves = Array[Resource]([
+    SubResource("WaveData_w1"),
+    SubResource("WaveData_w2"),
+    SubResource("WaveData_w3"),
+    SubResource("WaveData_w4"),
+    SubResource("WaveData_w5"),
+    SubResource("WaveData_w6"),
+    SubResource("WaveData_w7"),
+    SubResource("WaveData_w8")
+])

@@ -7,9 +7,9 @@
 
 ## 0. 你的角色与工作方式
 
-你是这个项目的实现者（coding agent），我是 **Project Owner**。项目已有 **57 轮**迭代历史，
+你是这个项目的实现者（coding agent），我是 **Project Owner**。项目已有 **58 轮**迭代历史，
 所有已确认的规则、决策理由、踩过的坑都写在 `docs/GAME_DESIGN_DETAILED.md` 里
-（**约 10500 行，必须优先读它**，尤其第 2、3、16 节）。
+（**约 11100 行，必须优先读它**，尤其第 2、3、16 节）。
 **要动手加东西（植物 / 僵尸 / 关卡）时先读 `docs/ADDING_CONTENT.md`** ——
 它是操作手册：字段清单、缺省值、`.tres` 的三条铁律、自检命令。（第 35 轮新增）
 **要改文字 / 字体 / 字体样式 / 字重 / 描边 / 颜色 / 提示的停留时间时先读
@@ -759,6 +759,100 @@ func _lineup_x_right() -> float:
 而钩子是 `Battle._ready()` 在那之后才调的，不挡就会**在游戏开始之后又生成一批名单僵尸**
 （场上有两只没人管的僵尸，还会被小推车与波次统计到）。
 
+### 4.95 ★ 第 58 轮：同一个视觉规则散在两份建行代码里 = "改一处"永远漏一处
+
+第 57 轮给设置面板的**下拉框**补了贴右的 spacer，注释写的是"下拉框行补上 spacer"。
+第 58 轮业主报"**视频设置里的窗口设置选项**的下拉菜单应当和其他下拉菜单一样保持右对齐"
+—— 因为**"窗口分辨率"那一行是另写的一份建行代码**（`_add_resolution_row()`：
+它的值是字符串 `"1280x720"` 而不是整数档位，不能直接用 `_add_choice_row()`），
+第 57 轮根本没碰它。
+
+> **教训**：写"某类控件要满足某条视觉规则"时，先确认**那类控件是不是只有一份建行代码**。
+> 本工程里"下拉行"有两份（普通 / 字符串值），"开关行"与"按钮行"又各有自己的 spacer ——
+> 它们**碰巧**长得一样，但没有任何东西保证它们继续一样。
+> 更好的做法是抽一个 `_row_trailing_spacer(row)` 出来，让每种行都调它；
+> 本轮只做了最小改动（两处共用同一个 spacer 的写法），**没有**抽函数，
+> 属于"知道该怎么做、但这轮先不动"的取舍。
+
+### 4.96 ★ 第 58 轮：解锁的缺省语义**反转**了，旧档案必须留在旧语义上
+
+第 44~57 轮，"植物解锁"的缺省是 **"空名单 = 全部已解锁"**。那是个**历史包袱**：
+当时游戏里**根本没有解锁入口**，缺省必须是"全都解锁"，否则所有玩家会突然少掉植物。
+
+第 58 轮有了真正的解锁入口（关卡通关奖励），缺省必须改成 **"名单即一切"** ——
+否则新存档会一上来就解锁全部 31 株植物，与业主要求的"只有豌豆射手"相反。
+
+**怎么让两种语义共存**：加一个迁移开关 `unlock_rules_version`（`0` = 旧 / `1` = 新）。
+旧存档读到缺省 `0`，继续走"空 = 全解锁"；新档案 `create()` 里显式置 `1` + 只放豌豆射手。
+
+> ⚠ **本轮新加的三组名单（功能 / 僵尸 / 图鉴条目）故意不跟植物同口径**：
+> 它们的缺省是"**什么都没有**"，**没有**"空 = 全部"这种特殊含义。
+> 理由是那三组**只在新规则下存在**（旧档案里本来就不可能有"解锁了几个功能"这个概念），
+> 跟着植物的旧包袱走只会让旧档案莫名其妙地"全部解锁"。
+> 这个"故意不一致"写在 `core/unlocks.gd` 的文件头与 `core/player_profile.gd` 的字段说明里 ——
+> **不一致必须写在注释里**，否则下一个会话一定会把它"统一"回去。
+
+### 4.97 ★ 第 58 轮：`chilled` 与 `frozen` 是**两个独立状态**
+
+写"进入 chilled **或** frozen 状态就熄灭火炭"时，我第一版只判了 `CHILLED`：
+
+```gdscript
+func _is_chilled() -> bool:
+    return EntityCondition.has(conditions, EntityCondition.CHILLED)   # ❌ 漏了 FROZEN
+```
+
+自测立刻抓到：**被冻结的烧烤僵尸火炭不熄**。原因是 `core/entity_condition.gd` 里
+`CHILLED` 与 `FROZEN` 是**两个各自独立的状态**（冻结**不会**自动带上寒冷；
+`REMOVED_BY_DAMAGE_TYPES` 里火焰伤害同时解除这两个，但那是"解除"不是"连带获得"）。
+
+> **教训**：`EntityCondition` 里的**每个状态都是独立的**，不要假设"A 会带上 B"。
+> `move_speed_multiplier()` / `attack_interval_multiplier()` 这类**倍率函数**才会把
+> 几个状态**合并**判断（那里写的是 `if has(FROZEN) or has(BUTTERED)`）——
+> **要"任一即可"的判据就去问倍率函数，不要自己手写 `has()`**。
+
+### 4.98 ★ 第 58 轮：`_update_coal_on_condition()` 放在 `grid_host == null` 早退**之前**
+
+僵尸的 `advance(cs, grid_host)` 第一行原本是 `if cs <= 0 or not is_alive() or grid_host == null: return`。
+我把火炭的状态检查加在它**之后**，于是自测（用 `advance(1, null)` 推进）永远熄不掉火炭。
+
+> **教训**：`advance()` 里那些 `== null` 早退是为**"没有战场"**准备的，
+> 而"这只实体自己的状态反应"（火炭熄灭、击退位移）**与战场无关**。
+> 判断标准：**这条逻辑需不需要 `grid_host`？** 不需要就放在早退之前。
+
+### 4.99 ★ 第 58 轮：白名单不该成为绕过规则的**后门**
+
+第 44 轮的规则是"所有关卡都能用所有植物，**只要玩家已解锁**且不是融合植物且没被本关禁用"。
+关卡里的 `available_plants` 白名单是"**再收窄一点**"，但它原来的实现**完全不过解锁这一关**：
+
+```gdscript
+if not available_plants.is_empty():
+    return ContentRegistry.resolve_plants(available_plants, "available_plants")   # ❌ 没过滤
+```
+
+第 58 轮一启用解锁就暴露了：教程-3 的白名单里写着**寒冰射手**（业主说它要到 1-5 才解锁），
+于是新玩家在教程-3 就能拿到寒冰射手。修法是**两条路径共用同一个过滤函数**。
+
+> **教训**：白名单 / 黑名单 / 覆盖表这类"收窄型"配置，实现时**必须**在收窄之后
+> **再过一遍全局规则**。收窄只该让规则更严，不该让它失效。
+> 这条错误的形状是"配置越具体的地方越容易绕过规则"—— 越显眼的配置越要先怀疑。
+
+### 4.100 ★ 第 58 轮：`Object.get()` 是**字典**方法，对 `PlayerProfile` 调用是运行时错误
+
+`ui/level_select_panel.gd` 的货币小签一直这么写：
+
+```gdscript
+if bool(_profile.get("coins_unlocked")):      # ❌ _profile 是 Object，不是 Dictionary
+```
+
+GDScript 4 里对 `Object` 调 `.get()` 会**运行时错误**（不是静默返回 null），
+所以这段代码以前**根本走不到** —— 它只是恰好被 `_profile == null` 挡住了。
+
+> **教训**：`--verify` 抓不到这类问题（它检查的是数据，不是运行路径）。
+> 写"读档案某个字段"时记住本工程的形状：**`PlayerProfile` 是对象，字段用点号**
+> （`_profile.coins_unlocked`），**只有 `settings` 那一项是字典**
+> （`_profile.settings["global_difficulty"]`）。
+> 发现它的契机是：第 58 轮要"货币功能未解锁时不显示"，不得不去读那个字段。
+
 ## 5. 当前实现状态
 
 | 系统 | 状态 |
@@ -802,6 +896,7 @@ func _lineup_x_right() -> float:
 | **选卡左列直接复用战斗 UI（第 47 轮）** | ✅ **做完**：左侧 15% 不再由选卡界面自绘，而是 `Battle.sun_hud` / `seed_pack` / `special_pack` / `plant_food_hud` **同一批节点**（面板 `z_index = -1`、点击走 `Battle._input` 转发）；页签切换 = **旧列逐卡错峰滑出 -> 新列逐卡错峰滑入**；预览战场 / 开始游戏时左列不滑走；从奇兵页开始时在 1.5 秒过渡里自动换回常规页，开局那一刻四件 UI 精确回到正式坐标。规则见设计文档 **11.13.10**，实测见 **16.52 ⑤** |
 | **选卡左列的空卡槽 / 局前一律可用 / 描边变细（第 51 轮）** | ✅ **做完**：① **空卡槽**由真卡槽自己画（`SeedPack.slot_count()` = 局前 `maxi(card_count(), slots)` / 战斗 `card_count()`），常规 5 / 奇兵 3 由 `LevelIntro._push_lineup_to_packs()` 从 `_slots` 传入 `set_prebattle_lineup(plants, slot_limit)`；空槽不进命中判定、不占冷却 / 次数账户，开局 `clear_prebattle()` 后自然消失（没有第二处"收空槽"的代码）。② **局前一律可用**：`cost_text_color()`（阳光数字恒黑）/ `card_available()`（恒 true），冷却轮辐 / `×N` / 不可种植遮罩都不画。③ **描边**：`BORDER` 2.0 -> **1.5**、`CIRCLE_BORDER = 0.8`、选中态拆出 `SELECTED_BORDER = 2.0`（不变）；中间网格 `SeedSelectPanel.CARD_BORDER / CIRCLE_BORDER = 0.8`。④ `_carried_explicit`：空名单也是权威值，修掉"没带奇兵却凭空出现奇兵卡"。规则见设计文档 **11.9.1**，实测见 **16.56** |
 | **五个大字号演出横幅** | ✅ **第 41 轮（续 3）起各横幅各自独立**，**第 48 轮扩到五个**（READY / SET / PLANT! / 大波预警 `huge_wave` / **最后一波 `final_wave`**；旧代号 `WAVE` 已安全改名 `HUGE_WAVE`）：外观全在 `ui/big_text_banner.gd` 的 **`SPECS` 表**（一条横幅一行，字段 = 字号 / 描边 / 颜色 / 字重 / 字体样式 / 位置 …），互不影响；位置也进表（`offset_ratio` 可见区域比例 + `offset_px` 设计像素）。开场 READY/SET/PLANT 仍是**硬切**，第 48 轮起**逐词时长**（`WORD_SHOW_CS=[45,45,70]` / `WORD_HIDE_CS=[20,20,0]`，`TOTAL_CS` 已删、总时长 `total_cs()`=200 自动推导）；两个横幅共用 `ui/wave_banner.gd`（巨型波 500 厘秒 / 最后一波 300 厘秒，`motion_at()` + `hold_cs()`），最后一波由 `wave_director.gd` 的 `final_wave` 信号在**最后一波第一个僵尸生成时**触发（`battle.gd::_on_final_wave()`）。**第 52 轮**：最后一波横幅会**等巨型波横幅完全退场**才进场（`wave_banner.finished` + `_final_wave_pending`）—— 因为波次倒计时按被倍率缩放的厘秒走、横幅动画按真实物理帧走，加速时两者会重叠（见 4.77 / 16.57 ②）。定位算式是纯静态 `BigTextBanner.layout_for()`。可调项速查表见 `docs/STYLE_GUIDE.md` **6.1 / 6.2 / 6.3**，设计记录见 16.43 |
+| **第 58 轮：解锁体系 / 关卡奖励 / 教程关改造 / 烧烤僵尸（2026-10-21）** | ✅ **做完**：① **功能解锁清单 `core/unlocks.gd`（新文件）** = 七个记号（`shovel` / `mower` / `plant_food` / `special_plants` / `currency` / `codex` / `fusion`），**唯一出处**；档案侧三组新名单（`unlocked_features` / `unlocked_zombies` / `unlocked_codex_entries`），**缺省 = 什么都没有**（与植物的缺省相反，见 **4.96**）。② **新存档只有豌豆射手**（`unlock_rules_version = 1`）；旧档案保持 `0` = "空名单 = 全部已解锁"，因此**升级不会让玩家突然少掉植物**。③ **关卡文件自己定义通关奖励**（`core/data/level_reward.gd` 新数据类 + `LevelData` 四个新字段，推荐写 `first_clear_reward_ids` 这样的 **id 字符串**）；业主给的首通奖励表已逐条写进 11 个 `.tres`。④ **图鉴四类都按解锁置灰**（`core/codex.gd::entry_locked()` / `tab_locked()` / `entry_display_name()` / `entry_preview_allowed()`）；僵尸与场地**不显示名字也不画预览**，整页没解锁的标签页也置灰不可点（判据在 `_hit_test()` 的 `enabled` 上，只有一处）。⑤ **教程关只启用中间几行草坪**（`LevelData.centered_lawn_rows`，新字段）+ **本关不发叶绿素**（`LevelData.suppress_plant_food`，新字段）。⑥ **关卡表 5 关 -> 11 关**（3 教程 + `1_1`~`1_8`）。⑦ **新僵尸 烧烤僵尸 Barbecuing Zombie**（火炭状态机，见 **4.97**）。⑧ 存档 `settings` **只保留难度**，存量数据已在读档时丢弃（`PlayerProfile.only_difficulty_settings()`）。⑨ 设置面板"窗口分辨率"下拉补上贴右 spacer（第 57 轮漏了，见 **4.95**）。**验证**：`-- --verify` **45 项通过 / 0 警告**；临时自测 80+ 项与烧烤僵尸专项 23 项**全过**。规则见设计文档 **16.63** |
 | **新增内容的手册（第 35 轮）** | ✅ `docs/ADDING_CONTENT.md`：怎么加植物 / 僵尸 / 关卡（含波次与关卡表注册）、字段总表（由 `tools/update_doc_fields.gd` **自动生成**）、`.tres` 的三条铁律、自检能抓什么 |
 | **第 49 轮：状态更名 condition / buttered / 玉米投手 / 黄油毛茛 / 启动参数手册（2026-10-19）** | ✅ **做完**：① **实体"状态"的英文统一更名为 condition**：`core/entity_status.gd` -> `core/entity_condition.gd`、`EntityStatus` -> `EntityCondition`、`Plant/Zombie.status` -> `.conditions`、`apply_status(es)` -> `apply_condition(s)`、`has_status` -> `has_condition`、`_refresh_status_visual` -> `_refresh_condition_visual`、`on_hit_statuses` -> `on_hit_conditions`、`status_effects()` -> `condition_effects()`、数据键 `statuses` -> `conditions`、效应类型 `status` -> `condition`；`--verify` 新增"旧名字 `statuses` / `status` -> **明确报错**"的负向拦截（防静默失效）。② 新状态 **`buttered`（黄油糊脸）**：与冻结**完全一样**（不能行动、移动 ×0、生产进度 ×0、攻击间隔 ×∞、周期进度保留），唯一区别是**火焰伤害不解除**；外观 = 占位图形上缘一块 `#f8e8aa` 的黄油（植物居中、僵尸朝向前方）。③ **玉米投手**（`kernelpult`）：与卷心菜投手行为完全一样（投掷 / 300 厘秒 / 只打自己这一行 / 预判），阳光消耗 3、每次发射 **25%** 改投黄油（随机规则唯一实现 `PlantData.bullet_for_shot(roll)`，平射与投掷共用）。④ **黄油毛茛**（`buttercup`）：被僵尸啃食**且这一口没啃死** -> **立即瞬间反击**糊黄油（不生成飞行子弹；伤害来源 `Damage.SOURCE_DIRECT`，只有防护全身的防具参与承伤，非全身防具不挡也不陪本体掉血），冷却 **150 厘秒**、不主动攻击（`gameplay/plant_behaviors/counter_on_bite.gd` + `Zombie._eat()` -> `Plant.take_eaten(self)` -> 行为模块可选 `on_eaten(source)`）。⑤ 新子弹 `data/bullets/kernel.tres`（20 钝击 / 5×5）与 `butter.tres`（50 钝击 + 6 秒 `buttered` / 8×10）；两株新植物已登记进 `data/content_order.tres`。⑥ 新文档 **`docs/LAUNCH_ARGUMENTS.md`（35 项启动参数）**；根目录 5 个 `probe*` 文件夹搬进 `probes/`（`.import` 缓存删除后由 `--import` 重建）。⑦ 滑板小鬼**检查结论**：冻结 / buttered 期间不能起跳、跳到一半被冻住则**暂停在原位**（唯一闸门 `EntityCondition.can_act()`），**本轮没改滑板代码、只加回归断言**。**验证**：`-- --verify` **21 项通过**；临时自测 `verify_round49.gd` **144 项断言全过、0 失败** + 真实 Battle 集成自测 `verify_round49_battle.gd` **16 项断言全过**（真实种植玉米投手 / 投掷子弹真的在 kernel 与 butter 间切换 / 黄油命中给 buttered / 黄油毛茛被真实啃食后反击并使僵尸停步），两份临时脚本收尾删除；离屏渲染探针确认植物黄油 bbox 居中、僵尸黄油在朝向左半侧，玉米粒与黄油色块像素数正常；**最终门禁已复跑**：`--check-only` 96 个脚本 0 问题、`check_tres_quotes.ps1` 66 份 0 问题、搬进 `probes/` 的 `probe_damage/verify_damage_numbers.gd` 在新路径下 19 项断言全过。见设计文档 **16.54**，教训 **4.62 ~ 4.67** |
 

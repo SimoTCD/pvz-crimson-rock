@@ -34,6 +34,10 @@ const GameSettings = preload("res://core/game_settings.gd")
 const ContentRegistry = preload("res://core/content_registry.gd")
 ## 植物类型（第 44 轮）：`available_plant_list()` 要用它排除"不能被携带"的融合植物
 const PlantTypes = preload("res://core/plant_types.gd")
+## 通关奖励的数据类（第 58 轮：`first_clear_rewards` 的元素类型）
+const LevelReward = preload("res://core/data/level_reward.gd")
+## 功能记号清单（第 58 轮：奖励里 `kind = feature` 的 id 合法性判据）
+const Unlocks = preload("res://core/unlocks.gd")
 
 
 # ---------------------------------------------------------------------------
@@ -97,6 +101,92 @@ func resolved_lawn_cols() -> int:
 	if lawn_cols > 0:
 		return lawn_cols
 	return MapTypes.cols_of(map_type)
+
+
+# ---------------------------------------------------------------------------
+# 裸泥土地（第 58 轮新增：教程关只启用中间几行草坪）
+# ---------------------------------------------------------------------------
+##
+## ── 业主要求（原文）──────────────────────────────────────────────
+##   *"教程-1 的地图只启用中间 1 行草坪（其余4 行草坪为裸泥土地）……教程-2 的地图只启用
+##   中间 3 行草坪（其余2 行草坪为裸泥土地）……教程-3 的地图和教程-2 的地图一样。"*
+##
+## ## 表达方式：启用**几行居中的**草坪，而不是"哪几行" ──────────────
+##   本字段填**行数**，含义是"从正中间往上下各展开"：
+##   * 缺省 0 = **全部行都是草坪**（绝大多数关卡的样子，逐字不变）；
+##   * 教程-1 写 1 -> 只有正中间那 1 行是草坪（5 行里的第 2 行）；
+##   * 教程-2 / 3 写 3 -> 正中间 3 行（索引 1 / 2 / 3）是草坪，上下各 1 行是裸泥土地。
+##
+## ⚠ **为什么用"几行"而不是"哪几行"**：业主的表述一直是"中间 N 行"，
+##   而 5 行草坪的居中集合是唯一的（1 行 -> {2}，3 行 -> {1,2,3}）。
+##   写成行号名单会让关卡文件依赖"这一关恰好是 5 行"这个事实，
+##   将来做 6 行地图时那份名单会**静默错位**。
+##
+## ⚠ **奇数行数才成立**：`4` 会得到"上面 2 行、下面 1 行"这种不对称结果。
+##   `enabled_row_count()` 不做取整，交由 `--verify` 报出"必须是奇数"。
+@export var centered_lawn_rows: int = 0
+
+
+## **这一关有几行是草坪**（`resolved_lawn_rows()` 与它取**较小值**）。
+##
+## `centered_lawn_rows <= 0` 时 = 全部行（缺省，行为与第 42 轮之前完全一致）。
+func enabled_row_count() -> int:
+	var total := resolved_lawn_rows()
+	if centered_lawn_rows <= 0:
+		return total
+	return clampi(centered_lawn_rows, 1, total)
+
+
+## **第 `row` 行在这一关是不是草坪**（**唯一读取入口**：种植、出怪、开场演出都问它）。
+##
+## ⚠ **不是草坪的行 = 裸泥土地**：不能种植物、也不会出僵尸（见
+##   `WaveSpawnQueue._random_row()` 与 `planting.gd` 的落点）。
+##   行号越界一律返回 false（宁可"这一行什么都没有"，也不要让僵尸凭空出现）。
+func is_lawn_row(row: int) -> bool:
+	var total := resolved_lawn_rows()
+	if row < 0 or row >= total:
+		return false
+	var enabled := enabled_row_count()
+	if enabled >= total:
+		return true
+	# 居中展开：起点 = (总行数 − 启用行数) / 2（**整除**，因此调用方应保证是奇数）
+	var start := (total - enabled) / 2
+	return row >= start and row < start + enabled
+
+
+## **这一关全部是草坪的行号**（升序；调试读数与自测用）
+func lawn_row_indices() -> Array[int]:
+	var result: Array[int] = []
+	for row in resolved_lawn_rows():
+		if is_lawn_row(row):
+			result.append(row)
+	return result
+
+
+# ---------------------------------------------------------------------------
+# 叶绿素（第 58 轮新增：教程关的僵尸**不提供**叶绿素）
+# ---------------------------------------------------------------------------
+##
+## ── 业主要求（原文）──────────────────────────────────────────────
+##   *"教程-1 的地图只启用中间1 行草坪（其余4 行草坪为裸泥土地），**且僵尸不提供叶绿素**。"*
+##   （教程-2 / 教程-3 同样如此。）*"通关1-3解锁叶绿素系统，自此可以有僵尸携带叶绿素。"*
+##
+## ## 为什么不靠"把每波的 `plant_food_this_wave` 写成 0" ────────────
+##   那样做**可行但不防错**：业主后续要给教程关加一波怪时，很容易忘了把叶绿素也写 0，
+##   于是玩家在叶绿素系统还没解锁时就拿到了叶绿素（业主明确要求此时"数量不显示、
+##   也不能使用"，但玩家会看到僵尸身上闪光这类自相矛盾的反馈）。
+##   一个关卡级开关 `suppress_plant_food` 让"本关不发叶绿素"成为**关卡的一个属性**，
+##   新加的波次自动继承。
+##
+## ⚠ **缺省 false = 照常发**（绝大多数关卡的样子，逐字不变）。
+@export var suppress_plant_food: bool = false
+
+
+## **这一关会不会发出叶绿素**（**唯一读取入口**：`WaveDirector._assign_plant_food()` 调它）。
+##
+## 返回 false 时，本关**所有波次**的叶绿素配额一律为 0（连波次数据里写了的也不发）。
+func allows_plant_food() -> bool:
+	return not suppress_plant_food
 
 
 ## **开场那一句台词该用哪一条翻译键**（值里带一个 `%s` = 玩家的名字）。
@@ -251,6 +341,14 @@ func _id_token(value) -> String:
 ##   2. 留空 -> **全部在册植物**，按**显示顺序**（`data/content_order.tres`），
 ##      过滤掉"不能被携带"的融合植物与"玩家还没解锁"的植物。
 ##
+## ## ⚠ 第 58 轮：**白名单也要过"玩家解锁"这一关** ──────────────────
+##   业主要求：*"当一个新存档被创建时，玩家应当是除了豌豆射手之外，什么东西都没有
+##   解锁的：所有植物（豌豆射手除外）都未解锁。"*
+##   若白名单**绕过**解锁判定，那么教程关 3 那种"显式列出五株植物"的写法会让玩家
+##   提前拿到寒冰射手 —— 白名单成了绕过解锁的后门。
+##   因此两条路径**共用同一个过滤函数**，白名单只是"再收窄一点"，不是"豁免"。
+##   （第 44~57 轮看不出这个问题，那时根本没有解锁入口。）
+##
 ## ⚠ **被本关禁用的植物仍然在这个名单里**（它们要显示成置灰 + 锁图标，还能看简介）。
 ##   "能不能带"由 `is_plant_banned()` 单独回答 —— 与第 42 轮续的语义完全一致。
 ##
@@ -259,7 +357,15 @@ func _id_token(value) -> String:
 func available_plant_list(profile = null) -> Array:
 	var result: Array = []
 	if not available_plants.is_empty():
-		result = ContentRegistry.resolve_plants(available_plants, "available_plants")
+		# ⚠ 第 58 轮：白名单**同样**过滤掉"玩家没解锁的"与"融合植物"
+		for plant in ContentRegistry.resolve_plants(available_plants, "available_plants"):
+			if plant == null:
+				continue
+			if not PlantTypes.is_carriable(plant.plant_type):
+				continue
+			if not _is_plant_unlocked(plant, profile):
+				continue
+			result.append(plant)
 		return result
 	for plant in ContentRegistry.plants():
 		if plant == null:
@@ -298,6 +404,106 @@ func _is_plant_unlocked(plant: Resource, profile) -> bool:
 ##   第 44 轮省掉的是 `available_plants`（可留空）与 `zombie_roster`（已删除），
 ##   以及那些"为了引用植物 / 僵尸而写的一串 ExtResource"（改成写 id 字符串）。
 @export var waves: Array[Resource] = []
+
+
+# ---------------------------------------------------------------------------
+# 通关奖励（第 58 轮新增：**由关卡文件自己定义**玩家解锁了什么）
+# ---------------------------------------------------------------------------
+##
+## ── 业主要求（原文）──────────────────────────────────────────────
+##   *"在每个关卡通关的时候，让关卡文件去定义玩家首次通关这个关卡后可以解锁 / 获得什么
+##   东西，以及除了首次之后的每次通关这个关卡后可以解锁 / 获得什么东西。"*
+##
+##   于是解锁表**不是代码**，而是两个数组：元素是 `LevelReward`
+##   （`core/data/level_reward.gd`，**本轮新增的数据类**）。
+##
+## ## 三条规则 ─────────────────────────────────────────────────────
+##   1. **首次与重复互斥**：首次通关只给 `first_clear_rewards`；
+##      之后每次通关只给 `repeat_clear_rewards`（不叠加，理由见那个数据类的说明）。
+##   2. **都是"解锁"，不是"发放"**：业主这一轮列的全部是"解锁 X"，
+##      因此本轮不涉及金币 / 宝石的**发放数量**（`PlayerProfile.coins` 仍是 F4 预留字段）。
+##      将来要做"通关掉 50 金币"，在这里加一个 `kind = &"currency"` 即可。
+##   3. **僵尸不在这里**：业主要求"当玩家**解锁一个新的关卡**时，这个新关卡会出的
+##      所有种类的僵尸都会被解锁为玩家可查看"—— 那是**解锁关卡**时发生的（见
+##      `core/progression.gd::on_level_unlocked()`），与"通关奖励"是两件事。
+##
+## ## 例子（`data/levels/tutorial_1.tres` 的实际写法）──────────────
+##   ```
+##   [ext_resource type="Resource" path="res://data/rewards/r_sunflower.tres" id="3_r1"]
+##   ...
+##   first_clear_rewards = Array[Resource]([ExtResource("3_r1")])
+##   repeat_clear_rewards = Array[Resource]([])
+##   ```
+##   ⚠ **推荐写 id 字符串**（`reward_ids`），这样关卡文件不需要为奖励导入任何资源：
+##   ```
+##   first_clear_reward_ids = ["sunflower"]
+##   ```
+##   两种写法都认，**归一在唯一入口 `resolved_first_clear_rewards()`** 里完成。
+@export var first_clear_rewards: Array[Resource] = []
+
+## **之后每次通关这一关**给的东西（见上面的规则 1）
+@export var repeat_clear_rewards: Array[Resource] = []
+
+## **首次通关奖励的 id 写法**（第 58 轮推荐：`["sunflower", "mower"]`）。
+##
+## 与 `first_clear_rewards` **合并**使用（不是替代）：两边的奖励都会给。
+## 留空 = 什么都不写（绝大多数关卡的首通奖励都用这个写法，短得多）。
+@export var first_clear_reward_ids: Array[String] = []
+
+## **重复通关奖励的 id 写法**（同上）
+@export var repeat_clear_reward_ids: Array[String] = []
+
+
+## **这一关首次通关给的奖励**（**唯一读取入口**：元素是 `LevelReward`）。
+##
+## 两份来源合并：资源数组（`first_clear_rewards`）+ id 数组（`first_clear_reward_ids`）。
+## id 数组在后 —— 于是"同一样东西写了两遍"时后写的覆盖前面的，
+## 而且**顺序稳定**（资源在前、id 在后），截图可复现。
+func resolved_first_clear_rewards() -> Array:
+	return _merge_rewards(first_clear_rewards, first_clear_reward_ids)
+
+
+## **这一关之后每次通关给的奖励**（唯一读取入口；见上）
+func resolved_repeat_clear_rewards() -> Array:
+	return _merge_rewards(repeat_clear_rewards, repeat_clear_reward_ids)
+
+
+## 两份来源合并成一个"奖励数组"。认不出的项**跳过**而不是报错
+## （`--verify` 会把"这条奖励的目标解析不出来"报出来，运行时不该因此崩）。
+static func _merge_rewards(resources: Array, ids: Array) -> Array:
+	var result: Array = []
+	for item in resources:
+		if item != null:
+			result.append(item)
+	for token in ids:
+		var text := String(token).strip_edges()
+		if text == "":
+			continue
+		result.append(_reward_from_id(text))
+	return result
+
+
+## **由一个 id 字符串造一条 `LevelReward`**（不认识的 id 造出空 `target_id` 的那条，
+## 它会被 `is_applicable()` 判掉并在 `--verify` 里被报出来）。
+##
+## ⚠ 种类按"这个 id 是什么"推断（植物 / 功能 / 增益），这与业主要求的三类完全对应，
+##   且让关卡文件只需要写 `"sunflower"` 而不必写 `{"kind": "plant", "id": ...}`。
+static func _reward_from_id(id_text: String):
+	var token := StringName(id_text)
+	if Unlocks.is_valid(token):
+		return _make_reward(LevelReward.KIND_FEATURE, token)
+	if ContentRegistry.resolve_plant(token) != null:
+		return _make_reward(LevelReward.KIND_PLANT, token)
+	# 其余一律先当"增益"—— 图鉴注册表要在 core/progression.gd 才拿得到，
+	# 因此这里对"其实是增益"的判断交给那一层（它会重新推断一次并纠正种类）。
+	return _make_reward(LevelReward.KIND_PERK, token)
+
+
+static func _make_reward(kind_value: StringName, id_value: StringName):
+	var reward = LevelReward.new()
+	reward.kind = kind_value
+	reward.target_id = id_value
+	return reward
 
 
 

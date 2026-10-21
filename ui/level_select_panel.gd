@@ -52,6 +52,8 @@ const TextMetrics = preload("res://core/text_metrics.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const FadingMessage = preload("res://core/fading_message.gd")
 const CampaignData = preload("res://core/data/campaign_data.gd")
+## **玩法功能记号**（第 58 轮：货币 / 图鉴按钮要不要出现）
+const Unlocks = preload("res://core/unlocks.gd")
 
 const ACTION_BACK := &"back"
 const ACTION_SETTINGS := &"settings"
@@ -377,25 +379,64 @@ func _right_button_rects() -> Array:
 	var y := board.position.y + (TOP_HEIGHT * k - size.y) * 0.5
 	var result: Array = []
 	# 顺序 = 从左到右：图鉴 / 商店 / 设置（设置贴最右，与主菜单一致）
+	#
+	# ⚠ **第 58 轮：图鉴按钮受功能解锁约束**（业主：*"图鉴功能不解锁"*，
+	#   它要到通关教程-3 才解锁）。未解锁时这一格**不出现**，其余按钮左移
+	#   —— 与主菜单左下角那格的处理**同一套口径**（见 `ui/main_menu.gd::_visible_squares()`）。
+	var actions: Array = [ACTION_SETTINGS, ACTION_SHOP, ACTION_CODEX]
+	if not _feature_unlocked(Unlocks.CODEX):
+		actions.erase(ACTION_CODEX)
 	var x := board.end.x - size.x
-	for action in [ACTION_SETTINGS, ACTION_SHOP, ACTION_CODEX]:
+	for action in actions:
 		result.append({"action": action, "rect": Rect2(Vector2(x, y), size)})
 		x -= size.x + gap
 	result.reverse()      # 现在是从左到右：图鉴 / 商店 / 设置
 	return result
 
 
+## **某个玩法功能解锁了吗**（当前档案；没有档案 / 旧档案对象时按"已解锁"处理）
+func _feature_unlocked(feature_id) -> bool:
+	if _profile == null:
+		return true
+	if not _profile.has_method("is_feature_unlocked"):
+		return true
+	return bool(_profile.is_feature_unlocked(feature_id))
+
+
 ## 货币小签（只有解锁了的才出现；排在右侧按钮的左边）
+##
+## ## ⚠ 第 58 轮：改读**功能解锁**，并且修掉一个一直存在的类型错误 ──────
+##   业主要求：*"货币功能不解锁"*，而**解锁货币功能**发生在通关**教程-3**之后
+##   （见 `data/levels/tutorial_3.tres` 的 `first_clear_reward_ids`）。
+##
+##   原来的写法有两处问题，第 58 轮一并修掉：
+##     ① **类型错误**：`_profile` 是 `PlayerProfile` **对象**（不是字典），
+##        而 `_profile.get("coins_unlocked")` 是**字典**方法 ——
+##        在 GDScript 里对 Object 调 `.get()` 会**运行时错误**，
+##        也就是说这一段代码以前根本走不到（`_profile == null` 之外的情形）。
+##        正确的读法是**字段**：`_profile.coins_unlocked`。
+##     ② **判据过时**：即便能跑，它读的是 F4 预留字段（第 54 轮），
+##        而业主第 58 轮把"货币"归进了**玩法功能解锁**（`core/unlocks.gd::CURRENCY`），
+##        那是唯一与关卡奖励接得上的开关。
+##   于是现在**两个条件都要满足**：功能已解锁（业主第 58 轮）**且**
+##   各自的预留开关为真（第 54 轮 F4 的接口，等 F4 做出来时直接生效）。
 func _currency_rects() -> Array:
 	var k := _k()
 	var result: Array = []
 	if _profile == null:
 		return result
+	# ⚠ 没有 `is_feature_unlocked` 方法时（无头自测的替身档案）按"已解锁"处理，
+	#   与 `core/codex.gd::entry_locked()` 同一口径。
+	var feature_on := true
+	if _profile.has_method("is_feature_unlocked"):
+		feature_on = bool(_profile.is_feature_unlocked(Unlocks.CURRENCY))
+	if not feature_on:
+		return result
 	var chips: Array = []
-	if bool(_profile.get("coins_unlocked")):
-		chips.append({"key": "coins", "text": tr("ui.levelselect.coins") % int(_profile.get("coins"))})
-	if bool(_profile.get("gems_unlocked")):
-		chips.append({"key": "gems", "text": tr("ui.levelselect.gems") % int(_profile.get("gems"))})
+	if bool(_profile.coins_unlocked):
+		chips.append({"key": "coins", "text": tr("ui.levelselect.coins") % int(_profile.coins)})
+	if bool(_profile.gems_unlocked):
+		chips.append({"key": "gems", "text": tr("ui.levelselect.gems") % int(_profile.gems)})
 	if chips.is_empty():
 		return result
 	var board := _board_rect()

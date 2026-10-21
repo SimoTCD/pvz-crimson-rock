@@ -35,6 +35,10 @@ const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const TextEscapes = preload("res://core/text_escapes.gd")
 ## 确认弹窗里按钮的皮肤（与设置面板同一套）
 const UiTheme = preload("res://ui/ui_theme.gd")
+## **玩家档案**（第 58 轮：左下角「图鉴」按钮要不要出现，看档案里的功能解锁）
+const ProfileManager = preload("res://core/profile_manager.gd")
+## **玩法功能记号**（第 58 轮：图鉴 / 商店 / 货币 ……）
+const Unlocks = preload("res://core/unlocks.gd")
 
 ## 玩家点了某个按钮（参数见下面的 `ACTION_*`）
 signal action_requested(action: StringName)
@@ -172,6 +176,43 @@ func refresh(player_line: String, version_line: String, adventure: Dictionary) -
 	rebuild(adventure_label, adventure_sub, adventure_enabled)
 
 
+## **左下角那几个小方块，按"功能解锁"过滤之后的样子**（第 58 轮新增）。
+##
+## 业主要求：*"图鉴功能不解锁"* —— 未解锁时主菜单上**不该**出现图鉴入口。
+## 这里返回 `[翻译键, 动作]` 的列表；`rebuild()` 直接按它建按钮，
+## 因此"哪些方块存在"这件事**只有这一处**。
+##
+## ⚠ 读的是 `ProfileManager.active()`（当前档案）。主菜单每次 `refresh()` 都会重建，
+##   所以玩家在关卡里解锁了图鉴之后回到主菜单，这里会立刻反映出来
+##   （`scenes/main.gd::_show_main_menu()` 会调 `_refresh_menu()`）。
+func _visible_squares() -> Array:
+	var all: Array = [
+		["ui.menu.shop", ACTION_SHOP],
+		["ui.menu.codex", ACTION_CODEX],
+		["ui.menu.achievement", ACTION_ACHIEVEMENT],
+		["ui.menu.more", ACTION_SHOP],
+	]
+	if _is_feature_unlocked(Unlocks.CODEX):
+		return all
+	# 图鉴没解锁 -> 去掉那一格（其余保持原顺序）
+	var result: Array = []
+	for item in all:
+		if String(item[1]) == ACTION_CODEX:
+			continue
+		result.append(item)
+	return result
+
+
+## **某个玩法功能解锁了吗**（当前档案；没有档案时按**未解锁**处理）。
+func _is_feature_unlocked(feature_id) -> bool:
+	var profile = ProfileManager.active()
+	if profile == null:
+		return false
+	if not profile.has_method("is_feature_unlocked"):
+		return false
+	return bool(profile.is_feature_unlocked(feature_id))
+
+
 ## 重建按钮表（尺寸随可见范围变化时也要重算）
 ##
 ## ── GUI 缩放（第 39 轮）──────────────────────────────────────
@@ -212,12 +253,11 @@ func rebuild(adventure_label := "", adventure_sub := "", adventure_enabled := tr
 		ACTION_QUIT, true, COLOR_RED, COLOR_RED_HOVER, small, small))
 
 	# ── 左下：商店 / 图鉴 / 成就 / 更多（占位）─────────────
-	var squares := [
-		["ui.menu.shop", ACTION_SHOP],
-		["ui.menu.codex", ACTION_CODEX],
-		["ui.menu.achievement", ACTION_ACHIEVEMENT],
-		["ui.menu.more", ACTION_SHOP],
-	]
+	# ⚠ **第 58 轮：「图鉴」按钮受功能解锁约束**（业主：*"图鉴功能不解锁"*）。
+	#   未解锁时这一格**不建按钮**（而不是建一个灰的）—— 主菜单左下是几个小方块，
+	#   少一个会让后面的左移，这与业主"未解锁就当它不存在"的观感一致。
+	#   将来若业主要改成"灰着但可见"，改这一处即可（见 `_visible_squares()`）。
+	var squares := _visible_squares()
 	var square := SQUARE_SIZE * k
 	var bottom := size.y - MARGIN * k - square.y
 	for index in squares.size():

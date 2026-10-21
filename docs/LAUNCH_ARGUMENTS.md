@@ -384,6 +384,13 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
   - **验收 / 截图用**：`tools/capture_gui.ps1 -UserArgs "--codex"` 可以直接截到图鉴。
   - 实现见 `scenes/main.gd::_open_codex_if_requested()`（在 `_ready()` 末尾、`_show_main_menu()`
     之后读参数）。
+- ⚠ **第 58 轮起：图鉴本身是一个"可解锁功能"**（业主：*"图鉴功能不解锁"*）。
+  - **`--codex` 仍然能打开图鉴** —— 它是验收用的调试入口，**不受功能解锁约束**
+    （`_open_codex_if_requested()` 直接调 `codex_panel.open()`，不经过主菜单那个按钮）。
+  - 因此**验收置灰效果时要特别小心**：一个刚建的新档案里图鉴四类**全是灰的**
+    （没有已解锁的僵尸 / 场地 / 增益），这不是 bug。
+    想截"有内容"的图鉴，请用**调试开关**（`core/beta_mode.gd` + 设置里的
+    「调试：快速档案操作」→ 新建"全解锁"档案），或先打几关。
 
 ---
 

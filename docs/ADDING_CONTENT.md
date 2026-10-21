@@ -604,7 +604,29 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | 奖杯数 / 最大奖杯数 | `ProfileSummary.trophy_count()` / `trophy_max()` |
 | 难度的颜色 | `core/difficulty.gd` 的 `COLOR_EASY` / `COLOR_NORMAL` / `COLOR_HARD` + `color()` |
 
-### 5.1.4 ⚠ 两条容易踩的坑
+### 5.1.4 按键提示（第 59 轮新增）
+
+按键提示的**全部规则**在 `core/key_hints.gd`（新文件）—— 提示要画在**五个地方**、
+分属**四个控件**，所以那里是**唯一实现**。
+
+| 想改什么 | 去哪 |
+|---|---|
+| 常规植物卡的提示文字（`1` `2` `3` …） | `KeyHints.REGULAR_KEYS` |
+| 奇兵植物卡的提示文字（`Q` `W` `E` `R` `T` …） | `KeyHints.SPECIAL_KEYS` |
+| 叶绿素 / 铲子 / 慢动作 / 倍速的键 | `KeyHints.PLANT_FOOD_KEY` / `SHOVEL_KEY` / `SLOW_KEY` / `FAST_KEY` |
+| **五组字号**（常规卡 / 奇兵卡 / 慢动作+倍速 / 叶绿素 / 铲子） | `KeyHints.SIZE_*` |
+| 颜色与描边 | `KeyHints.COLOR_TEXT` / `COLOR_OUTLINE` |
+| 提示画在哪（左边 / 右边 / 右下角） | `KeyHints.ALIGN_LEFT_OF` / `ALIGN_RIGHT_OF` / `ALIGN_BOTTOM_RIGHT` |
+| 开关 | `GameSettings.show_key_hints`（**设备设置**，缺省开） |
+
+⚠ **键位表不是连续的** —— 换算必须用 `KeyHints.special_key_code()`（显式查表），
+**不能**写 "KEY_A + 下标"（那会撞上 `D` 铲子 / `S` 慢动作 / `V` 倍速 / `F` 叶绿素）。
+
+⚠ **加一个新的"带快捷键的按钮"**时，要做三件事：
+① 在 `core/key_hints.gd` 加键位与字号常量；② 在那个控件的 `_draw()` 末尾调
+`KeyHints.draw_hint()`；③ 在 `gameplay/battle/battle.gd::_input()` 里接上那个键。
+
+### 5.1.5 ⚠ 两条容易踩的坑
 
 1. **复制一份已有 `.tres` 改数值时，务必改掉 `id` 与 `name_key`** ——
    引擎不会报错，但 `-- --verify` 会报"子弹 id 重复"（业主第 55 轮真踩过）。

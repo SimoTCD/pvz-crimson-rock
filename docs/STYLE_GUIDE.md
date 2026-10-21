@@ -241,6 +241,7 @@
 | 卡牌选中态的亮黄边框 | 同上 | `SELECTED_BORDER` / `SELECTED_COLOR` | **2.0** / 亮黄（第 51 轮拆出，不跟黑色描边变细） |
 | 选卡界面中间网格的卡牌 / 消耗圆描边 | `ui/seed_select_panel.gd` | `CARD_BORDER` / `CIRCLE_BORDER` | **0.8 / 0.8**（第 51 轮新增；网格卡更大，比卡槽卡更细） |
 | 屏幕 `Label`（HUD/调试读数）的描边 | `ui/screen_ui_layer.gd` | `make_label()` 里的 `outline_size = max(1, size/8)`、`COLOR_TEXT_OUTLINE` | 自动 / 黑 |
+| **草坪格线**（逐行：草坪行 / 裸泥土地行） | `ui/debug_paint.gd` | `COLOR_LAWN_STROKE` / `COLOR_DIRT_STROKE` | 深绿 `#3d642e` / **泥土系 `#6a5a40`**（第 61 轮新增；宽 1） |
 
 > **第 28 轮的一处拆分**：`placeholder_visual.gd` 原来只有一个 `outline_color`，
 > 现在拆成"**方块**描边色 `outline_color`"与"**文字**描边色 `text_outline_color`"。
@@ -264,6 +265,7 @@
 | **爆炸范围调试图形**的颜色（按伤害类型） | `core/damage_types.gd` 的 `BRIGHT_COLORS`（经 `core/effects.gd::debug_color()`）—— 不造成伤害时用**无类型**的亮色 |
 | 提示（阳光不足 / 没有叶绿素 / 尚未开放）的颜色 | **关卡内提示**（第 60 轮起）：`ui/level_tip.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE` / `COLOR_BAR`；**其余界面**的提示：`core/fading_message.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE`（各自单一来源） |
 | **图鉴**的底色 / 石头标题 / 纸张 / 强调色 / 翻页箭头 | `ui/codex_panel.gd` 顶部的 `COLOR_BOARD` / `COLOR_TEAL` / `COLOR_PAPER` / `COLOR_STONE` / `COLOR_ACCENT` / `COLOR_ARROW` 等（见 6.15） |
+| **草坪底色与格线描边**（草坪行 / 裸泥土地行） | `ui/debug_paint.gd` 顶部的 `COLOR_LAWN` / `COLOR_LAWN_STROKE` / `COLOR_DIRT` / `COLOR_DIRT_STROKE`（第 61 轮新增后两个：泥土棕 `#80684b` + 泥土系描边 `#6a5a40`；"哪一行是裸泥土地"的判据在 `LevelData.is_lawn_row()`，可视化不另立判据） |
 
 ---
 
@@ -297,6 +299,7 @@
 | **选卡界面**的三段比例 / 卡槽与卡片尺寸 / 右侧僵尸行 | `ui/seed_select_panel.gd` 的 `RATIO_LEFT` / `RATIO_MIDDLE` / `RATIO_RIGHT`（⚠ **三者之和必须是 1.0**，右段是 **0.20** 不是 0.30）/ `MIDDLE_TOP_BLANK_RATIO` / `MIDDLE_PREVIEW_RATIO` / `SLOT_SIZE` / `CARD_SIZE` / `ZOMBIE_ROW_HEIGHT` |
 | **植物卡的悬停简介**要不要显示 | `ui/seed_select_panel.gd` 的 `SHOW_PLANT_INFO`（第 42 轮续**置 false**：业主正在改这一块的逻辑，一行可恢复） |
 | **图鉴**的配色 / 尺寸 / 排版 | `ui/codex_panel.gd` 顶部的 `COLOR_*` 与 `MARGIN` / `TITLE_HEIGHT` / `GRID_COLS` 等常量（见 **6.15**；图鉴没有新增字体样式） |
+| 改**草坪 / 裸泥土地**的颜色（哪一行是泥土由关卡数据决定） | `ui/debug_paint.gd` 顶部的四个 `COLOR_*` 常量（第 61 轮；`centered_lawn_rows` 之外的行 = 裸泥土地） |
 | 改**任何**玩家可见的文案 | 同上（找不到键就在文件里搜中文） |
 
 ---
@@ -1055,3 +1058,23 @@
 > 不要按整字宽居中，那样两段之间会出现一大块空白。
 > ⚠ **波次条的填充节奏**是"清一波长一格"（不是随时间推进）：
 > 想要后者得改 `_on_wave_cleared()` 的语义，属于玩法表现变更，先问业主。
+
+### 6.21 草坪与裸泥土地行的可视化：`ui/debug_paint.gd`（第 61 轮）
+
+⚠ 这个文件虽名为"调试可视化"，实为当前草坪的**唯一视觉表现**
+（美术资源未接入，路线图 G1 预留；接入美术时本节整体作废）。
+它画庭院分区（房屋 / 小推车通道 / 草坪 / 迷雾）、黄框、基准画布蓝框与网格。
+
+| 元素 | 草坪行（启用中） | **裸泥土地行**（被禁用） | 常量 |
+|---|---|---|---|
+| 底色 | 草皮绿 `#578c3d` | **泥土棕 `#80684b`**（业主指定） | `COLOR_LAWN` / `COLOR_DIRT` |
+| 格线描边（宽 1） | 深绿 `#3d642e` | **泥土系 `#6a5a40`**（业主指定"与土地色更接近"） | `COLOR_LAWN_STROKE` / `COLOR_DIRT_STROKE` |
+
+**哪一行是裸泥土地**不由本文件决定：判据只有一处 —— `LevelData.is_lawn_row()`
+（`centered_lawn_rows` 之外的行；种植与出怪问的也是它）。
+`Battle` 在 `add_child` 之前把 `level` 传进 `setup(grid, level)`；
+`level == null` 或对象没有 `is_lawn_row` 时**全部行按草坪画**（向后兼容）。
+
+> ⚠ **1 像素行边界的取舍**：每行画**自己的上边沿**，因此行 r 与行 r+1 之间的
+> 交界线取**下一行**的描边色（泥土-泥土边界 = 泥土描边、草坪-泥土边界 = 草坪描边）。
+> 全部行都是草坪的关卡（1-1 等）逐像素不变（分段首尾相接，有像素断言）。

@@ -467,9 +467,12 @@ func _build_nodes() -> void:
 
 	# 调试分区绘制：画在世界坐标上，因此与网格、摄像机天然对齐。
 	# z_index 取在草坪之上、植物之下，避免遮住后续的植物与僵尸。
+	# ⚠ 第 61 轮起把 `level` 也传进去：草坪的底色与格线描边要**逐行**决定 ——
+	#    被禁用的行（裸泥土地，`LevelData.is_lawn_row()` 为 false）画成泥土棕，
+	#    作为"这一行不能种植植物"的视觉提示。
 	debug_paint = DebugPaint.new()
 	debug_paint.name = "DebugPaint"
-	debug_paint.setup(grid_manager.grid)
+	debug_paint.setup(grid_manager.grid, level)
 	add_child(debug_paint)
 
 	# 世界 UI：贴庭院的界面元素（植物卡槽等），用世界坐标

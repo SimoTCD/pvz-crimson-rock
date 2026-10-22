@@ -1303,3 +1303,63 @@ var drag_controller: DragController = null    # ← 这样推断才有类型
 `Hand.has_selection()` 的语义是"**手上有东西**"（`kind != KIND_NONE`），
 **不是**"手是空的"。写 `not _hand.has_selection()` 会把语义整个翻过来
 （`ui/hand_preview.gd` 第 64 轮踩过：预览恰好在手空时才画）。
+
+### 6.25 第 64 轮第二批：三条容易重复踩的坑
+
+（细节以 `core/key_hints.gd` / `gameplay/battle/battle.gd` /
+`ui/settings_panel.gd` / `ui/hand_preview.gd` 的文件头注释为准。）
+
+#### (a) ⚠ "每帧现读"≠"画面会更新" —— 改了设置要**点名重画**
+
+判据写成"每次 `_draw()` 现读"确实天然实时，但 **`CanvasItem` 不重画，
+画面就不会更新**。第 64 轮业主实测"隐藏快捷键提示不生效"，根因就在这里：
+设置改完 → `_emit(field)` → `Battle._on_settings_changed()`，
+而那里**没有**这个字段的分支 → 谁都没被通知 → 提示原封不动留在屏幕上。
+
+- **落点**：`Battle._refresh_key_hints()` — **点名**重画
+  `seed_pack` / `special_pack` / `shovel_button` / `plant_food_hud` / `speed_controls`。
+- ⚠ **为什么不广播**：`ScreenUiLayer` 的递归广播（`set_gui_scale()` 那一套）
+  只对实现了对应回调的节点生效，而按键提示是画在**各控件自己的 `_draw()`
+  末尾**的（第 59 轮刻意这么做的）。
+- **通则**：加任何"开关影响某个控件的 `_draw()`"的设置时，
+  `_on_settings_changed()` 里**必须**有一条"重画它"的分支。
+
+#### (b) ⚠ `custom_minimum_size` 只是**下限**，不是"定死"
+
+控件实际宽度 = `max(custom_minimum_size, 引擎自己算的最小尺寸)`，
+而引擎那个值是按**当前选中项**的文本算的。实测英文视频页：
+`custom_minimum_size` **五个全是 122**，实际 `size.x` 却是
+**122 / 122 / 122 / 126 / 132** —— 参差不齐。
+
+**为什么"文字宽 + 固定余量"补不上**：引擎的最小尺寸里还含**箭头图标**与
+**主题 StyleBox 的左右内边距**，那一部分**不是常数**（英文语言项差 10 像素）。
+
+**两条正确做法**：
+
+1. **实测**：`ui/settings_panel.gd::_option_engine_width()` ——
+   记下下限与选中项 → 下限清零 → 逐项 `select()` 各量一次
+   `get_combined_minimum_size()` → 取最大 → 原样还原。
+   ⚠ `OptionButton.select()` **不发** `item_selected`，所以不会误触发落盘。
+2. ⚠ **必须在 `_layout()` 里再算一次**：`_build_rows()` 末尾算第一遍时，
+   行刚 `add_child` 上去、**主题字体还没在控件上解析完**，量出来偏小。
+   `_layout()` 是布局的**收口**，此时字体已就绪。
+
+#### (c) ⚠ 闸门要放在"**唯一入口**"，并确认它**真的盖住了全部调用点**
+
+第 42 轮在 `_handle_ui_input()` 里加的 `if prebattle_active(): return false`
+闸门**写在铲子之前**，于是**漏掉了它后面那行叶绿素 HUD** ——
+业主实测"选卡界面里叶绿素图标还能点"。闸门"看起来在那儿"，实际只盖了一半。
+
+- **加闸门时**：先搜一遍"这东西能被哪几条路用到"，确认闸门在**每一条**上。
+- 第 64 轮的做法：`toggle_plant_food()` 加**唯一闸门**
+  （点 HUD / 按 `F` / 拖 HUD / `_drag_toggle_source()` 四条路全汇到这里，
+  一行封全），`_handle_ui_input()` 那道只是第二道、只为不让点击被白白吃掉。
+
+#### (d) 预览要画"**那件东西本身**"，就复用**那件东西的节点**
+
+业主要预览画"植物的图形"而不是"卡牌的图形"。做法**不是重画一遍**，而是让
+`ui/hand_preview.gd` 持有一个**真的** `gameplay/placeholder_visual.gd` 子节点
+（`_ready()` 里**预建**，平时 `visible = false`），每帧 `configure()` + 摆位。
+
+- 好处：预览与场上那株**永远一致**，将来美术接入（G1）时**自动跟着换**，
+  不需要第二处修改 —— 这正是本工程"同一件事只画一次"的惯例。

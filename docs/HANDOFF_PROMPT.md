@@ -1061,16 +1061,36 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 >    （数字键 / 字母键 / `D` / `F` / `S` / `V`），**暂停（`ESC`/空格）不受影响**。
 >    ⚠ 它**取代**了第 59 轮那个布尔开关「显示按键提示」（旧开关管不了"禁用"），
 >    旧字段仍在存档里只为**老存档迁移**（`false` -> "隐藏但启用"）。
+> ⑧ ★★ **业主要求把当轮全部重跑一遍 + 追加四件新事 + 修两条真 bug**（见 **16.67 ⑬**）：
+>    **(a) 快捷键隐藏/禁用在四个按钮上不生效** —— 根因是 `KeyHints.visible()`
+>    虽每帧现读却**没人重画**（`CanvasItem` 不重画画面就不更新），
+>    而 `_on_settings_changed()` 里**没有** `FIELD_KEY_HINTS_MODE` 分支；
+>    修法 = `Battle._refresh_key_hints()` 点名重画那五处 + 补分支。
+>    **(b) 同页下拉框参差不齐**（实测 `custom_minimum_size` 全 122、实际
+>    `size.x` 122/122/122/126/132）—— `custom_minimum_size` 只是**下限**；
+>    修法 = `_option_engine_width()` **实测**引擎最小尺寸，且**必须**在 `_layout()` 里再算一次。
+>    **(c) 指针预览改画植物占位图形**（复用 `gameplay/placeholder_visual.gd` 真节点）。
+>    **(d) 辅助功能页提示字样按业主要求"注释掉不删除"**。
+>    **(e) 选卡界面完全不能使用叶绿素**（闸门提到三按钮最前 + `toggle_plant_food()` 唯一闸门）。
+>    **(f) 关卡正式开始前一律不显示快捷键**（`KeyHints.bind_battle()` 问
+>    `Battle.prebattle_active()`；只管显示不管生效）。
 > ⚠ **验证状态**：⚠ 上一轮我误报"本机没有 Godot"（找错地方了）—— Godot 4.7 实际在
 >   **`E://Godot//`**（`Godot_v4.7-stable_win64_console.exe`），**本轮全部结论都出自真实运行**：
 >   **全工程 128 个脚本 `--check-only` 0 问题**、`-- --verify` **59 项通过**、
->   无头冒烟退出码 0、引号门禁 0 问题、**临时实机探针 59 项断言 / 0 失败**。
+>   无头冒烟退出码 0、引号门禁 0 问题、**两个临时实机探针 59 + 46 项断言 / 0 失败**。
 > 接手时先读 **16.67 / `gameplay/battle/drag_controller.gd` / `ui/hand_preview.gd` /
 > `gameplay/battle/battle.gd` 的第 64 轮专区 / `ui/seed_pack.gd` 的两个新公开入口 /
 > `core/key_hints.gd` 的 `visible()` / `shortcuts_enabled()`**。
 >
 > **第 64 轮之后最该做的三件事**（按重要性）：
-> 1. **实机验收拖曳**（判手感；探针已覆盖逻辑，但**手感只能人judge**）：
+> 0. **实机验收第二批那六条**（探针已覆盖逻辑，但**观感与手感只能人判**）：
+>    ① 设置改「快捷键」后回关卡，**四个按钮的提示要立刻消失**（不是要等某个事件）；
+>    ② 英文（或任何语言）下打开设置 → 视频页**五个下拉框一样宽**；
+>    ③ 辅助功能页下方**不再有那段提示字样**；
+>    ④ 拿起一张植物卡 → 预览是**植物的方块图形**（带名字），不是卡牌外观；
+>    ⑤ 选卡界面点那枚**叶绿素图标毫无反应**（按 `F`、拖它也一样），正式开打后恢复；
+>    ⑥ 开场演出与选卡界面期间**看不到任何快捷键提示**，READY SET PLANT 之后才出现。
+> 1. **实机验收拖曳**（判手感；探针已覆盖逻辑，但**手感只能人判**）：
 >    进 1-1 —— 按住任意植物卡拖到草坪空格子松手应直接种下；
 >    拖到**已有植物**的格子应给出与点选**相同**的提示、且**手被放回**（卡不再高亮）；
 >    拖到草坪外松手应**不提示**、手被放回；拖铲子到有植物的格子应铲掉；
@@ -3244,6 +3264,12 @@ N = 秒数 × `physics_ticks_per_second`）。`--script` 脚本能信的只有 `
 | 指针预览 | ✅ `ui/hand_preview.gd`（新，`MOUSE_FILTER_IGNORE`，`z_index = 40`，建在 `game_flow_ui` 之前）；只读 `Hand`；`set_pointer(pos, present)` 两条件同时成立才画；三种画法（卡 / 铲 / 叶绿素） |
 | 指针状态推送 | ✅ `Battle._input()` **最前面** `_track_pointer(event)`（任何 early return 之前推），拖曳路径里**不重复推** |
 | 「快捷键」三态下拉（追加需求） | ✅ `core/game_settings.gd::key_hints_mode`（int 0/1/2，缺省 0）；`core/key_hints.gd::visible()`（显示维度）/ `shortcuts_enabled()`（生效维度）；`battle.gd::_shortcuts_enabled()` 拦下六个响应点（数字键 / 字母键 / `D` / `F` / `S` / `V`），**`ESC`/空格暂停不受影响**；`ui/settings_panel.gd` 辅助功能页 `OptionButton`（`FIELD_KEY_HINTS_MODE` / `KEY_HINTS_OPTIONS` / `_key_hints_label()`）+ 四个翻译键；旧布尔开关「显示按键提示」**已移除**（旧字段留在存档里做**老存档迁移**：`false` -> "隐藏但启用"） |
+| ★ 快捷键隐藏/禁用**在四个按钮上生效**（第二批修的真 bug） | ✅ 根因 = 没人重画（`CanvasItem` 不重画画面就不更新）；`Battle._refresh_key_hints()` 点名重画那五处 + `_on_settings_changed()` 补 `FIELD_KEY_HINTS_MODE` 分支 |
+| ★ 同页下拉框**实际宽度相等**（第二批修的真 bug） | ✅ 根因 = `custom_minimum_size` 只是下限；新增 `_option_engine_width()` **实测**引擎最小尺寸（清零下限 → 逐项 `select()` 各量一次 → 取最大 → 还原），且**必须**在 `_layout()` 里再算一次（`_build_rows()` 那一刻字体未就绪）。实测英文视频页 `size.x` **132/132/132/132/132** |
+| ★ 指针预览画**植物占位图形** | ✅ `ui/hand_preview.gd` 持有真的 `gameplay/placeholder_visual.gd` 子节点（`_ready()` 预建、`configure()` 每帧摆位），与场上那株完全一致、美术接入自动跟着换 |
+| ★ 辅助功能页提示字样**注释掉不删除** | ✅ `ui/settings_panel.gd` 两处注释（`_build_rows()` 的调用点 + `_add_hidden_hint()` 的文档注释），函数体与翻译键 `ui.settings.hidden_hint` 原样保留 |
+| ★ 选卡界面**完全不能使用叶绿素** | ✅ `battle.gd::toggle_plant_food()` 加唯一闸门（点 / 按 `F` / 拖 / 拖曳分派四条路全汇到这里）+ `_handle_ui_input()` 把 `prebattle_active()` 闸门提到三按钮最前（原先漏了后面那行叶绿素 HUD） |
+| ★ 关卡正式开始前**一律不显示快捷键** | ✅ `core/key_hints.gd::bind_battle()` + `_battle_started()`；`visible()` 第一道就问 `Battle.prebattle_active()`；`Battle._physics_process()` 比对上一帧、变了就 `_refresh_key_hints()`。⚠ **只管显示不管生效** |
 | 验证 | ✅ **全部出自真实运行**（Godot 4.7 在 `E://Godot//`）：**全工程 128 个脚本 `--check-only` 0 问题**、`-- --verify` **59 项通过**、无头冒烟退出码 0、0 条 SCRIPT ERROR、引号门禁 0 问题；**临时实机探针 `verify_round64_tmp.gd` 59 项断言 / 0 失败**（实例化真实 `battle.tscn` + 喂真实 `InputEvent`） |
 
 ### 24.4 下一步（接手的人从这里开始）

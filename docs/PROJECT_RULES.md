@@ -106,6 +106,8 @@ defect. Before touching any of these, edit the file in the right-hand column —
 | **Drawing any text** (wrap, line spacing, ink-centred alignment, outline) | `core/text_draw.gd` (see `docs/STYLE_GUIDE.md` 2.4) |
 | **Transient player hints** (how long a hint stays and how it fades) | `core/fading_message.gd`; **in-battle hints** (why-can't-I-plant / no-plant-food, round 60 onward) are `ui/level_tip.gd` |
 | **Lawn row and bare-dirt row colours** (fill + grid stroke; *which* row is dirt is `LevelData.is_lawn_row()`, never a second list) | `ui/debug_paint.gd` -> `COLOR_LAWN` / `COLOR_LAWN_STROKE` / `COLOR_DIRT` / `COLOR_DIRT_STROKE` (see `docs/STYLE_GUIDE.md` 3.3 / 6.21) |
+| **Wave progress bar colours** (fill green, normal-wave 33% white tick, flag-wave pale-yellow tick, red flag, dark border) | `ui/wave_progress_bar.gd` -> `COLOR_FILL` / `COLOR_TICK` / `COLOR_TICK_FLAG` / `COLOR_FLAG` / `COLOR_BORDER` (round 62; see `docs/STYLE_GUIDE.md` 3.3 / 6.20 / 6.22) |
+| **In-battle tip box paddings** (top / bottom, independent; the gap to the screen bottom is `BOTTOM_MARGIN`, a third thing) | `ui/level_tip.gd` -> `PAD_TOP` / `PAD_BOTTOM` (round 62; see `docs/STYLE_GUIDE.md` 6.20 / 6.22) |
 | Cooldown tiers (`none` / `fast` / ...) | `core/cooldowns.gd` |
 | Damage type list and its bright/dark colours | `core/damage_types.gd` |
 | Explosion geometry and hit tests | `core/effects.gd` |

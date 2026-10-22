@@ -266,6 +266,7 @@
 | 提示（阳光不足 / 没有叶绿素 / 尚未开放）的颜色 | **关卡内提示**（第 60 轮起）：`ui/level_tip.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE` / `COLOR_BAR`；**其余界面**的提示：`core/fading_message.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE`（各自单一来源） |
 | **图鉴**的底色 / 石头标题 / 纸张 / 强调色 / 翻页箭头 | `ui/codex_panel.gd` 顶部的 `COLOR_BOARD` / `COLOR_TEAL` / `COLOR_PAPER` / `COLOR_STONE` / `COLOR_ACCENT` / `COLOR_ARROW` 等（见 6.15） |
 | **草坪底色与格线描边**（草坪行 / 裸泥土地行） | `ui/debug_paint.gd` 顶部的 `COLOR_LAWN` / `COLOR_LAWN_STROKE` / `COLOR_DIRT` / `COLOR_DIRT_STROKE`（第 61 轮新增后两个：泥土棕 `#80684b` + 泥土系描边 `#6a5a40`；"哪一行是裸泥土地"的判据在 `LevelData.is_lawn_row()`，可视化不另立判据） |
+| **波次进度条**的填充绿 / 普通波刻痕（33% 白）/ **旗帜波刻痕（不透明淡黄）** / 红旗 / 深色描边 | `ui/wave_progress_bar.gd` 顶部的 `COLOR_FILL` / `COLOR_TICK` / **`COLOR_TICK_FLAG`（第 62 轮新增）** / `COLOR_FLAG` / `COLOR_BORDER`（见 6.20） |
 
 ---
 
@@ -300,6 +301,7 @@
 | **植物卡的悬停简介**要不要显示 | `ui/seed_select_panel.gd` 的 `SHOW_PLANT_INFO`（第 42 轮续**置 false**：业主正在改这一块的逻辑，一行可恢复） |
 | **图鉴**的配色 / 尺寸 / 排版 | `ui/codex_panel.gd` 顶部的 `COLOR_*` 与 `MARGIN` / `TITLE_HEIGHT` / `GRID_COLS` 等常量（见 **6.15**；图鉴没有新增字体样式） |
 | 改**草坪 / 裸泥土地**的颜色（哪一行是泥土由关卡数据决定） | `ui/debug_paint.gd` 顶部的四个 `COLOR_*` 常量（第 61 轮；`centered_lawn_rows` 之外的行 = 裸泥土地） |
+| 改**波次条**的填充 / 刻痕 / 旗的颜色，或提示框的上下边距 | `ui/wave_progress_bar.gd` 顶部的 `COLOR_*`（`COLOR_TICK_FLAG` = 旗帜波淡黄刻痕，第 62 轮）；`ui/level_tip.gd` 的 `PAD_TOP` / `PAD_BOTTOM`（见 6.20 / 6.22） |
 | 改**任何**玩家可见的文案 | 同上（找不到键就在文件里搜中文） |
 
 ---
@@ -1006,7 +1008,7 @@
 | 元素 | 值 | 常量 |
 |---|---|---|
 | 底条 | **纯黑 50% 不透明度**，宽 = 整个可见虚拟范围，贴底边缘之上 2 | `COLOR_BAR` / `BOTTOM_MARGIN` |
-| 底条高度 | 文字块总高度 + 上下各 3（业主："具体由你暂定……你写好注释即可"） | `PAD_Y` |
+| 底条高度 | 文字块总高度 + 上 `PAD_TOP` + 下 `PAD_BOTTOM`（第 62 轮起两者**分离可调**，均 4.0；文字按 `PAD_TOP` 从顶边往下排，**不再垂直居中**） | `PAD_TOP` / `PAD_BOTTOM` |
 | 文字颜色 | **`#f4e4b4`**（业主指定） | `COLOR_TEXT` |
 | 外描边 | **纯黑**，宽 2 | `COLOR_OUTLINE` / `OUTLINE` |
 | 字体 | `Fonts.STYLE_BURBANK_BIG` + `WEIGHT_BOLD`，字号 **7** | `FONT_SIZE` |
@@ -1037,9 +1039,11 @@
 | 位置 | 标题下方 3、水平居中；控件比条本身高 7 一截给"浮出"的旗 | `TITLE_GAP` / `FLAG_FLOAT_H` |
 | 尺寸 | 140 × 6 | `BAR_WIDTH` / `BAR_HEIGHT` |
 | 空 / 暗底色 | `(0.10, 0.12, 0.10, 0.75)` + 深色描边（12.6：图形一律加深色描边） | `COLOR_EMPTY` / `COLOR_BORDER` |
-| 填充 | **亮绿** `(0.36, 0.80, 0.30)`，**从右往左**长；填充 = 已清场波数 / 总波数 | `COLOR_FILL` |
-| 普通波刻痕 | **33% 不透明白**竖线，画在自已格中心（规格"不明显"） | `COLOR_TICK` |
-| 旗帜波 | **`#d42a2a`** 红旗；`wave_deployed`（僵尸真正生成）时 **100 厘秒**升旗，从条内浮出条外 | `COLOR_FLAG` / `FLAG_RISE_CS` |
+| 填充 | **亮绿** `(0.36, 0.80, 0.30)`，**从右往左**长；填充 = **当前波次 / 总波数**（第 62 轮起由 `wave_started` 驱动，`wave_cleared` 不再接） | `COLOR_FILL` |
+| 普通波刻痕 | **33% 不透明白**竖线，画在自己格中心（规格"不明显"） | `COLOR_TICK` |
+| **旗帜波刻痕** | **不透明淡黄** `(1.0, 0.92, 0.55)` 竖线，与红旗**同 x**（同格中心；旗没升起时杆压在它上面，旗升起后露出） | `COLOR_TICK_FLAG` |
+| 旗帜波 | **`#d42a2a`** 红旗，**始终朝上朝右**（旗面始终挂在杆顶）；`wave_deployed`（僵尸真正生成）时 **100 厘秒**升旗，**杆+旗整组纯平移**：rise 0 = 整组底端贴条底（整组都在条内），rise 1 = 整组底端贴条顶上方 `FLAG_FLOAT_H - FLAG_POLE_H`（= 2 像素空隙，整组浮在条上方） | `COLOR_FLAG` / `FLAG_RISE_CS` / `FLAG_POLE_H` / `FLAG_FLOAT_H` |
+| 升旗的时间基准 | **游戏时间**（`tick(cs)` 由 `Battle._tick_cs()` 驱动，100 厘秒 = 10 个物理步）—— 倍率 / 慢动作 / 暂停 / 通关界面全部自动生效 | — |
 | 显示时机 | 第一波开始（`wave_started(1, …)`）后才现形 | — |
 
 #### (d) 想改什么 → 去哪
@@ -1047,6 +1051,8 @@
 | 我想…… | 动这个 |
 |---|---|
 | 底条的颜色 / 不透明度 / 离屏幕底的距离 | `ui/level_tip.gd` 的 `COLOR_BAR` / `BOTTOM_MARGIN` |
+| 提示框的**上下内边距**分别调 | `ui/level_tip.gd` 的 `PAD_TOP` / `PAD_BOTTOM`（第 62 轮起分离；文字按 `PAD_TOP` 从顶边排，不居中） |
+| 旗帜波那道刻痕的颜色 | `ui/wave_progress_bar.gd` 的 `COLOR_TICK_FLAG`（不透明淡黄；普通波那道 33% 白是 `COLOR_TICK`） |
 | 提示文字的颜色 / 字号 / 描边宽度 | 同文件 `COLOR_TEXT` / `FONT_SIZE` / `OUTLINE` |
 | 提示显示多久 / 闪多快 | 同文件 `DEFAULT_DURATION_CS` / `FLICKER_CYCLE_CS` |
 | 标题离屏幕上边缘多远 / 两段之间多远 | `ui/level_title.gd` 的 `TOP_MARGIN` / `NAME_DIFF_GAP` |
@@ -1056,8 +1062,11 @@
 > ⚠ **关卡名与难度的两段拼接**按**墨迹半宽**各算自己半边中心
 > （`ui/level_title.gd::_draw()`，与 `core/text_metrics.gd` 同一个口径）——
 > 不要按整字宽居中，那样两段之间会出现一大块空白。
-> ⚠ **波次条的填充节奏**是"清一波长一格"（不是随时间推进）：
-> 想要后者得改 `_on_wave_cleared()` 的语义，属于玩法表现变更，先问业主。
+> ⚠ **波次条的填充节奏**是"**进一波长一格**"（`wave_started` 驱动，不是随时间推进）。
+> ⚠ 第 60 轮它挂在 `wave_cleared` 上，而那个信号在正常游玩中**几乎不触发**
+> （波次在半血时就推进了，"整波死光且队列出完"永远赶不在推进之前）——
+> 于是进度条全程没有绿色，第 62 轮已改接 `wave_started`。想改成随时间推进
+> 属于玩法表现变更，先问业主。
 
 ### 6.21 草坪与裸泥土地行的可视化：`ui/debug_paint.gd`（第 61 轮）
 
@@ -1078,3 +1087,48 @@
 > ⚠ **1 像素行边界的取舍**：每行画**自己的上边沿**，因此行 r 与行 r+1 之间的
 > 交界线取**下一行**的描边色（泥土-泥土边界 = 泥土描边、草坪-泥土边界 = 草坪描边）。
 > 全部行都是草坪的关卡（1-1 等）逐像素不变（分段首尾相接，有像素断言）。
+
+### 6.22 第 62 轮的三处 UI 微调：进度条色位与旗的几何 / 提示框边距分离 / 选关场景记忆
+
+（细节以 `ui/wave_progress_bar.gd` / `ui/level_tip.gd` / `ui/level_select_panel.gd`
+的文件头注释为准；这里只记"改哪里、为什么、别改错什么"。）
+
+#### (a) 波次进度条：两个色位 + 旗的几何 + 时间基准（`ui/wave_progress_bar.gd`）
+
+| 元素 | 第 60 轮 | **第 62 轮（现在）** | 常量 |
+|---|---|---|---|
+| 填充驱动 | `wave_cleared`（**几乎不触发**，条全程无绿） | **`wave_started`**（进一波长一格；最后一波开始时长满） | — |
+| 旗帜朝向 | 杆底不动、旗面先升（有分离感） | **始终朝上朝右**，旗面始终挂在杆顶 | — |
+| 升旗轨迹 | 旗面相对杆移位 | **杆+旗整组纯平移**；rise 1 时整组底端 = 条顶 − 2 像素（整组浮在条上方） | `FLAG_FLOAT_H` / `FLAG_POLE_H` |
+| 旗帜波刻痕 | 无（只有与普通波同款的 33% 白） | **不透明淡黄**，与红旗同 x（远处也分得清） | `COLOR_TICK_FLAG` |
+| 升旗时间基准 | `_process(delta)`（真实时间；10 倍速下要 10 个游戏秒才走完） | **游戏时间**（`tick(cs)` ← `Battle._tick_cs()`；100 厘秒 = 10 物理步） | `FLAG_RISE_CS` |
+
+> ⚠ **旗杆顶端的几何细节**（写像素断言时会踩）：rise = 0 时杆顶端正落在
+> **条顶边框行**（控件顶 + `FLAG_FLOAT_H` = +8）。所以"条上方没有红旗"这类断言，
+> 采样区域必须从**边框行之上一行**起算，否则杆顶 1 行（杆 1px + 旗面 4px）会被误算。
+> 第 62 轮截图断言因此挂过一次，复跑通过（见设计文档 16.66 ⑦）。
+
+#### (b) 提示框上下内边距分离（`ui/level_tip.gd`）
+
+第 60 轮 `PAD_Y = 3` 上下共用；业主实测后要求"上下内边距分离可调"。
+现在 `PAD_TOP` / `PAD_BOTTOM` 各自独立（均 **4.0**），box 高度 = 文字块 + 两者之和；
+文字按 `PAD_TOP` 从顶边往下排 —— **不做居中对称**（业主按"顶距"排的）。
+`BOTTOM_MARGIN`（贴屏幕底的距离，6.0）与两者是**三件事**，别混。
+
+#### (c) 选关界面记忆上次退出的场景（`ui/level_select_panel.gd` + `core/player_profile.gd`）
+
+业主要求："选关界面应记忆玩家上一次退出该界面时的场景并回到该场景，
+而非总是回到'教程'这个大场景。"
+档案新增字段 `last_level_select_scene`（空串 = 没存过，`PlayerProfile` 的
+存取方法 `last_level_select_scene_id()` / `set_last_level_select_scene()`）。
+
+- **打开时**（`open()` → `_remembered_scene_index()`）：档案记的场景 id 在
+  **当前这张表的 `scene_ids_in_order()` 里还找得到**就用它；否则（没记过 /
+  场景被内容更新删了 / 档案为空）回落 `_default_scene_index()`。
+  ⚠ 不校验"这个场景的关卡是否都通关了"—— 业主要的是"回到上次退出的场景"，
+  满屏已通关徽章是玩家自己的选择。
+- **退出时**（`close_panel()` → `_remember_scene()`）：把当前场景写进档案并
+  **立即落盘**（`ProfileManager.save_active()`，走"当前活动档案"唯一通路）——
+  因为"回主菜单"那条退出路径自己不会再存档。
+- 这个字段**不涉关卡数据**：`ADDING_CONTENT.md` 的作者不用管它，
+  场景表（`scene_ids_in_order()`）增删场景时，旧档案里失效的 id 会自动回落缺省。

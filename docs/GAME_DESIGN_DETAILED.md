@@ -4120,7 +4120,7 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 第 61 轮 | **★ 裸泥土地行的可视化**（`centered_lawn_rows` 之外的行画成泥土棕）。业主原话：*"将草坪场景中那些被禁用的横行（不能种植植物也不会出僵尸的区域）变为泥土的棕色 #80684b，且描边颜色和土地颜色更加接近（#6a5a40），作为『该地块上不能种植植物』的视觉提示。"* ① ★★ `ui/debug_paint.gd`（当前草坪的**唯一视觉表现**，美术接入前由它画分区与网格）新增四个颜色常量（`COLOR_DIRT` = `#80684b` / `COLOR_DIRT_STROKE` = `#6a5a40`，草坪两常量不动），草坪底色与格线描边改为**逐行**决定；`setup()` 新增可选参数 `level`（判据仍是**唯一入口** `LevelData.is_lawn_row()`，与种植 / 出怪同一问），`level == null` 或没有 `is_lawn_row` 时**全部行按草坪画**（缺省行为与之前逐字一致）。② ★★ `gameplay/battle/battle.gd` 在 `add_child(debug_paint)` 之前把 `level` 传进 `setup()`（沿用 `debug_zombie_spawner.setup(..., level)` 的既有模式；`_ready()` 的顺序 `_setup_level()` → `_build_nodes()` 保证传进去时 `level` 已就绪）。③ ★★ **观感兼容**：全部行都是草坪的关（1-1 等）逐像素不变 —— 逐行分段画的首尾相接、行填充严丝合缝（有断言）。④ 实测：临时自测 `verify_round61.gd` **19 项断言 / 0 失败**（五组：颜色常量对 `Color.html()` 逐位一致 + "描边与泥土色更接近"性质 / 真实 `.tres` 逐行判据 / 逐行底色与描边色串 / 假关卡与向后兼容 / 源码接线）；离屏像素探针 **12 项断言 / 0 失败**（GUI 版 exe 实例化真实 `battle.tscn` + 教程-1，按格子中心采样：第 2 行 = `#578c3d`、其余 4 行 = `#80684b`，泥土行边界线像素 ≈ `#69553e`，"泥土描边到泥土色的距离 32.5 << 草坪描边的 73.2"）+ **1 张证据图**（`probes/round61_dirt_visual.png`）逐像素看过；`--check-only` **129 脚本 0 问题**、`--verify` **47 项通过**。规则与实现细节见 **16.65**。 |
 | 第 62 轮 | **★ 波次进度条四修 + 旗帜几何 + 提示框边距分离 + 选关场景记忆 + 升旗游戏时间化**（业主实测 1-1 后的五条修订 + 自测抓到的一条）。① ★★ **填充换驱动信号**（业主：*"波次进度条似乎并没有正常工作，我没有看到绿色部分"*）：第 60 轮的填充挂 `wave_cleared`（整波死光且队列出完），而波次按第 29 轮规则"剩余血量降到初始值 × 难度系数"就推进 —— 该信号正常游玩几乎永不触发，填充全程是 0；现改由 `wave_started` 驱动，**打到第几波填几格**（1-1：第一波 1/6 起步、最后一波长满）。② ★★ **旗帜始终朝上朝右 + 整组纯平移**（业主原话）：`_draw_flag()` 重写，旗面始终挂杆顶右侧，杆 + 旗一起从条内平移到条顶上方 `FLAG_FLOAT_H - FLAG_POLE_H` = 2 像素。③ ★★ **旗帜波刻痕 = 不透明淡黄 `#ffeb8c`**（业主："只是颜色是淡黄色，以和普通波区分"），与 33% 白刻痕远处也分得清。④ ★★ **提示框上下内边距分离**（业主要求"顶距与底距应当分离可调"）：`PAD_TOP` / `PAD_BOTTOM` 两个独立常量（各 4.0），文字按顶距从顶边排、不再垂直居中。⑤ ★★ **选关界面记忆上次退出时所在的大场景**（业主要求）：`PlayerProfile.last_level_select_scene` + `close_panel()` 落盘 + `open()` 读档回落（不存在 / 空串 -> 缺省场景）。⑥ ★★ **升旗改走游戏时间**（自测发现）：规格是 100 **厘秒**动画，原 `_process(delta)` 用真实时间，10 倍速下会花 10 个游戏秒；现挂 `Battle._tick_cs()`（`tick(cs)`），倍率 / 慢动作 / 暂停 / 通关界面全自动生效。⑦ 实测：三个临时探针 **27 + 18 + 28 项断言 / 0 失败**（填充语义 / 场景记忆含真实落盘回路 / GUI 版离屏三张截图 28 项像素断言）+ **3 张证据图**（`probes/round62/`）逐张看过；`--check-only` **126 脚本 0 问题**、`--verify` **47 项通过**、无头冒烟退出码 0。规则与实现细节见 **16.66**。 |
 | 第 63 轮 | **★★ 波次推进机制从「基于条件」整体重写为「基于倒计时」+ 七个参数收进 `WavePacingData`（三级覆盖）+ 调试按键按业主要求重排**（业主给了两件事，见 **8.2** 与 **12.5 的按键表**）。① ★★ **推进机制重写**（业主原话：*"改成基于倒计时控制，但倒计时也可受条件控制"*）：战斗里只留**一个**「波次推进倒计时」，每厘秒自减 1，`<= 0` 且下一波存在才推进（下一波不存在则**不推进**，8.4 的授权仍然成立）；条件不再是另一条通路，只是**把倒计时往下压** ——`hurry`（本波加速推进）压到 `min(剩余, 500)`、`rush`（本波立即推进，**要求 `hurry` 已成立且场上无僵尸**）压到 `min(剩余, 100)`，进下一波时两个标记一并清零。**条件压缩后仍要等倒计时真走到上限**（与旧「条件 1 成立就推进」的本质区别）。② ★★ **七个参数收进独立资源 `core/data/wave_pacing_data.gd`（`WavePacingData`）**：`LevelData` 上原来六个平铺字段**全部删除**，改为 `LevelData.wave_pacing` + `WaveData.wave_pacing`，由 `WavePacingData.resolve()` **一处**做**三级合并**（代码 `DEFAULTS` < 关卡 < 单波）。未配置用哨兵 **`-1`（`UNSET`）**表达 —— `@export` 标量没法区分「没写」与「写了 0」。业主要求的三点澄清全部落地：① `next_wave_countdown_min` **删除**；② 旗帜波预警窗口期间**推进倒计时冻结不走**（因此第 29 轮「预警与出怪倒计时互不等待」那条作废）；③ 三级覆盖用**独立 Resource**。③ ★★ **改名与语义变更**：`next_wave_countdown_before_flag`(4300) -> `flag_wave_extra_countdown_cs`(**1500**)，语义从「替换 2800」变成「**额外加** 1500」，且看的是**刚进入的这一波**自己是不是旗帜波（旧机制看的是下一波）；`hurry` / `rush` 的两个上限常量由我定名为 `hurry_countdown_cap_cs` / `rush_countdown_cap_cs`（用 `cap`「上限」而不是「延迟」，因为它是「最多只能剩多少」）。难度系数三档不变；最后一波不推进 + 清场后再等 100 厘秒仍空场才判胜的规则不变。④ ★★ **不改动任何现有关卡**：唯一用到旧字段的 `data/levels/tutorial_1.tres` 迁成等价的 `wave_pacing` 覆盖（`first_wave_countdown_cs = 1200`，行为不变）。旧字段名全部登记进 `tools/verify_data.gd` 的 `RETIRED_FIELD_NAMES`（`.tres` 里再写会**当场报错**而不是静默失效 —— 这是本轮特意避开的坑：Godot 对`.tres` 里的未知属性**不报错**，不迁移的话教程首波会从 12 秒静默变成 36 秒）。⑤ ★★ **调试按键重排**（业主逐条指定）：**删** `F5`（分辨率预设，改由设置界面的「游戏画面缩放」承担，`_cycle_resolution_preset()` / `_set_canvas()` 整套删除）、`F9`/`F10`/`F11`（三个显示开关 —— 它们是**玩家设置**，`ui/settings_panel.gd` 里仍在，玩家不会失去该功能；`_toggle_display()` 与 `_battle_ui` 一并删）；**迁** `-`（一键冷却）-> `C`、`F3`（占位样例）-> `F9`、`F6`（每行一只普通僵尸，**且不再清场**）-> `-`、`F7`（普通 + 路障一对）-> `=`；**新增** `Backspace`（**直接杀死**场上所有僵尸，走 `Zombie.kill()` 而不是 `queue_free()` —— 后者不发 `died`，`WaveDirector` 的波次名单会留脏引用）、`F3`（波次推进倒计时读数显隐）、`]`（倒计时压到 1 厘秒）。`F3` / `]` 由 `ui/wave_progress_bar.gd` 收（它就是画那行读数的控件，不与 `Battle._handle_ui_input()` 的 S/V/D/F/ESC/空格冲突）。⑥ ★★ **倒计时读数画在关卡进度条下方**（业主：*"默认作为调试信息显示，可被调试键隐藏"*）：`WaveProgressBar` 新增 `COUNTDOWN_GAP` / `COUNTDOWN_H` / `COLOR_COUNTDOWN` 三个可调常量 + `_draw_countdown()`（走 `core/text_draw.gd` 的 `draw_centered_in()`，字体 `Fonts.of_style(default, medium)`），读数形如 `12.3s/28.0s hurry`。⚠ 为此把「第一波之前 `visible = false`」改成「**控件常驻可见、进度条本体按 `_reached > 0` 决定画不画**」—— `CanvasItem.visible = false` 会让 Godot **整个跳过 `_draw()`**，而开局那段时间的倒计时恰恰最需要看（`first_wave_countdown_cs` 配错了正是要在这里抓）。⑦ 同步：`translations/strings.csv` 的 `ui.debug.legend.1` ~ `.4` 按键提示**重写并补上 en_US 列**（`.1` ~ `.5` 原本只有中文）；`docs/ADDING_CONTENT.md` 字段块由 `tools/update_doc_fields.gd` **重生成**（先往 `CLASSES` 里登记 `WavePacingData`，生成器从 `get_property_list()` 自动出表）；设计文档 8.2~ 8.6、12.5 按键表、16.28 ⑤、`HANDOFF_PROMPT.md`、`STYLE_GUIDE.md`、`LAUNCH_ARGUMENTS.md` 同一轮更新。⑧ 实测：临时自测 `_tmp_verify_round63.gd` **58 项断言全过 / 0 失败**（跑完即删；七组：缺省值 7 项 / 三级覆盖与`-1` 哨兵 / 单波覆盖的作用域 / 首波公式与三档难度 / 旗帜波额外值与预警冻结 / `hurry`→`rush` 的依赖与`min` 语义 / 最后一波不推进 / 逐波重置公式 / `debug_set_advance_countdown` / `kill_all()` 真的发 `died`）；`-- --verify` **59 项通过**；全工程 **128 个脚本**解析 0 问题。⑨ ⚠ **自测抓到一个真 bug**：`LevelData.resolved_wave_pacing(wave)` 把**整个 `WaveData`**当成了第二级覆盖传给 `WavePacingData.resolve()` —— 于是 `_pick()` 在波次数据上取`first_wave_countdown_cs` 之类**并不存在的字段**、全部拿到 `null`、静默退回下一级，**单波覆盖等于完全没生效**（三级覆盖里优先级最高的那一级形同虚设，且不报任何错）。修法：本函数自己从 `wave.wave_pacing` 取那份资源再合并。⚠ 期间修掉两个真问题：① `WaveDirector` 里残留的 `var _pacing` 与新的 `func _pacing()` **同名**（Godot 报 `Function "_pacing" has the same name as a previously declared variable`，整个 `battle.gd` 起不来）—— 变量本来就已被函数取代，直接删；② `WavePacingData.resolve()` 里的 `var result = Self.new()` 因为本工程**不用 `class_name`**，不能用类型名自引用，改用**脚本自引用 preload**（`const Self = preload("res://core/data/wave_pacing_data.gd")`，Godot 4.7 实测可行）。 |
-| 第 64 轮 | **★★ 拖曳操作（植物卡 / 铲子 / 叶绿素 全支持）+ 设置「允许拖曳操作」+ 手上东西的指针预览**（业主给了三件事，见 **16.67**）。① ★★ **拖曳操作**（业主要求原文：*"玩家既可以先点选拿起一个植物卡/铲子/叶绿素，再点击目的地；也可以直接用鼠标（PC端）或手指（移动端）按住，通过拖曳的方式，将其直接拖曳到目的地，然后松手"*）：新文件 `gameplay/battle/drag_controller.gd`（`RefCounted` 状态机，`SOURCE_NONE/CARD/SHOVEL/PLANT_FOOD`）**一行"手"的状态都不写** —— 它只回答"这次是不是在拖、拖的是哪个来源"，与 `gameplay/battle/hand.gd`（第 34 轮）**完全解耦、不冲突、不拆毁**；`hand.gd` 本轮**一字未改**。② ★★ **移动阈值做手势分离**（业主在澄清时亲自选定）：`THRESHOLD_DESIGN_PX = 6.0`（随 GUI 缩放走）—— 位移 <= 阈值 = **纯点选**（走 `ui/seed_pack.gd` 既有 `_gui_input()`，逐像素不变）；位移 > 阈值 = 拖曳接管。③ ★★ **按下即"拿起"、松手才分派**：`_drag_begin()` 命中来源后若手上还没拿着它，就立刻走**与点击完全同一个入口**（`SeedPack.press_card()` / `Hand.toggle_shovel()` / `Hand.toggle_plant_food()`）把它拿起来 —— 于是可用性校验（冷却 / 阳光 / 叶绿素数量）、"再点一次 = 取消"（第 19 轮）、不可用提示全都与点选一致，且拖曳过程中手上真的有东西可拖、预览可画。④ ★★ **"推迟 toggle"**（业主澄清后定的细节）：手上**已经**拿着某个来源时，按下它不立刻 toggle（否则"点选拿起后再按住拖"会先把它取消），把 toggle **推迟到松手**。⑤ ★★ **失败一律放回 + 提示与点选完全一致**（业主裁定）：拖曳落点分派后**无条件 `_clear_hand()`** —— 这是拖曳与点选**唯一**的行为差异（点选仍保留第 23 轮"种失败保持选中"）；拖到草坪外 / 屏幕外**不提示**（与点草坪外一致）但同样放回；拖到不合法目标时提示文案**走点选那一条**（种植物失败原因 / 喂食失败提示 / 铲子不提示）。⑥ ★★ **来源覆盖完整**：两列卡槽（常规植物卡 + 奇兵植物卡 `special plant` 都包括）都问 `SeedPack.card_index_at_screen()`；铲子问 `ShovelButton.button_rect()`；叶绿素问 `PlantFoodHud.row_rect()`。⑦ ★★ **设置项「允许拖曳操作」**（业主指定位置与形态）：`core/game_settings.gd` 新增 `allow_drag_operations`（**缺省开**，`DEFAULTS` / `GROUPS[GROUP_ACCESS]` / `to_device_dict()` / `from_dict()` / `_apply_field_default()` 五处接线，走**设备设置**落盘 `user://saves/settings.json`）；`ui/settings_panel.gd` 的**辅助功能页**新增一个**下拉菜单框**（`OptionButton`，`FIELD_ALLOW_DRAG` / `DRAG_OPTIONS = [1, 0]` / `_drag_label()` 复用 `ui.settings.on`+`ui.settings.off`，选项标签与同页下拉框等宽）；关闭后 `Battle._drag_input_allowed()` 立即返回 false，**只能使用点选操作**。⑧ ★★ **指针预览**（业主给了完整规格）：新文件 `ui/hand_preview.gd`（`Control`，`MOUSE_FILTER_IGNORE`，`z_index = 40`，建在 `game_flow_ui` **之前**因而盖在 HUD 之上、模态之下）—— *"不论是通过点选还是通过拖曳，玩家的鼠标上/手指上都要出现那个被拿起的植物/铲子/叶绿素作为预览，它跟随玩家的鼠标/手指，直到玩家的'手上'不再拿着任何东西时，这个预览消失"*；且 *"预览始终只在玩家有鼠标或者手指接触屏幕期间显示"* —— 电脑上有鼠标 = 恒成立；手机上**只在 `InputEventScreenTouch` 按下期间**成立（松手即 `present = false`）。它**只读** `Hand`（订阅 `changed` 信号），因此不可能出现"手上拿着豌豆射手、预览画着坚果墙"。⑨ 接线要点：`Battle._input()` **最前面**加 `_track_pointer(event)`（任何 early return 之前推指针状态），`_handle_drag_input(event)` 排在 `_handle_ui_input(event)` **之前**（`Control._gui_input()` 在 `_input()` 之后才跑，拖曳必须自己命中判定且必须排在模态拦截之前）；`_drag_input_allowed()` 里自己补判 `prebattle_active()` 与 `game_flow_ui.is_blocking()`（暂停 / 失败界面开着时拖曳不生效）；`GameSettings` 变更时 `drag_controller.reset()`。⑩ ⚠ **GDScript 值类型按值传递**：`Vector2` 传进函数后修改不会回到调用方 —— `_drag_pointer_down()` 因此改成**返回数组** `Array`（`[位置]` 或 `[]`），否则拖曳落点恒为 `(0,0)`。⑪ 实测：6 个改动文件**括号平衡静态检查 0 问题**（本机**无 Godot 二进制**，无法实机运行，⚠ 未做实机验证）；`git diff` 复核 —— `battle.gd` 的唯一"删除行"是 `_on_hand_changed()` 注释的一行改写，其余全为新增。规则与实现细节见 **16.67**。 |
+| 第 64 轮 | **★★ 拖曳操作（植物卡 / 铲子 / 叶绿素 全支持）+ 设置「允许拖曳操作」+ 手上东西的指针预览**（业主给了三件事，见 **16.67**）。① ★★ **拖曳操作**（业主要求原文：*"玩家既可以先点选拿起一个植物卡/铲子/叶绿素，再点击目的地；也可以直接用鼠标（PC端）或手指（移动端）按住，通过拖曳的方式，将其直接拖曳到目的地，然后松手"*）：新文件 `gameplay/battle/drag_controller.gd`（`RefCounted` 状态机，`SOURCE_NONE/CARD/SHOVEL/PLANT_FOOD`）**一行"手"的状态都不写** —— 它只回答"这次是不是在拖、拖的是哪个来源"，与 `gameplay/battle/hand.gd`（第 34 轮）**完全解耦、不冲突、不拆毁**；`hand.gd` 本轮**一字未改**。② ★★ **移动阈值做手势分离**（业主在澄清时亲自选定）：`THRESHOLD_DESIGN_PX = 6.0`（随 GUI 缩放走）—— 位移 <= 阈值 = **纯点选**（走 `ui/seed_pack.gd` 既有 `_gui_input()`，逐像素不变）；位移 > 阈值 = 拖曳接管。③ ★★ **按下即"拿起"、松手才分派**：`_drag_begin()` 命中来源后若手上还没拿着它，就立刻走**与点击完全同一个入口**（`SeedPack.press_card()` / `Hand.toggle_shovel()` / `Hand.toggle_plant_food()`）把它拿起来 —— 于是可用性校验（冷却 / 阳光 / 叶绿素数量）、"再点一次 = 取消"（第 19 轮）、不可用提示全都与点选一致，且拖曳过程中手上真的有东西可拖、预览可画。④ ★★ **"推迟 toggle"**（业主澄清后定的细节）：手上**已经**拿着某个来源时，按下它不立刻 toggle（否则"点选拿起后再按住拖"会先把它取消），把 toggle **推迟到松手**。⑤ ★★ **失败一律放回 + 提示与点选完全一致**（业主裁定）：拖曳落点分派后**无条件 `_clear_hand()`** —— 这是拖曳与点选**唯一**的行为差异（点选仍保留第 23 轮"种失败保持选中"）；拖到草坪外 / 屏幕外**不提示**（与点草坪外一致）但同样放回；拖到不合法目标时提示文案**走点选那一条**（种植物失败原因 / 喂食失败提示 / 铲子不提示）。⑥ ★★ **来源覆盖完整**：两列卡槽（常规植物卡 + 奇兵植物卡 `special plant` 都包括）都问 `SeedPack.card_index_at_screen()`；铲子问 `ShovelButton.button_rect()`；叶绿素问 `PlantFoodHud.row_rect()`。⑦ ★★ **设置项「允许拖曳操作」**（业主指定位置与形态）：`core/game_settings.gd` 新增 `allow_drag_operations`（**缺省开**，`DEFAULTS` / `GROUPS[GROUP_ACCESS]` / `to_device_dict()` / `from_dict()` / `_apply_field_default()` 五处接线，走**设备设置**落盘 `user://saves/settings.json`）；`ui/settings_panel.gd` 的**辅助功能页**新增一个**下拉菜单框**（`OptionButton`，`FIELD_ALLOW_DRAG` / `DRAG_OPTIONS = [1, 0]` / `_drag_label()` 复用 `ui.settings.on`+`ui.settings.off`，选项标签与同页下拉框等宽）；关闭后 `Battle._drag_input_allowed()` 立即返回 false，**只能使用点选操作**。⑧ ★★ **指针预览**（业主给了完整规格）：新文件 `ui/hand_preview.gd`（`Control`，`MOUSE_FILTER_IGNORE`，`z_index = 40`，建在 `game_flow_ui` **之前**因而盖在 HUD 之上、模态之下）—— *"不论是通过点选还是通过拖曳，玩家的鼠标上/手指上都要出现那个被拿起的植物/铲子/叶绿素作为预览，它跟随玩家的鼠标/手指，直到玩家的'手上'不再拿着任何东西时，这个预览消失"*；且 *"预览始终只在玩家有鼠标或者手指接触屏幕期间显示"* —— 电脑上有鼠标 = 恒成立；手机上**只在 `InputEventScreenTouch` 按下期间**成立（松手即 `present = false`）。它**只读** `Hand`（订阅 `changed` 信号），因此不可能出现"手上拿着豌豆射手、预览画着坚果墙"。⑨ 接线要点：`Battle._input()` **最前面**加 `_track_pointer(event)`（任何 early return 之前推指针状态），`_handle_drag_input(event)` 排在 `_handle_ui_input(event)` **之前**（`Control._gui_input()` 在 `_input()` 之后才跑，拖曳必须自己命中判定且必须排在模态拦截之前）；`_drag_input_allowed()` 里自己补判 `prebattle_active()` 与 `game_flow_ui.is_blocking()`（暂停 / 失败界面开着时拖曳不生效）；`GameSettings` 变更时 `drag_controller.reset()`。⑩ ⚠ **GDScript 值类型按值传递**：`Vector2` 传进函数后修改不会回到调用方 —— `_drag_pointer_down()` 因此改成**返回数组** `Array`（`[位置]` 或 `[]`），否则拖曳落点恒为 `(0,0)`。⑪ ★★ **追加需求：「快捷键」三态下拉**（业主：*"增加一个下拉菜单框选项：快捷键。它用来控制关卡内显示在屏幕上的快捷键是否隐藏、是否禁用。它给出一个下拉菜单框：显示且启用（默认）；隐藏但启用；隐藏且禁用。"*）：`core/game_settings.gd` 新增 `key_hints_mode`（**int 0/1/2**，缺省 0 = 显示且启用）；**显示**与**生效是两个独立维度** —— 显示 = `core/key_hints.gd::visible()`（管屏幕上那行 `1 2 3`/`Q W E R`/`F`/`D` 要不要画，落点仍是第 59 轮那五处，字未改）；生效 = `core/key_hints.gd::shortcuts_enabled()` -> `battle.gd::_shortcuts_enabled()`（拦下**六个**响应点：数字键 / 字母键选卡 / `D` 铲子 / `F` 叶绿素 / `S` 慢动作 / `V` 倍速）。⚠ **暂停（`ESC`/空格）不受"禁用"影响**（没有键盘的玩家会彻底没法暂停）。⚠ **它取代了第 59 轮的布尔开关「显示按键提示」**（旧开关管不了"禁用"）；旧字段 `show_key_hints` 仍留在设置文件里只为**老存档迁移** —— `show_key_hints=false` -> "隐藏但启用"（旧玩家原本的体验，行为不变）、`true` -> "显示且启用"，坏值退回缺省。界面 = 辅助功能页一个 `OptionButton`（`FIELD_KEY_HINTS_MODE` / `KEY_HINTS_OPTIONS` / `_key_hints_label()`）+ 四个翻译键。⑫ ⚠ **本轮抓到两个真 bug**：**(a) 类型推断失败**（业主报的现象）—— 根因是 `var drag_controller = null` 是**无类型**成员（= `Variant`），于是 `drag_controller.release()` 的返回值也是 `Variant`、`:=` 无法推断；**同类还有第二处**（`grid_manager.grid.world_to_cell()`，只修第一处的话第二处会接着报）。修法 = 新增成员一律写**显式类型**（`var drag_controller: DragController = null`，`DragController` 是文件顶部的 `preload` 常量可直接当类型用），既有成员那处按本文件口径写 `var cell: Vector2i = ...`。**(b) 预览判据写反了** —— `ui/hand_preview.gd::_should_draw()` 原本写 `not _hand.has_selection()`，而 `has_selection()` 的语义是"**手上有东西**"，于是预览**恰好在手空时才画**，与业主要求正好相反；改为 `return _hand.has_selection()`。⑬ 实测：⚠ **上一轮我误报"本机没有 Godot"**（找错地方了）—— Godot 4.7 实际在 `E://Godot//`，**本轮全部结论都出自真实运行**：**全工程 128 个脚本 `--check-only` 0 问题**、`-- --verify` **59 项通过**、无头冒烟退出码 0、0 条 SCRIPT ERROR、引号门禁 0 问题；**临时实机探针 `verify_round64_tmp.gd` 59 项断言 / 0 失败**（跑完即删，实例化真实 `battle.tscn` + 喂真实 `InputEvent`）—— 覆盖拖曳种植物（草坪上真的多一株）/ 拖到已占用格与屏幕外都放回 / 关掉设置后拖曳不响应 / 指针预览四种情形 / **拖曳铲子真把植物铲掉** / 快捷键三态的六个响应点与老存档迁移。规则与实现细节见 **16.67**。 |
 
 ---
 
@@ -11867,11 +11867,79 @@ func _drag_input_allowed() -> bool:
 
 ---
 
-#### ⑩ 本轮的验证状态（⚠ 诚实交代）
+#### ⑩ 「快捷键」三态设置（第 64 轮追加需求）
 
-- 6 个改动文件通过 **Python 括号平衡静态检查**（`paren-depth-end: 0`）+ 逐段人工复核。
-- `git diff` 复核：`gameplay/battle/battle.gd` 的**唯一"删除行"**是 `_on_hand_changed()` 注释的一行改写（说明 `hand.changed` 现在有 Battle 与 `ui/hand_preview.gd` 两个订阅者，但都只读），其余全为新增；`ui/seed_pack.gd` / `ui/settings_panel.gd` / `core/game_settings.gd` / `translations/strings.csv` 的 diff 全部属本轮功能。
-- ⚠ **本机没有 Godot 二进制**（`which godot` / `Program Files` / 用户目录均未找到，只有压缩包与快捷方式），因此**未做实机运行验证**，也未跑 `--check-only` / `--verify` 门禁。上一轮（16.66）时机器上是有 Godot 的，本轮期间它不见了 —— 这是**唯一未闭环**的环节，需要在有 Godot 的环境补跑：
-  - `--check-only`（全工程脚本解析 0 问题）
-  - `-- --verify`（数据自检）
-  - 手测：拖曳种植 / 拖曳铲除 / 拖曳喂食 / 拖到草坪外 / 关闭设置后只能点选 / 触屏预览显示与消失
+业主要求（原文）：
+
+> *"在设置界面的辅助功能选项中增加一个下拉菜单框选项：快捷键。它用来控制关卡内显示在屏幕上的快捷键是否隐藏、是否禁用。它给出一个下拉菜单框：显示且启用（默认）；隐藏但启用；隐藏且禁用。"*
+
+**两个维度是分开的**：
+
+| `key_hints_mode` | 含义 | 屏幕提示 | 快捷键生效 |
+|---|---|---|---|
+| `0` | **显示且启用**（缺省） | 画 | 有效 |
+| `1` | 隐藏但启用 | 不画 | **有效** |
+| `2` | 隐藏且禁用 | 不画 | **无效** |
+
+- **显示维度** = `core/key_hints.gd::visible()`（**唯一出处**）。它管"屏幕上那行
+  `1 2 3` / `Q W E R` / `F` / `D` 要不要画"，落点仍是第 59 轮那五处
+  （`ui/seed_pack.gd` / `ui/plant_food_hud.gd` / `ui/shovel_button.gd` /
+  `ui/speed_controls.gd`），一个字未改。
+- **生效维度** = `core/key_hints.gd::shortcuts_enabled()`，由
+  `gameplay/battle/battle.gd::_shortcuts_enabled()` 读取，拦下**六个**响应点：
+  数字键选卡 / 字母键选卡 / `D` 铲子 / `F` 叶绿素 / `S` 慢动作 / `V` 倍速。
+- ⚠ **暂停（`ESC` / 空格）不受"隐藏且禁用"影响** —— 那是"暂停"，不是快捷键；
+  而且没有键盘的玩家会彻底没法暂停。
+- ⚠ **它取代了第 59 轮的布尔开关「显示按键提示」**（旧开关只能管"显示"、
+  管不了"禁用"）。旧字段 `show_key_hints` **仍留在设置文件里**，只为了让
+  **老存档**读得进来 —— `from_dict()` 的迁移规则是
+  `show_key_hints = false` -> **"隐藏但启用"**（那正是旧玩家原本的体验，
+  **不改变任何人的行为**），`true` -> "显示且启用"。
+  坏值（存档被手改）一律退回 **"显示且启用"**（把功能误关掉比误显示更糟）。
+- 界面：辅助功能页一个**下拉菜单框**（`OptionButton`，`FIELD_KEY_HINTS_MODE` /
+  `KEY_HINTS_OPTIONS` / `_key_hints_label()`），四个翻译键
+  （`ui.settings.key_hints` + 三个选项）。
+
+#### ⑪ 本轮的验证状态
+
+- ✅ **Godot 4.7 二进制在 `E://Godot//`**（`Godot_v4.7-stable_win64_console.exe`）。
+  ⚠ 上一轮我误报"本机没有 Godot"—— 那是找错了地方（只搜了 `Program Files`
+  与用户目录），**本轮全部结论都出自真实运行**。
+- ✅ **全工程 128 个脚本 `--check-only` 0 问题**（逐个跑）。
+- ✅ `-- --verify` **59 项通过**、无头冒烟（`--wait-intro --wait-ready
+  --quit-after-cs 800`）退出码 0、0 条 SCRIPT ERROR、引号门禁 0 问题。
+- ✅ **临时实机探针 `verify_round64_tmp.gd` 59 项断言 / 0 失败**（跑完即删）：
+  它实例化**真实 `battle.tscn`**、喂**真实 `InputEvent`**，然后看**真的**草坪上
+  有没有多出植物、真的手上有没有被放回。覆盖：
+  ① 拖曳状态机纯逻辑（阈值内 = 点选、超阈值 = 拖曳、`SOURCE_NONE` 拒绝）；
+  ② **拖曳种植物**（草坪上真的多一株 + 那一格真的被占）；
+  ③ 拖到已占用的格子 -> 手被放回；
+  ④ 拖到屏幕外 -> 手被放回且不提示；
+  ⑤ 关掉「允许拖曳操作」-> 按下不再拿起；
+  ⑥ 指针预览（手空不画 / 手有东西要画 / 点一下后**继续显示** / 拖曳放回后消失）；
+  ⑦ **拖曳铲子**（真的把那一株铲掉了）；
+  ⑧ **快捷键三态**（三态的两个维度各是什么、"隐藏且禁用"时数字键 / `D` / `F`
+  全部不响应、"隐藏但启用"时数字键照常选卡、`ESC` 暂停不受影响、
+  老存档迁移三种情形）。
+
+#### ⑫ ⚠ 本轮抓到的两个真 bug（探针抓的，不是想出来的）
+
+1. ★★ **类型推断失败**（业主报的现象）：
+   `battle.gd` 第 1990 行报 *"Cannot infer the type of "result" variable because
+   the value doesn't have a set type."*。**根因**：`var drag_controller = null`
+   是**无类型**成员（= `Variant`），于是 `drag_controller.release()` 的返回值
+   也是 `Variant`，`:=` 无法推断。**同类还有第二处**（`grid_manager.grid.
+   world_to_cell()`，第 2011 行）—— 只修第一处的话，第二处会接着报。
+   **修法**：给新增成员补**显式类型标注**（`var drag_controller: DragController
+   = null`，`DragController` 是本文件顶部的 `preload` 常量，直接能当类型用）；
+   既有成员那处按本文件既有的口径写（`var cell: Vector2i = ...`，
+   与 `_mid_cell` / 点草坪那两处一模一样）。
+   ⚠ **教训**：本工程大量成员写成无类型的 `var x = null`，于是**凡是对它们
+   调方法再 `:=` 推断的地方都会踩这个坑**。加新成员时**一律写显式类型**。
+2. ★★ **预览的显示判据写反了**（探针抓的）：
+   `ui/hand_preview.gd::_should_draw()` 原本写 `return not _hand.has_selection()`，
+   而 `Hand.has_selection()` 的语义是"**手上有东西**"（`kind != KIND_NONE`）——
+   于是预览**恰好在手空的时候才画**，与业主要求正好相反。
+   **修法**：`return _hand.has_selection()`。
+   ⚠ **教训**：`has_selection()` / `has_xxx()` 这类命名要**先读实现再写调用**；
+   一个 `not` 就把语义整个翻过来了。

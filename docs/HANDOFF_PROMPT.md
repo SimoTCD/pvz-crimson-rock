@@ -1052,23 +1052,37 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 >    `z_index = 40`，建在 `game_flow_ui` 之前）—— 点选与拖曳**都**跟随鼠标/手指；
 >    手上没东西即消失；**触屏设备上点选时仅在手指接触屏幕期间显示**
 >    （`InputEventScreenTouch` 松开即 `present = false`）；它**只读** `Hand`。
-> ⚠ **本轮唯一未闭环的环节**：**本机没有 Godot 二进制**（`which godot` / `Program Files` /
->   用户目录均未找到，只有压缩包与快捷方式），因此**未做实机运行验证**，
->   也**未跑** `--check-only` / `--verify` 门禁；只做了 6 个文件的**括号平衡静态检查**
->   （0 问题）+ `git diff` 人工复核。接手第一件事请在有 Godot 的环境补跑门禁。
+> ⑦ ★★ **追加需求：「快捷键」三态下拉**（业主要求：*"增加一个下拉菜单框选项：快捷键。
+>    它用来控制关卡内显示在屏幕上的快捷键是否隐藏、是否禁用。它给出一个下拉菜单框：
+>    显示且启用（默认）；隐藏但启用；隐藏且禁用。"*）：
+>    `core/game_settings.gd::key_hints_mode`（**int 0/1/2**）；**显示**与**生效是两个
+>    独立维度（`core/key_hints.gd::visible()` / `shortcuts_enabled()`），
+>    "隐藏但启用"这一档就是"提示不画、键照常能用"；生效维度拦下**六个**响应点
+>    （数字键 / 字母键 / `D` / `F` / `S` / `V`），**暂停（`ESC`/空格）不受影响**。
+>    ⚠ 它**取代**了第 59 轮那个布尔开关「显示按键提示」（旧开关管不了"禁用"），
+>    旧字段仍在存档里只为**老存档迁移**（`false` -> "隐藏但启用"）。
+> ⚠ **验证状态**：⚠ 上一轮我误报"本机没有 Godot"（找错地方了）—— Godot 4.7 实际在
+>   **`E://Godot//`**（`Godot_v4.7-stable_win64_console.exe`），**本轮全部结论都出自真实运行**：
+>   **全工程 128 个脚本 `--check-only` 0 问题**、`-- --verify` **59 项通过**、
+>   无头冒烟退出码 0、引号门禁 0 问题、**临时实机探针 59 项断言 / 0 失败**。
 > 接手时先读 **16.67 / `gameplay/battle/drag_controller.gd` / `ui/hand_preview.gd` /
-> `gameplay/battle/battle.gd` 的第 64 轮专区 / `ui/seed_pack.gd` 的两个新公开入口**。
+> `gameplay/battle/battle.gd` 的第 64 轮专区 / `ui/seed_pack.gd` 的两个新公开入口 /
+> `core/key_hints.gd` 的 `visible()` / `shortcuts_enabled()`**。
 >
 > **第 64 轮之后最该做的三件事**（按重要性）：
-> 1. **补跑门禁**（本轮欠账）：`--check-only`（全工程脚本解析 0 问题）、
->    `-- --verify`（数据自检）、无头冒烟（`--wait-intro --wait-ready --quit-after-cs 800`）。
-> 2. **实机验收拖曳**（判手感）：进 1-1 —— 按住任意植物卡拖到草坪空格子松手应直接种下；
+> 1. **实机验收拖曳**（判手感；探针已覆盖逻辑，但**手感只能人judge**）：
+>    进 1-1 —— 按住任意植物卡拖到草坪空格子松手应直接种下；
 >    拖到**已有植物**的格子应给出与点选**相同**的提示、且**手被放回**（卡不再高亮）；
 >    拖到草坪外松手应**不提示**、手被放回；拖铲子到有植物的格子应铲掉；
 >    拖叶绿素到有植物的格子应喂食。
-> 3. **验收设置与预览**：设置 -> 辅助功能 -> 「允许拖曳操作」设为**关**后，
+> 2. **验收设置与预览**：设置 -> 辅助功能 -> 「允许拖曳操作」设为**关**后，
 >    按住卡片拖动应**完全无反应**（只能点选）；设回**开**后恢复拖曳。
 >    点选拿起卡片后鼠标上应出现该卡的预览，手上清空后预览消失。
+> 3. **验收「快捷键」三态**（新增）：设置 -> 辅助功能 -> 「快捷键」——
+>    选**"显示且启用"**：卡上照旧有 `1 2 3` / `Q W E R` 提示，按数字键能选卡；
+>    选**"隐藏但启用"**：提示**不见了**，但按数字键**仍然能选卡**；
+>    选**"隐藏且禁用"**：提示不见，且按数字键 / `Q W E R` / `D` / `F` / `S` / `V`
+>    **全部没反应**（但 `ESC` 暂停**照常**）。
 >
 > **第 62 轮（2026-10-22）**（设计文档 **16.66**）。业主**实机打完 1-1** 后提了
 > **五项 UI 修订 + 一项时间基准修正**，全部落地，离屏截图探针 **27/18/28 三批断言全过**
@@ -3202,7 +3216,15 @@ N = 秒数 × `physics_ticks_per_second`）。`--script` 脚本能信的只有 `
    本轮 `_drag_pointer_down(event, screen_pos)` 因此把落点算成了恒定的 `(0,0)`。
    修法：**改成返回数组** `Array`（`[位置]` 或 `[]`），调用方用 `.is_empty()` 判空。
    凡是"要传坐标回去"的函数，一律**返回数组**，不要靠参数。
-2. ⚠ **拖曳排在 `_handle_ui_input()` 之前，就必须自己补判模态** ——
+2. ⚠ **无类型成员 + `:=` = 解析期报错**（业主实测撞上）：
+   `var drag_controller = null` 是 `Variant`，对它调方法再 `:=` 推断就会报
+   *"Cannot infer the type of ... because the value doesn't have a set type."*。
+   **修法**：新成员一律写**显式类型**（`var x: SomePreloadConst = null`）；
+   既有成员那处按本文件口径写显式类型（`var cell: Vector2i = ...`）。
+   ⚠ **同类问题常常不止一处** —— 修完第一处，第二处会接着报，先扫一遍。
+3. ⚠ **`has_selection()` 的语义是"手上有东西"** —— 写 `not _hand.has_selection()`
+   会让"有东西时不画"整个反过来。**先读实现再写调用**。
+4. ⚠ **拖曳排在 `_handle_ui_input()` 之前，就必须自己补判模态** ——
    暂停 / 失败 / 通关界面开着时，拖曳本来会被"模态优先"挡住，但**拖曳在它之前**，
    所以挡不住。修法：`_drag_input_allowed()` 里自己判
    `GameSettings.allow_drag_operations` + `prebattle_active()` + `game_flow_ui.is_blocking()`。
@@ -3221,7 +3243,8 @@ N = 秒数 × `physics_ticks_per_second`）。`--script` 脚本能信的只有 `
 | 设置「允许拖曳操作」（下拉框，缺省开） | ✅ `core/game_settings.gd::allow_drag_operations`（`DEFAULTS` / `GROUPS[GROUP_ACCESS]` / `static var` / `_apply_field_default()` / `to_device_dict()` / `from_dict()`）+ `ui/settings_panel.gd` 辅助功能页 `OptionButton`（`FIELD_ALLOW_DRAG` / `DRAG_OPTIONS` / `GROUP_CHOICE_ACCESS` / `_drag_label()`）+ `translations/strings.csv` 的 `ui.settings.allow_drag` |
 | 指针预览 | ✅ `ui/hand_preview.gd`（新，`MOUSE_FILTER_IGNORE`，`z_index = 40`，建在 `game_flow_ui` 之前）；只读 `Hand`；`set_pointer(pos, present)` 两条件同时成立才画；三种画法（卡 / 铲 / 叶绿素） |
 | 指针状态推送 | ✅ `Battle._input()` **最前面** `_track_pointer(event)`（任何 early return 之前推），拖曳路径里**不重复推** |
-| 验证 | ⚠ **未做实机验证**（本机无 Godot 二进制）；只做了 6 个文件的**括号平衡静态检查**（0 问题）+ `git diff` 人工复核。**`--check-only` / `--verify` / 冒烟均未跑**，接手第一件事请补跑 |
+| 「快捷键」三态下拉（追加需求） | ✅ `core/game_settings.gd::key_hints_mode`（int 0/1/2，缺省 0）；`core/key_hints.gd::visible()`（显示维度）/ `shortcuts_enabled()`（生效维度）；`battle.gd::_shortcuts_enabled()` 拦下六个响应点（数字键 / 字母键 / `D` / `F` / `S` / `V`），**`ESC`/空格暂停不受影响**；`ui/settings_panel.gd` 辅助功能页 `OptionButton`（`FIELD_KEY_HINTS_MODE` / `KEY_HINTS_OPTIONS` / `_key_hints_label()`）+ 四个翻译键；旧布尔开关「显示按键提示」**已移除**（旧字段留在存档里做**老存档迁移**：`false` -> "隐藏但启用"） |
+| 验证 | ✅ **全部出自真实运行**（Godot 4.7 在 `E://Godot//`）：**全工程 128 个脚本 `--check-only` 0 问题**、`-- --verify` **59 项通过**、无头冒烟退出码 0、0 条 SCRIPT ERROR、引号门禁 0 问题；**临时实机探针 `verify_round64_tmp.gd` 59 项断言 / 0 失败**（实例化真实 `battle.tscn` + 喂真实 `InputEvent`） |
 
 ### 24.4 下一步（接手的人从这里开始）
 

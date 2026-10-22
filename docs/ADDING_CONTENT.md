@@ -653,14 +653,18 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | **五组字号**（常规卡 / 奇兵卡 / 慢动作+倍速 / 叶绿素 / 铲子） | `KeyHints.SIZE_*` |
 | 颜色与描边 | `KeyHints.COLOR_TEXT` / `COLOR_OUTLINE` |
 | 提示画在哪（左边 / 右边 / 右下角） | `KeyHints.ALIGN_LEFT_OF` / `ALIGN_RIGHT_OF` / `ALIGN_BOTTOM_RIGHT` |
-| 开关 | `GameSettings.show_key_hints`（**设备设置**，缺省开） |
+| **显示**判据（提示要不要画） | `KeyHints.visible()`（第 64 轮起；三态的第一维） |
+| **生效**判据（快捷键还有没有用） | `KeyHints.shortcuts_enabled()`（第 64 轮起；三态的第二维） |
+| 设置项本体 | `GameSettings.key_hints_mode`（**设备设置**，缺省 0 = 显示且启用；见 **5.1.7**） |
 
 ⚠ **键位表不是连续的** —— 换算必须用 `KeyHints.special_key_code()`（显式查表），
 **不能**写 "KEY_A + 下标"（那会撞上 `D` 铲子 / `S` 慢动作 / `V` 倍速 / `F` 叶绿素）。
 
 ⚠ **加一个新的"带快捷键的按钮"**时，要做三件事：
 ① 在 `core/key_hints.gd` 加键位与字号常量；② 在那个控件的 `_draw()` 末尾调
-`KeyHints.draw_hint()`；③ 在 `gameplay/battle/battle.gd::_input()` 里接上那个键。
+`KeyHints.draw_hint()`；③ 在 `gameplay/battle/battle.gd::_input()` 里接上那个键
+—— **并且**在那个键的响应点前面加一道 `_shortcuts_enabled()` 判定，
+否则「隐藏且禁用」那一档关不掉它。
 
 ### 5.1.5 ⚠ 两条容易踩的坑
 
@@ -691,7 +695,36 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 点选路径（`ui/seed_pack.gd` 的 `_gui_input()`）完全独立于拖曳，
 关掉后行为与本功能上线前**逐像素一致**。
 
-### 5.1.7 手上东西的指针预览（第 64 轮新增）
+### 5.1.7 「快捷键」三态设置（第 64 轮新增）
+
+关卡内**屏幕上那行快捷键提示**（`1 2 3` / `Q W E R` / `F` / `D`）能不能看见，
+以及那些**快捷键本身**还有没有用，是**两件独立的事**。业主要的是一个下拉框：
+
+| 值 | 含义 | 提示显示 | 快捷键生效 |
+|---|---|---|---|
+| `0` | **显示且启用**（缺省） | 是 | 是 |
+| `1` | 隐藏但启用 | 否 | **是** |
+| `2` | 隐藏且禁用 | 否 | **否** |
+
+| 想改什么 | 去哪 |
+|---|---|
+| 缺省值（**显示且启用**） | `core/game_settings.gd::DEFAULTS["key_hints_mode"]` |
+| 三个常量 | `core/game_settings.gd::KEY_HINTS_SHOW_ENABLED` / `KEY_HINTS_HIDE_ENABLED` / `KEY_HINTS_HIDE_DISABLED` |
+| 归属分组（辅助功能页） | `core/game_settings.gd::GROUPS[GROUP_ACCESS]` |
+| **显示**判据 | `core/key_hints.gd::visible()` |
+| **生效**判据 | `core/key_hints.gd::shortcuts_enabled()` |
+| 落盘 | `core/game_settings.gd::to_device_dict()` / `from_dict()`（走 `user://saves/settings.json`） |
+| 界面上的下拉框 | `ui/settings_panel.gd::FIELD_KEY_HINTS_MODE` / `KEY_HINTS_OPTIONS` / `_key_hints_label()` |
+| 选项文字 | `translations/strings.csv` 的 `ui.settings.key_hints.*`（四个键） |
+
+⚠ **它取代了第 59 轮的布尔开关「显示按键提示」** —— 旧开关只能管"显示"，
+管不了"禁用"。旧字段 `show_key_hints` **仍留在设置文件里**，只为了让
+**老存档**读得进来（`from_dict()` 的迁移：`false` -> "隐藏但启用"，
+`true` -> "显示且启用"，**不改变任何人的行为**）。
+
+⚠ **暂停（`ESC` / 空格）不受"禁用"影响** —— 那是"暂停"，不是快捷键。
+
+### 5.1.8 手上东西的指针预览（第 64 轮新增）
 
 玩家手上拿着东西时，那个东西会**跟着鼠标 / 手指**画出来（`ui/hand_preview.gd`，
 新文件）。

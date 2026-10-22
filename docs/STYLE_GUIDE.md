@@ -1237,3 +1237,69 @@ func _drag_input_allowed() -> bool:
 ⚠ 指针状态由 `Battle._input()` **最前面**的 `_track_pointer(event)` 统一推一次
 （鼠标移动 / 按键 → `present = true`；`InputEventScreenTouch` 松开 → `false`），
 **拖曳路径里不要重复推**（否则会把"手指松开"覆盖回 true）。
+
+### 6.24 「快捷键」三态：显示与生效是**两个独立维度**（第 64 轮）
+
+（细节以 `core/key_hints.gd` / `core/game_settings.gd` /
+`gameplay/battle/battle.gd::_shortcuts_enabled()` 的文件头注释为准。）
+
+#### (a) 三态与两个维度
+
+| `key_hints_mode` | 含义 | 屏幕提示 | 快捷键生效 |
+|---|---|---|---|
+| `0` | **显示且启用**（缺省） | 画 | 有效 |
+| `1` | 隐藏但启用 | 不画 | **有效** |
+| `2` | 隐藏且禁用 | 不画 | **无效** |
+
+- **显示维度** = `core/key_hints.gd::visible()` —— 管"屏幕上那行提示要不要画"。
+- **生效维度** = `core/key_hints.gd::shortcuts_enabled()` —— 管"按这些键还有没有用"。
+
+⚠ **两个维度必须分开**：业主要的是"隐藏**与**禁用"两件事分开可控，
+"隐藏但启用"这一档（提示不画、键照常用）就是靠这个分离才存在的。
+
+#### (b) 生效维度拦下哪六个响应点
+
+`gameplay/battle/battle.gd::_shortcuts_enabled()` 是**唯一读取点**，
+它拦下**六处**：
+
+| 键 | 作用 | 位置 |
+|---|---|---|
+| `1`~`9` / 小键盘 `1`~`9` | 选常规植物卡 | `battle.gd` 数字键段 |
+| `Q W E R T …` | 选奇兵植物卡 | `battle.gd` 字母键段 |
+| `D` | 铲子 | `battle.gd` `_handle_ui_input()` |
+| `F` | 叶绿素 | 同上 |
+| `S` | 慢动作 | 同上 |
+| `V` | 倍速 | 同上 |
+
+⚠ **`ESC` / 空格（暂停）不受它管** —— 那是"暂停"，不是快捷键；
+而且没有键盘的玩家会彻底没法暂停。
+
+#### (c) ⚠ **加新成员一律写显式类型**（第 64 轮真踩过）
+
+本工程大量成员写成**无类型**的 `var x = null`（= `Variant`）。于是：
+
+```gdscript
+var drag_controller = null          # Variant
+var result := drag_controller.release(pos)
+# → 解析期报错：Cannot infer the type of "result" variable
+```
+
+**修法**：新成员一律写**显式类型**，类型用文件顶部的 `preload` 常量：
+
+```gdscript
+const DragController = preload("res://gameplay/battle/drag_controller.gd")
+var drag_controller: DragController = null    # ← 这样推断才有类型
+```
+
+既有成员那处按**本文件既有的口径**写显式类型
+（`var cell: Vector2i = grid_manager.grid.world_to_cell(...)`，
+与 `_mid_cell` / 点草坪那两处一模一样）。
+
+⚠ **同类问题常常不止一处** —— 修完第一处，第二处会接着报。
+加新成员时顺手扫一遍"对无类型成员调方法再 `:=`"的地方。
+
+#### (d) ⚠ `has_xxx()` 的语义要**先读实现再写调用**
+
+`Hand.has_selection()` 的语义是"**手上有东西**"（`kind != KIND_NONE`），
+**不是**"手是空的"。写 `not _hand.has_selection()` 会把语义整个翻过来
+（`ui/hand_preview.gd` 第 64 轮踩过：预览恰好在手空时才画）。

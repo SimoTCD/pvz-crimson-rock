@@ -670,6 +670,43 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
    `queue_free()` 是延迟释放，旧节点本帧仍会发 `draw` 信号，于是 Godot 报
    *"Drawing is only allowed inside this node's `_draw()`"*。详见交接文档 **4.88**。
 
+### 5.1.6 「允许拖曳操作」设置项（第 64 轮新增）
+
+关卡内**拖曳操作**（按住植物卡 / 铲子 / 叶绿素拖到目的地松手）可以被玩家关闭，
+关闭后**只能使用点选操作**。它是**设备设置**（不在玩家档案里），缺省**开**。
+
+| 想改什么 | 去哪 |
+|---|---|
+| 缺省值（**开**） | `core/game_settings.gd::DEFAULTS["allow_drag_operations"]` |
+| 归属分组（辅助功能页） | `core/game_settings.gd::GROUPS[GROUP_ACCESS]` |
+| 运行时读取 | `GameSettings.allow_drag_operations`（`Battle._drag_input_allowed()` 每帧现读） |
+| 落盘 | `core/game_settings.gd::to_device_dict()` / `from_dict()`（走 `user://saves/settings.json`） |
+| 界面上的下拉框 | `ui/settings_panel.gd::FIELD_ALLOW_DRAG` / `DRAG_OPTIONS` / `_drag_label()` |
+| 选项文字 | `translations/strings.csv` 的 `ui.settings.allow_drag`（复用 `ui.settings.on` / `ui.settings.off`） |
+
+⚠ **它用的是下拉菜单框（`OptionButton`），不是开关** —— 业主要的是"下拉菜单框选项"。
+加新选项时走 `_add_choice_row()`，别用 `_add_toggle_row()`。
+
+⚠ **关掉这个设置只影响"能不能拖"，不影响"能不能点"** ——
+点选路径（`ui/seed_pack.gd` 的 `_gui_input()`）完全独立于拖曳，
+关掉后行为与本功能上线前**逐像素一致**。
+
+### 5.1.7 手上东西的指针预览（第 64 轮新增）
+
+玩家手上拿着东西时，那个东西会**跟着鼠标 / 手指**画出来（`ui/hand_preview.gd`，
+新文件）。
+
+| 想改什么 | 去哪 |
+|---|---|
+| 预览长什么样（卡 / 铲子 / 叶绿素三种） | `ui/hand_preview.gd` 的 `_draw_card_preview()` / `_draw_shovel_preview()` / `_draw_food_preview()` |
+| 预览相对指针的偏移与缩放 | `ui/hand_preview.gd::OFFSET` / `SCALE` |
+| 什么时候显示 | 两个条件同时成立：手上有东西 **且** 玩家有鼠标或手指正接触屏幕（`set_pointer()`） |
+
+⚠ **加新的"手上能拿的东西"时**（比如将来加了手雷），要同步两处：
+① `ui/hand_preview.gd` 加一种画法；② `gameplay/battle/battle.gd::_drag_source_at()`
+加一种命中来源。**别去改 `hand.gd` 的结构** —— 它是"手上拿着什么"的唯一真相，
+新东西应该走 `Hand.select_xxx()` 那套既有方法。
+
 ---
 
 ## 6. 字段总表（**自动生成，别手改**）

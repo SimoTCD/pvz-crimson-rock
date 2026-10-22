@@ -1132,3 +1132,108 @@
   因为"回主菜单"那条退出路径自己不会再存档。
 - 这个字段**不涉关卡数据**：`ADDING_CONTENT.md` 的作者不用管它，
   场景表（`scene_ids_in_order()`）增删场景时，旧档案里失效的 id 会自动回落缺省。
+
+### 6.23 第 64 轮：拖曳操作 / 「允许拖曳操作」设置 / 指针预览
+
+（细节以 `gameplay/battle/drag_controller.gd` / `ui/hand_preview.gd` /
+`gameplay/battle/battle.gd` 第 64 轮专区的文件头注释为准；
+这里只记"改哪里、为什么、别改错什么"。）
+
+#### (a) 拖曳状态机：**它不碰"手"**（`gameplay/battle/drag_controller.gd`）
+
+| 文件 | 角色 | 写不写 `hand.gd` 的状态 |
+|---|---|---|
+| `gameplay/battle/hand.gd` | "手上拿着什么"的**唯一真相**（第 34 轮） | —— **本轮一字未改** |
+| `gameplay/battle/drag_controller.gd` | "是不是在拖 / 拖的是哪个来源" | **不写** |
+| `ui/hand_preview.gd` | "把手上那东西画在指针上" | **不写**（只订阅 `changed`） |
+
+业主要求那份"拿起到手上"的逻辑 *"不要和这个逻辑产生冲突也不要删掉/拆毁"*。
+做法是**架构上隔离**而不是小心绕开：`drag_controller.gd` 只是一台"记路"的机器
+（从哪个来源按下、指针在哪、位移超没超阈值），真正的拿起/放下永远走 `hand.gd`
+的公开方法。**新增任何"手势类"功能时都照这个路子走** —— 别在手的状态机上加字段。
+
+#### (b) 移动阈值：两种手势必须分成互不重叠的两条路
+
+`THRESHOLD_DESIGN_PX := 6.0`（**设计像素**，实际 = `6.0 * ScreenUiLayer.scale_of()`）。
+
+| 手势 | 判定 | 走哪条路 |
+|---|---|---|
+| 点一下 | 位移 <= 阈值 | **点选** —— `Control._gui_input()` 原样，**逐像素不变** |
+| 按住拖到别处再松开 | 位移 > 阈值 | **拖曳** —— `drag_controller` + `Battle` 的落点分派 |
+
+⚠ **为什么必须有阈值**：卡槽是 `Control`，它自己的 `_gui_input()` 在**左键按下**
+那一刻就会"点中卡牌"。如果拖曳也监听同一次按下，两者会在同一次按下里同时动手，
+"再点一次同一张卡 = 取消选中"（第 19 轮）这条规则会被打乱。
+有了阈值，"按下"这一刻**不需要抢占**卡槽的事件（阈值未到时根本不管）。
+
+#### (c) 按下即"拿起"、松手才分派 + "推迟 toggle"
+
+- `_drag_begin()` 命中来源后**若手上还没拿着它**，立刻走**与点击完全同一个入口**：
+  `SeedPack.press_card(index)` / `Hand.toggle_shovel()` / `Hand.toggle_plant_food()`。
+  于是可用性校验、"再选一次 = 取消"、不可用提示**全都与点选一致** ——
+  因为走的就是同一条代码路径。**别另写一套校验。**
+- **推迟 toggle**：手上**已经**拿着该来源时，按下它**不动它**（否则"点选拿起后再按住拖"
+  会先把它取消），toggle **推迟到松手**（`deferred_toggle` 标志位）。
+
+#### (d) 失败一律放回 —— 拖曳与点选唯一的行为差异
+
+拖曳落点分派后**无条件 `_clear_hand()`**（业主裁定："无论是否提示，让玩家的手把
+这个东西放回去"）。点选路径仍保留第 23 轮"种植物失败时卡牌保持选中"，**别动**。
+
+| 拖到哪里 | 提示 | 手上的东西 |
+|---|---|---|
+| 合法格子且成功 | 无 | 放回 |
+| 不合法目标 | **与点选完全相同的提示**（复用，别另写） | 放回 |
+| 草坪外 / 屏幕外 | **不提示**（与"点草坪外"一致） | 放回 |
+
+落点分派前还有一道 `_drag_source_already_held()` 校验：按下时若因冷却 / 阳光不足
+**并没有真拿起来**（只提示了原因），落点分派静默返回 —— 否则会出现"没选中任何植物卡"
+这种与玩家操作无关的提示。**该提示在按下那一下已经给过了。**
+
+#### (e) 输入链的位置：拖曳必须排在 `_handle_ui_input()` 之前
+
+```
+Battle._input(event)
+  ├─ _track_pointer(event)          ← 最前面：任何 early return 之前先推指针状态
+  ├─ _handle_drag_input(event)      ← 命中就 return
+  ├─ _handle_ui_input(event)        ← 模态 / 倍率 / 右上角按钮 / 铲子 / 叶绿素 HUD
+  └─ …（键位 / 局前流程 / 右键取消 / 左键点草坪）
+```
+
+两条硬约束：① `_input()` 在 GUI 派发**之前**跑，而 `Control._gui_input()` 在其后 ——
+所以拖曳**必须自己命中判定**（`SeedPack.card_index_at_screen()` /
+`ShovelButton.button_rect()` / `PlantFoodHud.row_rect()`），不能指望卡槽帮它；
+② 拖曳排在 `_handle_ui_input()` **之前**（模态必须优先吃掉事件），因此
+**模态判断要自己补一遍**：
+
+```gdscript
+func _drag_input_allowed() -> bool:
+    if not GameSettings.allow_drag_operations: return false
+    if prebattle_active(): return false
+    if game_flow_ui != null and game_flow_ui.is_blocking(): return false
+    return true
+```
+
+⚠ **右键 / 中键会把拖曳状态留在半空** —— `_drag_continue()` 遇非左键要
+`drag_controller.reset()` **并放行**该事件（放行才能让右键照常"取消选中"）。
+
+#### (f) 设置项「允许拖曳操作」：下拉框，不是开关
+
+业主要的是**下拉菜单框**，所以用 `OptionButton`（`_add_choice_row()` +
+`GROUP_CHOICE_ACCESS` 做同页等宽），**不是** `_add_toggle_row()`。
+`core/game_settings.gd` 侧：`DEFAULTS` / `GROUPS[GROUP_ACCESS]` / `static var` /
+`_apply_field_default()` / `to_device_dict()` / `from_dict()` **五处都要接线**，
+缺一处设置就不落盘。缺省值**开**。
+
+#### (g) 指针预览：两条件同时成立才画
+
+`ui/hand_preview.gd`：`MOUSE_FILTER_IGNORE`（**绝不吃掉点击**）、`z_index = 40`、
+建在 `game_flow_ui` **之前**（CanvasLayer 后建的兄弟画在上层 → 盖在 HUD 之上、模态之下）。
+显示条件 = **手上有东西**（只读 `Hand`）**且** **玩家有鼠标或手指正接触屏幕**。
+
+- 电脑上有鼠标 → 后者恒成立 → "点选拿起，鼠标上出现预览"；
+- 手机上没有鼠标 → 后者只在 `InputEventScreenTouch` 按下期间成立 → 松手即消失。
+
+⚠ 指针状态由 `Battle._input()` **最前面**的 `_track_pointer(event)` 统一推一次
+（鼠标移动 / 按键 → `present = true`；`InputEventScreenTouch` 松开 → `false`），
+**拖曳路径里不要重复推**（否则会把"手指松开"覆盖回 true）。

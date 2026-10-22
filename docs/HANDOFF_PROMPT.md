@@ -1026,7 +1026,51 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 
 ## 8. ★ 下一步该干什么（这是你接手后的第一件事）
 
-> **最近一轮是第 62 轮（2026-10-22）**（设计文档 **16.66**）。业主**实机打完 1-1** 后提了
+> **最近一轮是第 64 轮（2026-10-22）**（设计文档 **16.67**）。业主要求给关卡内的
+> **拖曳操作** + 一个**「允许拖曳操作」设置** + **手上东西的指针预览**：
+> ① ★★ **拖曳操作**（植物卡 / 铲子 / 叶绿素 全支持，**常规卡与奇兵卡都包括**）：
+>    新文件 `gameplay/battle/drag_controller.gd` 是一个**与"手"完全解耦**的状态机
+>    —— 它只回答"这次是不是在拖、拖的是哪个来源"，**一行手的状态都不写**；
+>    `gameplay/battle/hand.gd`（第 34 轮那份"拿起到手上"的逻辑）**本轮一字未改**，
+>    业主那句"不要和这个逻辑产生冲突也不要删掉/拆毁"在结构上就得到了保证；
+> ② ★★ **移动阈值做手势分离**（业主澄清时亲自选的）：`THRESHOLD_DESIGN_PX = 6.0`
+>    （随 GUI 缩放走）—— 位移 <= 阈值 = **纯点选**（走 `ui/seed_pack.gd` 既有
+>    `_gui_input()`，逐像素不变）；位移 > 阈值 = 拖曳接管；
+> ③ ★★ **按下即"拿起"、松手才分派**：`_drag_begin()` 命中来源后若手上还没拿着它，
+>    就立刻走**与点击完全同一个入口**（`SeedPack.press_card()` / `Hand.toggle_shovel()` /
+>    `Hand.toggle_plant_food()`）拿起来 —— 可用性校验、"再点一次 = 取消"、不可用提示
+>    因此与点选**一模一样**；手上**已经**拿着该来源时按下它不立刻 toggle
+>    （**推迟到松手**），否则"点选拿起后再按住拖"会先把它取消；
+> ④ ★★ **失败一律放回 + 提示与点选完全一致**（业主裁定）：拖曳落点分派后
+>    **无条件 `_clear_hand()`** —— 这是拖曳与点选**唯一**的行为差异（点选仍保留
+>    第 23 轮"种失败保持选中"）；拖到草坪外 / 屏幕外**不提示**但同样放回；
+> ⑤ ★★ **设置项「允许拖曳操作」**（业主指定：辅助功能页 + **下拉菜单框** + **缺省开**）：
+>    `core/game_settings.gd::allow_drag_operations`（五处接线，走设备设置落盘）+
+>    `ui/settings_panel.gd` 辅助功能页 `OptionButton`（`FIELD_ALLOW_DRAG` / `DRAG_OPTIONS`）；
+>    关闭后**只能使用点选操作**；
+> ⑥ ★★ **指针预览**（业主给了完整规格）：新文件 `ui/hand_preview.gd`（`MOUSE_FILTER_IGNORE`，
+>    `z_index = 40`，建在 `game_flow_ui` 之前）—— 点选与拖曳**都**跟随鼠标/手指；
+>    手上没东西即消失；**触屏设备上点选时仅在手指接触屏幕期间显示**
+>    （`InputEventScreenTouch` 松开即 `present = false`）；它**只读** `Hand`。
+> ⚠ **本轮唯一未闭环的环节**：**本机没有 Godot 二进制**（`which godot` / `Program Files` /
+>   用户目录均未找到，只有压缩包与快捷方式），因此**未做实机运行验证**，
+>   也**未跑** `--check-only` / `--verify` 门禁；只做了 6 个文件的**括号平衡静态检查**
+>   （0 问题）+ `git diff` 人工复核。接手第一件事请在有 Godot 的环境补跑门禁。
+> 接手时先读 **16.67 / `gameplay/battle/drag_controller.gd` / `ui/hand_preview.gd` /
+> `gameplay/battle/battle.gd` 的第 64 轮专区 / `ui/seed_pack.gd` 的两个新公开入口**。
+>
+> **第 64 轮之后最该做的三件事**（按重要性）：
+> 1. **补跑门禁**（本轮欠账）：`--check-only`（全工程脚本解析 0 问题）、
+>    `-- --verify`（数据自检）、无头冒烟（`--wait-intro --wait-ready --quit-after-cs 800`）。
+> 2. **实机验收拖曳**（判手感）：进 1-1 —— 按住任意植物卡拖到草坪空格子松手应直接种下；
+>    拖到**已有植物**的格子应给出与点选**相同**的提示、且**手被放回**（卡不再高亮）；
+>    拖到草坪外松手应**不提示**、手被放回；拖铲子到有植物的格子应铲掉；
+>    拖叶绿素到有植物的格子应喂食。
+> 3. **验收设置与预览**：设置 -> 辅助功能 -> 「允许拖曳操作」设为**关**后，
+>    按住卡片拖动应**完全无反应**（只能点选）；设回**开**后恢复拖曳。
+>    点选拿起卡片后鼠标上应出现该卡的预览，手上清空后预览消失。
+>
+> **第 62 轮（2026-10-22）**（设计文档 **16.66**）。业主**实机打完 1-1** 后提了
 > **五项 UI 修订 + 一项时间基准修正**，全部落地，离屏截图探针 **27/18/28 三批断言全过**
 > （证据图 `probes/round62_*.png` 三张，逐张目检通过）：
 > ① **波次进度条不填充（没有绿色）根因找到并修复**：填充原先挂在 `wave_cleared` 上，
@@ -1071,6 +1115,9 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 > 迷雾本体（`fog_layer` 还是空容器）、融合"多产物"、植物悬停简介
 > （`SHOW_PLANT_INFO = false`）、调试叠层遮挡伤害数字（14.4 第 53 项）、
 > **冒险模式的开场演出**（业主要求教程询问出现在它之后）。
+> ★ **第 64 轮已完成、可以从这里划掉**：~~关卡内拖曳操作（植物卡/铲子/叶绿素）~~
+> （**含常规卡与奇兵卡**）、~~「允许拖曳操作」设置（辅助功能页下拉框，缺省开）~~、
+> ~~手上东西的指针预览（点选与拖曳都跟随指针，触屏仅接触期间显示）~~。
 
 > ---
 >
@@ -3128,4 +3175,61 @@ N = 秒数 × `physics_ticks_per_second`）。`--script` 脚本能信的只有 `
 2. **给增益设计并接入玩法**（14.4 第 72 项）。
 3. **补条目内容**：BOSS 条目（`is_boss = true`）、场景条目（`data/codex/*.tres`）。
 4. 老话题：迷雾本体、融合"多产物"、植物悬停简介、调试叠层遮挡伤害数字、
+   **冒险模式的开场演出**。
+
+---
+
+## 24. 第 64 轮（2026-10-22）的补充教训与交付状态
+
+> 第 64 轮给关卡内加了 **拖曳操作**，并配了一个 **「允许拖曳操作」设置**
+> 与一个 **手上东西的指针预览**。设计文档见 **16.67**。
+
+### 24.1 本轮的三条硬约束（业主明确要求的"不许动"）
+
+1. **`gameplay/battle/hand.gd` 一字未改。** 业主要求那份"拿起到手上"的逻辑
+   *"不要和这个逻辑产生冲突也不要删掉/拆毁"*。做法是**架构上隔离**而不是小心绕开：
+   新文件 `gameplay/battle/drag_controller.gd` 全程**不碰 `hand.gd` 的任何字段**，
+   它只是一台"记路"的机器（从哪个来源按下、指针在哪、位移超没超阈值）。
+   真正的拿起/放下永远走 `hand.gd` 既有方法。
+2. **点选路径逐像素不变。** 移动阈值（6 设计像素）把两种手势分成互不重叠的两条路：
+   位移 <= 阈值走点选（原 `Control._gui_input()` 一字未改），> 阈值才拖曳接管。
+3. **拖曳失败必须"放回"。** 拖曳落点分派后**无条件 `_clear_hand()`** ——
+   这是拖曳与点选**唯一**的行为差异（点选仍保留第 23 轮"种失败保持选中"）。
+
+### 24.2 两个必须记住的坑
+
+1. ⚠ **GDScript 的 `Vector2` 是值类型，按值传递** —— 在函数里改了坐标**回不到调用方**。
+   本轮 `_drag_pointer_down(event, screen_pos)` 因此把落点算成了恒定的 `(0,0)`。
+   修法：**改成返回数组** `Array`（`[位置]` 或 `[]`），调用方用 `.is_empty()` 判空。
+   凡是"要传坐标回去"的函数，一律**返回数组**，不要靠参数。
+2. ⚠ **拖曳排在 `_handle_ui_input()` 之前，就必须自己补判模态** ——
+   暂停 / 失败 / 通关界面开着时，拖曳本来会被"模态优先"挡住，但**拖曳在它之前**，
+   所以挡不住。修法：`_drag_input_allowed()` 里自己判
+   `GameSettings.allow_drag_operations` + `prebattle_active()` + `game_flow_ui.is_blocking()`。
+   同理，右键 / 中键会把拖曳状态留在半空 —— `_drag_continue()` 遇非左键要
+   `drag_controller.reset()` **并放行**该事件。
+
+### 24.3 第 64 轮交付状态
+
+| 项 | 状态 |
+|---|---|
+| 拖曳操作（植物卡 / 铲子 / 叶绿素，**含奇兵卡**） | ✅ `gameplay/battle/drag_controller.gd`（新，状态机）+ `gameplay/battle/battle.gd` 第 64 轮专区（`_handle_drag_input` / `_drag_begin` / `_drag_continue` / `_finish_drag` / `_drag_apply_at_cell` / `_drag_source_at` / `_drag_toggle_source`）；`hand.gd` **未改** |
+| 移动阈值手势分离 | ✅ `THRESHOLD_DESIGN_PX := 6.0`（`drag_controller.gd`），实际像素 = `6.0 * ScreenUiLayer.scale_of()` |
+| 按下即拿起 / 推迟 toggle | ✅ `_drag_begin()` 走**与点击同一个入口**（`SeedPack.press_card()` / `Hand.toggle_shovel()` / `Hand.toggle_plant_food()`）；`deferred_toggle` 标志位实现推迟 |
+| 失败一律放回 + 提示同点选 | ✅ `_finish_drag()` 落点分派后**无条件 `_clear_hand()`**；提示文案复用点选那一条；`_drag_source_already_held()` 挡住"没真拿起来却分派" |
+| 来源覆盖（两列卡槽 + 铲子 + 叶绿素） | ✅ `SeedPack.card_index_at_screen()`（新公开入口，常规列 + 奇兵列都问）/ `ShovelButton.button_rect()` / `PlantFoodHud.row_rect()` |
+| 设置「允许拖曳操作」（下拉框，缺省开） | ✅ `core/game_settings.gd::allow_drag_operations`（`DEFAULTS` / `GROUPS[GROUP_ACCESS]` / `static var` / `_apply_field_default()` / `to_device_dict()` / `from_dict()`）+ `ui/settings_panel.gd` 辅助功能页 `OptionButton`（`FIELD_ALLOW_DRAG` / `DRAG_OPTIONS` / `GROUP_CHOICE_ACCESS` / `_drag_label()`）+ `translations/strings.csv` 的 `ui.settings.allow_drag` |
+| 指针预览 | ✅ `ui/hand_preview.gd`（新，`MOUSE_FILTER_IGNORE`，`z_index = 40`，建在 `game_flow_ui` 之前）；只读 `Hand`；`set_pointer(pos, present)` 两条件同时成立才画；三种画法（卡 / 铲 / 叶绿素） |
+| 指针状态推送 | ✅ `Battle._input()` **最前面** `_track_pointer(event)`（任何 early return 之前推），拖曳路径里**不重复推** |
+| 验证 | ⚠ **未做实机验证**（本机无 Godot 二进制）；只做了 6 个文件的**括号平衡静态检查**（0 问题）+ `git diff` 人工复核。**`--check-only` / `--verify` / 冒烟均未跑**，接手第一件事请补跑 |
+
+### 24.4 下一步（接手的人从这里开始）
+
+1. **补跑门禁**（本轮欠账）：`--check-only`（全工程脚本解析 0 问题）、
+   `-- --verify`（数据自检）、无头冒烟
+   （`--wait-intro --wait-ready --quit-after-cs 800`）退出码 0、0 条 SCRIPT ERROR。
+2. **实机验收拖曳**（清单见第 8 节"第 64 轮之后最该做的三件事"第 2 条）。
+3. **实机验收设置与预览**（同上第 3 条）。
+4. 老话题：给增益设计并接入玩法（14.4 第 72 项）、补条目内容
+   （BOSS 条目 / 场景条目）、迷雾本体、融合"多产物"、植物悬停简介、
    **冒险模式的开场演出**。

@@ -42,6 +42,7 @@ const CLASSES: Array = [
 	["子弹 BulletData", "res://core/data/bullet_data.gd"],
 	["关卡 LevelData", "res://core/data/level_data.gd"],
 	["波次 WaveData", "res://core/data/wave_data.gd"],
+	["波次推进参数 WavePacingData（第 63 轮；关卡级与单波级的三级覆盖）", "res://core/data/wave_pacing_data.gd"],
 	["关卡表 CampaignData", "res://core/data/campaign_data.gd"],
 	["融合配方 FusionRecipe", "res://core/data/fusion_recipe.gd"],
 	["预制爆炸范围 ExplosionRange（第 47 轮）", "res://core/data/explosion_range.gd"],

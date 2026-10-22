@@ -906,12 +906,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `zombie_lineup_overridden` | bool | `false` |  |
 | `unlimited_spawning` | bool | `false` |  |
 | `spawn_budget_factors` | Dictionary | （空字典） |  |
-| `next_wave_countdown_first_wave` | int | `3600` |  |
-| `next_wave_countdown` | int | `2800` |  |
-| `next_wave_countdown_range_max` | int | `400` |  |
-| `next_wave_countdown_before_flag` | int | `4300` |  |
-| `next_wave_countdown_min` | int | `400` |  |
-| `next_wave_countdown_flag_hint` | int | `500` |  |
+| `wave_pacing` | Object | `null` |  |
 | `plant_use_extra_uses` | int | `0` |  |
 | `plant_use_multiplier` | float | `1.0` |  |
 | `plant_use_rounding` | 任意（数字或字符串） | `&"round"` | 枚举：`round` / `floor` / `ceil` |
@@ -932,10 +927,25 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `spawn_budget` | int | `1` |  |
 | `unlock_zombies` | Array | （空数组） |  |
 | `lock_zombies` | Array | （空数组） |  |
+| `wave_pacing` | Object | `null` |  |
 | `plant_food_this_wave` | int | `0` |  |
 | `overridden_spawns` | Array | （空数组） |  |
 | `extra_spawns` | Array | （空数组） |  |
 | `extra_spawns_overridden` | bool | `false` |  |
+
+### 波次推进参数 WavePacingData（第 63 轮；关卡级与单波级的三级覆盖）
+
+`res://core/data/wave_pacing_data.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `first_wave_countdown_cs` | int | `-1` |  |
+| `next_wave_countdown_base_cs` | int | `-1` |  |
+| `next_wave_countdown_jitter_max_cs` | int | `-1` |  |
+| `flag_wave_extra_countdown_cs` | int | `-1` |  |
+| `flag_wave_hint_cs` | int | `-1` |  |
+| `hurry_countdown_cap_cs` | int | `-1` |  |
+| `rush_countdown_cap_cs` | int | `-1` |  |
 
 ### 关卡表 CampaignData
 

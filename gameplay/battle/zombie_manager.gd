@@ -240,6 +240,36 @@ func clear_all() -> void:
 	_zombies.clear()
 
 
+## **调试用：直接杀死场上所有僵尸**（第 63 轮新增，`Backspace` 键用）。
+##
+## ── 它与 `clear_all()` 的分工 ─────────────────────────────────
+##   `clear_all()` 是**直接消失**（`queue_free`）：不播死亡演出、不发 `died`。
+##   本函数是**真的杀死**（走 `Zombie.kill()`）：播死亡演出、发 `died` 信号。
+##
+## ⚠ **为什么"杀死"更重要**：波次管理器靠 `died` 信号把僵尸从"本波名单"里摘掉
+##   （见 `WaveDirector.forget_zombie()` 的说明）。用 `clear_all()` 清场的话，
+##   名单里会留下一串已释放的引用 —— `is_instance_valid()` 能挡住结果算错，
+##   但读数是脏的，而且"剩余生命值"这类统计会被拖偏。
+##   业主第 63 轮的要求原文：*"新增 `Backspace`（直接杀死场上所有僵尸）"*。
+##
+## 返回杀掉的只数。
+func kill_all() -> int:
+	var killed := 0
+	for zombie in _zombies.duplicate():
+		if not is_instance_valid(zombie):
+			continue
+		if not zombie.has_method("kill"):
+			continue
+		if not bool(zombie.is_alive()):
+			continue
+		zombie.kill()
+		killed += 1
+	# ⚠ 不在这里 `_zombies.clear()`：每只僵尸的 `died` 回调会自己把它摘掉
+	#   （`_on_zombie_died()` 里 `_zombies.erase(zombie)`）。
+	#   这里主动清空反而会让"刚死掉的那只"漏掉 `removed` 信号。
+	return killed
+
+
 ## **瞬间移除**一只僵尸（第 43 轮续新增）。
 ##
 ## ── 它与 `kill()` / `clear_all()` 的分工 ────────────────────────

@@ -50,9 +50,26 @@ extends Control
 ##   ④ 旗帜波那道淡黄刻痕与红旗**同 x**（都标在同一格中心）：旗没升起时
 ##      杆正好压在刻痕上（杆本身就是更醒目的标记），旗升起后刻痕露出来。
 ##
+## ── 第 63 轮新增：波次推进倒计时读数 ─────────────────────────
+##   波次推进改成"单一倒计时"之后（见 `core/data/wave_pacing_data.gd`），
+##   **还剩多久推进**成了调试时最想看的一个数，因此本控件在**进度条下方**
+##   画一行倒计时读数（剩余 / 总长 + `hurry` / `rush` 两个条件标记）。
+##   * **默认显示**（业主第 63 轮：*"倒计时数值默认作为调试信息显示在
+##     关卡进度条下方，可被调试键隐藏"*），`F3` 切换显示 / 隐藏；
+##   * `]` 把剩余时间**直接设为 1 厘秒**（于是下一步就推进）——
+##     由 `WaveDirector.debug_set_advance_countdown()` 落地，波次管理器
+##     不需要认识按键；
+##   * 两个按键都由**本控件**的 `_unhandled_input()` 收：它挂在
+##     `screen_ui_layer` 下（`battle.gd` 里 `screen_ui_layer.add_child()`），
+##     又不与 `Battle._handle_ui_input()` 的 S/V/D/F/ESC/空格冲突。
+##
 ## 实现约定：不使用 class_name，一律通过
 ##   const WaveProgressBar = preload("res://ui/wave_progress_bar.gd")
 ## 引用。
+
+const Fonts = preload("res://core/fonts.gd")
+## **文字打印的唯一实现**（第 41 轮）：基线、居中、按墨迹算行距都在它里面
+const TextDraw = preload("res://core/text_draw.gd")
 
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 ## 标题的布局常量（本控件要排在它下面，见 `ui/level_title.gd`）
@@ -93,6 +110,18 @@ const FLAG_POLE_W := 1.0
 const FLAG_PENNANT_W := 4.0
 const FLAG_PENNANT_H := 2.5
 
+## ── 倒计时读数（第 63 轮新增）────────────────────────────────
+## 读数的基准字号（设计像素）：取 `ScreenUiLayer.FONT_SIZE_SMALL` 那一档
+## （比正文小、比右下角调试读数大 —— 它要常驻可见，不能像调试读数那么小）。
+const COUNTDOWN_FONT_SIZE := ScreenUiLayer.FONT_SIZE_SMALL
+## 读数与进度条底边之间的间距（设计像素）。**可调**
+const COUNTDOWN_GAP := 1.0
+## 读数预留的高度（设计像素）—— 本控件的矩形要多出这一截，
+## 否则读数会画到控件外面被裁掉。**可调**
+const COUNTDOWN_H := 6.0
+## 读数的字色。**可调**（沿用进度条描边的深色系，保证压在草坪上也读得清）
+const COLOR_COUNTDOWN := Color(1, 1, 1, 0.9)
+
 ## 屏幕 UI 层（注入；为 null 时按 100% 缩放画）
 var _screen_ui = null
 ## 本关数据（要数 `waves` 才知道总波数与哪些是旗帜波）
@@ -109,6 +138,8 @@ var _flag_waves: Array[int] = []
 var _flag_rise: Dictionary = {}
 ## 波号 -> 还在升旗吗（动画中）
 var _flag_rising: Dictionary = {}
+## **倒计时读数显示着吗**（第 63 轮新增；缺省true = 显示，`F3` 切换）
+var _countdown_visible := true
 
 
 ## 必须在 add_child() 之前调用。
@@ -143,8 +174,11 @@ func setup(level, wave_director_ref, screen_ui_layer) -> void:
 func _ready() -> void:
 	# 不接收鼠标（纯显示）
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# **第一波开始前不显示**（`_on_wave_started()` 里才 `visible = true`）
-	visible = false
+	# ⚠ 第 63 轮：**控件本身常驻可见**，进度条的显隐改成在 `_draw()` 里按
+	#   `_reached > 0` 决定（`_on_wave_started()` 也不再动`visible`）。
+	#   原因：`CanvasItem.visible = false` 会让 Godot **整个跳过 `_draw()`**，
+	#   而倒计时读数恰恰要在**第一波之前**就画出来（那段时间最需要看）。
+	visible = true
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 
@@ -153,11 +187,12 @@ func _ready() -> void:
 # 波次信号
 # ---------------------------------------------------------------------------
 
-## 一波开始了。第一波开始 = 进度条现形（规格："第一波开始后显示"）；
+## 一波开始了。进度条本体从这一刻起才画出来（规格："第一波开始后显示"）；
 ## 每一波开始 = 填充长一格（第 62 轮修订 ①："当前波次 / 总波数"）。
+##
+## ⚠ 第 63 轮起这里**不再改`visible`**（见 `_ready()` 的说明：显隐搬到
+##   `_draw()` 里按 `_reached` 判断，好让倒计时读数在第一波之前也能画）。
 func _on_wave_started(wave_number: int, _is_flag: bool) -> void:
-	if wave_number == 1:
-		visible = true
 	_reached = maxi(_reached, wave_number)
 	queue_redraw()
 
@@ -180,22 +215,79 @@ func _on_wave_deployed(wave_number: int, _count: int) -> void:
 ##   10 倍速下升旗会变成 10 个游戏秒才走完。挂到唯一推进入口后，
 ##   倍率 / 慢动作 / 暂停 / 通关界面全部自动生效，与波次本身完全同步。
 func tick(cs: int) -> void:
-	if cs <= 0 or _flag_rising.is_empty():
+	if cs <= 0:
 		return
+	# 倒计时读数每厘秒都在变 —— 它画不画得出来是另一回事（见 `_draw_countdown()`），
+	# 所以这里先按"有读数就重画"处理。
 	var any_rising := false
-	for key in _flag_rising.keys():
-		if not bool(_flag_rising[key]):
-			continue
-		var wave_number := int(key)
-		var rise := clampf(float(_flag_rise.get(wave_number, 0.0))
-			+ float(cs) / FLAG_RISE_CS, 0.0, 1.0)
-		_flag_rise[wave_number] = rise
-		if rise >= 1.0:
-			_flag_rising[wave_number] = false
-		any_rising = true
-	# 只有正在升旗时需要每帧重画（稳态下零开销）
-	if any_rising:
+	if not _flag_rising.is_empty():
+		for key in _flag_rising.keys():
+			if not bool(_flag_rising[key]):
+				continue
+			var wave_number := int(key)
+			var rise := clampf(float(_flag_rise.get(wave_number, 0.0))
+				+ float(cs) / FLAG_RISE_CS, 0.0, 1.0)
+			_flag_rise[wave_number] = rise
+			if rise >= 1.0:
+				_flag_rising[wave_number] = false
+			any_rising = true
+	# 只有正在升旗、或者倒计时读数开着时才需要每帧重画
+	#（读数关掉时稳态零开销）
+	if any_rising or _shows_countdown():
 		queue_redraw()
+
+# ---------------------------------------------------------------------------
+# 调试按键（第 63 轮新增）
+# ---------------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var key_event := event as InputEventKey
+	match key_event.physical_keycode:
+		KEY_F3:
+			toggle_countdown_visible()
+			get_viewport().set_input_as_handled()
+		KEY_BRACKETRIGHT:
+			_debug_countdown_to_one_cs()
+			get_viewport().set_input_as_handled()
+
+
+## **显示 / 隐藏倒计时读数**（`F3`）。
+func toggle_countdown_visible() -> bool:
+	set_countdown_visible(not _countdown_visible)
+	return _countdown_visible
+
+
+## 设置倒计时读数的显隐。
+func set_countdown_visible(value: bool) -> void:
+	if _countdown_visible == value:
+		return
+	_countdown_visible = value
+	_layout()
+	queue_redraw()
+
+
+## 倒计时读数现在显示着吗
+func is_countdown_visible() -> bool:
+	return _countdown_visible
+
+
+## **`]`：把推进倒计时压到 1 厘秒**（下一步就推进）。
+##
+## ⚠ 走 `WaveDirector.debug_set_advance_countdown()` 而不是自己改状态 ——
+##   倒计时的**唯一出处**是波次管理器，本控件只负责收键与显示。
+func _debug_countdown_to_one_cs() -> void:
+	if _wave_director == null \
+			or not _wave_director.has_method("debug_set_advance_countdown"):
+		return
+	_wave_director.debug_set_advance_countdown(1)
+	queue_redraw()
+
+
+## 这一帧要不要画倒计时读数（`_draw()` 的早退条件之一）。
+func _shows_countdown() -> bool:
+	return _countdown_visible and _wave_count > 0
 
 # ---------------------------------------------------------------------------
 # 布局
@@ -207,20 +299,23 @@ func _bar_rect() -> Rect2:
 	return Rect2(0.0, FLAG_FLOAT_H * k, BAR_WIDTH * k, BAR_HEIGHT * k)
 
 
-## 排在标题下面、水平居中；矩形多出 `FLAG_FLOAT_H` 一截给"浮出"的旗。
+## 排在标题下面、水平居中；矩形多出 `FLAG_FLOAT_H` 一截给"浮出"的旗，
+## 再多出 `COUNTDOWN_H` 一截给倒计时读数（第 63 轮）。
 func _layout() -> void:
 	if not is_inside_tree():
 		return
 	var visible_rect := get_viewport().get_visible_rect()
 	var k := ScreenUiLayer.scale_of(_screen_ui)
-	var total_h := (BAR_HEIGHT + FLAG_FLOAT_H) * k
+	var bar_h := (BAR_HEIGHT + FLAG_FLOAT_H) * k
+	# 读数开着才多留那一截（关掉时控件精确包住进度条，不留空白）
+	var countdown_h := (COUNTDOWN_GAP + COUNTDOWN_H) * k if _shows_countdown() else 0.0
 	# 顶边 = 标题底边 + 间距（标题的占位高度由它自己的 `block_height()` 说）
 	var top := visible_rect.position.y \
 		+ (LevelTitle.TOP_MARGIN + LevelTitle.block_height() + TITLE_GAP) * k
 	position = Vector2(
 		roundf(visible_rect.get_center().x - BAR_WIDTH * k * 0.5),
 		roundf(top))
-	size = Vector2(roundf(BAR_WIDTH * k), roundf(total_h))
+	size = Vector2(roundf(BAR_WIDTH * k), roundf(bar_h + countdown_h))
 	queue_redraw()
 
 
@@ -233,9 +328,16 @@ func on_gui_scale_changed() -> void:
 # ---------------------------------------------------------------------------
 
 func _draw() -> void:
-	if not visible or _wave_count <= 0:
+	if _wave_count <= 0:
 		return
 	var k := ScreenUiLayer.scale_of(_screen_ui)
+	# ⚠ 开局第一波之前**画进度条本体**是规格要求（"第一波开始后显示"），
+	#   但**倒计时读数照画**（第 63 轮）—— `first_wave_countdown_cs`
+	#   配错了正是要在这段时间里抓出来。
+	if _shows_countdown():
+		_draw_countdown(k)
+	if _reached <= 0:
+		return
 	var bar := _bar_rect()
 	# 1) 底：先铺一圈深色当描边，再往里填"空 / 暗色"
 	var inner := bar.grow(-maxf(0.5, 1.0 * k))
@@ -259,6 +361,64 @@ func _draw() -> void:
 	for wave_number in _flag_waves:
 		var cx := inner.end.x - (float(wave_number) - 0.5) * cell_w
 		_draw_flag(cx, bar, float(_flag_rise.get(wave_number, 0.0)), k)
+
+
+## **画倒计时读数**（第 63 轮）：进度条**下方**一行，画在 `COUNTDOWN_H` 那一截里。
+##
+## ⚠ 这里**不 import** `gameplay/battle/wave_director.gd`：本控件只要求注入的
+##   波次管理器提供那四个只读查询（`advance_countdown_remaining_cs()` 等），
+##   与调试叠层的波次读数同一个理由（耦合只剩方法名）。
+func _draw_countdown(k: float) -> void:
+	var font := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_MEDIUM)
+	if font == null:
+		return
+	var font_size: int = COUNTDOWN_FONT_SIZE if _screen_ui == null \
+		else _screen_ui.font_size(COUNTDOWN_FONT_SIZE)
+	# 条底之下 `COUNTDOWN_GAP`，再用 `COUNTDOWN_H` 那一截按行盒居中
+	var bar := _bar_rect()
+	var rect := Rect2(0.0, bar.end.y + COUNTDOWN_GAP * k, size.x, COUNTDOWN_H * k)
+	TextDraw.draw_centered_in(self, font, countdown_text(), rect, font_size,
+		COLOR_COUNTDOWN)
+
+
+## **倒计时读数的文本**（自测 / 调试叠层也读它）。
+##
+## 格式：`12.3s/28.0s hurry` —— 剩余 / 本波总长，两个条件标记按需追加
+##（`hurry` = 本波加速推进已成立，`rush` = 本波立即推进已成立）。
+## 没有下一波（最后一波）或拿不到倒计时时返回空串（调用方因此不画）。
+func countdown_text() -> String:
+	if _wave_director == null:
+		return ""
+	var remaining := _query_int("advance_countdown_remaining_cs", 0)
+	var total := _query_int("advance_countdown_total_cs", -1)
+	if total < 0:
+		return ""
+	var parts := PackedStringArray(["%s/%s" % [
+		_format_cs(remaining), _format_cs(total)]])
+	if _query_flag("is_hurry_applied"):
+		parts.append("hurry")
+	if _query_flag("is_rush_applied"):
+		parts.append("rush")
+	return " ".join(parts)
+
+
+## 厘秒 -> 秒的短文本（`1234` -> `"12.3s"`；负数原样透出便于发现异常）
+func _format_cs(cs: int) -> String:
+	if cs < 0:
+		return str(cs)
+	return "%.1fs" % (float(cs) / 100.0)
+
+
+## 鸭子类型查询：波次管理器没有这个方法时用缺省值（它可能还没建好）
+func _query_int(method_name: String, fallback: int) -> int:
+	if _wave_director == null or not _wave_director.has_method(method_name):
+		return fallback
+	return int(_wave_director.call(method_name))
+
+
+## 鸭子类型查询：布尔标记，缺省 false
+func _query_flag(method_name: String) -> bool:
+	return _query_int(method_name, 0) != 0
 
 
 ## **画一面旗**（`rise` = 0 完全在进度条里，1 完全浮出；中间值是平移动画）。
@@ -324,5 +484,6 @@ func marker_x(wave_number: int) -> float:
 
 ## 调试读数
 func describe() -> String:
-	return "wavebar reached=%d/%d shown=%s flags=%s" % [
-		_reached, _wave_count, str(visible), str(_flag_waves)]
+	return "wavebar reached=%d/%d shown=%s flags=%s countdown=%s[%s]" % [
+		_reached, _wave_count, str(visible), str(_flag_waves),
+		str(is_countdown_visible()), countdown_text()]

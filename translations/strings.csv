@@ -143,10 +143,10 @@ ui.cooldown.medium,中（10 秒）,Medium (10 s)
 ui.cooldown.none,不受冷却限制,No cooldown
 ui.cooldown.slow,慢（20 秒）,Slow (20 s)
 ui.cooldown.very_slow,很慢（40 秒）,Very slow (40 s)
-ui.debug.legend.1,ESC/空格: 暂停　F1: 调试视图（含爆炸范围）　F2: 阳光数值　F3: 占位样例　F5: 分辨率,
-ui.debug.legend.2,J/K/L: 放大 3/4/5 倍　-: 一键冷却　Z: +阳光进度　X: +1 阳光,
-ui.debug.legend.3,F6: 每行一只僵尸/清场　F7: 一对僵尸,
-ui.debug.legend.4,F9: 生命值显示　F10: 伤害数字　F11: 卡牌冷却,
+ui.debug.legend.1,ESC/空格: 暂停　F1: 调试视图（含爆炸范围）　F2: 阳光数值　F3: 倒计时读数,ESC/Space: Pause　F1: Debug view (incl. blast range)　F2: Sun value　F3: Countdown readout
+ui.debug.legend.2,J/K/L: 放大 3/4/5 倍　C: 一键冷却　Z: +阳光进度　X: +1 阳光,J/K/L: Zoom 3/4/5x　C: Finish all cooldowns　Z: +sun progress　X: +1 sun
+ui.debug.legend.3,-: 每行一只普通僵尸　=: 普通 + 路障一对　Backspace: 杀死场上所有僵尸,-: One normal zombie per row　=: Normal + conehead pair　Backspace: Kill all zombies
+ui.debug.legend.4,]: 倒计时压到 1 厘秒　F9: 占位样例,]: Countdown -> 1cs　F9: Placeholder samples
 ui.debug.legend.5,1~9: 选卡（主键盘/小键盘）　再点一次卡或右键: 取消选中,
 ui.debug.legend.6,D: 铲子　右键: 取消选中,D: Shovel　RMB: Deselect
 ui.debug.legend.7,F/鼠标中键: 叶绿素（选中后点植物 / 中键直接喂）　再按一次/右键: 取消,F/Middle mouse: Plant food (select then click a plant / or middle-click)　again/RMB: cancel

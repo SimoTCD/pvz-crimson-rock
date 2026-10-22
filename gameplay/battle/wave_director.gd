@@ -4,14 +4,18 @@ extends Node
 ##
 ## ── 它负责什么 ──────────────────────────────────────────────
 ##   1. **开局等待**：READY... SET... PLANT! 动画结束后（由 `begin()` 告知），
-##      再等 `next_wave_countdown_first_wave × (1 − 难度系数)` 厘秒，进入第一波；
-##   2. **下一波判定**（业主第 29 轮的规则，逐条见 `_tick_wave()`）；
-##   3. **出怪**：进入一波时向 `wave_spawn_queue.gd` 要一份队列，然后按队列里的
+##      把波次推进倒计时设为 `首波倒计时常量 × (1 − 难度系数)` 厘秒，归零即进入第一波；
+##   2. **波次推进倒计时**：每厘秒自减 1；归零时若下一波存在就推进过去
+##      （并重置倒计时与两个加速 flag），否则什么都不做；
+##   3. **条件加速**（倒计时**可以被条件控制**，但不是立即推进）：
+##      本波血量降到阈值 -> 压到 `加速推进倒计时上限`；
+##      之后场上清空 -> 再压到 `立即推进倒计时上限`；
+##   4. **出怪**：进入一波时向 `wave_spawn_queue.gd` 要一份队列，然后按队列里的
 ##      `delay_cs` 逐个生成僵尸（生成动作交给外面注入的 `spawn_handler`）；
-##   4. **旗帜波预警**："一大波僵尸正在接近"的预警窗口
-##      （`next_wave_countdown_flag_hint` 厘秒）**先于**僵尸出场，
-##      这与业主"预警动画开始播放的第一帧就同时开始倒计时"一致；
-##   5. **胜利判定**：最后一波出完且场上一个敌人都不剩 -> `finished("victory")`。
+##   5. **旗帜波预警**："一大波僵尸正在接近"的预警窗口
+##      （`旗帜波预警时长` 厘秒）**先于**僵尸出场 ——
+##      ⚠ 预警窗口期间**波次推进倒计时冻结**（业主第 63 轮裁定）；
+##   6. **胜利判定**：最后一波出完且场上一个敌人都不剩 -> `finished("victory")`。
 ##
 ## ── 它不负责什么（划清界限）─────────────────────────────────
 ##   - **不建节点**：真正"生成一只僵尸"由注入的 `spawn_handler` 做
@@ -35,9 +39,9 @@ const WaveSpawnQueue = preload("res://gameplay/battle/wave_spawn_queue.gd")
 
 ## 阶段（本类是显式的状态机：每个阶段做什么一目了然，也便于调试读数）
 ##   0 空闲（还没开始）：等 `begin()`
-##   1 等首波：`next_wave_countdown_first_wave × (1 − 难度系数)` 的倒计时
-##   2 旗帜波预警：不能被打断的窗口，倒计时到 0 就出怪
-##   3 一波进行中：按队列出怪 + 判定是否进入下一波
+##   1 等首波：倒计时 = `首波倒计时常量 × (1 − 难度系数)`
+##   2 旗帜波预警：不能被打断的窗口，窗口到头才出怪（**推进倒计时在此期间冻结**）
+##   3 一波进行中：按队列出怪 + 推进倒计时自减 + 条件加速
 ##   4 全部结束（胜或负）
 const PHASE_IDLE := 0
 const PHASE_FIRST_WAIT := 1
@@ -126,15 +130,6 @@ func plant_food_count() -> int:
 		return int(plant_food_bank.count)
 	return plant_food
 
-## 开始一个等待窗口（首波倒计时 / 旗帜波预警）。
-##
-## ⚠ **唯一入口**：`_wait_cs` 与 `_wait_total_cs` 必须成对维护，否则调试读数会
-##   出现"剩余比总量还大"的鬼数字（第 29 轮实机截图抓到过一次）。
-func _begin_wait(total_cs: int, then: String) -> void:
-	_wait_total_cs = maxi(0, total_cs)
-	_wait_cs = _wait_total_cs
-	_wait_then = then
-
 ## 生成回调：`func(data: Resource, row: int) -> Node`。
 ## 返回生成出来的僵尸节点（`null` = 生成失败，本类会照常继续）。
 var spawn_handler = null
@@ -143,20 +138,41 @@ var spawn_handler = null
 var _queue: Array = []
 var _queue_cursor: int = 0
 ## 当前这一波直接生成的僵尸（**不含衍生物**由 `is_derivative` 判定）。
-## 业主用它算"条件 1：提前推进"的剩余生命值总和。
+## 业主用它算"条件加速：剩余生命值之和"的基数。
 var _wave_zombies: Array = []
-## 本波开始时的生命值总和（本体 + 防具），条件 1 的分母
+## 本波开始时的生命值总和（本体 + 防具），条件加速的分母
 var _wave_total_health: int = 0
-## 本波已经经历了多少厘秒（B 与 C 比较的就是它）
+## 本波已经经历了多少厘秒（出怪队列的 `delay_cs` 与它比较）
 var _wave_elapsed_cs: int = 0
-## 本波的强制推进时间（B + C，进入本波时抽一次并固定下来）
-var _wave_force_time_cs: int = 0
-## 还剩多少厘秒进入下一波（首波等待 / 旗帜波预警；`-1` = 不在等待）
+##
+## ── 波次推进倒计时（第 63 轮：**本机制的驱动量**）──────────────────
+##
+## ⚠ 语义：**"距离下一波还有多少厘秒"**。
+##   · 游戏正式开始时 = `首波倒计时常量 × (1 − 难度系数)`；
+##   · 每进入一波（含第一波）重置为
+##     `下一波倒计时基础值 + rand(浮动值上限 + 1) + (本波是旗帜波 ? 旗帜波额外倒计时 : 0)`；
+##   · 每个物理步自减 1（**旗帜波预警窗口期间除外**，见 `tick()`）；
+##   · 降到 <= 0 时：下一波存在 -> 推进；不存在 -> **什么都不做**
+##     （业主原话："如果下一波不存在，倒计时无论是多少都不会推进下一波"）。
+##   · 被条件加速时压低（见 `_apply_countdown_cap()`），**不会**被拉高。
+var _advance_countdown_cs: int = 0
+## 这一次倒计时**刚被重置成多少**（调试读数与"剩余/总量"显示用；`-1` = 没在倒计时）
+var _advance_countdown_total_cs: int = -1
+##
+## ── 两个加速 flag（第 63 轮）────────────────────────────────────
+##
+## ⚠ **"本波加速推进"**（`hurry`）：本波出的所有僵尸的本体 + 防具总生命值之和
+##   降至 `难度系数` 或以下的比例时置位。此后不可撤销（直到进入下一波）。
+## ⚠ **"本波立即推进"**（`rush`）：**在 hurry 已经成立的前提下**，
+##   一旦场上没有任何僵尸就置位。
+##   置位时都只把倒计时**压到**对应的上限（`min(剩余, 上限)`），
+##   并不是"立刻跳波" —— 真正的推进仍然只由倒计时归零触发。
+var _hurry_applied: bool = false
+var _rush_applied: bool = false
+## 旗帜波预警窗口的**剩余**时长（`-1` = 当前不在预警窗口里）
 var _wait_cs: int = -1
 ## 旗帜波预警窗口的总时长（调试读数用）
 var _wait_total_cs: int = 0
-## 等待结束后要做的事：`""` / `"first_wave"` / `"deploy_wave"` / `"next_wave"`
-var _wait_then: String = ""
 ## 队列里**计划**生成的总数（= 这一波会出多少只，不管后来死没死）
 var _wave_spawned_total: int = 0
 ## 已经生成出来的数量
@@ -199,123 +215,190 @@ func setup(level_ref: Resource, grid_ref, spawn_handler_ref = null) -> void:
 
 ## 开局动画播完了 -> 正式开始（业主："该动画结束后，游戏正式开始"）。
 ##
-## 调用之后立刻进入"等首波"阶段：等待
-## `next_wave_countdown_first_wave × (1 − 难度系数)` 厘秒。
+## 调用之后立刻进入"等首波"阶段：把波次推进倒计时设为
+## `首波倒计时常量 × (1 − 难度系数)` 厘秒。
 ## 重复调用无效（只在 IDLE 阶段生效）。
 func begin() -> void:
 	if phase != PHASE_IDLE or level == null:
 		return
-	var wait := _first_wave_wait_cs()
 	phase = PHASE_FIRST_WAIT
-	_begin_wait(wait, "first_wave")
+	# ⚠ 首波倒计时**不带随机项**（业主第 63 轮的规则里只有"进入一波之后"的
+	#   重置公式才有 `rand(...)`），因此这里直接设值而不走 `_reset_advance_countdown()`。
+	var wait := _first_wave_wait_cs()
+	_set_advance_countdown(wait)
 	first_wave_scheduled.emit(wait)
 
 
 ## 首波还要等多少厘秒（业主的公式，见 `level_data.gd` 里的说明）。
 ##
 ## ⚠ `1 − 难度系数` 意味着**难度越高、首波来得越快**。这是业主给的公式，
-##   照抄，不与"条件 1 里难度越高越晚提前推进"做任何统一。
+##   照抄，不与"条件加速里难度越高越晚加速"做任何统一。
 func _first_wave_wait_cs() -> int:
 	if level == null:
 		return 0
-	# ⚠ 显式标类型：`level` 是 Resource（无类型成员），读出来的都是 Variant，
+	# ⚠ 显式标类型：Resource 的成员读出来都是 Variant，
 	#   而本工程把"从 Variant 推断类型"当作错误（第 21/29 轮都踩过）。
-	var base: float = float(level.next_wave_countdown_first_wave)
+	var base: float = float(_pacing().first_wave_countdown_cs)
 	var factor: float = 1.0 - float(level.current_difficulty_factor())
 	return maxi(0, int(round(base * factor)))
+
+
+## **当前生效的波次推进时间参数**（三级覆盖合并后的结果）。
+##
+## ⚠ **每一波都重新合并**：单波覆盖（`WaveData.wave_pacing`）必须在这一波
+##   开始时生效，而 `current_wave()` 在那一刻才指向新的一波。
+func _pacing() -> Resource:
+	if level == null:
+		return null
+	if not level.has_method("resolved_wave_pacing"):
+		return null
+	return level.resolved_wave_pacing(current_wave())
+
+
+## 把推进倒计时设成 `total_cs`（同时记下"总量"，供调试读数显示"剩余/总量"）。
+func _set_advance_countdown(total_cs: int) -> void:
+	_advance_countdown_total_cs = maxi(0, total_cs)
+	_advance_countdown_cs = _advance_countdown_total_cs
+
+
+## 进入一波时**重置**推进倒计时（业主第 63 轮的公式）：
+## `下一波倒计时基础值 + rand(浮动值上限 + 1) + (本波是旗帜波 ? 旗帜波额外倒计时 : 0)`
+##
+## ⚠ 随机项在**进入这一波时抽一次**并固定下来（不是每一步重抽），
+##   否则倒计时永远归零不了。
+func _reset_advance_countdown(is_flag_wave: bool) -> void:
+	var pacing := _pacing()
+	if pacing == null:
+		return
+	var base: int = maxi(0, int(pacing.next_wave_countdown_base_cs))
+	var jitter_max: int = maxi(0, int(pacing.next_wave_countdown_jitter_max_cs))
+	var flag_extra: int = maxi(0, int(pacing.flag_wave_extra_countdown_cs))
+	var total := base + _rng.randi_range(0, jitter_max)
+	if is_flag_wave:
+		total += flag_extra
+	_set_advance_countdown(total)
+
+
+## **把剩余倒计时压到不超过 `cap_cs`**（条件加速的唯一动作）。
+##
+## ⚠ 用 `min` 而不是直接赋值：条件可能在倒计时已经很短的时候才成立
+##   （例如一波里最后一个僵尸刚死），那时**不应该**把它**拉长**到 500 / 100。
+func _apply_countdown_cap(cap_cs: int) -> void:
+	var cap := maxi(0, cap_cs)
+	if _advance_countdown_cs > cap:
+		_advance_countdown_cs = cap
 
 
 ## 每个物理步调用一次（由 `Battle._physics_process()`）。
 func tick(cs: int = 1) -> void:
 	if cs <= 0 or phase == PHASE_IDLE or phase == PHASE_DONE:
 		return
-	# 等待阶段（首波 / 旗帜波预警）：先处理它，处理完可能立刻开始一波。
-	# ⚠ 时间必须**精确**结转：`_wait_cs` 是"还剩多少厘秒"，因此"过了头"的那点时间
-	#   会原样进到下一阶段（写出来是为了让 `tick(cs > 1)` 也严格正确；
-	#   本项目 1 步 = 1 厘秒时通常正好是 0）。
-	var leftover := 0
-	if _wait_cs >= 0:
-		var remaining := _wait_cs - cs
-		if remaining > 0:
-			_wait_cs = remaining
-			return
-		leftover = -remaining
-		_wait_cs = -1
-		var then := _wait_then
-		_wait_then = ""
-		match then:
-			"first_wave":
-				_start_wave(0)
-			"deploy_wave":
-				_deploy_current_wave()
-			_:
-				_advance_to_next_wave()
-		# ── ⚠ 这里必须**再判一次**"现在还在等吗"（第 29 轮实机截图抓到的真 bug）──
-		#   上面那几个入口里，`_start_wave()` 可能又开了一个**新的**等待窗口
-		#   （旗帜波的预警）。若不再判一次就往下走 `_tick_wave()`，同一个物理步会
-		#   "既在倒计时预警、又在按队列出怪"，症状有两处：
-		#     ① 调试读数里出现 `wait 4800cs/500cs` 这种"剩余比总量还大"的鬼数字
-		#        （`_wait_cs` 被这一步重复扣减，`_wait_total_cs` 又是上一轮的旧值）；
-		#     ② 预警横幅还在飘，僵尸却已经**全出来了** ——
-		#        业主的规格是"倒计时到了才生成"，两者必须一致。
-		if _wait_cs >= 0:
-			return
 
-	# 一波进行中：出该出的怪、并判定要不要进下一波
+	# ── 旗帜波预警窗口 ────────────────────────────────────────
+	# ⚠ **波次推进倒计时在这个窗口里冻结**（业主第 63 轮裁定）：
+	#   预警是"这一波正在开始"的动画，不是"等待下一波"的时间 ——
+	#   它若照走，就会在僵尸还没出场时把"距离下一波"偷偷吃掉 500 厘秒。
+	if phase == PHASE_FLAG_WARNING:
+		_tick_flag_warning(cs)
+		return
+
+	# ── 等首波：只有一个动作 —— 推进倒计时在走 ────────────────
+	if phase == PHASE_FIRST_WAIT:
+		_advance_countdown_cs -= cs
+		if _advance_countdown_cs <= 0:
+			_start_wave(0)
+		return
+
 	if phase == PHASE_IN_WAVE:
-		_tick_wave(cs + leftover)
+		_tick_wave(cs)
+
+
+## 旗帜波预警窗口的每一步：**只**把预警倒计时走完，不碰推进倒计时。
+func _tick_flag_warning(cs: int) -> void:
+	var remaining := _wait_cs - cs
+	if remaining > 0:
+		_wait_cs = remaining
+		return
+	_wait_cs = -1
+	_deploy_current_wave()
 
 
 ## 一波进行中的每一步：
 ##   1. 按队列把到时间的僵尸生成出来；
-##   2. 判定"是否进入下一波"（业主的两条件）；
-##   3. 没有下一波时判定胜利。
+##   2. 推进倒计时自减；
+##   3. 条件加速（血量阈值 -> rush flag -> 清空场上的第二级）；
+##   4. 倒计时归零且下一波存在 -> 推进；
+##   5. 最后一波没有第 4 步，改为判胜。
 func _tick_wave(cs: int) -> void:
 	_deploy_due_entries()
 	_wave_elapsed_cs += cs
 	_prune_wave_zombies()
 	_report_cleared_if_any()
 
-	# ── 最后一波：不判定"提前推进"（8.4 已授权：最后一波不提前推进），
-	#    只能通过清场通关（业主："当且仅当场上已经没有任何敌人的时候，游戏结束，玩家获胜"）
-	#
-	# ⚠ **第 57 轮：清场后不立刻结束，而是等 1 秒再复查**（业主原话：
-	#    *"当游戏进行到最后一波后，当最后一个僵尸被消灭后，不要立即结束游戏并让玩家获胜，
-	#    而是等待1秒之后再进行一次检测，如果1秒后场上真的的确没有任何僵尸了，
-	#    那么才结束游戏并让玩家获胜。"*）。
-	#    为什么需要这 1 秒：可能有僵尸**正在死亡的动画里**、或者是"漏网的一只"
-	#    （例如被弹射、被打飞、还没登记进本波名单的衍生物）。立刻判胜会让玩家
-	#    看到"明明还有一只僵尸，却已经结算通关了"。
-	#    实现：`_victory_pending_cs` 记着"还差多少厘秒才复查"；这段时间里
-	#    **每一步都重新看一次场上** —— 一旦又出现僵尸就取消待决（继续打），
-	#    熬满 1 秒且仍然空场才真正 `_finish(RESULT_VICTORY)`。
+	# ── 最后一波：推进倒计时**照走但永不推进**（业主第 63 轮：
+	#    "如果下一波不存在，倒计时无论是多少都不会推进下一波"），
+	#    胜负只由清场判定。
 	if _is_last_wave():
-		if _is_field_empty():
-			if _victory_pending_cs < 0:
-				# 第一次清场 -> 开始 1 秒的待决窗口
-				_victory_pending_cs = VICTORY_DELAY_CS
-			else:
-				_victory_pending_cs -= cs
-				if _victory_pending_cs <= 0:
-					# 熬满了 1 秒，此刻仍然空场 -> 真的结束
-					_victory_pending_cs = -1
-					_finish(RESULT_VICTORY)
+		_advance_countdown_cs -= cs
+		_tick_victory(cs)
+		return
+
+	# ── 条件加速（只影响倒计时，不直接跳波）────────────────────
+	_apply_wave_acceleration()
+
+	# ── 推进倒计时自减 + 归零判定 ─────────────────────────────
+	_advance_countdown_cs -= cs
+	if _advance_countdown_cs <= 0:
+		_advance_to_next_wave()
+
+
+## **两级条件加速**（业主第 63 轮）：
+##   ① "本波加速推进"（hurry）：本波出的所有僵尸的本体 + 防具总生命值之和
+##      降至 `难度系数` 或以下的比例 -> 置位，倒计时压到 `加速推进倒计时上限`；
+##   ② "本波立即推进"（rush）：**在 hurry 已成立的前提下**场上没有任何僵尸
+##      -> 置位，倒计时再压到 `立即推进倒计时上限`。
+##
+## ⚠ 两条都只**压低**倒计时（`_apply_countdown_cap()` 用 `min`），
+##   真正的"推进"永远只发生在 `_tick_wave()` 末尾的"倒计时 <= 0"那一步 ——
+##   因此业主那句"提前到来，但（最多 500 厘秒后）不是立即到来"逐字成立。
+func _apply_wave_acceleration() -> void:
+	var pacing := _pacing()
+	if pacing == null:
+		return
+	if not _hurry_applied and _health_ratio_reached():
+		_hurry_applied = true
+		_apply_countdown_cap(int(pacing.hurry_countdown_cap_cs))
+	if _hurry_applied and not _rush_applied and _is_field_empty():
+		_rush_applied = true
+		_apply_countdown_cap(int(pacing.rush_countdown_cap_cs))
+
+
+## 最后一波的判胜（清场后再等 `VICTORY_DELAY_CS` 复查一次）。
+##
+## ⚠ **第 57 轮：清场后不立刻结束，而是等 1 秒再复查**（业主原话：
+##    *"当游戏进行到最后一波后，当最后一个僵尸被消灭后，不要立即结束游戏并让玩家获胜，
+##    而是等待1秒之后再进行一次检测，如果1秒后场上真的的确没有任何僵尸了，
+##    那么才结束游戏并让玩家获胜。"*）。
+##    为什么需要这 1 秒：可能有僵尸**正在死亡的动画里**、或者是"漏网的一只"
+##    （例如被弹射、被打飞、还没登记进本波名单的衍生物）。立刻判胜会让玩家
+##    看到"明明还有一只僵尸，却已经结算通关了"。
+##    实现：`_victory_pending_cs` 记着"还差多少厘秒才复查"；这段时间里
+##    **每一步都重新看一次场上** —— 一旦又出现僵尸就取消待决（继续打），
+##    熬满 1 秒且仍然空场才真正 `_finish(RESULT_VICTORY)`。
+func _tick_victory(cs: int) -> void:
+	if _is_field_empty():
+		if _victory_pending_cs < 0:
+			# 第一次清场 -> 开始 1 秒的待决窗口
+			_victory_pending_cs = VICTORY_DELAY_CS
 		else:
-			# 又出现僵尸了（漏网的那只 / 衍生物）-> 取消待决，继续打
-			_victory_pending_cs = -1
-		return
-
-	# 还没到最小间隔：无论其它条件如何都不能推进（8.2 的"最小间隔时间"）
-	if _wave_elapsed_cs < int(level.next_wave_countdown_min):
-		return
-
-	# ── 条件 A：本波直接生成的敌人（含防具）的生命值之和
-	#    降至"本波开始时的初始值 × 难度系数"或更低
-	var condition_a := _health_ratio_reached()
-	# ── 条件 B + C：本波经历的时间 >= B + C
-	var condition_b := _wave_elapsed_cs >= _wave_force_time_cs
-	if condition_a or condition_b:
-		_begin_next_wave_with_telegraph()
+			_victory_pending_cs -= cs
+			if _victory_pending_cs <= 0:
+				# 熬满了 1 秒，此刻仍然空场 -> 真的结束
+				_victory_pending_cs = -1
+				_finish(RESULT_VICTORY)
+	else:
+		# 又出现僵尸了（漏网的那只 / 衍生物）-> 取消待决，继续打
+		_victory_pending_cs = -1
 
 
 ## 条件 A（业主规则原文的直译）。
@@ -389,18 +472,25 @@ func _start_wave(index: int) -> void:
 	_wave_spawned_total = _queue.size()
 	# 叶绿素（第 29 轮）：上一波没发完的顺延过来，与本波配额一起分配到**随机**几只身上
 	_assign_plant_food()
-	# 条件 2 的 B + C 在"进入这一波"时抽一次并固定
-	var b := _force_base_cs()
-	var c := _rng.randi_range(0, maxi(0, int(level.next_wave_countdown_range_max)))
-	_wave_force_time_cs = b + c
+
+	# ── 第 63 轮：进入一波 -> 重置"波次推进倒计时"────────────────
+	#   公式：`下一波倒计时基础值 + rand(浮动值上限 + 1) + (本波是旗帜波 ? 旗帜波额外倒计时 : 0)`
+	# ⚠ 随机项在**进入这一波时抽一次**并固定下来（不是每一步重抽），
+	#   否则倒计时永远归零不了。
+	_reset_advance_countdown(is_flag)
+	# ── 第 63 轮：进入新的一波 -> 两个加速 flag 复位 ──────────────
+	#   它们是"本波"级别的状态（见 `_apply_wave_acceleration()`）。
+	_hurry_applied = false
+	_rush_applied = false
 
 	if is_flag:
 		# 旗帜波：预警窗口先走，窗口结束才出怪（业主："不论该预警动画是否被播放完毕，
 		# 旗帜波的僵尸都会在这个 next_wave_countdown_flag_hint 厘秒的倒计时到时后立即生成"）
-		var hint := maxi(0, int(level.next_wave_countdown_flag_hint))
+		var hint := maxi(0, int(_pacing().flag_wave_hint_cs)) if _pacing() != null else 0
 		if hint > 0:
 			phase = PHASE_FLAG_WARNING
-			_begin_wait(hint, "deploy_wave")
+			_wait_cs = hint
+			_wait_total_cs = hint
 			flag_warning.emit(hint)
 			return
 	# 普通波（或预警时长为 0）：立即出怪
@@ -458,22 +548,6 @@ func _assign_plant_food() -> void:
 		entry["carries_plant_food"] = true
 		_queue[indexes[i]] = entry
 	_plant_food_carryover = quota - count
-
-
-## **条件 2 里的 B**：普通波用 `next_wave_countdown`，**下一波是旗帜波**时用
-## `next_wave_countdown_before_flag`。
-##
-## ⚠ "下一波是旗帜波"看的是**下一波**（不是当前波）—— 这正是业主那句
-##   "如果下一波是旗帜波则改为 next_wave_countdown_before_flag"的意思。
-func _force_base_cs() -> int:
-	var next_is_flag := false
-	var next_index := wave_index + 1
-	if next_index < level.waves.size():
-		var next_wave: Resource = level.waves[next_index]
-		next_is_flag = next_wave != null and next_wave.is_flag_wave
-	if next_is_flag:
-		return maxi(0, int(level.next_wave_countdown_before_flag))
-	return maxi(0, int(level.next_wave_countdown))
 
 
 ## 把当前这一波的僵尸放出来（进入 `PHASE_IN_WAVE`）。
@@ -570,29 +644,18 @@ func _planned_total_health() -> int:
 	return total
 
 
-## 条件 1 或条件 2 成立 -> 准备进入下一波。
+## **推进到下一波**（波次推进倒计时归零时走这里）。
 ##
-## 普通下一波：立刻开始（"进入普通波时，僵尸立即生成"）。
-## 旗帜下一波：先走预警窗口 —— 但**预警窗口本身也要尊重最小间隔**吗？
-##   业主的规则里，"最小间隔"是推进到下一波的**前提**（8.2），
-##   而预警是"进入旗帜波"之后的动画。因此这里把预警当作"进入下一波"的一部分：
-##   已经满足最小间隔才会走到这里，所以预警不需要再等一次。
-func _begin_next_wave_with_telegraph() -> void:
-	var next_index := wave_index + 1
-	if next_index >= level.waves.size():
-		# 没有下一波了（理论上走不到这里，因为最后一波在上面就 return 了）
-		return
-	# 本波的怪清完了，给调试读数一个明确的里程碑
-	_report_cleared_if_any()
-	_start_wave(next_index)
-
-
-## 旗帜波预警结束之后的推进（`_wait_then == "next_wave"` 时走这里，当前未使用，
-## 保留它是为了让"预警窗口服务于下一波"这种写法将来能一行接上）
+## ⚠ 第 63 轮：这是**唯一**会"推进波次"的地方。
+##   触发条件只有一个 —— 推进倒计时 <= 0 且下一波存在。
+##   条件加速（hurry / rush）只把倒计时**压低**，不直接调用本函数。
 func _advance_to_next_wave() -> void:
 	var next_index := wave_index + 1
 	if next_index >= level.waves.size():
+		# 没有下一波了（业主：下一波不存在时，倒计时无论多少都不会推进）
 		return
+	# 本波的怪清完了，给调试读数一个明确的里程碑
+	_report_cleared_if_any()
 	_start_wave(next_index)
 
 
@@ -625,9 +688,35 @@ func wave_elapsed_cs() -> int:
 	return _wave_elapsed_cs
 
 
-## 本波的条件 2 阈值（B + C）
-func wave_force_time_cs() -> int:
-	return _wave_force_time_cs
+## **波次推进倒计时的剩余厘秒**（第 63 轮；调试读数与 `]` 键用它）。
+##
+## ⚠ 语义是"距离下一波还有多少厘秒"，与 `wait_remaining_cs()`（预警窗口）不同。
+func advance_countdown_remaining_cs() -> int:
+	return _advance_countdown_cs
+
+
+## **波次推进倒计时的总量**（本次倒计时刚被重置成多少；`-1` = 没在倒计时）
+func advance_countdown_total_cs() -> int:
+	return _advance_countdown_total_cs
+
+
+## **"本波加速推进"（hurry）flag 是否已置位**（第 63 轮）
+func is_hurry_applied() -> bool:
+	return _hurry_applied
+
+
+## **"本波立即推进"（rush）flag 是否已置位**（第 63 轮）
+func is_rush_applied() -> bool:
+	return _rush_applied
+
+
+## **把推进倒计时直接压到 `cs` 厘秒**（第 63 轮，调试键 `]` 用）。
+##
+## ⚡ 这是**调试专用**的"作弊"入口：它绕过了"只能压低、不能拉长"的规则，
+##   直接改写剩余时间（业主的 `]` 键要求："把倒计时剩余时间变为 1 厘秒"）。
+##   因此它**不受** `min(剩余, 上限)` 的约束。
+func debug_set_advance_countdown(cs: int) -> void:
+	_advance_countdown_cs = maxi(0, cs)
 
 
 ## 本波直接生成的敌人的剩余 / 初始生命值（条件 1 的两个量，调试读数用）
@@ -742,11 +831,16 @@ func describe() -> String:
 		parts.append("victory-pending %dcs" % _victory_pending_cs)
 	if phase == PHASE_IN_WAVE or phase == PHASE_FLAG_WARNING:
 		parts.append("elapsed %dcs" % _wave_elapsed_cs)
-		if not _is_last_wave():
-			parts.append("force@%dcs" % _wave_force_time_cs)
 		parts.append("queue %d/%d" % [_queue_cursor, _queue.size()])
 		var health := wave_health()
 		parts.append("hp %d/%d" % [health.x, health.y])
+	# 第 63 轮：波次推进倒计时（剩余/总量）+ 两个加速 flag
+	if _advance_countdown_total_cs >= 0:
+		parts.append("next %dcs/%dcs" % [_advance_countdown_cs, _advance_countdown_total_cs])
+		if _hurry_applied:
+			parts.append("hurry")
+		if _rush_applied:
+			parts.append("rush")
 	parts.append("alive %d" % _wave_zombies.size())
 	if phase == PHASE_DONE:
 		parts.append("result=%s" % String(_result))

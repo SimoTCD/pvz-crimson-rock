@@ -27,6 +27,8 @@ const WaveSpawnQueue = preload("res://gameplay/battle/wave_spawn_queue.gd")
 const Difficulty = preload("res://core/difficulty.gd")
 ## 取整模式的唯一清单（第 34 轮）：使用次数修正里的"倍率运算怎么取整"
 const Rounding = preload("res://core/rounding.gd")
+## **波次推进的时间参数**（第 63 轮）：三级覆盖的合并与缺省值都在它那里
+const WavePacingData = preload("res://core/data/wave_pacing_data.gd")
 ## 玩家设置（第 31 轮）："玩家在进关前选的全局难度"是他的设置，不是关卡数据
 const GameSettings = preload("res://core/game_settings.gd")
 ## **内容注册表**（第 44 轮）：`data/plants` / `data/zombies` 里的在册内容与显示顺序
@@ -686,42 +688,72 @@ func spawn_budget_factor(difficulty) -> float:
 
 
 # ---------------------------------------------------------------------------
-# 波次的时间参数（第 29 轮业主给定，**关卡可以逐项覆写**）
+# 波次的时间参数（第 63 轮重构：**三级覆盖**，数值搬进 `WavePacingData`）
 # ---------------------------------------------------------------------------
 ##
-## ── 机制（业主第 29 轮的原文，实现见 `gameplay/battle/wave_director.gd`）──
+## ── 机制（第 63 轮业主给定，**基于倒计时控制**，实现见
+##    `gameplay/battle/wave_director.gd`）──────────────────────────────
 ##   1. 选完植物卡后播放 "READY... SET... PLANT!"（约 1.5 秒，可跳过），
 ##      动画结束后游戏正式开始；
-##   2. 再过 `next_wave_countdown_first_wave × (1 − 难度系数)` 厘秒进入第一波；
-##   3. 若存在下一波：当"本波经历的时间 >= `next_wave_countdown_min`"**且**
-##      (A **或** 本波经历的时间 >= B + C) 为真时进入下一波。其中
-##        A = 本波**直接生成**的敌人（不含衍生物）及其防具的生命值之和
-##            降至"本波开始时的初始值 × 难度系数"或更低；
-##        B = `next_wave_countdown`（下一波是旗帜波时改为 `next_wave_countdown_before_flag`）；
-##        C = `rand(next_wave_countdown_range_max + 1)`（每波重新抽一次）；
-##   4. 若不存在下一波（最后一波）：当且仅当场上没有任何敌人（含衍生物）时获胜；
-##   5. 普通波立即生成僵尸；旗帜波先播放"一大波僵尸正在接近"（约 5 秒、不可跳过），
-##      并在预警第一帧同时开始 `next_wave_countdown_flag_hint` 厘秒的倒计时，
-##      倒计时一到就生成僵尸（**不等动画放完**）。
+##   2. 再过 `首波倒计时常量 × (1 − 难度系数)` 厘秒进入第一波；
+##   3. **进入一波之后**，波次推进倒计时被重置为
+##      `下一波倒计时基础值常量 + rand(下一波倒计时浮动值上限常量 + 1)
+##        + (当前波是旗帜波 ? 旗帜波额外倒计时常量 : 0)` 厘秒；
+##   4. **倒计时每厘秒自减 1**。降到 <= 0 时，若下一波存在就推进到下一波
+##      （并重置倒计时与两个 flag），若下一波不存在就什么都不做；
+##   5. **条件加速**（倒计时也可以被条件控制，但**不是**立即推进）：
+##      · "本波加速推进"：本波出的所有僵尸的本体 + 防具总生命值之和
+##        降至 `难度系数` 或以下的比例时置位，并把剩余倒计时压到
+##        `min(剩余, 加速推进倒计时上限常量)`（缺省 500）；
+##      · 在"本波加速推进"已成立的前提下，"本波立即推进"：场上没有任何僵尸时
+##        置位，并把剩余倒计时压到 `min(剩余, 立即推进倒计时上限常量)`（缺省 100）；
+##      · 每次推进到下一波时，两个 flag 都重置为 false；
+##   6. 最后一波不推进：清场后再等 `清场判胜延迟`（100 厘秒）仍然空场才获胜；
+##   7. 旗帜波进入后先走 `旗帜波预警时长`（500 厘秒）的预警窗口，
+##      窗口结束才生成僵尸（**不等动画放完**）；
+##      ⚠ 预警窗口期间**波次推进倒计时冻结不走**（业主第 63 轮裁定）。
+##
+## ── 三级覆盖（业主第 63 轮要求）────────────────────────────────
+##   `默认值`（`WavePacingData` 的缺省）< `本字段`（本关每一波）< `WaveData.wave_pacing`（只这一波）。
+##   三级都是**部分覆盖**：只写要改的那几项，其余照旧。
+##   ⚠ 缺省**不是**在 `@export` 上写数值，而是 `WavePacingData.UNSET = -1`
+##     （见那个类的文件头：为什么必须是哨兵而不是缺省值）。
 ##
 ## ⚠ 第 2 条里那个 `× (1 − 难度系数)` 的读法：业主的原话是
 ##   "在经过了 `next_wave_countdown_first_wave*(1-难度系数)` 厘秒之后"，
 ##   因此**难度越高、首波来得越快**（困难 0.666667 -> 只用 1/3 的等待时间）。
-##   这与"条件 1 里难度越高、阈值越高、越晚提前推进"是**两个不同方向**的作用，
+##   这与"条件加速里难度越高、阈值越高、越晚加速"是**两个不同方向**的作用，
 ##   两者都照业主的公式实现，不做"统一"。
+##
+## ⚠ **第 63 轮删除的旧字段**（它们的功能全部搬进了 `WavePacingData`）：
+##   `next_wave_countdown_first_wave` / `next_wave_countdown` /
+##   `next_wave_countdown_range_max` / `next_wave_countdown_before_flag` /
+##   `next_wave_countdown_min`。
+##   ⚠ 其中 **`next_wave_countdown_min`（两波最小间隔）是语义上的删除，不只是搬家**：
+##     旧机制里它是"提前推进"这道闸门（离上一波不足 500 厘秒就不许提前）；
+##     新机制里"何时推进"完全由倒计时决定，而加速 / 立即推进**本来就会**把倒计时
+##     压到 500 / 100 厘秒 —— 保留一道 500 的硬闸门会让"立即推进"永远不成立。
+##     它在第 62 轮已被业主手工从 400 改成 500，本轮随机制一起退场。
 
-## 首波出怪倒计时常量（厘秒）。实际等待 = 本值 × (1 − 难度系数)。
-@export var next_wave_countdown_first_wave: int = 3600
-## 普通波出怪倒计时**基准**（厘秒）。用作条件 2 里的 B。
-@export var next_wave_countdown: int = 2800
-## 倒计时的**随机范围参数上限**（厘秒）：C = `rand(本值 + 1)`，即 [0, 本值] 的整数。
-@export var next_wave_countdown_range_max: int = 400
-## **旗帜波之前**的倒计时基准（厘秒）：下一波是旗帜波时用它替换 `next_wave_countdown`。
-@export var next_wave_countdown_before_flag: int = 4300
-## 出怪倒计时**下限**常量（厘秒）：两波之间的最小间隔（8.2 的"最小间隔时间"）。
-@export var next_wave_countdown_min: int = 400
-## 旗帜波预警之后多久生成僵尸（厘秒）。与预警动画的时长一致（约 5 秒）。
-@export var next_wave_countdown_flag_hint: int = 500
+## **本关每一波**的波次推进时间参数覆盖（缺省 = 全部走 `WavePacingData` 的缺省）。
+##
+## 写法：在检查器里 New 一个 `WavePacingData`，只填要改的项，其余留空（= -1）。
+## 单波覆盖写在那一波的 `WaveData.wave_pacing` 上，优先级更高。
+@export var wave_pacing: Resource = null
+
+## **这一波实际生效的波次推进时间参数**（**唯一读取入口**，参数是 `WaveData` 或 null）。
+##
+## 返回的是一个**字段齐全**的合并结果（默认值 < 本关每波 < 那一波），
+## 因此调用方直接读字段即可，**不必**再判断"这一项有没有配置"。
+##
+## ⚠ 参数是 **`WaveData` 本身**，本函数负责从它上面取 `wave_pacing` ——
+##   调用方（`WaveDirector._pacing()`）手里握着的就是波次数据，
+##   让它自己再钻一层会把"波次数据"与"波次推进参数"两种东西混起来。
+func resolved_wave_pacing(wave = null) -> Resource:
+	var single_wave_pacing = null
+	if wave != null and is_instance_valid(wave) and "wave_pacing" in wave:
+		single_wave_pacing = wave.wave_pacing
+	return WavePacingData.resolve(wave_pacing, single_wave_pacing)
 
 
 # ---------------------------------------------------------------------------

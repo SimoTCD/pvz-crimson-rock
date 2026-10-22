@@ -48,7 +48,7 @@
 | 根目录 | `E:\Simo\Game Projects\pvz-cr` |
 | 引擎 | **Godot 4.7**（`E:\Godot\Godot_v4.7-stable_win64.exe`，无头版 `..._console.exe`） |
 | 语言 | **仅 GDScript**。⚠ **禁止 `class_name`**，一律 `const X = preload("res://...")` |
-| 平台 | Windows + Android；画布 480×270，整数倍放大；`F5` 切换分辨率预设 |
+| 平台 | Windows + Android；画布 480×270，整数倍放大；⚠ 第 63 轮起 `F5` 切换分辨率预设的调试键已删除，改用设置界面的「游戏画面缩放」 |
 | 时间单位 | **厘秒（cs）**。`physics_ticks_per_second = 100`，**1 物理步 = 1 厘秒**，全程整数 |
 | 起步文档 | `docs/GAME_DESIGN_DETAILED.md`（先读）、`docs/ADDING_CONTENT.md`（加植物/僵尸/关卡的操作手册）、`PROJECT_RULES.md`；**改文字 / 字体 / 字体样式 / 字重 / 描边 / 颜色 / 提示时长前先看 `docs/STYLE_GUIDE.md`** |
 
@@ -916,7 +916,7 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 
 | 系统 | 状态 |
 |---|---|
-| 分辨率/缩放/庭院布局 | ✅ 含整数倍缩放、`F5` 切预设；僵尸与子弹都随布局重排 |
+| 分辨率/缩放/庭院布局 | ✅ 含整数倍缩放（原 `F5` 切预设，第 63 轮该调试键已删除，改由设置界面承担）；僵尸与子弹都随布局重排 |
 | 数据层（Resource + `.tres`） | ✅ 植物 / 僵尸 / 防具 / 子弹 / 关卡；**`--verify` 可自检** |
 | 国际化 | ✅ `translations/strings.csv` → `.translation`；**代码里不得出现自然语言字面串**。**第 39 轮起真的可以切换语言**：`core/locales.gd`（清单 `["zh_CN","en_US"]`）+ `GameSettings.set_language()` / `toggle_language()`（唯一入口）；**两个界面入口** = 主菜单右上角的 `中/En` 按钮（在设置按钮左侧）+ 设置面板**视频选项**页的语言下拉（选项是语言自称）。⚠ 加语言有"第 4 步"（`project.godot` 登记），见 **4.22** 与设计文档 11.1.1 |
 | **用户界面缩放（第 39 轮）** | ✅ 从"只缩放文字"扩成"**缩放所有屏幕 UI**"：唯一倍率 `ui/screen_ui_layer.gd::scale_of()` + `on_gui_scale_changed()` 广播；覆盖主菜单 / 设置面板 / 档案面板 / 三态界面 / **两列卡牌** / 阳光与叶绿素 HUD / 右上角三按钮 / 铲子 / 大字号演出 / 调试叠层，主题的圆角与内边距也跟着走。**不覆盖**画在世界坐标里的血条与伤害数字。⚠ **125%/150% 可用，175%/200% 会把面板与卡牌切出屏幕**（表见设计文档 11.10.3，取舍待业主裁 —— 14.4 第 39 项）。见 **4.24** |
@@ -959,11 +959,18 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 | **新增内容的手册（第 35 轮）** | ✅ `docs/ADDING_CONTENT.md`：怎么加植物 / 僵尸 / 关卡（含波次与关卡表注册）、字段总表（由 `tools/update_doc_fields.gd` **自动生成**）、`.tres` 的三条铁律、自检能抓什么 |
 | **第 49 轮：状态更名 condition / buttered / 玉米投手 / 黄油毛茛 / 启动参数手册（2026-10-19）** | ✅ **做完**：① **实体"状态"的英文统一更名为 condition**：`core/entity_status.gd` -> `core/entity_condition.gd`、`EntityStatus` -> `EntityCondition`、`Plant/Zombie.status` -> `.conditions`、`apply_status(es)` -> `apply_condition(s)`、`has_status` -> `has_condition`、`_refresh_status_visual` -> `_refresh_condition_visual`、`on_hit_statuses` -> `on_hit_conditions`、`status_effects()` -> `condition_effects()`、数据键 `statuses` -> `conditions`、效应类型 `status` -> `condition`；`--verify` 新增"旧名字 `statuses` / `status` -> **明确报错**"的负向拦截（防静默失效）。② 新状态 **`buttered`（黄油糊脸）**：与冻结**完全一样**（不能行动、移动 ×0、生产进度 ×0、攻击间隔 ×∞、周期进度保留），唯一区别是**火焰伤害不解除**；外观 = 占位图形上缘一块 `#f8e8aa` 的黄油（植物居中、僵尸朝向前方）。③ **玉米投手**（`kernelpult`）：与卷心菜投手行为完全一样（投掷 / 300 厘秒 / 只打自己这一行 / 预判），阳光消耗 3、每次发射 **25%** 改投黄油（随机规则唯一实现 `PlantData.bullet_for_shot(roll)`，平射与投掷共用）。④ **黄油毛茛**（`buttercup`）：被僵尸啃食**且这一口没啃死** -> **立即瞬间反击**糊黄油（不生成飞行子弹；伤害来源 `Damage.SOURCE_DIRECT`，只有防护全身的防具参与承伤，非全身防具不挡也不陪本体掉血），冷却 **150 厘秒**、不主动攻击（`gameplay/plant_behaviors/counter_on_bite.gd` + `Zombie._eat()` -> `Plant.take_eaten(self)` -> 行为模块可选 `on_eaten(source)`）。⑤ 新子弹 `data/bullets/kernel.tres`（20 钝击 / 5×5）与 `butter.tres`（50 钝击 + 6 秒 `buttered` / 8×10）；两株新植物已登记进 `data/content_order.tres`。⑥ 新文档 **`docs/LAUNCH_ARGUMENTS.md`（35 项启动参数）**；根目录 5 个 `probe*` 文件夹搬进 `probes/`（`.import` 缓存删除后由 `--import` 重建）。⑦ 滑板小鬼**检查结论**：冻结 / buttered 期间不能起跳、跳到一半被冻住则**暂停在原位**（唯一闸门 `EntityCondition.can_act()`），**本轮没改滑板代码、只加回归断言**。**验证**：`-- --verify` **21 项通过**；临时自测 `verify_round49.gd` **144 项断言全过、0 失败** + 真实 Battle 集成自测 `verify_round49_battle.gd` **16 项断言全过**（真实种植玉米投手 / 投掷子弹真的在 kernel 与 butter 间切换 / 黄油命中给 buttered / 黄油毛茛被真实啃食后反击并使僵尸停步），两份临时脚本收尾删除；离屏渲染探针确认植物黄油 bbox 居中、僵尸黄油在朝向左半侧，玉米粒与黄油色块像素数正常；**最终门禁已复跑**：`--check-only` 96 个脚本 0 问题、`check_tres_quotes.ps1` 66 份 0 问题、搬进 `probes/` 的 `probe_damage/verify_damage_numbers.gd` 在新路径下 19 项断言全过。见设计文档 **16.54**，教训 **4.62 ~ 4.67** |
 
-**调试按键**（屏幕右下角有清单，`ui/debug_overlay.gd::_key_legend()` 集中维护）：
-`ESC`/空格 暂停、`F1` 调试视图（**第 41 轮起还包括"爆炸覆盖范围"的半透明圆 / 方，见 16.41 ⑥**）、`S` 慢动作、`V` 加速、`D` 铲子、`F` 叶绿素、`F2` 阳光数值、`F5` 分辨率、
-`F6`/`F7` 僵尸调试、`F9`/`F10`/`F11` 三个显示开关、`J`/`K`/`L` 放大倍数、`-` 一键冷却、
+**调试按键**（屏幕右下角有清单，`ui/debug_overlay.gd::_key_legend()` 集中维护；
+⚠ **第 63 轮调整过**，见下方"第 63 轮"说明）：
+`ESC`/空格 暂停、`F1` 调试视图（**第 41 轮起还包括"爆炸覆盖范围"的半透明圆 / 方，见 16.41 ⑥**）、`S` 慢动作、`V` 加速、`D` 铲子、`F` 叶绿素、`F2` 阳光数值、
+`F3` 波次推进倒计时读数显隐、`]` 倒计时压到 1 厘秒、
+`-`/`=`/`Backspace` 僵尸调试、`F9` 占位样例、`J`/`K`/`L` 放大倍数、`C` 一键冷却、
 `1`~`9` 快速选卡、`Z`/`X` 阳光调试、鼠标左键（种植/使用工具）、鼠标右键（取消选中）、
 **鼠标中键（直接喂叶绿素，第 35 轮）**。
+> ⚠ **第 63 轮的按键改动**（业主指定）：**删除** `F5`（分辨率预设，改由设置界面的
+> 「游戏画面缩放」承担）、`F10`、`F11`，以及当时作为显示开关的 `F9`；
+> **迁移** `-`（一键冷却）→ `C`、`F3`（占位样例）→ `F9`、`F6`（每行一只普通僵尸，**且不再清场**）→ `-`、`F7`（普通 + 路障一对）→ `=`；
+> **新增** `Backspace`（直接杀死场上所有僵尸，走 `Zombie.kill()` 以保证波次名单不留脏引用）。
+> 三个显示开关（生命值 / 伤害数字 / 卡牌冷却）**仍在设置界面里**，玩家不会因此失去该功能。
 命令行（游戏参数写在 `--` 之后；**完整参数表见 `docs/LAUNCH_ARGUMENTS.md`（第 49 轮新建，35 项）**，
 含优先级 / 互斥关系与速查表）：`-- --verify`（数据自检）、**`-- --codex`**（启动即打开图鉴，验收 / 截图用；与 `--verify` 同时写时 `--verify` 先赢）、**`-- --wave-demo`**（加速波次）、**`-- --flag-demo`**（加速到旗帜波预警）、**`-- --quit-after-cs <厘秒>`**（跑够物理步就退出）、**`-- --wait-intro`**（无头下保留开场演出）、**`-- --wait-ready`**（无头下保留 READY/SET/PLANT! 动画）、**`--write-movie` + `--fixed-fps 100`**（逐帧存 PNG，验演出动画用，见 16.30 ⑥）、`-- --spawn-zombies`、**`-- --spawn-zombie=ID`**（每行放一只指定种类的僵尸，ID = `data/zombies/` 文件名）、**`-- --spawn-samples`**（草坪上摆 11 个占位图形样例，等价于 `F3`）、`-- --attack-demo`、
 `-- --stage-demo`（含路障僵尸）、**`-- --stage-demo-slow`**（配合 `--stage-demo`：保留土豆地雷 15 秒准备）、`-- --lob-demo`、`-- --bite-demo`、
@@ -1498,7 +1505,7 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 >    游戏进度；存在设备上常见的安全位置（本工程用 `user://`）；**设置记在玩家档案里**。
 > ③ **音频**：现在就建 `Music` / `SFX` 两条总线并接上（暂时没有音频资源）。
 > ④ **缩放两个都做**：界面缩放（只动 UI）与画面放大（整个世界）各一个下拉。
-> ⑤ **三个显示开关默认全关**；`F9`/`F10`/`F11` **暂不退场**，与设置共用同一份状态。
+> ⑤ **三个显示开关默认全关**；⚠ **第 63 轮起调试键 `F9`/`F10`/`F11` 已删除**（`F9` 改作占位样例），只由设置界面控制，与设置共用同一份状态。
 > ⑥ **"继续冒险进入选关"本轮先不锁**（业主要求将来自动解锁，但先不锁）。
 >
 > **实测**：`verify_round33.gd` **124 项**断言全过；`verify_round33b.gd` **27 项**
@@ -1606,8 +1613,8 @@ E1~E3 已完成（波次数据 / 出怪队列 / 推进判定 / 出怪生成）�
 **已有的接入点**（不用重新设计）：
 `gameplay/battle/zombie_manager.gd`（`spawn()` / `zombie_reached_house` 信号 /
 `mower_handler` 那套"先问小推车再判定失败"的流程已经就位）、
-`core/data/level_data.gd`（`waves` 波次表、六个时间参数、难度与阳光参数都在这；**波次系统本身**见 `gameplay/battle/wave_spawn_queue.gd` 与 `gameplay/battle/wave_director.gd`）、
-`gameplay/debug_zombie_spawner.gd`（**G4 阶段删掉**；它现在只管 `F6`/`F7` 手动放僵尸与 `--wave-demo` / `--flag-demo` 的加速时间表 —— 正常情况下波次系统自己会出怪）。
+`core/data/level_data.gd`（`waves` 波次表、`wave_pacing` 波次推进参数资源、难度与阳光参数都在这；**波次推进的七个时间参数**第 63 轮起收进独立资源 `core/data/wave_pacing_data.gd`，由 `WavePacingData.resolve()` 做三级合并 —— 见设计文档 **8.5**；**波次系统本身**见 `gameplay/battle/wave_spawn_queue.gd` 与 `gameplay/battle/wave_director.gd`）、
+`gameplay/debug_zombie_spawner.gd`（**G4 阶段删掉**；它现在只管 `-`/`=`/`Backspace` 手动放僵尸与 `--wave-demo` / `--flag-demo` 的加速时间表 —— 正常情况下波次系统自己会出怪）。
 
 ### 其余的待办（按优先级）
 

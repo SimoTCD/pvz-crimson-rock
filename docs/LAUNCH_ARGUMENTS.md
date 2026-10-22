@@ -88,7 +88,7 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
 - **生效条件**：写在 `--` 之后；需要窗口才能看到；只在战斗场景建立之后生效（要先进关）。
 - **实际效果**：屏幕上每行出现一只普通僵尸；控制台打印
   `[debug] zombies cleared` 与 `[debug] spawned N zombies (one per row: R rows)`。
-  游戏里按 `F6` 是同一个开关：第一次按摆出，再按一次清场。
+  游戏里按 `-` 也会每行放一只（⚠ 第 63 轮起 `-` **不再清场**；清场改由 `Backspace` 直接杀死所有僵尸）。
 - **示例**：
   ```powershell
   & $gui --path $root -- --spawn-zombies
@@ -361,7 +361,7 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
 - **生效条件**：写在 `--` 之后；需要窗口；要先进关。
 - **实际效果**：控制台打印 `[debug] placeholder samples spawned: 11`；
   屏幕上第 0 行出现 7 个植物色块、第 2 行出现僵尸 / 防具 / 子弹样例，每个都带中文名。
-  游戏里按 `F3` 是同一个开关：摆出 / 清掉。
+  游戏里按 `F9` 是同一个开关：摆出 / 清掉。
 - **示例**：
   ```powershell
   & $gui --path $root -- --spawn-samples
@@ -596,9 +596,9 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
 | `--verify` | 让游戏自检全部数据与接线，通过退出码 0、失败 1，不进游戏 |
 | `--difficulty easy/normal/hard` | 本次启动临时改全局难度，不写回存档，只对新开的一局有效 |
 | `--quit-after-cs N` | 从启动起数满 N 个物理步（≈N/100 秒）后自动退出，退出码 0 |
-| `--spawn-zombies` | 每行立即放一只普通僵尸（等价于游戏内按 F6） |
+| `--spawn-zombies` | 每行立即放一只普通僵尸（游戏内按 `-`） |
 | `--spawn-zombie=ID` | 每行放一只 `data/zombies/` 下指定文件名的僵尸 |
-| `--spawn-samples` | 草坪上摆 11 个占位图形样例（等价于 F3），检查占位美术与数据 |
+| `--spawn-samples` | 草坪上摆 11 个占位图形样例（游戏内按 `F9`），检查占位美术与数据 |
 | `--wave-demo` | 把波次间隔改小，几秒内看到成波出怪 |
 | `--flag-demo` | 更快进入旗帜波并播放"一大波僵尸正在接近"横幅 |
 | `--wait-intro` | 仅无头：强制把开场演出播完（有窗口时本来就播） |

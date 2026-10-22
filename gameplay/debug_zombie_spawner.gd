@@ -2,9 +2,16 @@ extends Node
 
 ## **临时调试**：僵尸与攻击链的实机开关（第 16 轮，路线图 D1 / D4 的调试开关）。
 ##
-## ── 按键 ────────────────────────────────────────────────────
-##   `F6`：在每一行各放一只僵尸（放第二次则**清掉**场上所有僵尸与子弹）。
-##   `F7`：放一只**普通僵尸 + 一只路障僵尸**到最上面两行（对照用）。
+## ── 按键（第 63 轮调整过一轮）─────────────────────────────────
+##   `-`：在每一行各放一只**普通僵尸**（**只生成、不清场** —— 清场改用 `Backspace`）。
+##   `=`：放一只**普通僵尸 + 一只路障僵尸**到最上面两行（对照用）。
+##   `Backspace`：**直接杀死**场上所有僵尸（走 `Zombie.kill()`，会播死亡演出）。
+##
+## ⚠ 第 63 轮之前这里是 `F6`（生成 / 清场切换）与 `F7`（一对僵尸）；
+##   现在 `F6` / `F7` 空出来了，而 `Backspace` 承担了"清场"的职责
+##   —— 而且是**杀死**（而不是 `queue_free`），这样死亡演出与波次名单都会正常走完。
+##   业主第 63 轮的要求原文：*"`F6`（每行普通僵尸/清场）→ `-`，只保留生成普通僵尸、
+##   不再清场"*、*"新增 `Backspace`（直接杀死场上所有僵尸）"*。
 ##
 ## ── 启动参数（放在 `--` 之后，便于无头 / 截图验证）──────────
 ##   `-- --spawn-zombies`      立即在每行放一只僵尸
@@ -37,6 +44,8 @@ const Plant = preload("res://gameplay/entities/plant.gd")
 const Planting = preload("res://gameplay/battle/planting.gd")
 ## `--pumpkin-demo` 的显示层序读数要问它（第 30 轮）
 const PlantLayers = preload("res://core/plant_layers.gd")
+## **波次推进的时间参数**（第 63 轮）：`--wave-demo` / `--flag-demo` 靠它加速
+const WavePacingData = preload("res://core/data/wave_pacing_data.gd")
 
 ## 调试里默认生成的僵尸数据文件（按 2.1 的命名：文件名 = ID）
 const ZOMBIE_DIR := "res://data/zombies/"
@@ -88,49 +97,87 @@ func auto_spawn_if_requested() -> void:
 ##   这里只在**传了这个命令行开关**时把时间参数改小，好让"成波出怪"与
 ##   "一大波僵尸正在接近"能在一次截图里被看到。
 ##   ⚠ 它**只改运行时读到的值**，不碰任何 `.tres`；不传开关时一个字节都不变。
+##
+## ── 第 63 轮：改成写"波次推进参数覆盖" ──────────────────────
+##   旧的六个 `level.next_wave_countdown_*` 平铺字段已经删掉了（功能搬进了
+##   `WavePacingData`），因此这里改成**在运行时给关卡装一份 `WavePacingData` 覆盖**。
+##   ⚠ 覆盖挂在 `level.wave_pacing` 上 —— 那是**关卡级**的一级，因此它对
+##   本关的每一波都生效，正是这里想要的语义（"整关都加速"）。
 func apply_wave_demo_timings(wave_director, level: Resource) -> void:
 	if wave_director == null or level == null:
 		return
 	if _arg_present("--flag-demo"):
 		# 立刻给一波成规模的僵尸，然后马上进旗帜波（预警 5 秒 -> 截图正好抓到）
-		level.next_wave_countdown_first_wave = 100
-		level.next_wave_countdown_min = 1
-		level.next_wave_countdown = 200
-		level.next_wave_countdown_range_max = 0
-		level.next_wave_countdown_before_flag = 200
-		level.next_wave_countdown_flag_hint = 500
+		_apply_demo_pacing(level, {
+			"first_wave_countdown_cs": 100,
+			"next_wave_countdown_base_cs": 200,
+			"next_wave_countdown_jitter_max_cs": 0,
+			"flag_wave_extra_countdown_cs": 0,
+			"flag_wave_hint_cs": 500,
+		})
 		print("[debug] flag demo: 时间已加速（预警 5 秒），等约 3 秒就能看到横幅")
 		return
 	if _arg_present("--wave-demo"):
-		level.next_wave_countdown_first_wave = 200
-		level.next_wave_countdown_min = 100
-		level.next_wave_countdown = 400
-		level.next_wave_countdown_range_max = 0
-		level.next_wave_countdown_before_flag = 400
+		_apply_demo_pacing(level, {
+			"first_wave_countdown_cs": 200,
+			"next_wave_countdown_base_cs": 400,
+			"next_wave_countdown_jitter_max_cs": 0,
+		})
 		print("[debug] wave demo: 时间已加速（首波 2 秒、每波约 4 秒）")
+
+
+## 把一份"波次推进参数"装到关卡的**关卡级覆盖**上（纯调试，运行时生效）。
+##
+## ⚠ 只写给出的那几项，其余留空（= `UNSET`）—— 三级覆盖本来就是"部分覆盖"，
+##   所以这份覆盖**只覆盖列出来的字段**，其余照旧走缺省值。
+func _apply_demo_pacing(level: Resource, values: Dictionary) -> void:
+	var pacing = WavePacingData.new()
+	for field_name in values.keys():
+		pacing.set(field_name, int(values[field_name]))
+	level.wave_pacing = pacing
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key_event := event as InputEventKey
-	if key_event.physical_keycode == KEY_F6:
-		toggle()
-		get_viewport().set_input_as_handled()
-	elif key_event.physical_keycode == KEY_F7:
-		spawn_pair()
-		get_viewport().set_input_as_handled()
+	# ⚠ 第 63 轮：`F6` / `F7` 换成了 `-` / `=`（业主指定）。
+	#   `-` = 每行放一只普通僵尸（**只生成、不清场**）；
+	#   `=` = 普通僵尸 + 路障僵尸一对。
+	#   ⚠ `KEY_MINUS` 与 `KEY_KP_SUBTRACT`（小键盘减号）都收 ——
+	#   旧版把一键冷却放在 `-` 上时也是两个都收，业主用惯了。
+	match key_event.physical_keycode:
+		KEY_MINUS, KEY_KP_SUBTRACT:
+			spawn_one_per_row()
+			get_viewport().set_input_as_handled()
+		KEY_EQUAL:
+			spawn_pair()
+			get_viewport().set_input_as_handled()
+		KEY_BACKSPACE:
+			# ⚠ **"直接杀死"而不是 `queue_free`**（业主第 63 轮原文：
+			#   *"新增 `Backspace`（直接杀死场上所有僵尸）"*）。
+			#   走 `Zombie.kill()` 才会播死亡演出、发 `died` 信号 ——
+			#   波次管理器正是靠 `died` 把僵尸从本波名单里摘掉
+			#   （见 `WaveDirector.forget_zombie()` 的说明）。
+			#   若用 `clear_all()`（`queue_free`），名单里会留下已释放的引用。
+			kill_all_zombies()
+			get_viewport().set_input_as_handled()
 
 
-func toggle() -> void:
-	if _spawned:
-		clear()
-	else:
-		spawn_one_per_row()
-
-
-func is_spawned() -> bool:
-	return _spawned
+## **直接杀死场上所有僵尸**（`Backspace` 键）。
+##
+## ⚠ 与 `clear()` 的区别：那个是 `queue_free`（直接消失、不播演出），
+##   这个是**真的杀死**（走 `Zombie.kill()`，播死亡演出、发 `died`）。
+func kill_all_zombies() -> int:
+	if _zombie_manager == null or not _zombie_manager.has_method("kill_all"):
+		print("[debug] kill all zombies: zombie_manager 不可达")
+		return 0
+	var killed: int = int(_zombie_manager.kill_all())
+	# 波次管理器记着"本波出了哪些僵尸"；这些僵尸现在都死了，
+	# `died` 信号会逐个把它从名单里摘掉（见 `WaveDirector.forget_zombie()`）。
+	_spawned = false
+	print("[debug] killed %d zombie(s)" % killed)
+	return killed
 
 
 # ---------------------------------------------------------------------------
@@ -138,10 +185,13 @@ func is_spawned() -> bool:
 # ---------------------------------------------------------------------------
 
 ## 每一行放一只普通僵尸（僵尸会从右侧迷雾区走进草坪）
+##
+## ⚠ 第 63 轮：**不再清场**。业主的原文是"`-` 键只保留生成普通僵尸、不再清场" ——
+##   以前这个函数开头有一句 `clear()`（配合 `toggle()` 做"生成 / 清场"切换），
+##   现在清场改由 `Backspace` 负责（而且是**杀死**，不是消失）。
 func spawn_one_per_row() -> int:
 	if _grid_manager == null or _zombie_manager == null:
 		return 0
-	clear()
 	var data := _load_zombie(ZOMBIE_ID)
 	if data == null:
 		push_error("调试生成器：找不到僵尸数据 %s" % ZOMBIE_ID)

@@ -13,11 +13,23 @@ extends CanvasLayer
 ## 按键：
 ##   ESC         退出游戏
 ##   F1          循环切换调试模式：完整 -> 仅布局 -> 关闭
-##   1 / 2 / 3   切换放大倍数：3 倍 / 4 倍 / 5 倍
+##   J / K / L   切换放大倍数：3 倍 / 4 倍 / 5 倍
+##   C           一键让所有植物瞬间冷却好
 ##
 ## 第 17 轮：**所有调试按键都会显示在屏幕上**（业主要求），
 ## 与其它调试文本一起被 F1 隐藏。按键清单集中在 `_key_legend()`，
 ## 加新按键时**只改那一处**，屏幕上的说明自动跟着变。
+##
+## ── 第 63 轮：本层按键表的增删（业主要求）──────────────────
+##   **删**：`F5`（基准分辨率循环）、`F9` / `F10` / `F11`
+##   （生命值 / 伤害数字 / 卡牌冷却 三个显示开关 —— 这三项是**玩家设置**，
+##   见 `ui/settings_panel.gd`，不再由调试键切换）；
+##   **迁**：一键冷却从 `-` / 小键盘 `-` 挪到字母 `C`
+##   （`-` 现在归 `gameplay/debug_zombie_spawner.gd`："每行一只普通僵尸"）；
+##   **不由本层收**：`F3`（波次推进倒计时显隐）与 `]`（倒计时压到 1 厘秒）
+##   —— 见 `ui/wave_progress_bar.gd`；`=`（普通 + 路障一对）与
+##   `Backspace`（直接杀死场上所有僵尸）见 `gameplay/debug_zombie_spawner.gd`；
+##   `F9` 现在是占位样例（从 `F3` 迁来），也在 `gameplay/debug_placeholder_spawner.gd`。
 
 const GameConstants = preload("res://core/game_constants.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
@@ -137,11 +149,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			mode = (mode + 1) % GameConstants.DEBUG_MODE_COUNT
 			_apply_mode()
 			get_viewport().set_input_as_handled()
-		KEY_F5:
-			# 第 14 轮：在基准分辨率预设之间循环（480x270 <-> 448x242），
-			# 便于实机对比哪种画布更合适。切换会同时重算庭院布局与 UI 缩放。
-			_cycle_resolution_preset()
-			get_viewport().set_input_as_handled()
 		KEY_J:
 			# 第 19 轮：放大倍数从数字键 1/2/3 挪到 J/K/L（业主指定），
 			# 腾出数字键给"按数字快速选卡"（由 `Battle._input` 处理）。
@@ -153,22 +160,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_L:
 			_set_zoom_target(5)
 			get_viewport().set_input_as_handled()
-		KEY_MINUS, KEY_KP_SUBTRACT:
-			# 第 19 轮业主新增：一键让所有植物瞬间冷却好（瞬时效果，规则不变）
+		KEY_C:
+			# 第 63 轮：一键冷却从 `-` / 小键盘 `-` 挪到字母`C`
+			#（业主指定）—— `-` 现在归调试刷怪（"每行一只普通僵尸"）。
 			_finish_all_cooldowns()
 			get_viewport().set_input_as_handled()
-		KEY_F9:
-			# 第 18 轮：三个"玩法显示"开关改成**独立按键**（业主指定）。
-			# 第 17 轮用的是 F8 循环切换 —— 但 F8 在 Godot 里是**调试器暂停键**，
-			# 业主报告"按下 F8 后游戏停止了"，因此整组按键都换掉。
-			_toggle_display("show_health")
-			get_viewport().set_input_as_handled()
-		KEY_F10:
-			_toggle_display("show_damage_numbers")
-			get_viewport().set_input_as_handled()
-		KEY_F11:
-			_toggle_display("show_card_cooldown")
-			get_viewport().set_input_as_handled()
+		# ⚠ 第 63 轮**删掉**的按键（业主指定，理由见文件头"第 63 轮"）：
+		#   `F5` —— 基准分辨率预设循环（`_cycle_resolution_preset()` 整套保留，
+		#          画面缩放现在走 `core/display_scale.gd` 与设置界面，不再靠调试键）；
+		#   `F9` / `F10` / `F11` —— 生命值 / 伤害数字 / 卡牌冷却三个显示开关。
+		#          这三项是**玩家设置**（`ui/settings_panel.gd`），不再由调试键切换，
+		#          因此 `_toggle_display()` 与 `_battle_ui` 一并删除。
+		# ⚠ 另两个键也不再归本层：`F3`（波次推进倒计时显隐）与 `]`
+		#   （倒计时压到 1 厘秒）由 `ui/wave_progress_bar.gd` 收——
+		#   它们要的就是"进度条下方那行读数"，放在画读数的那个控件里最省事。
 
 
 func _process(_delta: float) -> void:
@@ -327,29 +332,7 @@ func _on_off(value: bool) -> String:
 	return "on" if value else "OFF"
 
 
-## 切换**一个**显示开关（第 18 轮：由循环改为三个独立按键）。
-##
-## ── 为什么不再用"循环"（第 17 轮的做法）──────────────────────
-##   ① 业主第 18 轮要求"把三个显示开关拆成独立按键"；
-##   ② 循环在实践里很难用：想单独关掉血量就得先猜"现在轮到第几个"；
-##   ③ 第 17 轮那个循环键是 **F8，而 F8 在 Godot 里是调试器暂停键**，
-##      业主报告"按下 F8 后游戏停止了"。换成 F9/F10/F11 也顺便绕开了它。
-##
-## `field` 是 `gameplay/battle_ui.gd` 上那个开关的属性名。
-##
-## ⚠ 第 24 轮起走 `BattleUi.toggle_display()` 而不是直接读写属性：
-##   那个函数会在值真的变了之后发 `display_changed` 信号，由
-##   `gameplay/battle/battle.gd` 让场上**所有生物立刻重画**一遍。
-##   直接赋值会跳过这一步 —— 业主报的"按 F9 之后血量不出现、名字也不让位"
-##   就是它：血条显隐与名字让位都是绘制时现算的，而翻一个 bool 不会让谁重画。
-func _toggle_display(field: String) -> void:
-	if _battle_ui == null:
-		return
-	_battle_ui.toggle_display(StringName(field))
-	print("[debug] display toggles -> %s" % _display_toggle_text())
-
-
-## 一键让所有植物瞬间冷却好（第 19 轮业主新增的调试功能）。
+## 一键让所有植物瞬间冷却好（第 19 轮业主新增的调试功能；第 63 轮按键改为 `C`）。
 ##
 ## 从场景里找种植管理器（唯一知道"谁在冷却"的对象），调它的 `finish_all_cooldowns()`。
 ## 这是**瞬时效果**：之后再种植物，冷却照原规则从头开始。
@@ -428,39 +411,15 @@ func _set_zoom_target(target_zoom: int) -> void:
 	print("[debug] %s" % _zoom_note)
 
 
-## 第 14 轮：在 `GameConstants.RESOLUTION_PRESETS` 之间循环切换基准分辨率。
+## 第 14 轮留下的**基准分辨率预设清单**读数（仍在第 60 行那行 `base ... presets=` 里显示）。
 ##
-## 用途：业主想实机对比 480x270 与 448x242 哪种更合适。
-## 切换后 Battle 会收到 viewport 的 size_changed 并重算庭院布局与 UI 缩放
-## （因为 lawn_origin_for_current_canvas() 与 yard_center 都读运行时的画布尺寸）。
-func _cycle_resolution_preset() -> void:
-	var presets := GameConstants.RESOLUTION_PRESETS
-	if presets.is_empty():
-		return
-	var current := _base_canvas()
-	var index := 0
-	for i in presets.size():
-		if presets[i] == current:
-			index = i
-			break
-	var next := presets[(index + 1) % presets.size()]
-	_preset_note_text = "%dx%d -> %dx%d" % [current.x, current.y, next.x, next.y]
-	_zoom_note = "resolution preset %s" % _preset_note_text
-	_set_canvas(next)
-
-
+## ⚠ 第 63 轮**删掉**了循环切换它的 `_cycle_resolution_preset()` 与 `_set_canvas()`
+##   （业主把 `F5` 撤了）：画面缩放现在有**玩家设置**这一条正路
+##   （`core/display_scale.gd` + 设置界面的下拉框），调试键不再需要承担这件事。
+##   `_preset_note_text` 保留 —— 它只被这里读。
 func _preset_note() -> String:
 	var presets := GameConstants.RESOLUTION_PRESETS
 	var parts := PackedStringArray()
 	for size in presets:
 		parts.append("%dx%d" % [size.x, size.y])
 	return "%s%s" % [",".join(parts), "  " + _preset_note_text if _preset_note_text != "" else ""]
-
-
-func _set_canvas(size: Vector2i) -> void:
-	# 运行时切换基准分辨率：需要在下一帧生效，因此用 deferred。
-	# 切换后 Battle 会收到 size_changed 并重新计算 UI 缩放。
-	ProjectSettings.set_setting("display/window/size/viewport_width", size.x)
-	ProjectSettings.set_setting("display/window/size/viewport_height", size.y)
-	get_viewport().set_deferred("content_scale_size", size)
-	print("[debug] %s" % _zoom_note)

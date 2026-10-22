@@ -1,6 +1,9 @@
 extends Node2D
 
-## **临时调试**：按 `F3` 在草坪上摆出一排 / 清掉占位样例。
+## **临时调试**：按 `F9` 在草坪上摆出一排 / 清掉占位样例。
+##
+## ⚠ 第 63 轮：按键从 `F3` 改成 `F9`（业主指定）—— `F3` 现在是
+##   "波次推进倒计时显隐"（见 `ui/wave_progress_bar.gd`）。
 ##
 ## 目的：实机（截图）确认三件事——
 ##   1. `gameplay/placeholder_visual.gd` 的占位图形规范（12.6）：
@@ -73,7 +76,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key_event := event as InputEventKey
-	if key_event.physical_keycode == KEY_F3:
+	if key_event.physical_keycode == KEY_F9:
 		toggle()
 		get_viewport().set_input_as_handled()
 

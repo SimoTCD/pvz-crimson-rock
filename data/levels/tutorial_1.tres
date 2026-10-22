@@ -1,9 +1,14 @@
-[gd_resource type="Resource" load_steps=4 format=3]
+[gd_resource type="Resource" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://core/data/level_data.gd" id="1_level_data"]
 [ext_resource type="Script" path="res://core/data/wave_data.gd" id="2_wave_data"]
+[ext_resource type="Script" path="res://core/data/wave_pacing_data.gd" id="3_wave_pacing_data"]
 [ext_resource type="Resource" path="res://data/plants/sunflower.tres" id="101_sunflower"]
 [ext_resource type="Resource" path="res://data/plants/peashooter.tres" id="102_peashooter"]
+
+[sub_resource type="Resource" id="WavePacing_tutorial"]
+script = ExtResource("3_wave_pacing_data")
+first_wave_countdown_cs = 1200
 
 [sub_resource type="Resource" id="WaveData_w1"]
 script = ExtResource("2_wave_data")
@@ -32,7 +37,7 @@ zombie_lineup = Array[Dictionary]([{
 centered_lawn_rows = 1
 suppress_plant_food = true
 first_clear_reward_ids = ["sunflower"]
-next_wave_countdown_first_wave = 1200
+wave_pacing = SubResource("WavePacing_tutorial")
 waves = Array[Resource]([
     SubResource("WaveData_w1"),
     SubResource("WaveData_w2")

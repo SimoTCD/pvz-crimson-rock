@@ -45,6 +45,8 @@ const ArmorData = preload("res://core/data/armor_data.gd")
 const Difficulty = preload("res://core/difficulty.gd")
 ## 波次数据（第 29 轮）：固定出怪条目的形状与校验函数在它里面
 const WaveData = preload("res://core/data/wave_data.gd")
+## **波次推进的时间参数**（第 63 轮）：三级覆盖的合并与缺省值都在它里面
+const WavePacingData = preload("res://core/data/wave_pacing_data.gd")
 ## 出怪队列（第 29 轮）：干跑时要调**真实的**解锁累积函数
 const WaveSpawnQueue = preload("res://gameplay/battle/wave_spawn_queue.gd")
 ## 关卡表（第 33 轮）：主菜单的冒险模式按它排关卡顺序
@@ -1692,7 +1694,50 @@ func _zombie_ids() -> Dictionary:
 	return ids
 
 
-## **波次数据的自检**（第 29 轮新增）。
+## **波次推进时间参数的自检**（第 63 轮新增）。
+##
+## ── 查什么 ────────────────────────────────────────────────────
+##   ① 关卡级覆盖（`LevelData.wave_pacing`）与每一波的单波覆盖
+##      （`WaveData.wave_pacing`）里，**有没有负数**（负数会让倒计时"倒着走"）；
+##   ② 覆盖资源**是不是 `WavePacingData`**（挂错类型的资源在引擎里不报错，
+##      只会静默取不到字段 —— 那正是"改了却不生效"最难查的一种）；
+##   ③ 有没有**填了 `-1` 以外的非数值**（例如写成了 0.5 秒的浮点）——
+##      字段是 int，浮点会被截断，作者不会知道自己填错了。
+##
+## ⚠ **缺省值本身不查**：`WavePacingData.DEFAULTS` 是代码里的唯一出处，
+##   它由 `WavePacingData` 自己保证合法（都是非负整数）。
+func _check_wave_pacing(level: Resource, path: String) -> void:
+	_checks_run += 1
+	# ① 关卡级覆盖
+	_check_one_pacing(level.get("wave_pacing"), path, "关卡级")
+	# ② 每一波的单波覆盖
+	var waves: Array = level.waves
+	for index in waves.size():
+		var wave = waves[index]
+		if wave == null:
+			continue
+		if not ("wave_pacing" in wave):
+			continue
+		_check_one_pacing(wave.get("wave_pacing"), path,
+			"第 %d 波的单波" % (index + 1))
+
+
+## 查**一份**波次推进参数覆盖（`null` = 这一级没配置，跳过）。
+func _check_one_pacing(pacing, path: String, which: String) -> void:
+	if pacing == null:
+		return
+	# ② 类型必须是 WavePacingData（挂错类型 -> 字段读不到 -> 静默失效）
+	if not (pacing is Resource) or not (pacing is WavePacingData):
+		_problem("%s：%s的波次推进参数覆盖类型不对（应当是 WavePacingData，实际是 %s）"
+			% [path, which, str(pacing.get_class())])
+		return
+	# ① 负数
+	var problem: String = String(pacing.check())
+	if problem != "":
+		_problem("%s：%s的波次推进参数覆盖有问题 —— %s" % [path, which, problem])
+
+
+
 ##
 ## ── 为什么必须查（业主第 29 轮明确规定的一条）─────────────────
 ##   业主规则第 3 条：*"本关卡的每一波分别会解锁或锁定哪些种类的僵尸。只有已经解锁过的
@@ -1713,16 +1758,10 @@ func _check_level_waves(level: Resource, path: String, zombie_ids: Dictionary) -
 	var waves: Array = level.waves
 
 	# ── 时间参数：负值会让倒计时变成"倒着走" ───────────────────
-	for entry in [
-		["next_wave_countdown_first_wave", level.next_wave_countdown_first_wave],
-		["next_wave_countdown", level.next_wave_countdown],
-		["next_wave_countdown_range_max", level.next_wave_countdown_range_max],
-		["next_wave_countdown_before_flag", level.next_wave_countdown_before_flag],
-		["next_wave_countdown_min", level.next_wave_countdown_min],
-		["next_wave_countdown_flag_hint", level.next_wave_countdown_flag_hint],
-	]:
-		if int(entry[1]) < 0:
-			_problem("%s：波次时间参数 %s = %d（不能为负）" % [path, entry[0], int(entry[1])])
+	# ⚠ 第 63 轮：这些数字不再是 `LevelData` 上平铺的字段，而是搬进了
+	#   `WavePacingData`（三级覆盖：默认值 < 关卡每波 < 单波）。
+	#   因此这里查的是**覆盖资源**本身，而不再是关卡上的字段。
+	_check_wave_pacing(level, path)
 
 	# ── 难度与两个系数表 ────────────────────────────────────────
 	# ⚠ 第 31 轮起：`difficulty` **只在 `lock_difficulty = true` 时才有意义**
@@ -2602,6 +2641,18 @@ const RETIRED_FIELD_NAMES := {
 	"plant_food_per_wave": "plant_food_this_wave",
 	"resistances": "defenses",
 	"vulnerabilities": "weaknesses",
+	# ── 第 63 轮：波次推进的时间参数**搬进了 `WavePacingData`** ──────
+	# ⚠ 这一组不是"改了个名"，而是"从关卡上的平铺字段搬到了
+	#   `wave_pacing` 覆盖资源里的同义字段"。因此新名字写成
+	#   `wave_pacing 的 <字段名>`，提示作者要改到哪里去。
+	# ⚠ `next_wave_countdown_min`（两波最小间隔）是**语义删除**，
+	#   新机制里没有对应项 —— 值写"（已删除，新机制不用最小间隔）"。
+	"next_wave_countdown_first_wave": "wave_pacing 的 first_wave_countdown_cs",
+	"next_wave_countdown": "wave_pacing 的 next_wave_countdown_base_cs",
+	"next_wave_countdown_range_max": "wave_pacing 的 next_wave_countdown_jitter_max_cs",
+	"next_wave_countdown_before_flag": "wave_pacing 的 flag_wave_extra_countdown_cs",
+	"next_wave_countdown_min": "（已删除，新机制不用最小间隔）",
+	"next_wave_countdown_flag_hint": "wave_pacing 的 flag_wave_hint_cs",
 }
 
 

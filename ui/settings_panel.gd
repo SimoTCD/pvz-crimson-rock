@@ -602,9 +602,15 @@ func _build_rows() -> void:
 	_drag_option = _add_choice_row(access, "ui.settings.allow_drag", DRAG_OPTIONS,
 		func(value: int): _emit(FIELD_ALLOW_DRAG),
 		func(value: int) -> String: return _drag_label(value), GROUP_CHOICE_ACCESS)
-	# 隐藏功能的提示（第 40 轮业主："在合适的位置，通过警告文本将这个隐藏功能告诉玩家"）。
-	# 放在**辅助功能**页：玩家的界面一旦被改坏，会来这里找"能不能恢复"。
-	_add_hidden_hint(access)
+	# ⚠⚠ **第 64 轮：业主要把这段提示字样删去** ——
+	#   *"设置界面中，辅助功能下面的提示字样应当被删去（把相关代码注释掉，
+	#   不要直接把相关代码彻底删除）。"*
+	#   原文（业主第 40 轮）："在合适的位置，通过警告文本将这个隐藏功能告诉玩家"。
+	#   ⚠ **按业主要求注释掉、不删除** —— `_add_hidden_hint()` 与它的翻译键
+	#     `ui.settings.hidden_hint` 都**原样保留**，将来想恢复只要去掉注释。
+	#   ⚠ 同时注释掉的还有 `_add_page(TAB_ACCESS, ...)` 之后那次 `_apply_choice_group_widths()`
+	#     的分组登记不受影响（本函数不建任何下拉框，见 `_register_choice_group()`）。
+	#_add_hidden_hint(access)
 
 	# 标题栏右侧的"恢复默认"小按钮（第 40 轮）：放在标题那一行，**不占设置行的高度**
 	# （面板高度是按最高的那一页算的，多加一行会把面板撑高、把缩放的可用上限压低）。
@@ -890,13 +896,31 @@ func _register_choice_group(group_id: String, option: OptionButton, texts: Array
 
 ## **按分组给每个下拉框算统一宽度**（第 59 轮）。
 ##
-## 宽度 = max(`CHOICE_WIDTH`（缺省值）, 该组里**最长选项文字**的实际宽度 + 内边距)。
+## 宽度 = max(`CHOICE_WIDTH`（缺省值）, **该组每一个下拉框自己的最小宽度**,
+## 该组里**最长选项文字**的实际宽度 + 内边距)。
 ##
 ## ⚠ **按当前语言量**：英文的 "Borderless (Recommended)" 明显比中文的
 ##   "无边框（推荐）"长 —— 换语言后要重量一次（`_rebuild_pages()` 每次都会调它）。
 ## ⚠ 宽度取 **max(缺省值, 该组最长选项)**，因此**同一组里的下拉框一样宽** ——
 ##   右边缘本来就对齐（`SIZE_SHRINK_END`），左边缘于是也自然对齐了。
 ## ⚠ 换语言后要重量（英文的选项普遍更长）—— `_build_rows()` 每次重建都会重算。
+##
+## ⚠⚠ **第 64 轮修的真 bug：`custom_minimum_size` 只是"下限"，不是"定死"**
+##   （业主实测：*"英文的视频设置界面就存在这个问题"*）。
+##   控件的**实际宽度** = `max(custom_minimum_size, 引擎自己算的最小尺寸)`，
+##   而引擎那个最小尺寸是按**当前选中项**的文本算的 ——
+##   实测英文视频页：`custom_minimum_size` 全是 122，实际宽度却是
+##   **122 / 122 / 122 / 126 / 132**（"语言"那一栏最宽），**参差不齐**。
+##
+##   ⚠ **为什么不能靠"文字宽度 + 固定余量"估算**：引擎的最小尺寸里还含
+##   **箭头图标**与**主题 StyleBox 的左右内边距**，那一部分**不是常数**
+##   —— 英文语言项 `Simplified Chinese (简体中文)` 的引擎需求比
+##   `_choice_text_width()` 多出 **10 像素**，固定余量补不上。
+##
+##   **修法**：`_option_engine_width()` **实测** —— 临时把下限清零、
+##   逐项 `select()` 过去各量一次 `get_combined_minimum_size()`、取最大值、
+##   最后把下限与选中项**原样还原**。于是 `needed` >= 每一栏的真实需求，
+##   实际宽度才必然相同。
 func _apply_choice_group_widths() -> void:
 	for group_id in _choice_groups.keys():
 		var list: Array = _choice_groups[group_id]
@@ -905,9 +929,12 @@ func _apply_choice_group_widths() -> void:
 			var option: OptionButton = entry["option"]
 			if option == null or not is_instance_valid(option):
 				continue
-			# ⚠ **直接读控件当前的项**（而不是建行时记下的快照）——
-			#   "窗口分辨率"那一列的选项是**后来**才装进去的
-			#   （`_rebuild_resolution_options()`），快照那时还是空的。
+			# ① **引擎自己要求多宽**（装下最宽的那一项）
+			needed = maxf(needed, _option_engine_width(option))
+			# ② **最长选项文字 + 内边距**（兜底：没有主题字体时量不出引擎值）
+			#   ⚠ **直接读控件当前的项**（而不是建行时记下的快照）——
+			#     "窗口分辨率"那一列的选项是**后来**才装进去的
+			#     （`_rebuild_resolution_options()`），快照那时还是空的。
 			for index in option.item_count:
 				var w := _choice_text_width(option, option.get_item_text(index))
 				needed = maxf(needed, w)
@@ -918,6 +945,31 @@ func _apply_choice_group_widths() -> void:
 			var current := option2.custom_minimum_size.x
 			var height := option2.custom_minimum_size.y
 			option2.custom_minimum_size = Vector2(maxf(current, needed), height)
+
+
+## **这一栏装下"最宽的那一项"至少要多少像素**（第 64 轮）。
+##
+## 做法是**实测**而不是估算：
+##   1. 记下当前的下限与选中项；
+##   2. 把 `custom_minimum_size.x` 清零 —— 否则量到的是"下限 vs 引擎"的较大者，
+##      拿不到引擎自己要求多少；
+##   3. **逐项** `select()` 过去各量一次 `get_combined_minimum_size().x`
+##      （⚠ `OptionButton.select()` **不发** `item_selected` 信号，
+##      因此不会误触发 `_apply_choice_value()` / 落盘）；
+##   4. 取最大值，再把下限与选中项**原样还原**。
+func _option_engine_width(option: OptionButton) -> float:
+	if option == null or not is_instance_valid(option):
+		return 0.0
+	var saved_custom: float = option.custom_minimum_size.x
+	var saved_index: int = option.selected
+	var widest := saved_custom
+	option.custom_minimum_size.x = 0.0
+	for index in option.item_count:
+		option.select(index)
+		widest = maxf(widest, option.get_combined_minimum_size().x)
+	option.select(saved_index)
+	option.custom_minimum_size.x = saved_custom
+	return widest
 
 
 ## **一段选项文字在某个下拉框里需要多宽**（第 59 轮）。
@@ -1003,6 +1055,9 @@ func _speed_text(value: float) -> String:
 ## ⚠ 预先自己折行（`_hidden_hint_lines`）再塞进 `Label.text`：`autowrap` 在
 ##   "容器宽度还没定"时的最小高度不好预测（第 33 轮量控件最小尺寸的教训），
 ##   而这里必须**确定**地知道它占几行 —— 面板高度是按最高那一页算的。
+## ⚠ **第 64 轮起整段不再被调用**（业主要求把辅助功能页下方这段提示字样删去）。
+## 调用点在 `_build_rows()` 里，已按业主要求**注释掉**。
+## **代码原样保留**，将来要恢复只需去掉两处注释（这里 + 调用点）。
 func _add_hidden_hint(parent: VBoxContainer) -> void:
 	var k := _k()
 	_hidden_hint_lines = _wrap_text(tr("ui.settings.hidden_hint"))
@@ -2020,6 +2075,20 @@ func _layout() -> void:
 		rect.size.y - (PADDING * 2.0 + TITLE_HEIGHT) * k)
 	_place_reset_button()
 	_layout_popup()
+	# ⚠⚠ **第 64 轮：下拉框等宽要在这里**再算一次**（且必须在这里）。
+	#
+	#   原因：`_option_engine_width()` 量的是 `OptionButton` **自己的最小尺寸**，
+	#   而那依赖**主题字体** —— `_build_rows()` 末尾算第一遍时，行刚 `add_child`
+	#   上去、主题与字体还没在控件上解析完，量出来的值偏小
+	#   （实测：那一遍算出 122，而真实需求是 132，于是英文语言栏被引擎撑到 132，
+	#   其它栏停在 122 —— 参差不齐）。
+	#   `_layout()` 是布局的**收口**，此时字体已就绪，量出来的是真值。
+	#   （实测：在这里重量一次后，五个框的 `custom_minimum_size` 与 `size.x`
+	#   全部等于 132，完全一致。）
+	#
+	# ⚠ 它只改 `custom_minimum_size`，**不会**再次触发 `_layout()`，
+	#   因此不存在递归。
+	_apply_choice_group_widths()
 	queue_redraw()
 
 

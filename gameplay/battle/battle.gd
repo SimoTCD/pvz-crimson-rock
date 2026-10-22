@@ -294,6 +294,12 @@ var _pointer_screen_pos: Vector2 = Vector2.ZERO
 ## 电脑上有鼠标 = 恒为 true；手机上只有 `InputEventScreenTouch` 按下期间为 true
 ## （业主："如果玩家是触屏设备……仅在玩家的手指和屏幕保持接触期间展示预览"）。
 var _pointer_present: bool = false
+## **上一帧"关卡开始之前的流程还在进行吗"**（第 64 轮）。
+##
+## 只用来**发现变化的那一下**（变化时要 `_refresh_key_hints()`，见 `_physics_process()`）。
+## ⚠ 它**不是**那份状态的真相 —— 真相是 `prebattle_active()`，
+##   本字段只是"上一帧的值"，用来做一次廉价的"变了没有"比较。
+var _prebattle_hint_suppressed: bool = false
 
 ## **第 34 轮起"手里拿着什么"只有这一个出处**（见 `gameplay/battle/hand.gd`）。
 ##
@@ -768,6 +774,14 @@ func _build_nodes() -> void:
 	hand_preview.name = "HandPreview"
 	hand_preview.setup(screen_ui_layer, hand, plant_food_bank, seed_packs)
 	screen_ui_layer.add_child(hand_preview)
+
+	# ⚠ **第 64 轮**：把战斗层自己交给按键提示模块 ——
+	#   "关卡正式开始前一律不显示快捷键提示"这条规则的判据是
+	#   `prebattle_active()`（开场演出 + 选卡界面那整段），
+	#   而那份状态的唯一真相在**本类**，因此由本类注入而不是让它自己记一份
+	#   （自己记的那份一定会和这里走散）。
+	KeyHints.bind_battle(self)
+	_refresh_key_hints()
 
 	# 暂停 / 失败界面：**最后建**，保证它盖在其它所有 UI 之上（z_index = 100）
 	game_flow_ui = GameFlowUi.new()
@@ -1380,6 +1394,15 @@ func _on_settings_changed(field: StringName) -> void:
 			# ⚠ 不动"手"：业主的规则是这只关掉**拖曳**，点选照旧（还要能点起来）。
 			if drag_controller != null:
 				drag_controller.reset()
+		SettingsPanel.FIELD_KEY_HINTS_MODE:
+			# 第 64 轮：「快捷键」三态。判据是**每帧现读**的
+			# （`KeyHints.visible()` / `shortcuts_enabled()`），因此这里不需要
+			# 应用任何规则 —— 但**必须重画**那些画提示的控件，
+			# 否则玩家改完设置、回到关卡，屏幕上的提示**原封不动**
+			# （`CanvasItem` 不重画就不更新画面）。
+			# ⚠ 不动"手"：这只管"提示显隐"与"快捷键有没有用"，
+			#   手上拿着的东西与点选操作都不受影响。
+			_refresh_key_hints()
 		SettingsPanel.FIELD_GUI_SCALE:
 			GameSettings.apply_gui_scale(screen_ui_layer)
 			if game_flow_ui != null:
@@ -1642,12 +1665,22 @@ func _handle_ui_input(event: InputEvent) -> bool:
 				return true
 			if prebattle_active():
 				# 演出 / 选卡期间除了暂停，别的按钮都不响应（它们也看不见）
+				# ⚠⚠ **第 64 轮修正**：这道闸门原来写在**铲子之前**，
+				#   于是**漏掉了它后面那行叶绿素 HUD** —— 业主实测
+				#   *"选卡界面中，奇兵植物页上面的叶绿素图标应当暂时不能被点击"*。
+				#   现在把闸门提到**三个按钮的最前面**，语义回到第 42 轮注释的原意
+				#   （"除了暂停，别的按钮都不响应"）。
+				#   ⚠ 真正的闸门仍在 `toggle_plant_food()` 里（第 64 轮）——
+				#   这里只是让这次点击**别被吃掉**，于是它继续往"点草坪"那条路走，
+				#   那条路对选卡界面本来也不做任何事。
 				return false
 			if shovel_button != null and shovel_button.handle_click(mouse_event.position):
 				if viewport != null:
 					viewport.set_input_as_handled()
 				return true
 			# 第 34 轮：叶绿素那一行 HUD 也是"一个可点选中的工具"
+			# ⚠ 第 64 轮：`toggle_plant_food()` 里另有**唯一闸门**
+			#   （选卡界面完全不可用），这里是第二道，只为不让点击被白白吃掉。
 			if plant_food_hud != null and plant_food_hud.handle_click(mouse_event.position):
 				toggle_plant_food()
 				if viewport != null:
@@ -2278,6 +2311,12 @@ func _on_debug_mode_changed(new_mode: int) -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	# 第 64 轮：**"关卡正式开始"的那一刻**要重画所有画按键提示的控件。
+	#   （判据在 `core/key_hints.gd::visible()` 里现读，但 `CanvasItem` 不重画
+	#   就不会更新画面 —— 见 `_refresh_key_hints()` 的说明。）
+	if prebattle_active() != _prebattle_hint_suppressed:
+		_prebattle_hint_suppressed = prebattle_active()
+		_refresh_key_hints()
 	# 第 31 轮起，本函数只负责**算出这一步该推进几厘秒**，真正的推进在 `_tick_cs()`。
 	# 理由是"慢动作 / 加速 / 暂停"必须作用在**所有**玩法推进上，
 	# 而它们只有一个入口才不会漏（见 `_effective_speed()`）。
@@ -2285,6 +2324,26 @@ func _physics_process(_delta: float) -> void:
 	if cs <= 0:
 		return
 	_tick_cs(cs)
+
+
+## **让所有画按键提示的控件重画**（第 64 轮）。
+##
+## ⚠ **为什么必须有这个函数**：按键提示的显隐是**每次 `_draw()` 现读**
+##   `KeyHints.visible()` 的 —— 那一层天然实时；但 **`CanvasItem` 不重画，
+##   画面就不会更新**。所以玩家在设置里改完「快捷键」之后，如果没有人数它重画，
+##   提示就会**原封不动地留在屏幕上** —— 这正是业主实测"隐藏不生效"的根因。
+##
+## ⚠ 为什么列全而不是广播：`ui/screen_ui_layer.gd` 的递归广播（`set_gui_scale()`
+##   那一套）只对实现了对应回调的节点生效，而提示是画在**各控件自己的 `_draw()`
+##   末尾**的（第 59 轮就刻意这么做的，见 `core/key_hints.gd::draw_hint()`）。
+##   因此这里是"点名重画那五处"，不是"广播给所有子节点"。
+func _refresh_key_hints() -> void:
+	for node in [seed_pack, special_pack, shovel_button, plant_food_hud,
+			speed_controls]:
+		if node == null or not is_instance_valid(node):
+			continue
+		if node is CanvasItem:
+			(node as CanvasItem).queue_redraw()
 
 
 ## **一个物理步里到底推进几厘秒**（第 31 轮：慢动作 / 加速 / 暂停的唯一落点）。
@@ -2606,6 +2665,18 @@ func toggle_plant_food() -> void:
 	# ⚠ 第 58 轮：叶绿素系统没解锁时**根本拿不起来**（业主：*"玩家即使获得叶绿素
 	#   也不能使用"*）。HUD 那一行本来就不建，但快捷键 `F` 仍会走到这里。
 	if not _feature_unlocked(Unlocks.PLANT_FOOD):
+		return
+	# ⚠ **第 64 轮：选卡界面里完全不能使用叶绿素**（业主要求：*"关卡中的选卡界面中，
+	#   奇兵植物页上面的叶绿素图标应当暂时不能被点击，玩家应当在选卡界面中
+	#   不能通过任何方式使用叶绿素，直到关卡正式开始时才恢复正常"*）。
+	#
+	# ⚠ **为什么要挡在这里而不是挡在点击上**：`toggle_plant_food()` 是"使用叶绿素"
+	#   的**唯一入口** —— 点那一行 HUD、拖曳那一行 HUD、按快捷键 `F`、
+	#   `_drag_toggle_source()` 全部汇到这里。挡在这里，一行就封住**全部四条路**，
+	#   不会漏掉某一条（这正是本工程"闸门只放一个入口"的惯例）。
+	# ⚠ 选卡界面里那枚图标是**看得见**的（第 47 轮起选卡界面复用战斗 UI 的左列），
+	#   但点它**没有任何反应** —— 与业主"暂时不能被点击"一致。
+	if prebattle_active():
 		return
 	if hand.is_plant_food():
 		hand.select_plant_food()

@@ -37,7 +37,9 @@ const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const Fonts = preload("res://core/fonts.gd")
 ## 文字打印的唯一实现（第 41 轮）
 const TextDraw = preload("res://core/text_draw.gd")
-## 植物类型 -> 卡牌底色（第 34 轮；与 `ui/seed_pack.gd` 同一份）
+## ⚠ **第 64 轮起不再使用**（预览改画植物占位图形，卡面底色那套去掉了）。
+##   原用途是给卡面取色（`PlantTypes.card_color()`）。**保留这一行 preload**，
+##   将来若要按植物类型给预览换个底色，直接用得上。
 const PlantTypes = preload("res://core/plant_types.gd")
 ## 叶绿素的唯一颜色出处（第 34 轮）
 const PlantFoodBank = preload("res://core/plant_food_bank.gd")
@@ -45,6 +47,10 @@ const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 const ShovelButton = preload("res://ui/shovel_button.gd")
 ## 卡牌几何量（与 `ui/seed_pack.gd` 同一份常量，预览按它等比缩）
 const SeedPack = preload("res://ui/seed_pack.gd")
+## **植物的占位图形**（第 64 轮：业主要预览画"植物的图形"而不是"卡牌的图形"）。
+## ⚠ 直接复用**场上那一份**，不另写一套画法 —— 于是预览里的植物与种下去的那株
+##   在颜色、尺寸、名字上一模一样，将来美术接入（G1）时**预览自动跟着换**。
+const PlaceholderVisual = preload("res://gameplay/placeholder_visual.gd")
 
 ## ── 预览相对指针的偏移（设计像素）────────────────────────────
 ##
@@ -72,6 +78,13 @@ var _screen_ui = null
 ## 指针位置（虚拟画布坐标）与"现在有没有鼠标/手指"
 var _pointer: Vector2 = Vector2.ZERO
 var _pointer_active: bool = false
+## **手上那株植物的占位图形**（第 64 轮）。
+##
+## ⚠ 它是**一个真的节点**（`gameplay/placeholder_visual.gd`），不是在这里
+##   重画一遍 —— 这样预览里的植物与场上那株永远一致，且不用维护第二份画法。
+##   它是 `HandPreview`（`Control`）的子节点，`z_index` 与本控件相同，
+##   因此画在卡面文字**之上**、仍在 `game_flow_ui` **之下**。
+var _plant_visual: Node2D = null
 
 
 ## 必须在 `add_child()` 之前调用
@@ -92,6 +105,13 @@ func _ready() -> void:
 	if _hand != null and _hand.has_signal("changed") \
 			and not _hand.changed.is_connected(_on_hand_changed):
 		_hand.changed.connect(_on_hand_changed)
+	# ⚠ 第 64 轮：植物占位图形**预先建好**（不预建的话第一次画卡时要 `new` +
+	#   `add_child`，那是一次"绘制过程中改场景树"的危险动作）。
+	#   平时它是 `visible = false`，只有手上拿着植物卡的那一帧才亮。
+	_plant_visual = PlaceholderVisual.new()
+	_plant_visual.name = "PlantVisual"
+	_plant_visual.visible = false
+	add_child(_plant_visual)
 
 
 ## 铺满整块可见虚拟范围：预览是"跟着指针走"的，它不需要自己的尺寸，
@@ -144,15 +164,26 @@ func _should_draw() -> bool:
 
 func _draw() -> void:
 	if not _should_draw():
+		_hide_plant_visual()
 		return
 	var k := _k()
 	var origin := _pointer + OFFSET * k
 	if _hand.is_card():
-		_draw_card_preview(origin, k)
+		_draw_plant_preview(origin, k)
 	elif _hand.is_shovel():
+		_hide_plant_visual()
 		_draw_shovel_preview(origin, k)
 	elif _hand.is_plant_food():
+		_hide_plant_visual()
 		_draw_food_preview(origin, k)
+	else:
+		_hide_plant_visual()
+
+
+## 把植物占位图形藏起来（手上拿的不是植物卡时调）。
+func _hide_plant_visual() -> void:
+	if _plant_visual != null and is_instance_valid(_plant_visual):
+		_plant_visual.visible = false
 
 
 ## 找到"拥有手里这张卡"的那一列，并取出它的数据与尺寸。
@@ -173,32 +204,64 @@ func _card_preview_source() -> Array:
 	return [null, Vector2.ZERO]
 
 
-## **植物卡预览**：底色 + 深色描边 + 植物名 + 右下角消耗圆
-## （与 `ui/seed_pack.gd::_draw_card()` 的第 1~3 步同一套画法，
-##  刻意**不画**冷却/不可用遮罩 —— 手上拿着的东西此刻一定是可用的，
-##  而且遮罩跟着卡槽走已经在卡槽上画过了）。
-func _draw_card_preview(origin: Vector2, k: float) -> void:
+## **植物预览**（第 64 轮：业主要求画"植物的图形"，不是"植物卡的图形"）。
+##
+## ## 版面
+## ```text
+##   +---------------------------+
+##   |      [ 植物占位图形 ]       |   <- 真正的 `PlaceholderVisual` 节点
+##   |        豌豆射手           |   <- 名字（认得出是哪一株）
+##   |                      ( 25 )|   <- 右下角消耗圆
+##   +---------------------------+
+## ```
+## ⚠ **主体是场上那一份占位图形**（`gameplay/placeholder_visual.gd`）——
+##   它是本控件的一个**子节点**，不是在这里重画一遍，于是颜色 / 尺寸 / 名字
+##   与真正种下去的那株永远一致，将来美术接入（G1）时预览自动跟着换。
+##
+## ⚠ 外面那一圈半透明底板（`COLOR_PLATE`）仍然保留：占位图形是鲜绿/鲜红的，
+##   压在深色草坪上看得见，但压在任何浅色背景上未必 —— 底板保证它**到处**可读。
+##
+## ⚠ 名字与消耗圆**保留**（只去掉"卡面"本身）：玩家拖的时候要认得出
+##   "我手上是哪一个、还剩多少钱"，这两条信息是有用的。
+func _draw_plant_preview(origin: Vector2, k: float) -> void:
 	var found := _card_preview_source()
 	var data = found[0]
 	if data == null:
+		_hide_plant_visual()
 		return
-	var size: Vector2 = found[1] * SCALE
+	# 预览按**植物格子**那么大（占位图形的天然尺寸），而不是卡牌那么大
+	var box: Vector2 = PlaceholderVisual.style_for(
+		PlaceholderVisual.CATEGORY_PLANT)["size"] * SCALE * k
+	var name_h: float = float(_fs(int(round(SeedPack.NAME_FONT_SIZE * SCALE)))) + 2.0 * k
+	var cost_r: float = SeedPack.SUN_RADIUS * k * SCALE
+	var pad: float = 2.0 * k
+	# 整体尺寸：上半 = 占位图形，下半 = 名字那一行，四周留一点余量。
+	# 宽度还要容得下**最长的一边**：名字 / 占位图形 / 右下角消耗圆三者取最宽。
+	var content_w: float = maxf(box.x, maxf(_name_text_width(data, k), cost_r * 2.0))
+	var size := Vector2(content_w, box.y + name_h) + Vector2(pad * 2.0, pad * 2.0)
 	var rect := Rect2(origin, size)
+	# 半透明底板（保证任何背景上都读得清）
 	draw_rect(rect.grow(1.0 * k), COLOR_PLATE, true)
-	draw_rect(rect, SeedPack.CARD_BORDER_COLOR, true)
-	var inner := rect.grow(-SeedPack.BORDER * k)
-	draw_rect(inner, PlantTypes.card_color(data.plant_type), true)
-	# 植物名（与卡槽同一套字体与位置：左上）
+	# 占位图形摆到"上半区"正中
+	if _plant_visual != null and is_instance_valid(_plant_visual):
+		_plant_visual.configure(PlaceholderVisual.CATEGORY_PLANT,
+			tr(data.name_key), box)
+		_plant_visual.position = rect.position + Vector2(pad, pad) + box * 0.5
+		_plant_visual.visible = true
+		_plant_visual.queue_redraw()
+	else:
+		_hide_plant_visual()
+	# 名字（占位图形下方）
 	var font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
 	if font != null:
 		TextDraw.draw_centered_in(self, font, tr(data.name_key),
-			Rect2(inner.position + Vector2(2.0 * k, 1.0 * k),
-				Vector2(inner.size.x * 0.68, inner.size.y * 0.7)),
+			Rect2(rect.position + Vector2(pad, pad + box.y),
+				Vector2(size.x - pad * 2.0, name_h)),
 			_fs(int(round(SeedPack.NAME_FONT_SIZE * SCALE))), SeedPack.NAME_COLOR)
 	# 右下角消耗圆（普通植物黄圆/奇兵植物紫圆，与卡槽同一份常量）
 	var wants_sun: bool = data.has_sun_cost()
-	var radius := SeedPack.SUN_RADIUS * k * SCALE
-	var center := rect.position + rect.size - Vector2(radius + 1.5 * k, radius + 1.5 * k)
+	var radius := cost_r
+	var center := rect.position + rect.size - Vector2(radius + 1.0 * k, radius + 1.0 * k)
 	draw_circle(center, radius, SeedPack.SUN_COLOR if wants_sun \
 		else SeedPack.PLANT_FOOD_COST_COLOR)
 	var amount: int = data.sun_cost if wants_sun else data.plant_food_cost
@@ -209,6 +272,15 @@ func _draw_card_preview(origin: Vector2, k: float) -> void:
 			_fs(int(round(SeedPack.COST_FONT_SIZE * SCALE))),
 			SeedPack.COST_COLOR_POOR if wants_sun else SeedPack.COST_COLOR_PLANT_FOOD,
 			0, Color(0, 0, 0, 1), false)
+
+
+## **这段植物名的文字有多宽**（预览算整体宽度时用，避免名字被裁掉）。
+func _name_text_width(data, k: float) -> float:
+	var font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	if font == null:
+		return 0.0
+	return font.get_string_size(tr(data.name_key), HORIZONTAL_ALIGNMENT_LEFT, -1,
+		_fs(int(round(SeedPack.NAME_FONT_SIZE * SCALE)))).x
 
 
 ## **铲子预览**：与右下角那个按钮同一套外观（深灰底 + 描边 + 文案），

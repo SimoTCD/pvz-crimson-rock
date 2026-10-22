@@ -78,6 +78,34 @@ const FAST_KEY := "V"
 
 ## ── 入口 ──────────────────────────────────────────────────────
 
+## **战斗层引用**（可空；由 `Battle._build_nodes()` 注入，`bind_battle()`）。
+##
+## ⚠ **为什么提示显示要问战斗层**：业主第 64 轮追加要求 ——
+##   *"游戏开始前，所有上述快捷键应当一律隐藏（即使玩家设置了显示快捷键），
+##   快捷键应当只从关卡正式开始起开始被展示。"*
+##   "关卡正式开始没有开始"这件事的**唯一真相**是 `Battle.prebattle_active()`
+##   （开场演出 + 选卡界面那整段），因此提示的显隐也必须问它 ——
+##   **不要在这里自己记一份"到点了没"**，那份状态一定会和战斗层走散。
+static var _battle = null
+
+
+## 由 `Battle._build_nodes()` 注入自己（只用来问 `prebattle_active()`）。
+static func bind_battle(battle_ref) -> void:
+	_battle = battle_ref
+
+
+## **关卡正式开始了吗**（`battle_ref` 没接时按"已经正式开始"算）。
+##
+## 没有战斗层时（主菜单 / 无头自测直接实例化某个控件）返回 true ——
+## 那种场景下"局前"这个概念根本不存在，按已开始处理才合理。
+static func _battle_started() -> bool:
+	if _battle == null or not is_instance_valid(_battle):
+		return true
+	if not _battle.has_method("prebattle_active"):
+		return true
+	return not bool(_battle.prebattle_active())
+
+
 ## **屏幕上那行提示要不要画**（第 64 轮：三态的第一维）。
 ##
 ## | `key_hints_mode` | 含义 | 本函数 |
@@ -88,7 +116,12 @@ const FAST_KEY := "V"
 ##
 ## ⚠ 与 `shortcuts_enabled()` 是**两个独立的维度** ——
 ##   "隐藏但启用"这一档就是"提示不画、但键还能用"。
+## ⚠ **关卡正式开始之前一律 false**（业主第 64 轮追加要求，见 `_battle_started()`）：
+##   即使玩家设成"显示且启用"，开场演出与选卡界面期间也不画 ——
+##   因为那些时段玩家根本还没开始操作，看"按 1 选卡"没有意义。
 static func visible() -> bool:
+	if not _battle_started():
+		return false
 	return GameSettings.key_hints_mode != GameSettings.KEY_HINTS_HIDE_ENABLED \
 		and GameSettings.key_hints_mode != GameSettings.KEY_HINTS_HIDE_DISABLED
 

@@ -71,6 +71,9 @@ const DEFAULTS := {
 	"show_card_cooldown": false,
 	# 按键提示（第 59 轮）：缺省**开**（业主要"自正式开始游戏起"一直标着）
 	"show_key_hints": true,
+	# **允许拖曳操作**（第 64 轮）：缺省**开**（业主："该项默认为开"）。
+	# 关掉之后关卡内只能用"点选拿起 -> 点目的地"，拖曳完全不响应。
+	"allow_drag_operations": true,
 	# 游戏
 	"continue_goes_to_level_select": false,
 	"global_difficulty": Difficulty.NORMAL,
@@ -106,7 +109,7 @@ const GROUPS := {
 	GROUP_GAME: ["global_difficulty", "continue_goes_to_level_select", "speed_up_multiplier",
 		"repeat_last_seed_selection", "skip_tutorial"],
 	GROUP_ACCESS: ["show_health", "show_damage_numbers", "show_card_cooldown",
-		"show_key_hints"],
+		"show_key_hints", "allow_drag_operations"],
 }
 
 ## 玩家全局难度（设置界面做出之前的唯一入口是命令行 / 这里）
@@ -282,6 +285,16 @@ static var show_card_cooldown: bool = bool(DEFAULTS["show_card_cooldown"])
 ## 唯一读取点是 `core/key_hints.gd::enabled()`。
 static var show_key_hints: bool = bool(DEFAULTS["show_key_hints"])
 
+## ── **是否允许拖曳操作**（第 64 轮新增）───────────────────────
+##
+## 缺省**开**（业主：*"该项默认为开；玩家可以将其关闭，从而禁用拖曳操作，
+## 只能使用点选操作"*）。
+##
+## 唯一读取点是 `gameplay/battle/battle.gd::_drag_input_allowed()`：
+## 关掉之后按下/移动/松开都不进入拖曳状态机，因此"点选拿起 -> 点目的地"
+## 那条唯一路径（`gameplay/battle/hand.gd`）完全不受影响。
+static var allow_drag_operations: bool = bool(DEFAULTS["allow_drag_operations"])
+
 ## ── 主菜单的行为开关（第 33 轮）────────────────────────────
 ## "继续冒险"按钮：false = 直接继续游戏（缺省），true = 进入选关界面。
 ## ⚠ 业主要求这个设置**将来**要"先通关某个特定关卡才解锁"；第 33 轮他裁定
@@ -397,6 +410,8 @@ static func _apply_field_default(field: String) -> void:
 			show_card_cooldown = bool(value)
 		"show_key_hints":
 			show_key_hints = bool(value)
+		"allow_drag_operations":
+			allow_drag_operations = bool(value)
 		"continue_goes_to_level_select":
 			continue_goes_to_level_select = bool(value)
 		"repeat_last_seed_selection":
@@ -459,6 +474,8 @@ static func to_device_dict() -> Dictionary:
 		"show_card_cooldown": show_card_cooldown,
 		# 按键提示（第 59 轮）
 		"show_key_hints": show_key_hints,
+		# 允许拖曳操作（第 64 轮）
+		"allow_drag_operations": allow_drag_operations,
 		"continue_goes_to_level_select": continue_goes_to_level_select,
 		# 选卡界面（第 42 轮）：进关时是否自动重复上一次的选卡
 		"repeat_last_seed_selection": repeat_last_seed_selection,
@@ -514,6 +531,8 @@ static func from_dict(data: Dictionary, read_difficulty: bool = true) -> void:
 	show_card_cooldown = bool(data.get("show_card_cooldown", show_card_cooldown))
 	# 按键提示（第 59 轮）
 	show_key_hints = bool(data.get("show_key_hints", show_key_hints))
+	# 允许拖曳操作（第 64 轮）
+	allow_drag_operations = bool(data.get("allow_drag_operations", allow_drag_operations))
 	continue_goes_to_level_select = bool(data.get(
 		"continue_goes_to_level_select", continue_goes_to_level_select))
 	repeat_last_seed_selection = bool(data.get(

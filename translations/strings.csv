@@ -279,6 +279,7 @@ ui.seedselect.tab.plants,常规植物,Plants
 ui.seedselect.tab.special,奇兵植物,Special Plants
 ui.seedselect.title,选择你的植物卡,Choose Your Seeds
 ui.seedselect.zombies,本关会出的僵尸,Zombies in this level
+ui.settings.allow_drag,允许拖曳操作,Allow drag operations
 ui.settings.cancel,取消,Cancel
 ui.settings.close,关闭,Close
 ui.settings.confirm,确认变动,Apply change

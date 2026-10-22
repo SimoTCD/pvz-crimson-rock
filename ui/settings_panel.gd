@@ -95,6 +95,10 @@ const FIELD_SHOW_DAMAGE := &"show_damage_numbers"
 const FIELD_SHOW_COOLDOWN := &"show_card_cooldown"
 ## **按键提示**（第 59 轮）：辅助功能页的一个开关
 const FIELD_SHOW_KEY_HINTS := &"show_key_hints"
+## **允许拖曳操作**（第 64 轮）：辅助功能页的一个**下拉框**，缺省开。
+## 底层是 `GameSettings.allow_drag_operations`（bool），下拉里用 1/0 承载
+## （与"继续冒险"那一行同一套写法，见 `_apply_choice_value()`）。
+const FIELD_ALLOW_DRAG := &"allow_drag_operations"
 const FIELD_DIFFICULTY := &"global_difficulty"
 const FIELD_CONTINUE_TO_SELECT := &"continue_goes_to_level_select"
 ## **自动重复上一次的选卡**（第 42 轮）：游戏页里的一个开关，缺省开
@@ -177,6 +181,9 @@ const ROW_HEIGHT := 17.0
 ## "同一类"= **同一页**（视频页的几个显示类下拉框 / 游戏页的几个行为类下拉框）。
 const GROUP_CHOICE_VIDEO := "video"
 const GROUP_CHOICE_GAME := "game"
+## 第 64 轮：辅助功能页的下拉框分组（目前只有"允许拖曳操作"一个，
+##   但按第 59 轮的规矩登记进分组，将来这一页再加下拉框时宽度自动一致）
+const GROUP_CHOICE_ACCESS := "access"
 
 ## **下拉框的缺省宽度**（第 59 轮：宽度自适应的下限）
 ##
@@ -188,6 +195,11 @@ const ROW_SEPARATION := 2.0
 ## "继续冒险"行为下拉的取值：0 = 直接游玩下一关（默认），1 = 进入选关界面。
 ## 第 38 轮从"开关"改成"下拉"（业主的要求），底层仍是 `continue_goes_to_level_select`。
 const CONTINUE_OPTIONS: Array[int] = [0, 1]
+
+## "允许拖曳操作"下拉的取值（第 64 轮）：1 = 允许（缺省），0 = 禁用。
+## ⚠ 业主要的是**下拉菜单框**而不是开关，因此这里不用 `CheckButton`，
+##   底层仍是 bool（见 `_apply_choice_value()`）。
+const DRAG_OPTIONS: Array[int] = [1, 0]
 
 ## 颜色（与手绘那套一致；面板底板用 UiTheme 的同名常量）
 const COLOR_SCRIM := Color(0, 0, 0, 0.62)
@@ -233,6 +245,8 @@ var _damage_check: Button = null
 var _cooldown_check: Button = null
 ## **按键提示开关**（第 59 轮，辅助功能页）
 var _key_hints_check: Button = null
+## **允许拖曳操作下拉**（第 64 轮，辅助功能页；业主要的是下拉框而不是开关）
+var _drag_option: OptionButton = null
 var _difficulty_option: OptionButton = null
 ## "继续冒险"行为下拉（第 38 轮：从开关改成下拉，见 `ui.settings.continue_to_select`）
 var _continue_option: OptionButton = null
@@ -557,6 +571,13 @@ func _build_rows() -> void:
 	_cooldown_check = _add_toggle_row(access, "ui.settings.show_cooldown", FIELD_SHOW_COOLDOWN)
 	# **按键提示**（第 59 轮）：业主要求"按键提示功能应当可以在设置-辅助功能中开启或关闭"。
 	_key_hints_check = _add_toggle_row(access, "ui.settings.show_key_hints", FIELD_SHOW_KEY_HINTS)
+	# **允许拖曳操作**（第 64 轮）：业主要的是**下拉菜单框**（不是开关），
+	# 缺省"开"，关掉之后关卡内只能用"点选拿起 -> 点目的地"。
+	# 放在辅助功能页：它关掉的是**一种操作方式**（与"按键提示""显示生命值"
+	# 同一类"给玩法加/减东西"的开关），而不是画面表现。
+	_drag_option = _add_choice_row(access, "ui.settings.allow_drag", DRAG_OPTIONS,
+		func(value: int): _emit(FIELD_ALLOW_DRAG),
+		func(value: int) -> String: return _drag_label(value), GROUP_CHOICE_ACCESS)
 	# 隐藏功能的提示（第 40 轮业主："在合适的位置，通过警告文本将这个隐藏功能告诉玩家"）。
 	# 放在**辅助功能**页：玩家的界面一旦被改坏，会来这里找"能不能恢复"。
 	_add_hidden_hint(access)
@@ -645,6 +666,7 @@ func _clear_refs() -> void:
 	_damage_check = null
 	_cooldown_check = null
 	_key_hints_check = null
+	_drag_option = null
 	# 隐藏功能提示是**行里的子控件**（跟着 `_root_box` 一起被释放），引用要清掉
 	_hidden_hint_control = null
 	_hidden_hint_lines.clear()
@@ -1254,6 +1276,9 @@ func refresh_from_settings() -> void:
 		_cooldown_check.button_pressed = GameSettings.show_card_cooldown
 	if _key_hints_check != null:
 		_key_hints_check.button_pressed = GameSettings.show_key_hints
+	# 允许拖曳操作（第 64 轮）：下拉的选中项跟着**真值**走
+	_select_option(_drag_option, DRAG_OPTIONS,
+		1 if GameSettings.allow_drag_operations else 0)
 	if _difficulty_option != null:
 		_select_option(_difficulty_option, _difficulty_options(),
 			Difficulty.index_of(GameSettings.global_difficulty))
@@ -1397,6 +1422,17 @@ func _apply_choice_value(label_key: String, value: int) -> void:
 		"ui.settings.continue_to_select":
 			# 第 38 轮：底层仍是 bool（值 0 = 直接游玩下一关，1 = 进入选关界面）
 			GameSettings.continue_goes_to_level_select = value != 0
+		"ui.settings.allow_drag":
+			# 第 64 轮：下拉 1/0 -> bool（缺省开；关掉就只剩点选操作）
+			GameSettings.allow_drag_operations = value != 0
+
+
+## "允许拖曳操作"下拉里每一项的文字（第 64 轮）。
+##
+## ⚠ 复用**开关那一套文案**（`ui.settings.on` / `ui.settings.off`）——
+##   同一页的其它四行都是"开/关"，这里用同一组键，玩家不必读第二套措辞。
+func _drag_label(value: int) -> String:
+	return tr("ui.settings.on") if value != 0 else tr("ui.settings.off")
 
 
 ## 窗口显示模式下拉里每一项的文字（值 -> 国际化文案）

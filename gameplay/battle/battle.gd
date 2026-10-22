@@ -70,6 +70,12 @@ const ProfileManager = preload("res://core/profile_manager.gd")
 ## 第 19~33 轮这三者的选中状态散在卡槽与战斗层两处，靠互相回调维持互斥；
 ## 第 34 轮加第三种工具时收成了一个对象（见 `gameplay/battle/hand.gd` 的文件头）。
 const Hand = preload("res://gameplay/battle/hand.gd")
+## **拖曳操作的状态机**（第 64 轮）：按住卡/铲子/叶绿素拖到目的地再松手。
+## ⚠ 它**不改"手"**，只判断"这次是不是拖"（见该文件的文件头）。
+const DragController = preload("res://gameplay/battle/drag_controller.gd")
+## **手上拿着的东西的指针预览**（第 64 轮）：跟随鼠标/手指，
+## 只读 `Hand`，因此"手上是什么"永远与预览一致。
+const HandPreview = preload("res://ui/hand_preview.gd")
 ## **叶绿素**的记账处（第 34 轮）：种奇兵植物与喂植物都花它
 const PlantFoodBank = preload("res://core/plant_food_bank.gd")
 ## **玩法功能记号**（第 58 轮：铲子 / 割草机 / 叶绿素 / 奇兵栏 …… 的解锁判据）
@@ -264,6 +270,20 @@ var speed_controls = null
 var game_flow_ui = null
 ## 铲子按钮（第 32 轮，右下角）
 var shovel_button = null
+
+## ── 拖曳操作（第 64 轮）─────────────────────────────────────
+## 按下 -> 移动 -> 松手这套状态机。⚠ 它**只记"是不是在拖"与"拖的是哪一个来源"**，
+## "手上拿着什么"仍然只有 `hand` 一处（见 `gameplay/battle/drag_controller.gd`）。
+var drag_controller = null
+## 指针预览（跟着鼠标/手指画出手上那件东西）
+var hand_preview = null
+## 上一次已知的指针位置（虚拟画布坐标）。鼠标不动时也要能重画预览，
+## 因此它由 `_input()` 每次收到指针事件时更新，而不是每帧去问视口。
+var _pointer_screen_pos: Vector2 = Vector2.ZERO
+## **"玩家现在有鼠标或者手指正接触屏幕"吗**（预览显示的第二个条件）。
+## 电脑上有鼠标 = 恒为 true；手机上只有 `InputEventScreenTouch` 按下期间为 true
+## （业主："如果玩家是触屏设备……仅在玩家的手指和屏幕保持接触期间展示预览"）。
+var _pointer_present: bool = false
 
 ## **第 34 轮起"手里拿着什么"只有这一个出处**（见 `gameplay/battle/hand.gd`）。
 ##
@@ -724,6 +744,21 @@ func _build_nodes() -> void:
 	#   而 `_on_hand_changed()` 是它的**唯一**订阅者 —— 忘不掉。
 	_on_hand_changed()
 
+	# ── 第 64 轮：拖曳操作与指针预览 ────────────────────────
+	#
+	# ⚠ **两者的建点不同，理由是层叠顺序**：
+	#   · `drag_controller` 是纯逻辑（`RefCounted`，不进树），它只需要
+	#     `screen_ui_layer` 来读 GUI 缩放（移动阈值跟着缩放走）；
+	#   · `hand_preview` **必须建在 `game_flow_ui` 之前** —— 它要盖在卡槽 / 铲子 /
+	#     叶绿素 / 提示条**之上**（那是它存在的意义），但必须**在暂停 / 失败 /
+	#     设置面板之下**（那些是模态，不能被一个跟随鼠标的预览压住）。
+	drag_controller = DragController.new()
+	drag_controller.setup(screen_ui_layer)
+	hand_preview = HandPreview.new()
+	hand_preview.name = "HandPreview"
+	hand_preview.setup(screen_ui_layer, hand, plant_food_bank, seed_packs)
+	screen_ui_layer.add_child(hand_preview)
+
 	# 暂停 / 失败界面：**最后建**，保证它盖在其它所有 UI 之上（z_index = 100）
 	game_flow_ui = GameFlowUi.new()
 	game_flow_ui.name = "GameFlowUi"
@@ -985,8 +1020,13 @@ func save_profile() -> void:
 
 ## **手里拿着的东西变了**（第 34 轮）：这是全部视图的**唯一**同步点。
 ##
-## `hand.changed` 只有这一个订阅者，因此"卡槽亮着而铲子也亮着"这种状态
-## 在结构上不可能出现 —— 每个视图都只是"重问一次手，然后重画自己"。
+## `hand.changed` 在本类里只有这一个订阅者，因此"卡槽亮着而铲子也亮着"
+## 这种状态在结构上不可能出现 —— 每个视图都只是"重问一次手，然后重画自己"。
+##
+## ⚠ 第 64 轮起`hand.changed` **多了第二个订阅者**：`ui/hand_preview.gd`
+##   （指针预览）。它同样只**读**手、不写手，因此那条"唯一真相"不受影响；
+##   之所以让它自己订阅而不是由这里转发，是为了让它在被释放/重建时
+##   不会漏掉重画（与 `ui/plant_food_hud.gd` 订阅 `PlantFoodBank` 同一套做法）。
 func _on_hand_changed() -> void:
 	if shovel_button != null:
 		shovel_button.set_selected(hand != null and hand.is_shovel())
@@ -1322,6 +1362,14 @@ func _on_settings_changed(field: StringName) -> void:
 			if battle_ui != null:
 				battle_ui.set_display(BattleUi.FIELD_CARD_COOLDOWN,
 					GameSettings.show_card_cooldown)
+		SettingsPanel.FIELD_ALLOW_DRAG:
+			# 第 64 轮："允许拖曳操作"是**每帧现读**的（`_drag_input_allowed()`），
+			# 因此这里不需要应用任何东西。唯一要做的是：**万一玩家正在拖的途中
+			# 在暂停界面里把它关掉**，那个"跟踪中"的状态必须立刻作废——
+			# 否则松手时还会执行一次已经禁用的拖曳落点分派。
+			# ⚠ 不动"手"：业主的规则是这只关掉**拖曳**，点选照旧（还要能点起来）。
+			if drag_controller != null:
+				drag_controller.reset()
 		SettingsPanel.FIELD_GUI_SCALE:
 			GameSettings.apply_gui_scale(screen_ui_layer)
 			if game_flow_ui != null:
@@ -1603,6 +1651,21 @@ func _codex_overlay_open() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	# ── 第 64 轮：指针位置跟踪（**最前面**，任何分支都不会跳过它）──────
+	#
+	# 业主要求预览"跟随玩家的鼠标/手指"，而且**点选与拖曳都要跟**。
+	# 因此这里只做一件事：把"指针在哪、现在有没有鼠标/手指"推给
+	# `ui/hand_preview.gd`。它不判断要不要拖曳，也不吃掉任何事件。
+	#
+	#⚠ `present` 的口径就是业主那句"预览始终只在玩家有鼠标或者手指接触
+	#   屏幕期间显示"：
+	#   · **鼠标**移动 / 按键 -> `true`（电脑上有鼠标就是一直有）；
+	#   · **手指**只有 `InputEventScreenTouch` 按下与 `InputEventScreenDrag`
+	#     期间才`true`，松开立刻回到 `false`。
+	#   ⚠ 必须在**所有 early return 之前**：暂停界面、图鉴、开场动画期间
+	#     手上可能还拿着东西，预览也该跟着走。
+	_track_pointer(event)
+
 	# ── 0) 开场动画期间：点屏幕**任意位置** = 跳过动画（第 32 轮修好）──────
 	#
 	# 业主第 31 轮把"跳过开场动画"改成鼠标点击；第 32 轮实测发现**点不动**：
@@ -1619,6 +1682,18 @@ func _input(event: InputEvent) -> void:
 	#   （不能只让 `_handle_ui_input()` 放行：本函数后面还有中键喂叶绿素、草坪点击
 	#     等分支，它们会"穿透"到图鉴背后。）
 	if _codex_overlay_open():
+		return
+
+	# ── 第 64 轮：拖曳操作（**必须在 `_handle_ui_input()` 之前**）──────
+	#
+	# ⚠ 顺序是硬要求：按下铲子按钮 / 叶绿素 HUD 时，`_handle_ui_input()` 会
+	#   立刻把它们"选中"。若拖曳排在它后面，这一次按下就**同时**被两条路看到，
+	#   于是"拖铲子"永远拿不到起点。因此拖曳先问"按下是否落在合法来源上"，
+	#   落在上面就**自己走完整个手势**（按下 -> 移动 -> 松手）并吃掉事件。
+	#
+	# ⚠ 它只拦"落在合法来源上"的按下。点草坪、点空白、点右上角按钮
+	#   一律返回 false，原样交给下面既有的路径 —— 点选操作一行未改。
+	if _handle_drag_input(event):
 		return
 
 	# ── 第 31 轮：暂停 / 失败 / 倍率按钮优先，而且暂停时**封锁一切游戏内输入** ──
@@ -1772,6 +1847,313 @@ func _input(event: InputEvent) -> void:
 	if pack != null:
 		pack.try_plant(cell)
 	get_viewport().set_input_as_handled()
+
+
+## ────────────────────────────────────────────────────────────────
+## 第 64 轮：拖曳操作
+## ────────────────────────────────────────────────────────────────
+##
+## 本节把一次"按住 -> 拖 -> 松手"完整走完，返回"这次事件要不要吃掉"。
+##
+## ── 三种手势怎么分 ────────────────────────────────────────────
+##   | 手势 | 谁处理 |
+##   |---|---|
+##   | 按下**卡/ 铲子 / 叶绿素** | 本节（`_handle_drag_input`）|
+##   | 按下之后**移动超过阈值** | 本节 -> 进入拖曳态 |
+##   | 松手 | 本节 -> 落点分派（拖曳）或补做"拿起"（点选）|
+##   | 按下**别的地方**（草坪 / 空白 / 右上角按钮） | 返回 false，原样交给既有路径 |
+##
+## ── 为什么要一个移动阈值（业主在澄清时亲自选的方案）────────────
+## 卡槽是 `Control`，它自己的 `_gui_input()` 在**左键按下**那一刻就"选中卡牌"
+## （`ui/seed_pack.gd::_on_card_clicked()`）。若拖曳也在同一刻动手，
+## "再点一次同一张卡 = 取消选中"（第 19 轮）就会被拖曳搅乱。
+## 有了阈值：没超过位移就仍按点选处理，超过才接管 —— 两条手势互不重叠。
+##
+## ── 与"手"的关系：**只读 Hand，从不写它** ─────────────────────
+## "拿起"仍然调卡槽自己的 `press_card()`（= `_on_card_clicked()`）、
+## `toggle_shovel()`、`toggle_plant_food()` —— 与点击**同一条路**，
+## 因此"什么不能拿"（阳光不够 / 冷却中 / 没解锁 / 叶绿素为0）
+## 这些规则一个字都不重复实现，也不可能出现两套判断。
+##
+## ── 拖到不合法的目的地 / 屏幕外 ────────────────────────────────
+## 业主要求：*"走相同的逻辑（该提示玩家为什么操作失败就提示玩家，
+## 不该提示就不提示；无论是否提示，让玩家的'手'把这个东西'放回去'）"*，
+## 并在澄清时选了**"一律放回+ 同点选提示"**。
+## 因此落点分派**之后无条件 `_clear_hand()`** ——
+## 即使"种植物失败时卡牌保持选中"（第 23 轮）也照样放回。
+## 点选那条路一个字未改，仍然保留第 23 轮的行为。
+func _handle_drag_input(event: InputEvent) -> bool:
+	if not _drag_input_allowed():
+		# ⚠ 不允许拖曳时**必须把跟踪状态作废**：玩家可能是在暂停界面里
+		#   才把开关关掉的（`_on_settings_changed()` 只处理"正在拖的途中"，
+		#   而这里覆盖的是"按下之后、暂停之后才关掉"这一种）。
+		#   不作废的话，恢复游戏后第一次松手会执行一次已经禁用的落点分派。
+		if drag_controller != null:
+			drag_controller.reset()
+		return false
+	# 已经有一次按下在跟踪中 -> 只处理移动与松手
+	if drag_controller != null and drag_controller.is_tracking():
+		return _drag_continue(event)
+	return _drag_begin(event)
+
+
+## **这一局允许拖曳吗**（设置 -> 辅助功能 -> 「允许拖曳操作」，缺省开）。
+##
+## ⚠ 关掉之后本节**整个不参与**：按下卡槽仍然走`Control._gui_input()`
+##   的点选路径，"点选拿起 -> 点目的地"完全不受影响（业主：
+##   *"玩家可以将其关闭，从而禁用拖曳操作，只能使用点选操作"*）。
+func _drag_input_allowed() -> bool:
+	if not GameSettings.allow_drag_operations:
+		return false
+	# 与"点草坪"同一条边界：局前流程（演出 / 选卡）期间不参与
+	# （那时"点卡"是从名单里拿掉，不是拿起，见 `prebattle_edit`）。
+	if prebattle_active():
+		return false
+	#⚠ **暂停 / 失败界面开着时也不参与**。这一条必须自己判：
+	#   拖曳这一节排在 `_handle_ui_input()` **之前**（见 `_input()` 里的注释），
+	#   因此那一句"模态界面优先"已经来不及挡它了 —— 由这里补上同一条判据。
+	if game_flow_ui != null and game_flow_ui.is_blocking():
+		return false
+	return true
+
+
+## **一次按下的开始**。返回是否吃掉了这次事件。
+func _drag_begin(event: InputEvent) -> bool:
+	var down := _drag_pointer_down(event)
+	if down.is_empty():
+		return false
+	var screen_pos: Vector2 = down[0]
+	var hit := _drag_source_at(screen_pos)
+	var kind := int(hit[0])
+	if kind == DragController.SOURCE_NONE:
+		return false
+	var pack = hit[1]
+	var index := int(hit[2])
+	# ⚠ 手里**已经**拿着这一个时，这一次按下什么都不做，把"拿起 / 取消"
+	#   推迟到松手。否则"点选拿起之后再按住它拖"会在按下那一刻先把它取消掉。
+	var already_held := _drag_source_already_held(kind, pack, index)
+	drag_controller.begin(screen_pos, kind, pack, index, already_held)
+	if not already_held:
+		# ⚠ 立刻"拿起"（与点击同一个入口）：这样**不移动就松手**与
+		#   **点一下**完全等价，而按住开始拖时手上已经有东西可拖。
+		_drag_toggle_source(kind, pack, index)
+	# ⚠ 指针状态由 `_input()` 开头的 `_track_pointer()` 统一推（它在任何分支之前），
+	#   因此这里**不需要**再推一次 —— 两处各推一次会让"手指松开"被覆盖回 true。
+	var viewport := get_viewport()
+	if viewport != null:
+		viewport.set_input_as_handled()
+	return true
+
+
+## **移动与松手**。返回是否吃掉了这次事件。
+##
+## ⚠ 这里**不**再调`_sync_hand_preview()`：指针状态已经由 `_input()` 最前面的
+##   `_track_pointer()` 推过一次了（且那一次对"手指松开"是权威的）。
+func _drag_continue(event: InputEvent) -> bool:
+	if event is InputEventScreenDrag:
+		drag_controller.update_motion((event as InputEventScreenDrag).position)
+		return true
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			return true
+		_finish_drag(touch.position)
+		return true
+	if event is InputEventMouseMotion:
+		drag_controller.update_motion((event as InputEventMouseMotion).position)
+		return true
+	if event is InputEventMouseButton:
+		var mouse_button := event as InputEventMouseButton
+		if mouse_button.button_index != MOUSE_BUTTON_LEFT:
+			# 右键 / 中键在拖曳途中：**作废这次跟踪**，然后放行。
+			# ⚠ 放行的理由与既有一致：右键是"取消选中"（第 19 轮）、
+			#   中键是"直接喂叶绿素"（第 35 轮），它们在拖曳途中仍然要能用。
+			#   而"跟踪中"必须作废 —— 否则下一次左键松开会拿一个已经被
+			#   右键取消掉的手去执行落点分派。
+			drag_controller.reset()
+			return false
+		if mouse_button.pressed:
+			return true
+		_finish_drag(mouse_button.position)
+		return true
+	return false
+
+
+## **松手**：把这次手势结算掉。
+##
+## 两种结局（详见 `drag_controller.gd` 的 `release()`）：
+##   * `dragging = true`  -> 一次拖曳：按落点分派，然后**一律放回**；
+##   * `dragging = false` -> 一次普通点选：把推迟的"拿起 / 取消"补做掉。
+func _finish_drag(screen_pos: Vector2) -> void:
+	if drag_controller == null:
+		return
+	var result := drag_controller.release(screen_pos)
+	var kind := int(result["kind"])
+	var pack = result["pack"]
+	var index := int(result["index"])
+	if not bool(result["dragging"]):
+		# 一次点选：补做"拿起"（或"再点一次 = 取消"）。
+		#⚠ 这一句与点击那条路**同一个入口**，因此可用性校验与提示完全一致。
+		if bool(result["deferred_toggle"]):
+			_drag_toggle_source(kind, pack, index)
+		return
+	# 一次拖曳：落点分派
+	#
+	# ⚠ **先确认"手上真的有这个来源"**：按下时`_drag_toggle_source()` 可能
+	#   拿不起来（卡在冷却 / 阳光不够 / 叶绿素为 0 —— 那时它只显示一句原因，
+	#   与点击完全一致）。这种"按了但没拿起来"的情况**不能**去执行落点分派，
+	#   否则`try_plant()` 会报"没有选中任何植物卡"这种**与玩家操作无关**的提示。
+	#   静默返回即可 —— 该提示在按下那一下已经给过了。
+	if not _drag_source_already_held(kind, pack, index):
+		if debug_overlay != null:
+			debug_overlay.note_click("drag drop skipped (not held)")
+		return
+	var cell := grid_manager.grid.world_to_cell(
+		get_viewport().get_canvas_transform().affine_inverse() * screen_pos)
+	if debug_overlay != null:
+		debug_overlay.note_click("drag drop kind=%d cell(%d,%d)" % [
+			kind, cell.x, cell.y])
+	if cell.x < 0:
+		# 拖到了屏幕外 / 草坪外：**不提示**（点选时点草坪外也不提示），
+		# 但手必须把东西放回去。
+		_clear_hand()
+		return
+	_drag_apply_at_cell(kind, pack, cell)
+	# ⚠ 业主裁定："无论是否提示，让玩家的'手'把这个东西'放回去'"——
+	#   这一句是拖曳与点选**唯一**的行为差异（点选时种失败会保持选中，见第 23 轮）。
+	_clear_hand()
+
+
+## **把拖到的那一格交给与点击完全相同的三条路**。
+##
+## ⚠ 这里按"拖的是哪一个来源"分派（而不是"手上拿着什么"）：
+##   两者在拖曳开始时必然一致（`_drag_source_already_held()` 保证了
+##   拿着的就是拖的那个），但用来源更直白，也让"拖到不合法格"时
+##   提示的来源与玩家按住的那个一致。
+func _drag_apply_at_cell(kind: int, pack, cell: Vector2i) -> void:
+	match kind:
+		DragController.SOURCE_SHOVEL:
+			_use_shovel(cell)
+		DragController.SOURCE_PLANT_FOOD:
+			_use_plant_food(cell)
+		DragController.SOURCE_CARD:
+			if pack != null and is_instance_valid(pack):
+				pack.try_plant(cell)
+
+
+## **按下时手上是不是已经拿着这一个**（是的话，推迟"拿起/ 取消"到松手）。
+func _drag_source_already_held(kind: int, pack, index: int) -> bool:
+	if hand == null:
+		return false
+	match kind:
+		DragController.SOURCE_CARD:
+			if pack == null:
+				return false
+			return hand.is_card() and hand.card_slot == pack.global_slot(index)
+		DragController.SOURCE_SHOVEL:
+			return hand.is_shovel()
+		DragController.SOURCE_PLANT_FOOD:
+			return hand.is_plant_food()
+	return false
+
+
+## **补做一次"拿起 / 取消"**（推迟到松手的那一步，与点击同一个入口）。
+func _drag_toggle_source(kind: int, pack, index: int) -> void:
+	match kind:
+		DragController.SOURCE_CARD:
+			if pack != null:
+				pack.press_card(index)
+		DragController.SOURCE_SHOVEL:
+			toggle_shovel()
+		DragController.SOURCE_PLANT_FOOD:
+			toggle_plant_food()
+
+
+## **这次按下落在哪个"可以拖起来的东西"上**。
+##
+## 返回 `[kind, pack, index]`；`kind = SOURCE_NONE` = 没命中
+## （于是这次按下不归拖曳管，原样交给既有点选路径）。
+##
+## ⚠ 三处命中判定都问**屏幕（虚拟画布）坐标**，与 `_input()` 收到的事件同一套：
+##   · 卡槽：`ui/seed_pack.gd::card_index_at_screen()`（两列都问，
+##     因此**常规植物卡与奇兵植物卡都能拖**，业主要求两者都包括在内）；
+##   · 铲子：`ui/shovel_button.gd::button_rect()`；
+##   · 叶绿素：`ui/plant_food_hud.gd::row_rect()`。
+##
+## ⚠ **顺序**：先问三个 UI 元素，再问草坪。卡槽与按钮都贴在屏幕边缘、
+##   在草坪格之外，因此它们与"点草坪"在坐标上天然不重叠。
+func _drag_source_at(screen_pos: Vector2) -> Array:
+	if shovel_button != null and shovel_button.button_rect().has_point(screen_pos):
+		return [DragController.SOURCE_SHOVEL, null, -1]
+	if plant_food_hud != null and plant_food_hud.row_rect().has_point(screen_pos):
+		return [DragController.SOURCE_PLANT_FOOD, null, -1]
+	for pack in seed_packs:
+		if pack == null or not is_instance_valid(pack):
+			continue
+		var index: int = pack.card_index_at_screen(screen_pos)
+		if index >= 0:
+			return [DragController.SOURCE_CARD, pack, index]
+	return [DragController.SOURCE_NONE, null, -1]
+
+
+## **这次事件是不是"按下"**（鼠标左键或手指触屏）。
+##
+## 返回 `[屏幕坐标]`（不是按下的那一类事件时返回空数组）。
+##
+## ⚠ **为什么用数组而不是"把坐标写进参数"**：`Vector2` 是值类型，
+##   GDScript 的参数**按值传递** —— 写进参数里的坐标不会回到调用方。
+##   （第一版就是这么写的，于是落点恒为 (0,0)。）
+##
+## ⚠ **只认左键与触屏**（与 `_handle_ui_input()` 同一套口径）：
+##   右键是"取消选中"（第 19 轮）、中键是"直接喂叶绿素"（第 35 轮），
+##   它们都不是拖曳的起点。
+func _drag_pointer_down(event: InputEvent) -> Array:
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		return [touch.position] if touch.pressed else []
+	if event is InputEventMouseButton:
+		var mouse_button := event as InputEventMouseButton
+		if not mouse_button.pressed or mouse_button.button_index != MOUSE_BUTTON_LEFT:
+			return []
+		return [mouse_button.position]
+	return []
+
+
+## **把指针位置 / 有无鼠标或手指推给预览**（`ui/hand_preview.gd`）。
+##
+## 只读事件、不改状态、不吃掉事件 —— 它必须能在 `_input()` 的**任何**位置
+## 调用（包括那些 early return 之前），因此与拖曳状态机**完全无关**：
+## 玩家用**点选**方式操作时，预览同样跟着鼠标走。
+func _track_pointer(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_sync_hand_preview((event as InputEventMouseMotion).position, true)
+		return
+	if event is InputEventMouseButton:
+		# 鼠标一直都在屏上，因此"有鼠标"这件事只要动过就是 true。
+		#⚠ 按下与松开都算"动过"：玩家第一次操作就是一次点击，
+		#   那一次点击之后手上就有东西了，预览必须立刻能画出来。
+		_sync_hand_preview((event as InputEventMouseButton).position, true)
+		return
+	if event is InputEventScreenDrag:
+		_sync_hand_preview((event as InputEventScreenDrag).position, true)
+		return
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		# ⚠ 手指**松开**时 `present = false`：业主要求触屏设备上
+		#   "仅在手指与屏幕保持接触期间展示预览"。
+		_sync_hand_preview(touch.position, touch.pressed)
+
+
+## **把指针状态推给预览**（`ui/hand_preview.gd` 只读"手"，这里只报"指针在哪、
+## 有没有鼠标 / 手指"）。
+##
+##⚠ `present` 的含义就是业主那句"预览始终只在玩家有鼠标或者手指接触屏幕
+##   期间显示"：电脑上有鼠标 = 恒为 true；手机上只有手指按着的那一段为 true。
+func _sync_hand_preview(screen_pos: Vector2, present: bool) -> void:
+	_pointer_screen_pos = screen_pos
+	_pointer_present = present
+	if hand_preview != null and is_instance_valid(hand_preview):
+		hand_preview.set_pointer(screen_pos, present)
 
 
 ## 开场动画还在播吗？是的话，鼠标按下 = 跳过它并吃掉这次输入。返回是否吃掉了。

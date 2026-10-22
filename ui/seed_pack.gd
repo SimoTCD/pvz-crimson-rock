@@ -828,6 +828,23 @@ func _card_index_at(point: Vector2) -> int:
 	return -1
 
 
+## **屏幕坐标命中判定**（第 64 轮：拖曳操作用）。
+##
+## `global_pos` 是**虚拟画布坐标**（与 `Battle._input()` 收到的鼠标事件同一套，
+## 也与 `ui/shovel_button.gd::button_rect()` / `ui/plant_food_hud.gd::row_rect()`
+## 同一套），而 `_card_rect()` 是**本地坐标** —— 因此这里先减去自己的 `position`。
+##
+## ⚠ 与 `_gui_input()` 的区别：那条路收到的是 GUI 已经换算好的本地坐标，
+##   而拖曳在 `Battle._input()` 里自己做命中判定（它跑在 GUI 派发**之前**，
+##   见 `gameplay/battle/drag_controller.gd` 的文件头），只能问屏幕坐标。
+##   ⚠ 局前编辑模式（`prebattle_edit`）一律返回 -1：那时点卡是"从名单里拿掉"，
+##   不是"拿起"（与 `_on_card_clicked()` 开头那道挡一样的原因）。
+func card_index_at_screen(global_pos: Vector2) -> int:
+	if prebattle_edit or not visible:
+		return -1
+	return _card_index_at(global_pos - position)
+
+
 # ---------------------------------------------------------------------------
 # 交互
 # ---------------------------------------------------------------------------
@@ -843,6 +860,15 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	_on_card_clicked(index)
 	accept_event()
+
+
+## **按下某一张卡**（第 64 轮新增：拖曳操作的"按下"与"点它"走同一条路）。
+##
+## 参数是**本地下标**。它就是 `_gui_input()` 与数字键 / 字母键那几个入口
+## 调用的同一个 `_on_card_clicked()`，因此可用性校验、"再点一次即取消选中"、
+## "不可用时只提示原因"三条规则一个字都不重复实现。
+func press_card(index: int) -> void:
+	_on_card_clicked(index)
 
 
 ## 卡牌被点击（或按数字键选中）：可用则**切换**选中状态，不可用则只报原因。

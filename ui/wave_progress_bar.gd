@@ -80,7 +80,7 @@ const BAR_WIDTH := 140.0
 ## 进度条的高度（设计像素）。**可调**
 const BAR_HEIGHT := 6.0
 ## 与标题下方的间距（设计像素）。**可调**
-const TITLE_GAP := 3.0
+const TITLE_GAP := 2.0
 
 ## 空 / 暗色时的底色（规格："初始空/暗色"）。**可调**
 const COLOR_EMPTY := Color(0.10, 0.12, 0.10, 0.75)
@@ -89,12 +89,12 @@ const COLOR_FILL := Color(0.36, 0.80, 0.30)
 ## 进度条的深色描边（12.6：图形一律加深色描边）
 const COLOR_BORDER := Color(0.04, 0.07, 0.04, 0.95)
 ## 普通波刻痕：**33% 不透明白色**竖线（规格指定）
-const COLOR_TICK := Color(1, 1, 1, 0.33)
+const COLOR_TICK := Color(1, 1, 1, 0.25)
 ## 旗帜波（大波）刻痕：**淡黄色**（第 62 轮业主要求"只是颜色是淡黄色，
 ## 以和普通波区分"）。**可调**
-const COLOR_TICK_FLAG := Color(1.0, 0.92, 0.55)
+const COLOR_TICK_FLAG := Color(1.0, 0.92, 0.55, 0.33)
 ## 旗帜波的**红色旗帜**（规格指定）。**可调**
-const COLOR_FLAG := Color("#d42a2a")
+const COLOR_FLAG := Color("#e04020")
 
 ## 升旗动画时长（厘秒）。**可调**
 const FLAG_RISE_CS := 100.0

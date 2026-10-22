@@ -12,7 +12,6 @@ config_version=5
 
 config/name="Plants vs. Zombies: Crimson Rock"
 config/description="PvZCR - a small offline single-player 2D tower defense game."
-; 版本号：主菜单左上角显示它（ui.menu.version_line）。发行前改这里一处即可。
 config/version="0.1.0-dev"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
@@ -33,8 +32,6 @@ theme/custom_font="res://theme/default_font.tres"
 
 [internationalization]
 
-; 语言的唯一登记处：加一门新语言时，除了 translations/strings.csv 加一列，
-; 还要把导入生成的 .translation 登记到这里（见 core/locales.gd 的文件头）。
 locale/translations=PackedStringArray("res://translations/strings.zh_CN.translation", "res://translations/strings.en_US.translation")
 
 [physics]

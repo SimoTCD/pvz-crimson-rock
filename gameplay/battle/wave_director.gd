@@ -8,8 +8,10 @@ extends Node
 ##   2. **波次推进倒计时**：每厘秒自减 1；归零时若下一波存在就推进过去
 ##      （并重置倒计时与两个加速 flag），否则什么都不做；
 ##   3. **条件加速**（倒计时**可以被条件控制**，但不是立即推进）：
-##      本波血量降到阈值 -> 压到 `加速推进倒计时上限`；
+##      这一波生成的僵尸打掉一半以上 -> 压到 `加速推进倒计时上限`；
 ##      之后场上清空 -> 再压到 `立即推进倒计时上限`；
+##      ⚠ 判据的分子分母覆盖**同一批**僵尸（这一波已出场的那些），
+##        分母是它们**被生成时**的生命值 —— 见 `_health_ratio_reached()`；
 ##   4. **出怪**：进入一波时向 `wave_spawn_queue.gd` 要一份队列，然后按队列里的
 ##      `delay_cs` 逐个生成僵尸（生成动作交给外面注入的 `spawn_handler`）；
 ##   5. **旗帜波预警**："一大波僵尸正在接近"的预警窗口
@@ -140,8 +142,28 @@ var _queue_cursor: int = 0
 ## 当前这一波直接生成的僵尸（**不含衍生物**由 `is_derivative` 判定）。
 ## 业主用它算"条件加速：剩余生命值之和"的基数。
 var _wave_zombies: Array = []
-## 本波开始时的生命值总和（本体 + 防具），条件加速的分母
-var _wave_total_health: int = 0
+##
+## ── 本波"已生成僵尸"的生命值账（第 65 轮修）────────────────────
+##
+## ⚠ **两个量必须覆盖同一批僵尸**（业主第 65 轮的要求）：
+##   · `_wave_generated_health` —— 这批僵尸**被生成时**的生命值之和
+##     （本体 + **生成那一刻携带的**防具）；
+##   · `_remaining_wave_health()` —— 这批僵尸**目前**的生命值之和。
+##   判据 = `目前 ≤ 难度系数 × 被生成时`。
+##
+## ⚠ **第 65 轮之前这里是错的**：分母用的是 `_planned_total_health()`
+##   （**整波计划**的血量，含还没出场的那些），分子却只统计**已出场**的
+##   当前血量 —— 两个量覆盖的僵尸集合不一致，于是**第一只僵尸刚落地、
+##   满血无损时分子就已经远小于阈值，hurry 被立刻置位**
+##   （业主报的现象：*"波次倒计时在场上的僵尸的生命值没有降到难度阈值的
+##   比例之下的情况还会进入 hurry"*）。
+##
+## ⚠ 为什么分母要**逐只累加**而不是"整波计划一次性算"：
+##   业主的原话是"这一波生成的所有的僵尸（连同其生成时携带的防具）"——
+##   "**这一波生成的**"指**已经出场**的那些，基准就是它们各自的生成时刻。
+##   出怪是错峰的（`wave_spawn_queue.gd` 每只隔 50~500 厘秒），
+##   整波计划总血量在第一只落地时就已全额计入分母，正好制造了那个 bug。
+var _wave_generated_health: int = 0
 ## 本波已经经历了多少厘秒（出怪队列的 `delay_cs` 与它比较）
 var _wave_elapsed_cs: int = 0
 ##
@@ -173,10 +195,11 @@ var _rush_applied: bool = false
 var _wait_cs: int = -1
 ## 旗帜波预警窗口的总时长（调试读数用）
 var _wait_total_cs: int = 0
-## 队列里**计划**生成的总数（= 这一波会出多少只，不管后来死没死）
-var _wave_spawned_total: int = 0
-## 已经生成出来的数量
-var _wave_spawned_count: int = 0
+## ⚠ **第 65 轮删除**：`_wave_spawned_total` / `_wave_spawned_count`（出怪总数与已出数）。
+##   它们**只写不读** —— 调试读数里的 `queue %d/%d` 用的是
+##   `_queue_cursor` / `_queue.size()`（同一件事的两个来源），而本轮改动
+##   让 `_wave_spawned_count` 彻底失去了它唯一的读者（第一只落地时算初始值那段）。
+##   按"过时无用内容可安全删除"的约定一并清掉。
 ## 已经发过 `wave_cleared` 的那一波（避免重复发）
 var _cleared_reported_for: int = -1
 ## "最后一波的第一只僵尸"有没有报过（一关只报一次，见 `final_wave` 信号）
@@ -401,31 +424,44 @@ func _tick_victory(cs: int) -> void:
 		_victory_pending_cs = -1
 
 
-## 条件 A（业主规则原文的直译）。
+## 条件 A（业主规则原文的直译；第 65 轮按业主澄清改正）。
 ##
-## 阈值 = 本波开始时的生命值总和 × 难度系数；
-## 当前总和 = 这一波直接生成的、**还活着**的敌人（本体 + 防具）生命值之和。
+## 判据 = `目前生命值之和 ≤ 难度系数 × 被生成时的生命值之和`，
+## **两个量覆盖同一批僵尸**（这一波已经出场的那些）。
+##
+## ⚠ 第 65 轮之前分子分母覆盖的**僵尸集合不一致**：
+##   · 分母 = `_planned_total_health()` = **整波计划**的血量（含还没出场的）；
+##   · 分子 = `_remaining_wave_health()` = **已出场**的当前血量。
+##   于是一波刚开头、第一只僵尸满血无损时，分子就已经远小于阈值，
+##   `hurry` 被**立刻**置位 —— 业主报的现象：
+##   *"波次倒计时在场上的僵尸的生命值没有降到难度阈值的比例之下的情况还会进入 hurry"*。
 ##
 ## ⚠ 三个必须写清的点：
 ##   1. **衍生物不计入**（8.2 / 9 节）。判据是数据上的 `is_derivative`
 ##      （僵尸的 `--- 是否为衍生物`，第 13 轮起就在数据里）。
-##   2. **不要求"全部死光"**：只要降到阈值就推进 —— 例如阈值比例 0.5、
+##   2. **不要求"全部死光"**：只要降到阈值就成立 —— 例如阈值比例 0.5、
 ##      两个各 500 血的僵尸里死掉一个就满足。
 ##   3. 阈值可能等于 0（例如难度系数算出 0）：那时"当前总和 <= 0"即成立，
 ##      也就是"本波的怪全清光了" —— 这是公式的自然结果，不做特判。
 func _health_ratio_reached() -> bool:
-	if _wave_total_health <= 0:
+	if _wave_generated_health <= 0:
 		# 本波一只怪都没有（例如被覆盖成空表）：没有"剩余生命值"可言，
 		# 因此条件 A 不成立（让它靠条件 B 推进，而不是原地卡死）
 		return false
-	var threshold := int(floor(float(_wave_total_health)
+	var threshold := int(floor(float(_wave_generated_health)
 		* float(level.current_difficulty_factor())))
 	return _remaining_wave_health() <= threshold
 
 
-## 当前这一波直接生成的敌人（本体 + 防具）的剩余生命值之和。
+## 当前这一波**已经出场**的敌人（本体 + 防具）的**当前**生命值之和。
+##
+## ⚠ 第 65 轮：与 `_wave_generated_health`（分母）覆盖**同一批僵尸** ——
+##   分母是它们"被生成时"的值，分子是它们"目前"的值。
+##   两者一一对应，比例才有意义。
 ##
 ## 「本体 + 防具」= `Zombie.total_health()`（它的定义就在那里，**唯一**实现）。
+## ⚠ 已死的僵尸已被 `forget_zombie()` 从名单里摘掉，因此**不计入**分子
+##   （它们的当前生命值是 0，计不计入都一样）。
 func _remaining_wave_health() -> int:
 	var total := 0
 	for zombie in _wave_zombies:
@@ -454,7 +490,9 @@ func _start_wave(index: int) -> void:
 	wave_index = index
 	_wave_elapsed_cs = 0
 	_wave_zombies.clear()
-	_wave_spawned_count = 0
+	# 第 65 轮：新一波 -> 分母归零重算（它统计的是"这一波**已出场**僵尸
+	# 被生成时的生命值"，因此必须随波次重置）。
+	_wave_generated_health = 0
 	_cleared_reported_for = -1
 	_final_wave_announced = false
 	# 第 57 轮：新的一波开始 -> 之前的"待决胜利"作废（那是上一波的状态）。
@@ -469,7 +507,6 @@ func _start_wave(index: int) -> void:
 	_queue = built["queue"]
 	unlocked = built["unlocked_after"]
 	_queue_cursor = 0
-	_wave_spawned_total = _queue.size()
 	# 叶绿素（第 29 轮）：上一波没发完的顺延过来，与本波配额一起分配到**随机**几只身上
 	_assign_plant_food()
 
@@ -578,7 +615,6 @@ func _spawn_entry(entry: Dictionary) -> void:
 	var zombie = null
 	if spawn_handler != null:
 		zombie = spawn_handler.call(data, row)
-	_wave_spawned_count += 1
 	if zombie != null and is_instance_valid(zombie):
 		# 最后一波的第一只僵尸落地 -> 通知外面播"最后一波！"预警横幅（第 48 轮）。
 		# ⚠ 必须在这里（僵尸**真的生成出来**的那一刻）而不是"最后一波开始的那一刻"——
@@ -595,13 +631,32 @@ func _spawn_entry(entry: Dictionary) -> void:
 		# 本波直接生成的敌人：只登记**非衍生物**（衍生物不计入条件 1 的统计，8.2）
 		if data != null and not bool(data.is_derivative):
 			_wave_zombies.append(zombie)
-			if _wave_spawned_count == 1:
-				# 第一只落地之后才知道"本波的初始生命值总和"。
-				# ⚠ 为什么要等到这一刻：本波开始的那一帧队列可能还没出怪，
-				#   而那正是业主说的"本波开始时的初始值"——
-				#   因此用**本波计划生成的全部条目**算初始总和（与出场先后无关）。
-				_wave_total_health = _planned_total_health()
+			# 第 65 轮：分母**逐只累加**"它被生成时的生命值"（本体 + 那一刻携带的防具）。
+			# ⚠ 为什么不能"整波计划一次性算"：那样算出来的分母含**还没出场**的僵尸，
+			#   而分子只统计**已出场**的 —— 两个量覆盖的僵尸集合不一致，
+			#   于是第一只僵尸刚落地、满血无损时分子就已经远小于阈值，
+			#   `hurry` 被立刻置位（业主报的现象）。
+			_wave_generated_health += _generation_health_of(data)
 		zombie_spawned.emit(zombie, data, row, is_extra)
+
+
+## 一只僵尸**被生成时**的生命值（本体 + **那一刻携带的**防具）。
+##
+## ⚠ 口径与 `Zombie.total_health()` 在**生成那一刻**完全一致：
+##   本体 `max_health` = `data.health`、防具实例 `health` = `armor_data.health`
+##   （见 `Zombie.setup()` / `_build_armors()`），所以两者数值相同。
+##   用数据算而不是读实例，是为了让"生成时"这个基准**在生成那一刻就被定死**
+##   （后来的伤害 / 防具被摧毁都不影响它）。
+##
+## ⚠ **衍生物不计入**（8.2 / 9 节）：调用方已经过滤过了。
+static func _generation_health_of(data: Resource) -> int:
+	if data == null:
+		return 0
+	var total := int(data.health)
+	for armor in data.armors:
+		if armor != null:
+			total += int(armor.health)
+	return total
 
 
 ## 携带叶绿素的僵尸死了 -> 玩家的叶绿素 +1（业主："在死亡后会直接使玩家的
@@ -627,21 +682,13 @@ func _gain_plant_food(amount: int) -> void:
 	plant_food_gained.emit(plant_food)
 
 
-## 本波**计划生成**的全部非衍生物僵尸的（本体 + 防具）生命值之和。
+## ⚠ **第 65 轮删除**：`_planned_total_health()`（整波**计划**生成的生命值总和）。
 ##
-## 这就是业主说的"本波生成出的所有敌人的生命值及其防具的生命值之和"的
-## **初始值**：它只取决于队列（谁、什么数据），与"出到第几只"无关。
-func _planned_total_health() -> int:
-	var total := 0
-	for entry in _queue:
-		var data: Resource = entry["data"]
-		if data == null or bool(data.is_derivative):
-			continue
-		total += int(data.health)
-		for armor in data.armors:
-			if armor != null:
-				total += int(armor.health)
-	return total
+## 它原本当"条件加速"的分母，但那只在"分子也按整波计划算"时才成立；
+## 而分子实际统计的是**已出场**僵尸的当前血量 —— 两个量覆盖的僵尸集合不一致，
+## 于是 `hurry` 在一波刚开始、第一只僵尸满血无损时就被置位。
+## 现在分母改成**逐只累加**"它被生成时的生命值"（见 `_wave_generated_health`），
+## 与分子覆盖同一批僵尸，因此这个函数已无读者。
 
 
 ## **推进到下一波**（波次推进倒计时归零时走这里）。
@@ -719,9 +766,12 @@ func debug_set_advance_countdown(cs: int) -> void:
 	_advance_countdown_cs = maxi(0, cs)
 
 
-## 本波直接生成的敌人的剩余 / 初始生命值（条件 1 的两个量，调试读数用）
+## 本波**已出场**敌人的 当前 / 被生成时 生命值（条件 1 的两个量，调试读数用）
+##
+## ⚠ 第 65 轮：两个量覆盖**同一批僵尸**（已出场的那批），分母是它们
+##   "被生成时"的值（逐只累加，见 `_wave_generated_health`）。
 func wave_health() -> Vector2i:
-	return Vector2i(_remaining_wave_health(), _wave_total_health)
+	return Vector2i(_remaining_wave_health(), _wave_generated_health)
 
 
 ## 已经结束了吗

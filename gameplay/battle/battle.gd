@@ -274,9 +274,19 @@ var shovel_button = null
 ## ── 拖曳操作（第 64 轮）─────────────────────────────────────
 ## 按下 -> 移动 -> 松手这套状态机。⚠ 它**只记"是不是在拖"与"拖的是哪一个来源"**，
 ## "手上拿着什么"仍然只有 `hand` 一处（见 `gameplay/battle/drag_controller.gd`）。
-var drag_controller = null
+##
+## ⚠ **这里必须写显式类型**（`DragController` / `HandPreview` 是本文件顶部的
+##   `preload` 常量，直接可以当类型用）：
+##   成员若写成无类型的 `var drag_controller = null`，它就是 **Variant**，
+##   于是 `drag_controller.release()` 的返回值也成了 Variant，
+##   `var result := drag_controller.release(...)` 这一行就会报
+##   *"Cannot infer the type of "result" variable because the value doesn't
+##   have a set type."*（第 64 轮真踩过）。
+var drag_controller: DragController = null
 ## 指针预览（跟着鼠标/手指画出手上那件东西）
-var hand_preview = null
+##
+## ⚠ 同上：必须显式标注，否则 `hand_preview.set_pointer()` 的返回值不可推断。
+var hand_preview: HandPreview = null
 ## 上一次已知的指针位置（虚拟画布坐标）。鼠标不动时也要能重画预览，
 ## 因此它由 `_input()` 每次收到指针事件时更新，而不是每帧去问视口。
 var _pointer_screen_pos: Vector2 = Vector2.ZERO
@@ -1564,22 +1574,34 @@ func _handle_ui_input(event: InputEvent) -> bool:
 			return true
 
 	# ── 2) 倍率快捷键、铲子与叶绿素的快捷键 ────────────────────
+	#
+	# ⚠ **第 64 轮：这一整段受"快捷键三态"控制**。
+	#   设置 -> 辅助功能 -> 「快捷键」-> 选"隐藏且禁用"时，
+	#   `S` / `V` / `D` / `F` **全部不响应**（`ESC` / 空格**不受影响** ——
+	#   那是"暂停"，不是快捷键；而且没有键盘就没法暂停了）。
+	#   "隐藏但启用"这一档则**照常响应**，只是屏幕上不画提示。
 	if event is InputEventKey:
 		var key_event := event as InputEventKey
 		if key_event.pressed && !key_event.echo:
 			match key_event.physical_keycode:
 				KEY_S:
+					if not _shortcuts_enabled():
+						return false
 					toggle_slow_motion()
 					if viewport != null:
 						viewport.set_input_as_handled()
 					return true
 				KEY_V:
+					if not _shortcuts_enabled():
+						return false
 					toggle_fast_forward()
 					if viewport != null:
 						viewport.set_input_as_handled()
 					return true
 				KEY_D:
 					# 第 32 轮：`D` = 铲子（与点右下角按钮同一条路，见 `_on_shovel_action`）
+					if not _shortcuts_enabled():
+						return false
 					toggle_shovel()
 					if viewport != null:
 						viewport.set_input_as_handled()
@@ -1587,11 +1609,14 @@ func _handle_ui_input(event: InputEvent) -> bool:
 				KEY_F:
 					# 第 34 轮：`F` = 叶绿素（`D` 已经给了铲子；与点叶绿素那行 HUD 同一条路）。
 					# `F` 在 Godot 里没有别的含义（F1/F5/F9/F10/F11 都被调试叠层用掉了）。
+					if not _shortcuts_enabled():
+						return false
 					toggle_plant_food()
 					if viewport != null:
 						viewport.set_input_as_handled()
 					return true
 				KEY_ESCAPE, KEY_SPACE:
+					# ⚠ **暂停不受"快捷键禁用"影响**（见上面那段注释的理由）。
 					toggle_pause()
 					if viewport != null:
 						viewport.set_input_as_handled()
@@ -1744,9 +1769,15 @@ func _input(event: InputEvent) -> void:
 	#
 	# ⚠ **第 42 轮**：关卡开始之前的流程期间（演出 / 选卡）不处理数字键 ——
 	#   那时两列卡槽是空的（卡组要等玩家确认之后才建）。
+	#
+	# ⚠ **第 64 轮**：这一段也受"快捷键三态"控制 ——
+	#   选"隐藏且禁用"时，数字键与字母键**都不再选卡**。
+	#   （`ESC` / 空格不在这一段里，暂停不受影响。）
 	if event is InputEventKey:
 		var key_event := event as InputEventKey
 		if key_event.pressed and not key_event.echo and not prebattle_active():
+			if not _shortcuts_enabled():
+				return
 			var slot := _number_key_slot(key_event.physical_keycode)
 			if slot > 0 and seed_pack != null:
 				seed_pack.select_by_number(slot)
@@ -2008,7 +2039,13 @@ func _finish_drag(screen_pos: Vector2) -> void:
 		if debug_overlay != null:
 			debug_overlay.note_click("drag drop skipped (not held)")
 		return
-	var cell := grid_manager.grid.world_to_cell(
+	# ⚠ **显式标注 `Vector2i`**（不要用 `:=`）：`grid_manager` 是无类型成员
+	#   （`var grid_manager = null`），因此 `grid_manager.grid.world_to_cell()`
+	#   的返回值是 **Variant**，`:=` 无法推断类型 —— Godot 会报
+	#   *"Cannot infer the type of "cell" variable because the value doesn't
+	#   have a set type."*（第 64 轮真踩过）。
+	#   本文件里另外两处同样的调用（`_mid_cell` / 点草坪那处）也是这么写的。
+	var cell: Vector2i = grid_manager.grid.world_to_cell(
 		get_viewport().get_canvas_transform().affine_inverse() * screen_pos)
 	if debug_overlay != null:
 		debug_overlay.note_click("drag drop kind=%d cell(%d,%d)" % [
@@ -2176,6 +2213,18 @@ func _skip_ready_animation_if_playing(event: InputEvent) -> bool:
 	if viewport != null:
 		viewport.set_input_as_handled()
 	return true
+
+
+## **快捷键还有没有用**（第 64 轮：设置 -> 辅助功能 -> 「快捷键」）。
+##
+## 唯一判据在 `core/key_hints.gd::shortcuts_enabled()`（那里是三态的**唯一出处**）。
+## 三态 = 显示且启用（缺省）/ 隐藏但启用 / 隐藏且禁用。
+##
+## ⚠ **"隐藏但启用"这一档返回 true** —— 提示不画，但键照常能用。
+## ⚠ **暂停（`ESC` / 空格）不受它管** —— 那是"暂停"，不是快捷键；
+##   而且没有键盘的玩家会彻底没法暂停。
+func _shortcuts_enabled() -> bool:
+	return KeyHints.shortcuts_enabled()
 
 
 ## 把"数字键"换算成卡槽序号（1 起）；不是数字键时返回 0。

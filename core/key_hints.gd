@@ -78,9 +78,43 @@ const FAST_KEY := "V"
 
 ## ── 入口 ──────────────────────────────────────────────────────
 
-## **按键提示功能开着吗**（设置 -> 辅助功能 -> 「显示按键提示」）。
+## **屏幕上那行提示要不要画**（第 64 轮：三态的第一维）。
+##
+## | `key_hints_mode` | 含义 | 本函数 |
+## |---|---|---|
+## | 0 | 显示且启用（缺省） | **true** |
+## | 1 | 隐藏但启用 | false |
+## | 2 | 隐藏且禁用 | false |
+##
+## ⚠ 与 `shortcuts_enabled()` 是**两个独立的维度** ——
+##   "隐藏但启用"这一档就是"提示不画、但键还能用"。
+static func visible() -> bool:
+	return GameSettings.key_hints_mode != GameSettings.KEY_HINTS_HIDE_ENABLED \
+		and GameSettings.key_hints_mode != GameSettings.KEY_HINTS_HIDE_DISABLED
+
+
+## **快捷键本身还有没有用**（第 64 轮：三态的第二维）。
+##
+## | `key_hints_mode` | 含义 | 本函数 |
+## |---|---|---|
+## | 0 | 显示且启用（缺省） | **true** |
+## | 1 | 隐藏但启用 | **true** |
+## | 2 | 隐藏且禁用 | **false** |
+##
+## 唯一读取点是 `gameplay/battle/battle.gd::_shortcuts_enabled()`：
+## 关掉之后 `1 2 3` / `Q W E R` / `D` / `F` / `S` / `V` **全部不响应**
+## （`ESC` / 空格 暂停**不受影响** —— 那是"暂停"，不是快捷键）。
+static func shortcuts_enabled() -> bool:
+	return GameSettings.key_hints_mode != GameSettings.KEY_HINTS_HIDE_DISABLED
+
+
+## **按键提示功能开着吗**（第 59 轮留下的旧入口）。
+##
+## ⚠ 第 64 轮起它**等价于 `visible()`**（"画不画提示"这件事）。
+##   旧代码（`ui/seed_pack.gd`）调它，新代码请直接调 `visible()`。
+##   ⚠ 它**不**代表"快捷键有没有用" —— 那是 `shortcuts_enabled()`。
 static func enabled() -> bool:
-	return GameSettings.show_key_hints
+	return visible()
 
 
 ## **在某个矩形旁边画一个按键提示**（通用落点）。

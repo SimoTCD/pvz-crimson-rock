@@ -294,6 +294,10 @@ ui.settings.gui_scale.too_large,界面缩放 %d%% 会让设置面板与左侧卡
 ui.settings.gui_scale.too_small,界面缩放只有 %d%% 时，界面上的字可能小到看不清。\n确定要改吗？,At %d%% the UI text may be too small to read.\nApply anyway?
 ui.settings.hidden_confirm,你想把显示设置恢复为默认吗？\n如果 5 秒内不操作，会自动确认。,Restore the display settings to their defaults?\nIf you do nothing it will be confirmed automatically in 5 seconds.
 ui.settings.hidden_hint,提示：界面太大导致点不到按钮时，\n按住标题 5 秒即可恢复显示设置。,Tip: if the UI gets too big to click —\nhold the title for 5 seconds to restore display settings.
+ui.settings.key_hints,快捷键,Shortcuts
+ui.settings.key_hints.hide_disabled,隐藏且禁用,Hidden and disabled
+ui.settings.key_hints.hide_enabled,隐藏但启用,Hidden but enabled
+ui.settings.key_hints.show_enabled,显示且启用,Shown and enabled
 ui.settings.language,语言 | Language | Язык,Language | 语言 | Язык
 ui.settings.music,音乐音量,Music volume
 ui.settings.off,关,OFF

@@ -130,10 +130,16 @@ func _fs(base: int) -> int:
 
 
 ## 现在该画吗？（两个条件，见文件头）
+##
+## ⚠ **判据是 `has_selection()`，不是它的反面**（第 64 轮实机探针抓到的真 bug）：
+##   `Hand.has_selection()` 的语义是"**手上有东西**"（`kind != KIND_NONE`），
+##   因此这里必须是 `_hand.has_selection()`。
+##   写成 `not _hand.has_selection()` 会让预览**恰好在手空的时候才画** ——
+##   与业主要求（*"直到玩家的'手上'不再拿着任何东西时，这个预览消失"*）正好相反。
 func _should_draw() -> bool:
 	if _hand == null or not _pointer_active:
 		return false
-	return not _hand.has_selection()
+	return _hand.has_selection()
 
 
 func _draw() -> void:

@@ -71,6 +71,12 @@ const DEFAULTS := {
 	"show_card_cooldown": false,
 	# 按键提示（第 59 轮）：缺省**开**（业主要"自正式开始游戏起"一直标着）
 	"show_key_hints": true,
+	# **快捷键的三态**（第 64 轮）：业主要"隐藏 / 禁用"两个维度分开。
+	#   0 = 显示且启用（缺省）；1 = 隐藏但启用；2 = 隐藏且禁用。
+	# ⚠ 它**取代**了旧的布尔开关 `show_key_hints`（第 59 轮那个）：
+	#   旧开关只能管"显示"，管不了"禁用"；新三态两件事都管。
+	#   旧字段仍留在表里，是为了让**老存档**读得进来（见 `from_dict()` 的迁移）。
+	"key_hints_mode": 0,
 	# **允许拖曳操作**（第 64 轮）：缺省**开**（业主："该项默认为开"）。
 	# 关掉之后关卡内只能用"点选拿起 -> 点目的地"，拖曳完全不响应。
 	"allow_drag_operations": true,
@@ -109,7 +115,7 @@ const GROUPS := {
 	GROUP_GAME: ["global_difficulty", "continue_goes_to_level_select", "speed_up_multiplier",
 		"repeat_last_seed_selection", "skip_tutorial"],
 	GROUP_ACCESS: ["show_health", "show_damage_numbers", "show_card_cooldown",
-		"show_key_hints", "allow_drag_operations"],
+		"show_key_hints", "key_hints_mode", "allow_drag_operations"],
 }
 
 ## 玩家全局难度（设置界面做出之前的唯一入口是命令行 / 这里）
@@ -283,7 +289,41 @@ static var show_card_cooldown: bool = bool(DEFAULTS["show_card_cooldown"])
 ##
 ## 缺省**开**（业主：*"自正式开始游戏起，应当在所有的地方都加上按键提示"*）。
 ## 唯一读取点是 `core/key_hints.gd::enabled()`。
+##
+## ⚠ **第 64 轮起它只是"快捷键三态"的兼容入口**（见下面的 `key_hints_mode`）：
+##   业主要一个能同时管"隐藏"与"禁用"的**下拉菜单**，布尔开关做不到。
+##   本字段**保留**是为了让**老存档**读得进来（`from_dict()` 会把它迁成三态），
+##   新代码**一律读 `key_hints_mode`**，不要再读这个。
 static var show_key_hints: bool = bool(DEFAULTS["show_key_hints"])
+
+## ── **快捷键的三态**（第 64 轮新增）────────────────────────────
+##
+## 业主原话：*"在设置界面的辅助功能选项中增加一个下拉菜单框选项：快捷键。
+## 它用来控制关卡内显示在屏幕上的快捷键是否隐藏、是否禁用。
+## 它给出一个下拉菜单框：显示且启用（默认）；隐藏但启用；隐藏且禁用。"*
+##
+## 两个维度是**分开**的：
+##   * **显示 / 隐藏** —— 屏幕上那行"1 2 3 / Q W E / F / D"的提示要不要画；
+##   * **启用 / 禁用** —— 玩家按这些键**还有没有用**（数字键选卡、QWER 选卡、
+##     `D` 铲子、`F` 叶绿素、`S` 慢动作、`V` 倍速）。
+##
+## | 值 | 含义 | 提示显示 | 快捷键生效 |
+## |---|---|---|---|
+## | `0` | **显示且启用**（缺省） | 是 | 是 |
+## | `1` | 隐藏但启用 | 否 | 是 |
+## | `2` | 隐藏且禁用 | 否 | 否 |
+##
+## ⚠ 为什么"隐藏但启用"要单列一档：有的玩家嫌提示碍事，但**还想用快捷键**；
+##   也有的玩家完全不想被键盘干扰（无障碍需求），那就两样都关。
+##
+## 唯一读取点是 `core/key_hints.gd`（显示判据）与
+## `gameplay/battle/battle.gd::_shortcuts_enabled()`（生效判据）。
+static var key_hints_mode: int = int(DEFAULTS["key_hints_mode"])
+
+## ── 快捷键三态的三个常量（唯一出处）────────────────────────
+const KEY_HINTS_SHOW_ENABLED := 0
+const KEY_HINTS_HIDE_ENABLED := 1
+const KEY_HINTS_HIDE_DISABLED := 2
 
 ## ── **是否允许拖曳操作**（第 64 轮新增）───────────────────────
 ##
@@ -408,6 +448,8 @@ static func _apply_field_default(field: String) -> void:
 			show_damage_numbers = bool(value)
 		"show_card_cooldown":
 			show_card_cooldown = bool(value)
+		"key_hints_mode":
+			key_hints_mode = _clamp_key_hints_mode(int(value))
 		"show_key_hints":
 			show_key_hints = bool(value)
 		"allow_drag_operations":
@@ -472,8 +514,10 @@ static func to_device_dict() -> Dictionary:
 		"show_health": show_health,
 		"show_damage_numbers": show_damage_numbers,
 		"show_card_cooldown": show_card_cooldown,
-		# 按键提示（第 59 轮）
+		# 按键提示（第 59 轮）—— 第 64 轮起只是三态的兼容字段
 		"show_key_hints": show_key_hints,
+		# 快捷键三态（第 64 轮）
+		"key_hints_mode": key_hints_mode,
 		# 允许拖曳操作（第 64 轮）
 		"allow_drag_operations": allow_drag_operations,
 		"continue_goes_to_level_select": continue_goes_to_level_select,
@@ -529,8 +573,20 @@ static func from_dict(data: Dictionary, read_difficulty: bool = true) -> void:
 	show_health = bool(data.get("show_health", show_health))
 	show_damage_numbers = bool(data.get("show_damage_numbers", show_damage_numbers))
 	show_card_cooldown = bool(data.get("show_card_cooldown", show_card_cooldown))
-	# 按键提示（第 59 轮）
+	# 按键提示（第 59 轮）—— 第 64 轮起只是三态的兼容字段
 	show_key_hints = bool(data.get("show_key_hints", show_key_hints))
+	# 快捷键三态（第 64 轮）
+	#
+	# ⚠ **老存档迁移**：第 64 轮之前只有布尔开关 `show_key_hints`。
+	#   老存档里 `show_key_hints = false` 的意思是"别画提示"，
+	#   在新三态里对应 **"隐藏但启用"**（快捷键仍然能用）——
+	#   这正是旧玩家原本的体验，因此这样迁，**不改变任何人的行为**。
+	#   反过来 `show_key_hints = true` -> "显示且启用"（缺省）。
+	# ⚠ 新存档里两个字段都写，因此上面的迁移只在"没有 key_hints_mode"时生效。
+	if data.has("key_hints_mode"):
+		key_hints_mode = _clamp_key_hints_mode(int(data.get("key_hints_mode", key_hints_mode)))
+	else:
+		key_hints_mode = KEY_HINTS_SHOW_ENABLED if show_key_hints else KEY_HINTS_HIDE_ENABLED
 	# 允许拖曳操作（第 64 轮）
 	allow_drag_operations = bool(data.get("allow_drag_operations", allow_drag_operations))
 	continue_goes_to_level_select = bool(data.get(
@@ -571,6 +627,16 @@ static func _nearest_option(value: int, options: Array[int]) -> int:
 			best_distance = distance
 			best = option
 	return best
+
+
+## 把"快捷键三态"的值夹进合法范围（第 64 轮）。
+##
+## ⚠ 坏值（存档被手改 / 跨版本）一律退回 **"显示且启用"**（缺省）——
+##   而不是"隐藏且禁用"：把功能误关掉比误显示更糟。
+static func _clamp_key_hints_mode(value: int) -> int:
+	if value < KEY_HINTS_SHOW_ENABLED or value > KEY_HINTS_HIDE_DISABLED:
+		return KEY_HINTS_SHOW_ENABLED
+	return value
 
 
 ## 把存档里的"窗口分辨率"字符串变合法：空串（自动）原样返回；能解析成合法尺寸、

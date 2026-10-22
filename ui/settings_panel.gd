@@ -94,7 +94,14 @@ const FIELD_SHOW_HEALTH := &"show_health"
 const FIELD_SHOW_DAMAGE := &"show_damage_numbers"
 const FIELD_SHOW_COOLDOWN := &"show_card_cooldown"
 ## **按键提示**（第 59 轮）：辅助功能页的一个开关
+##
+## ⚠ **第 64 轮起它只是"快捷键三态"的兼容入口**（新界面不再有这个开关）——
+##   业主要一个能同时管"隐藏"与"禁用"的**下拉菜单**，布尔开关做不到。
+##   保留它是为了让**老存档**读得进来（见 `core/game_settings.gd::from_dict()`）。
 const FIELD_SHOW_KEY_HINTS := &"show_key_hints"
+## **快捷键**（第 64 轮）：辅助功能页的一个**下拉框**，三态。
+## 底层是 `GameSettings.key_hints_mode`（int，0/1/2）。
+const FIELD_KEY_HINTS_MODE := &"key_hints_mode"
 ## **允许拖曳操作**（第 64 轮）：辅助功能页的一个**下拉框**，缺省开。
 ## 底层是 `GameSettings.allow_drag_operations`（bool），下拉里用 1/0 承载
 ## （与"继续冒险"那一行同一套写法，见 `_apply_choice_value()`）。
@@ -200,6 +207,16 @@ const CONTINUE_OPTIONS: Array[int] = [0, 1]
 ## ⚠ 业主要的是**下拉菜单框**而不是开关，因此这里不用 `CheckButton`，
 ##   底层仍是 bool（见 `_apply_choice_value()`）。
 const DRAG_OPTIONS: Array[int] = [1, 0]
+## **快捷键三态**（第 64 轮）的三个取值。
+##
+## ⚠ 顺序 = 显示的顺序，**不要改**：
+##   0 = 显示且启用（缺省）/ 1 = 隐藏但启用 / 2 = 隐藏且禁用。
+##   取值与 `core/game_settings.gd` 的 `KEY_HINTS_*` 常量一一对应。
+const KEY_HINTS_OPTIONS: Array[int] = [
+	GameSettings.KEY_HINTS_SHOW_ENABLED,
+	GameSettings.KEY_HINTS_HIDE_ENABLED,
+	GameSettings.KEY_HINTS_HIDE_DISABLED,
+]
 
 ## 颜色（与手绘那套一致；面板底板用 UiTheme 的同名常量）
 const COLOR_SCRIM := Color(0, 0, 0, 0.62)
@@ -244,9 +261,10 @@ var _health_check: Button = null
 var _damage_check: Button = null
 var _cooldown_check: Button = null
 ## **按键提示开关**（第 59 轮，辅助功能页）
-var _key_hints_check: Button = null
 ## **允许拖曳操作下拉**（第 64 轮，辅助功能页；业主要的是下拉框而不是开关）
 var _drag_option: OptionButton = null
+## **快捷键三态**的下拉框（第 64 轮）
+var _key_hints_option: OptionButton = null
 var _difficulty_option: OptionButton = null
 ## "继续冒险"行为下拉（第 38 轮：从开关改成下拉，见 `ui.settings.continue_to_select`）
 var _continue_option: OptionButton = null
@@ -569,8 +587,14 @@ func _build_rows() -> void:
 	_health_check = _add_toggle_row(access, "ui.settings.show_health", FIELD_SHOW_HEALTH)
 	_damage_check = _add_toggle_row(access, "ui.settings.show_damage", FIELD_SHOW_DAMAGE)
 	_cooldown_check = _add_toggle_row(access, "ui.settings.show_cooldown", FIELD_SHOW_COOLDOWN)
-	# **按键提示**（第 59 轮）：业主要求"按键提示功能应当可以在设置-辅助功能中开启或关闭"。
-	_key_hints_check = _add_toggle_row(access, "ui.settings.show_key_hints", FIELD_SHOW_KEY_HINTS)
+	# **快捷键**（第 64 轮）：业主要的是**下拉菜单框**，三个选项 ——
+	#   "显示且启用"（缺省）/ "隐藏但启用" / "隐藏且禁用"。
+	# ⚠ 它**取代**了第 59 轮那个布尔开关「显示按键提示」——
+	#   旧开关只能管"显示"、管不了"禁用"，而业主要的是这两件事**分开**可控。
+	#   （旧开关的字段仍留在设置文件里，只为让老存档读得进来。）
+	_key_hints_option = _add_choice_row(access, "ui.settings.key_hints", KEY_HINTS_OPTIONS,
+		func(value: int): _emit(FIELD_KEY_HINTS_MODE),
+		func(value: int) -> String: return _key_hints_label(value), GROUP_CHOICE_ACCESS)
 	# **允许拖曳操作**（第 64 轮）：业主要的是**下拉菜单框**（不是开关），
 	# 缺省"开"，关掉之后关卡内只能用"点选拿起 -> 点目的地"。
 	# 放在辅助功能页：它关掉的是**一种操作方式**（与"按键提示""显示生命值"
@@ -665,7 +689,7 @@ func _clear_refs() -> void:
 	_health_check = null
 	_damage_check = null
 	_cooldown_check = null
-	_key_hints_check = null
+	_key_hints_option = null
 	_drag_option = null
 	# 隐藏功能提示是**行里的子控件**（跟着 `_root_box` 一起被释放），引用要清掉
 	_hidden_hint_control = null
@@ -781,9 +805,6 @@ func _add_toggle_row(parent: VBoxContainer, label_key: String, field: StringName
 				GameSettings.show_damage_numbers = pressed
 			FIELD_SHOW_COOLDOWN:
 				GameSettings.show_card_cooldown = pressed
-			FIELD_SHOW_KEY_HINTS:
-				# 第 59 轮：按键提示的开 / 关（唯一读取点是 core/key_hints.gd）
-				GameSettings.show_key_hints = pressed
 			FIELD_REPEAT_SEED_SELECTION:
 				# 第 42 轮：进关时是否自动重复上一次的选卡（缺省开）
 				GameSettings.repeat_last_seed_selection = pressed
@@ -1274,8 +1295,8 @@ func refresh_from_settings() -> void:
 		_damage_check.button_pressed = GameSettings.show_damage_numbers
 	if _cooldown_check != null:
 		_cooldown_check.button_pressed = GameSettings.show_card_cooldown
-	if _key_hints_check != null:
-		_key_hints_check.button_pressed = GameSettings.show_key_hints
+	# 快捷键三态（第 64 轮）：下拉的选中项跟着**真值**走
+	_select_option(_key_hints_option, KEY_HINTS_OPTIONS, GameSettings.key_hints_mode)
 	# 允许拖曳操作（第 64 轮）：下拉的选中项跟着**真值**走
 	_select_option(_drag_option, DRAG_OPTIONS,
 		1 if GameSettings.allow_drag_operations else 0)
@@ -1291,7 +1312,7 @@ func refresh_from_settings() -> void:
 	# 建行时文字就定死了（见 `_add_button_row()`）。
 	# 开关按钮的"文字 + 配色"（开 = 黄色 开，关 = 深灰 关）
 	for button in [_music_check, _sfx_check, _health_check, _damage_check, _cooldown_check,
-			_key_hints_check, _repeat_seed_check]:
+			_repeat_seed_check]:
 		_refresh_toggle_look(button)
 	# ⚠ 关掉"开关"时把滑块也画成灰的（让人一眼看出"这个通道整体静音了"）
 	if _music_slider != null and _music_check != null:
@@ -1425,6 +1446,9 @@ func _apply_choice_value(label_key: String, value: int) -> void:
 		"ui.settings.allow_drag":
 			# 第 64 轮：下拉 1/0 -> bool（缺省开；关掉就只剩点选操作）
 			GameSettings.allow_drag_operations = value != 0
+		"ui.settings.key_hints":
+			# 第 64 轮：下拉 0/1/2 -> 三态（显示且启用 / 隐藏但启用 / 隐藏且禁用）
+			GameSettings.key_hints_mode = value
 
 
 ## "允许拖曳操作"下拉里每一项的文字（第 64 轮）。
@@ -1433,6 +1457,25 @@ func _apply_choice_value(label_key: String, value: int) -> void:
 ##   同一页的其它四行都是"开/关"，这里用同一组键，玩家不必读第二套措辞。
 func _drag_label(value: int) -> String:
 	return tr("ui.settings.on") if value != 0 else tr("ui.settings.off")
+
+
+## "快捷键"下拉里每一项的文字（第 64 轮）。
+##
+## 三个选项是业主指定的原文措辞：
+##   * "显示且启用"（缺省）/ "隐藏但启用" / "隐藏且禁用"。
+##
+## ⚠ **"隐藏但启用"与"隐藏且禁用"是两件不同的事** ——
+##   前者只是不画提示、键照常能用；后者连键也不响应。
+##   因此文案必须把"启用 / 禁用"这两个词都写出来，不能都写成"隐藏"。
+func _key_hints_label(value: int) -> String:
+	match value:
+		GameSettings.KEY_HINTS_SHOW_ENABLED:
+			return tr("ui.settings.key_hints.show_enabled")
+		GameSettings.KEY_HINTS_HIDE_ENABLED:
+			return tr("ui.settings.key_hints.hide_enabled")
+		GameSettings.KEY_HINTS_HIDE_DISABLED:
+			return tr("ui.settings.key_hints.hide_disabled")
+	return tr("ui.settings.key_hints.show_enabled")
 
 
 ## 窗口显示模式下拉里每一项的文字（值 -> 国际化文案）

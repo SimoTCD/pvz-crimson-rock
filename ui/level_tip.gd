@@ -30,10 +30,14 @@ extends Control
 ##   它照样到点消失（暂停界面一开，底下的提示不该一直亮着）。
 ##
 ## ── 尺寸与位置（设计像素，业主可自行调整的都在常量注释里标了"可调"）────
-##   高度 = 文字块总高度 + 上下各 `PAD_Y`；位置贴屏幕底边缘之上 `BOTTOM_MARGIN`。
+##   高度 = 文字块总高度 + 上 `PAD_TOP` + 下 `PAD_BOTTOM`；位置贴屏幕底边缘之上
+##   `BOTTOM_MARGIN`。
 ##   业主原话："矩形的高度是可变的（具体数值为：文字的总高度，外加上下各若干个
 ##   实际像素。具体由你暂定一个你认为合适的数值，如果我认为不合适我之后会自己
 ##   手动调整；你写好注释即可）"。
+## ⚠ **第 62 轮**：上下两边距**分离可调**（业主要求"文本顶部到提示框最上方和
+##   文本底部到提示框最下方的距离应当分离可调，而不应当是共用同一个常量作为
+##   距离"）—— 于是文字按 `PAD_TOP` 从顶边往下排，**不再垂直居中**。
 ##
 ## 实现约定：不使用 class_name，一律通过
 ##   const LevelTip = preload("res://ui/level_tip.gd")
@@ -56,19 +60,22 @@ const COLOR_FLICKER := Color(1, 1, 1, 1)
 
 ## 字号（设计像素）。**可调**：业主没指定字号，取"比正文大一号"的 7 ——
 ## 底条是整屏宽的，字号太小会显得空。（卡牌上的植物名也是 6 号 burbank big 粗体）
-const FONT_SIZE := 7
+const FONT_SIZE := 8
 ## 外描边宽度（设计像素）。与卡牌上的"剩余冷却秒数"同一套口径（`OUTLINE = 2`）。
 ## **可调**
-const OUTLINE := 2
-## 文字块**上下**各留多少（设计像素）—— 这就是业主说的"上下各若干个实际像素"。
-## **可调**
-const PAD_Y := 3.0
+const OUTLINE := 3
+## 文字块**上方**留多少（设计像素）—— 文本顶部到提示框最上方的距离。
+## **可调**（第 62 轮起与下边距分离）
+const PAD_TOP := 4.0
+## 文字块**下方**留多少（设计像素）—— 文本底部到提示框最下方的距离。
+## **可调**（第 62 轮起与上边距分离）
+const PAD_BOTTOM := 4.0
 ## 文字区距屏幕**左右**边缘的距离（设计像素）：自动换行的最大宽度由它算出来。
 ## **可调**
 const SIDE_MARGIN := 16.0
 ## 底条距屏幕**底**边缘的距离（设计像素）—— "尽量靠下"。
 ## **可调**（再小就贴到屏幕外面去了）
-const BOTTOM_MARGIN := 2.0
+const BOTTOM_MARGIN := 6.0
 
 ## **缺省持续时间**（厘秒）：业主指定 500 厘秒 = 5 秒
 const DEFAULT_DURATION_CS := 500.0
@@ -89,6 +96,8 @@ var _duration_cs := DEFAULT_DURATION_CS
 var _flicker := false
 ## 这一条允许被外面提前收掉吗（见文件头"提前消失条件"）
 var _dismiss_early := false
+## 当前文字块的总高度（设计像素；`_layout()` 算，`_draw()` 按 `PAD_TOP` 定位文字）
+var _text_height := 0.0
 
 
 ## 必须在 add_child() 之前调用。
@@ -208,12 +217,14 @@ func _layout() -> void:
 	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
 	var font_size := _font_size()
-	# 高度 = 文字块总高度 + 上下各 PAD_Y（业主的规格，见文件头）
 	var text_height := 0.0
 	if _text != "" and font != null:
 		var lines := TextDraw.wrap_lines(font, _text, font_size, _max_text_width())
 		text_height = TextDraw.block_height(font_size, lines.size())
-	var height := text_height + 2.0 * PAD_Y * k
+	# 第 62 轮：上 `PAD_TOP` / 下 `PAD_BOTTOM` 分离可调（不再共用同一个常量）
+	var height := text_height + (PAD_TOP + PAD_BOTTOM) * k
+	# 记下来给 `_draw()` 按顶边距定位文字用（上下边距不等时不能"居中"）
+	_text_height = text_height
 	# 宽度总是覆盖整个屏幕（取可见虚拟范围的宽度）
 	position = Vector2(visible_rect.position.x,
 		roundf(visible_rect.end.y - height - BOTTOM_MARGIN * k))
@@ -240,7 +251,10 @@ func _draw() -> void:
 	if font == null:
 		return
 	var k := ScreenUiLayer.scale_of(_screen_ui)
-	TextDraw.draw_block_centered(self, font, _text, size * 0.5, _font_size(),
+	# 文字块按 `PAD_TOP` 从顶边往下排（第 62 轮：上下边距分离后不再垂直居中，
+	# 否则实际顶距会随边距差漂移）
+	var text_center := Vector2(size.x * 0.5, PAD_TOP * k + _text_height * 0.5)
+	TextDraw.draw_block_centered(self, font, _text, text_center, _font_size(),
 		_text_color(), _max_text_width(),
 		maxi(1, int(round(OUTLINE * k))), COLOR_OUTLINE)
 

@@ -70,6 +70,13 @@ var cleared_levels: Dictionary = {}
 ##   （`GameSettings.repeat_last_seed_selection`）。
 var last_seed_selection: Dictionary = {}
 
+## **上一次退出选关界面时所在的大场景**（第 62 轮新增，业主明确要求"选关界面应
+## 记忆玩家上一次退出该界面时的场景并回到该场景，而非总是回到'教程'这个大场景"）。
+## 形状：大场景的 `id`（`String`，如 `"tutorial"`；空串 = 没存过 -> 回落缺省场景）。
+## —— 与 `last_seed_selection` 同思路：这是"这个玩家的习惯"而非"这一局的设置"，
+##    因此住在玩家档案里、跟着存档走。读取方见 `ui/level_select_panel.gd`。
+var last_level_select_scene: String = ""
+
 ## **玩家解锁了哪些植物**（第 44 轮新增；`植物 id` -> true）。
 ##
 ## ── 为什么第 44 轮才需要它 ──────────────────────────────────
@@ -503,6 +510,8 @@ static func create(profile_name := ""):
 	profile.runs = []
 	profile.cleared_levels = {}
 	profile.last_seed_selection = {}
+	# 第 62 轮：选关界面的"上次所在大场景"（空 = 没存过 -> 界面回落缺省场景）
+	profile.last_level_select_scene = ""
 	# ⚠ 第 58 轮：**新规则** + 只有豌豆射手（业主原话：除了豌豆射手之外什么都没有解锁）
 	profile.unlock_rules_version = UNLOCK_RULES_PROGRESSIVE
 	profile.unlocked_plants = {String(STARTER_PLANT_ID): true}
@@ -569,6 +578,10 @@ static func from_dict(data: Dictionary):
 			if bool(raw_cleared[key]):
 				profile.cleared_levels[String(key)] = true
 	profile.last_seed_selection = normalize_seed_selection(data.get("last_seed_selection", {}))
+	# 第 62 轮：旧存档没有这个字段 -> 空串（= 没存过，界面回落缺省场景）。
+	# 只认真正的字符串（存档文件是玩家能手改的文本）。
+	var raw_scene = data.get("last_level_select_scene", "")
+	profile.last_level_select_scene = raw_scene if raw_scene is String else ""
 	# ⚠ 第 58 轮：**先定规则版本，再读名单**（名单怎么解读取决于版本）。
 	#   旧档案没有 `unlock_rules_version` 字段 -> 缺省 0 = 旧语义"空 = 全部已解锁"，
 	#   因此升级游戏不会让玩家突然少掉植物 / 增益。
@@ -624,6 +637,7 @@ func to_dict() -> Dictionary:
 		"runs": clean_runs,
 		"cleared_levels": cleared_levels,
 		"last_seed_selection": normalize_seed_selection(last_seed_selection),
+		"last_level_select_scene": last_level_select_scene,
 		"unlock_rules_version": unlock_rules_version,
 		"unlocked_plants": unlocked_plants,
 		"unlocked_perks": unlocked_perks,
@@ -870,6 +884,32 @@ static func _id_list(raw) -> Array:
 			continue
 		result.append(text)
 	return result
+
+
+# ---------------------------------------------------------------------------
+# 上一次退出选关界面时所在的大场景（第 62 轮）
+# ---------------------------------------------------------------------------
+#
+# ── 业主第 62 轮的规格 ──────────────────────────────────────
+#   *"玩家点击开始冒险/继续冒险按钮后，如果来到的是选关界面，那么选关界面应记忆
+#    玩家上一次退出该界面时的场景并回到该场景，而非总是回到'教程'这个大场景。"*
+#
+#   与选卡（第 42 轮）同一条思路：这是"这个玩家的习惯"，住在档案里跟着存档走；
+#   什么时候写则由**界面**决定（`ui/level_select_panel.gd::close_panel()` ——
+#   退出那一刻记下当时所在的大场景，不拦任何退出路径）。
+
+## **记下这一次退出选关界面时所在的大场景**（`scene_id` 是大场景的 `id`）。
+## 空串 = 没存过（`last_level_select_scene_id()` 返回空串，界面回落缺省场景）。
+func set_last_level_select_scene(scene_id: String) -> void:
+	last_level_select_scene = scene_id
+
+
+## 上一次退出选关界面时所在的大场景的 `id`（没存过 = 空串）。
+## ⚠ 存的是什么就原样返回什么，**不在这里校验**这个场景还存不存在 ——
+##   内容会增删，"上个月存的场景这个月被删了"是预期之内的事；由读取方
+##   （`ui/level_select_panel.gd::_remembered_scene_index()`）在找不到时回落缺省。
+func last_level_select_scene_id() -> String:
+	return last_level_select_scene
 
 
 func run_count() -> int:

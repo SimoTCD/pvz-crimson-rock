@@ -1952,6 +1952,12 @@ func _tick_cs(cs: int) -> void:
 	# 而"本波还剩多少血"读到的是这一步结算完的状态（顺序与判定都更直观）。
 	if wave_director != null:
 		wave_director.tick(cs)
+	# 波次进度条的升旗动画跟着波次同一步走（第 62 轮：从 `_process` 真实时间
+	# 改为 `tick(cs)` 游戏时间，规格是 100 厘秒，见 `ui/wave_progress_bar.gd`
+	# 文件头修订 ⑤）—— 放在波次之后：同一步里 `wave_deployed` 刚把旗标成
+	# "正在升"，这里就让它开始走，观感上与出怪同步。
+	if wave_progress != null:
+		wave_progress.tick(cs)
 	if battle_ui != null:
 		# 伤害数字的寿命按厘秒推进（第 17 轮：持续 1 秒 + 淡出 1 秒）
 		battle_ui.tick(cs)

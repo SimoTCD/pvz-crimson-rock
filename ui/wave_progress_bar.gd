@@ -10,19 +10,45 @@ extends Control
 ##   * 每个**旗帜波**标记为**红色旗帜**，**大波真正开始**（僵尸真正生成）时
 ##     旗帜从"**完全位于进度条内部**"升起为"**浮出进度条**"。
 ##
-## ── 几个实现裁定（业主没细说，按上面那句话的字面意思办的）────────
+## ── 第 62 轮修订（业主实测 1-1 之后的五条）────────────────────
+##   ① **填充 = 当前波次 / 总波数**（取代第 60 轮的"已清场波数"）。
+##      业主实测原话：*"波次进度条似乎并没有正常工作，我没有看到绿色部分。"*
+##      根因：`wave_cleared` 这个信号在正常游玩中**几乎永不触发** ——
+##      波次管理器在"本波剩余血量降到初始值 × 难度系数"时就该推进下一波了
+##      （`gameplay/battle/wave_director.gd` 的条件 A，业主第 29 轮定的规则），
+##      而"整波死光 **且** 队列全部出完"永远赶不在推进之前。无头实测复现：
+##      波次 1→2→3 一路在推进，`wave_cleared` 一次都没发，填充一路是 0。
+##      现在填充改由 **`wave_started`** 推进（"你已经打到第几波"）：
+##      第一波一开始就有 1/N 的绿色，每进一波从右边长出一格，
+##      最后一波开始时长满（与"填充朝着旗帜那格 sweeps 过去"的观感一致）。
+##      ⚠ `wave_cleared` 信号因此**不再接** —— 它的语义没变，只是不再驱动本控件。
+##   ② **旗帜始终朝上朝右**（业主原话）：旗面**始终挂在杆顶**，
+##      不再有"杆底不动、旗面先升"的那种分离感。
+##   ③ **整组平移**（业主原话："旗帜（连同旗杆一起）只是向上平滑地平移，
+##      从在进度条内移到进度条上面一点的距离"）：杆 + 旗做**纯平移**，
+##      rise 0 = 整组底端贴在条底（整组都在条内），
+##      rise 1 = 整组底端贴在条顶上方 `FLAG_FLOAT_H - FLAG_POLE_H`（整组浮在条上方）。
+##   ④ **旗帜波也有刻痕**（业主原话："只是颜色是淡黄色，以和普通波区分"）：
+##      淡黄色竖线画在旗帜波那格的中心。
+##      ⚠ 为与普通波那道 33% 白**在远处也分得清**，这道取**不透明**的淡黄。
+##   ⑤ **升旗改走游戏时间**（本轮自测发现）：规格写的是"`FLAG_RISE_CS`
+##      **厘秒**的位移动画"（16.64），而本工程"1 物理步 = 1 厘秒"、倍率乘在
+##      累加器上（`Battle._consume_scaled_cs()`）—— 所有按厘秒计时的东西都该
+##      随倍率一起缩放。原来的 `_process(delta)` 用的是**真实时间**：1 倍速下
+##      两者一致，但 10 倍速下升旗会花 10 个游戏秒才走完，与规格不符。
+##      现在升旗挂到 `Battle._tick_cs()` 这唯一推进入口上（`tick(cs)`），
+##      倍率 / 慢动作 / 暂停 / 通关界面**全部自动生效**，与波次本身完全同步。
+##
+## 几个实现裁定（业主没细说，按上面那句话的字面意思办的）────────
 ##   ① **什么时候显示**：`wave_started(1, …)` 那一刻（第一波开始）。
-##      对普通波来说那正是第一个僵尸生成的那一刻；旗帜波先预警后出怪，
-##      规格的括号"即第一个僵尸生成前"按"第一波开始"理解（预警也是这一波的一部分）。
-##   ② **填充的是什么**：**已清场的波数 / 总波数**（`wave_cleared` 推进）。
-##      于是第一波刚开场时它是**空的、暗的**（规格："初始空/暗色"），
-##      每清一波就从右边长出一格；最后一波清场时正好长满。
-##   ③ **一格一波**：条按总波数等分，第 i 波（从右数）占第 i 格。
+##   ② **一格一波**：条按总波数等分，第 i 波（从右数）占第 i 格。
 ##      普通波的刻痕与旗帜波的旗都画在**自己那格的中心**。
-##   ④ **旗帜什么时候升**：`wave_deployed(n)` —— 波次管理器在那个信号里
+##   ③ **旗帜什么时候升**：`wave_deployed(n)` —— 波次管理器在那个信号里
 ##      报告"僵尸真正开始生成"（旗帜波的预警窗口走完才发它，见
 ##      `gameplay/battle/wave_director.gd`）。升起是一段 `FLAG_RISE_CS`
 ##      厘秒的位移动画。
+##   ④ 旗帜波那道淡黄刻痕与红旗**同 x**（都标在同一格中心）：旗没升起时
+##      杆正好压在刻痕上（杆本身就是更醒目的标记），旗升起后刻痕露出来。
 ##
 ## 实现约定：不使用 class_name，一律通过
 ##   const WaveProgressBar = preload("res://ui/wave_progress_bar.gd")
@@ -47,14 +73,21 @@ const COLOR_FILL := Color(0.36, 0.80, 0.30)
 const COLOR_BORDER := Color(0.04, 0.07, 0.04, 0.95)
 ## 普通波刻痕：**33% 不透明白色**竖线（规格指定）
 const COLOR_TICK := Color(1, 1, 1, 0.33)
+## 旗帜波（大波）刻痕：**淡黄色**（第 62 轮业主要求"只是颜色是淡黄色，
+## 以和普通波区分"）。**可调**
+const COLOR_TICK_FLAG := Color(1.0, 0.92, 0.55)
 ## 旗帜波的**红色旗帜**（规格指定）。**可调**
 const COLOR_FLAG := Color("#d42a2a")
 
 ## 升旗动画时长（厘秒）。**可调**
 const FLAG_RISE_CS := 100.0
-## 旗帜升起后旗杆**高出进度条**多少（设计像素）—— 本控件的矩形为此多留
-## 这么高，旗才画得下（"浮出进度条"）。**可调**
-const FLAG_FLOAT_H := 7.0
+## 旗杆高度（设计像素）—— **与进度条同高**，于是未升起时整组（杆 + 旗）
+## 正好藏在条内。**可调**
+const FLAG_POLE_H := 6.0
+## 旗帜升起后**整组底端距条顶**留多少（设计像素）—— 由本控件的矩形
+## 上方那一段预留高度抠出来：条顶上方一共预留 `FLAG_FLOAT_H`，
+## 杆占 `FLAG_POLE_H`，剩下这段就是"浮在条上方"的间隙。**可调**
+const FLAG_FLOAT_H := 8.0
 ## 旗杆宽度 / 旗面宽高（设计像素）。**可调**
 const FLAG_POLE_W := 1.0
 const FLAG_PENNANT_W := 4.0
@@ -68,8 +101,8 @@ var _level = null
 var _wave_director = null
 ## 总波数
 var _wave_count := 0
-## **已清场**的波数（填充格数，见文件头裁定 ②）
-var _cleared := 0
+## **已经打到第几波**（1 基；填充格数，见文件头裁定 ①；0 = 还没开始）
+var _reached := 0
 ## 哪些波是旗帜波（1 基，与格号同序）
 var _flag_waves: Array[int] = []
 ## 波号 -> 升旗进度（0 = 完全在进度条里，1 = 完全浮出）
@@ -80,7 +113,7 @@ var _flag_rising: Dictionary = {}
 
 ## 必须在 add_child() 之前调用。
 ##
-## ⚠ 必须在 `wave_director` 建好**之后**调（要接它的三个信号）；
+## ⚠ 必须在 `wave_director` 建好**之后**调（要接它的两个信号）；
 ##   而 `begin()` 发生在本控件建好之后，因此第一波的信号不会漏。
 func setup(level, wave_director_ref, screen_ui_layer) -> void:
 	_level = level
@@ -102,8 +135,9 @@ func setup(level, wave_director_ref, screen_ui_layer) -> void:
 			_wave_director.wave_started.connect(_on_wave_started)
 		if _wave_director.has_signal("wave_deployed"):
 			_wave_director.wave_deployed.connect(_on_wave_deployed)
-		if _wave_director.has_signal("wave_cleared"):
-			_wave_director.wave_cleared.connect(_on_wave_cleared)
+		# ⚠ 第 62 轮：**不再接 `wave_cleared`**。第 60 轮靠它填充，但那个信号
+		#    在正常游玩中几乎不发（波次在半血时就推进了，见文件头修订 ①），
+		#    于是进度条全程没有绿色。填充现在跟 `wave_started` 走。
 
 
 func _ready() -> void:
@@ -119,10 +153,12 @@ func _ready() -> void:
 # 波次信号
 # ---------------------------------------------------------------------------
 
-## 一波开始了。第一波开始 = 进度条现形（规格："第一波开始后显示"）。
+## 一波开始了。第一波开始 = 进度条现形（规格："第一波开始后显示"）；
+## 每一波开始 = 填充长一格（第 62 轮修订 ①："当前波次 / 总波数"）。
 func _on_wave_started(wave_number: int, _is_flag: bool) -> void:
 	if wave_number == 1:
 		visible = true
+	_reached = maxi(_reached, wave_number)
 	queue_redraw()
 
 
@@ -135,20 +171,24 @@ func _on_wave_deployed(wave_number: int, _count: int) -> void:
 	queue_redraw()
 
 
-## 一波清场了 -> 填充向右长出的进度（规格裁定 ②）
-func _on_wave_cleared(wave_number: int) -> void:
-	_cleared = maxi(_cleared, wave_number)
-	queue_redraw()
-
-
-func _process(delta: float) -> void:
+## **按游戏时间推进升旗动画**（第 62 轮修订 ⑤：由 `Battle._tick_cs()` 驱动）。
+##
+## ⚠ 为什么从 `_process(delta)`（真实时间）搬到 `tick(cs)`（游戏时间）：
+##   设计规格是"`FLAG_RISE_CS` **厘秒**的位移动画"（16.64），而本工程
+##   "1 物理步 = 1 厘秒"、倍率乘在累加器上（`Battle._consume_scaled_cs()`）——
+##   所有按厘秒计时的东西都该随倍率一起缩放。`_process` 用真实 delta，
+##   10 倍速下升旗会变成 10 个游戏秒才走完。挂到唯一推进入口后，
+##   倍率 / 慢动作 / 暂停 / 通关界面全部自动生效，与波次本身完全同步。
+func tick(cs: int) -> void:
+	if cs <= 0 or _flag_rising.is_empty():
+		return
 	var any_rising := false
 	for key in _flag_rising.keys():
 		if not bool(_flag_rising[key]):
 			continue
 		var wave_number := int(key)
 		var rise := clampf(float(_flag_rise.get(wave_number, 0.0))
-			+ delta * 100.0 / FLAG_RISE_CS, 0.0, 1.0)
+			+ float(cs) / FLAG_RISE_CS, 0.0, 1.0)
 		_flag_rise[wave_number] = rise
 		if rise >= 1.0:
 			_flag_rising[wave_number] = false
@@ -156,7 +196,6 @@ func _process(delta: float) -> void:
 	# 只有正在升旗时需要每帧重画（稳态下零开销）
 	if any_rising:
 		queue_redraw()
-
 
 # ---------------------------------------------------------------------------
 # 布局
@@ -189,7 +228,6 @@ func _layout() -> void:
 func on_gui_scale_changed() -> void:
 	_layout()
 
-
 # ---------------------------------------------------------------------------
 # 绘制
 # ---------------------------------------------------------------------------
@@ -203,42 +241,45 @@ func _draw() -> void:
 	var inner := bar.grow(-maxf(0.5, 1.0 * k))
 	draw_rect(bar, COLOR_BORDER, true)
 	draw_rect(inner, COLOR_EMPTY, true)
-	# 2) 填充：从**右**往**左**长（每格一波，已清几波填几格）
+	# 2) 填充：从**右**往**左**长（每格一波，打到第几波填几格）
 	var cell_w := inner.size.x / float(_wave_count)
-	var fill_w := cell_w * float(mini(_cleared, _wave_count))
+	var fill_w := cell_w * float(mini(_reached, _wave_count))
 	if fill_w > 0.0:
 		draw_rect(Rect2(inner.end.x - fill_w, inner.position.y, fill_w, inner.size.y),
 			COLOR_FILL, true)
-	# 3) 普通波刻痕：33% 白竖线，画在**自己那格的中心**（从右数第 i 格）
+	# 3) 刻痕：画在**自己那格的中心**（从右数第 i 格）。
+	#    普通波 = 33% 白；旗帜波（大波）= 淡黄色（第 62 轮业主要求）
 	var tick_w := maxf(1.0, 1.0 * k)
 	for wave_number in range(1, _wave_count + 1):
-		if _flag_waves.has(wave_number):
-			continue      # 旗帜波画旗，不画刻痕
 		var cx := inner.end.x - (float(wave_number) - 0.5) * cell_w
+		var tick_color: Color = COLOR_TICK_FLAG if _flag_waves.has(wave_number) else COLOR_TICK
 		draw_line(Vector2(cx, inner.position.y), Vector2(cx, inner.end.y),
-			COLOR_TICK, tick_w)
+			tick_color, tick_w)
 	# 4) 旗帜波的红旗（画在最上层，压着填充也看得见）
 	for wave_number in _flag_waves:
 		var cx := inner.end.x - (float(wave_number) - 0.5) * cell_w
 		_draw_flag(cx, bar, float(_flag_rise.get(wave_number, 0.0)), k)
 
 
-## **画一面旗**（`rise` = 0 完全在进度条里，1 完全浮出；中间值是升旗动画）。
+## **画一面旗**（`rise` = 0 完全在进度条里，1 完全浮出；中间值是平移动画）。
 ##
-## 几何：旗杆底端从"条底"（rise 0）升到"条顶"（rise 1），杆顶随之从条顶
-## 升到条顶上方 `FLAG_FLOAT_H`；旗面挂在杆顶，rise 0 时落在条的**中下部**
-## （于是整面旗都在条内），rise 1 时随杆顶一起浮在条上方。
+## ── 第 62 轮的几何（业主原话）────────────────────────────
+##   *"旗帜应当始终朝上朝右" —— 旗面**始终挂在杆顶**；
+##   *"旗帜（连同旗杆一起）只是向上平滑地平移，从在进度条内移到进度条
+##    上面一点的距离" —— 整组（杆 + 旗）做**纯平移**：杆底从条底升到
+##    条顶上方一点，旗面与杆的相对位置始终不变。
 func _draw_flag(cx: float, bar: Rect2, rise: float, k: float) -> void:
-	var pole_bottom: float = lerpf(bar.end.y, bar.position.y, rise)
-	var pole_top: float = lerpf(bar.end.y - bar.size.y,
-		bar.position.y - FLAG_FLOAT_H * k, rise)
-	# 旗面：rise 0 时压到条的中部（在条内），rise 1 时回到杆顶
-	var pennant_top: float = pole_top + (1.0 - rise) * bar.size.y * 0.5
+	var pole_h := FLAG_POLE_H * k
 	var pole_w := maxf(1.0, FLAG_POLE_W * k)
-	draw_rect(Rect2(Vector2(cx, pole_top), Vector2(pole_w, pole_bottom - pole_top)),
-		COLOR_FLAG, true)
-	draw_rect(Rect2(Vector2(cx + pole_w, pennant_top),
-		Vector2(maxf(1.0, FLAG_PENNANT_W * k), maxf(1.0, FLAG_PENNANT_H * k))),
+	var pennant_w := maxf(1.0, FLAG_PENNANT_W * k)
+	var pennant_h := maxf(1.0, FLAG_PENNANT_H * k)
+	# 整组底端的 y：rise 0 = 条底（整组都在条内，杆与条同高），
+	# rise 1 = 条顶上方 (FLAG_FLOAT_H - FLAG_POLE_H)（整组浮在条上方）
+	var bottom := lerpf(bar.end.y, bar.position.y - (FLAG_FLOAT_H - FLAG_POLE_H) * k, rise)
+	var top := bottom - pole_h
+	draw_rect(Rect2(Vector2(cx, top), Vector2(pole_w, pole_h)), COLOR_FLAG, true)
+	# 旗面：始终在杆顶（朝上朝右），与杆一起平移
+	draw_rect(Rect2(Vector2(cx + pole_w, top), Vector2(pennant_w, pennant_h)),
 		COLOR_FLAG, true)
 
 
@@ -251,16 +292,16 @@ func wave_count() -> int:
 	return _wave_count
 
 
-## 已清场的波数（= 填充格数）
-func cleared_count() -> int:
-	return _cleared
+## **已经打到第几波**（= 填充格数；第 62 轮起它取代了"已清场波数"）
+func reached_wave() -> int:
+	return _reached
 
 
 ## 填充比例（0~1）
 func fill_ratio() -> float:
 	if _wave_count <= 0:
 		return 0.0
-	return float(mini(_cleared, _wave_count)) / float(_wave_count)
+	return float(mini(_reached, _wave_count)) / float(_wave_count)
 
 
 ## 哪些波是旗帜波（1 基）
@@ -283,5 +324,5 @@ func marker_x(wave_number: int) -> float:
 
 ## 调试读数
 func describe() -> String:
-	return "wavebar=%d/%d shown=%s flags=%s" % [
-		_cleared, _wave_count, str(visible), str(_flag_waves)]
+	return "wavebar reached=%d/%d shown=%s flags=%s" % [
+		_reached, _wave_count, str(visible), str(_flag_waves)]

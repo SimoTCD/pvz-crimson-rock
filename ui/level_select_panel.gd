@@ -16,6 +16,11 @@ extends Control
 ##       （`CampaignData.is_level_unlocked()`，唯一判据）；
 ##     · **货币**：金币 / 宝石各有一个"解锁后才显示"的开关（F4 预留字段）。
 ##
+## ⚠ **第 62 轮**：打开时**先回到上次退出时所在的大场景**（业主：*"选关界面应记忆
+##   玩家上一次退出该界面时的场景并回到该场景，而非总是回到'教程'这个大场景"*）——
+##   记在 `PlayerProfile.last_level_select_scene`，退出（`close_panel()`）时写并落盘；
+##   记的找不到 / 没记过才回落到"第一个还有未通关关卡的场景"。
+##
 ## ── 布局（480×270 设计画布）──────────────────────────────────
 ##   ```
 ##   ┌──────────────────────────────────────────────────────────┐
@@ -54,6 +59,8 @@ const FadingMessage = preload("res://core/fading_message.gd")
 const CampaignData = preload("res://core/data/campaign_data.gd")
 ## **玩法功能记号**（第 58 轮：货币 / 图鉴按钮要不要出现）
 const Unlocks = preload("res://core/unlocks.gd")
+## 第 62 轮：退出时把"上次所在的大场景"写进档案并落盘
+const ProfileManager = preload("res://core/profile_manager.gd")
 
 const ACTION_BACK := &"back"
 const ACTION_SETTINGS := &"settings"
@@ -161,8 +168,9 @@ func open(campaign, profile) -> void:
 	_profile = profile
 	if _campaign == null:
 		return
-	# 默认停在**第一个还有未通关关卡的场景**（新玩家 -> 教程；跳过教程的玩家 -> 第 1 场景）
-	_scene_index = _default_scene_index()
+	# 第 62 轮起：先看档案里记的"上次退出时所在的大场景"（业主要求记忆它），
+	# 记的找不到 / 没记过才回落到"第一个还有未通关关卡的场景"
+	_scene_index = _remembered_scene_index()
 	_hover_id = ""
 	_open = true
 	visible = true
@@ -173,6 +181,9 @@ func open(campaign, profile) -> void:
 func close_panel() -> void:
 	if not _open:
 		return
+	# 第 62 轮：退出这一刻记下当时所在的大场景（业主要求"记忆玩家上一次退出
+	# 该界面时的场景"）。放在闸门之后 —— 没开着的时候调 close_panel() 不算退出
+	_remember_scene()
 	_open = false
 	visible = false
 	_hover_id = ""
@@ -245,6 +256,47 @@ func _default_scene_index() -> int:
 			if not _is_cleared(level):
 				return index
 	return 0
+
+
+## **打开时停在哪里**（第 62 轮）：档案里记的"上次退出时所在的大场景"。
+##
+## 业主要求：*"选关界面应记忆玩家上一次退出该界面时的场景并回到该场景，
+## 而非总是回到'教程'这个大场景。"*
+##
+## 判据：记的场景 id 在**当前这张表的 `scene_ids_in_order()` 里还找得到**就用它
+## （下标 = 它排第几）；否则（没记过 / 场景被内容更新删了 / 档案为空）回落
+## `_default_scene_index()`。为什么不校验"这个场景的关卡是否都通关了"：
+## 业主说的是"回到**上次退出的场景**"，那就是字面意思 —— 玩家自己会看到
+## 满屏已通关徽章，那是他的选择，不是本界面该替他改的。
+func _remembered_scene_index() -> int:
+	if _profile == null:
+		return _default_scene_index()
+	if not _profile.has_method("last_level_select_scene_id"):
+		return _default_scene_index()
+	var remembered := String(_profile.last_level_select_scene_id())
+	if remembered == "":
+		return _default_scene_index()
+	var ids := scene_ids()
+	for index in ids.size():
+		if String(ids[index]) == remembered:
+			return index
+	return _default_scene_index()
+
+
+## **退出时记下当前所在的大场景**（第 62 轮；`close_panel()` 调）。
+##
+## 写进档案（`PlayerProfile.last_level_select_scene`）并**立即落盘** ——
+## 退出路径有两条，其中"回主菜单"那条（`scenes/main.gd` 的 `_return_to_menu()`）
+## 自己不会再存档，因此这里不能只改内存。落盘用 `ProfileManager.save_active()`
+## 而不是 `_profile.save()`：它走"当前活动档案"这条唯一通路，与主菜单别的
+## 存档点（选卡确认 / 关卡结算等）同一套口径。
+func _remember_scene() -> void:
+	if _profile == null:
+		return
+	if not _profile.has_method("set_last_level_select_scene"):
+		return
+	_profile.set_last_level_select_scene(current_scene_id())
+	ProfileManager.save_active()
 
 
 ## 切到第 `index` 个场景（夹取到合法范围）

@@ -1001,6 +1001,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `unlimited_spawning` | bool | `false` |  |
 | `spawn_budget_factors` | Dictionary | （空字典） |  |
 | `wave_pacing` | Object | `null` |  |
+| `count_armor_health_in_hurry` | bool | `false` |  |
 | `plant_use_extra_uses` | int | `0` |  |
 | `plant_use_multiplier` | float | `1.0` |  |
 | `plant_use_rounding` | 任意（数字或字符串） | `&"round"` | 枚举：`round` / `floor` / `ceil` |

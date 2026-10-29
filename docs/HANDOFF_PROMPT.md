@@ -1694,7 +1694,7 @@ E1~E3 已完成（波次数据 / 出怪队列 / 推进判定 / 出怪生成）�
 **已有的接入点**（不用重新设计）：
 `gameplay/battle/zombie_manager.gd`（`spawn()` / `zombie_reached_house` 信号 /
 `mower_handler` 那套"先问小推车再判定失败"的流程已经就位）、
-`core/data/level_data.gd`（`waves` 波次表、`wave_pacing` 波次推进参数资源、难度与阳光参数都在这；**波次推进的七个时间参数**第 63 轮起收进独立资源 `core/data/wave_pacing_data.gd`，由 `WavePacingData.resolve()` 做三级合并 —— 见设计文档 **8.5**；**波次系统本身**见 `gameplay/battle/wave_spawn_queue.gd` 与 `gameplay/battle/wave_director.gd`）、
+`core/data/level_data.gd`（`waves` 波次表、`wave_pacing` 波次推进参数资源、难度与阳光参数都在这；**波次推进的七个时间参数**第 63 轮起收进独立资源 `core/data/wave_pacing_data.gd`，由 `WavePacingData.resolve()` 做三级合并 —— 见设计文档 **8.5**；⚠ **第 66 轮新增** `count_armor_health_in_hurry`（bool，**关卡级**：hurry 判据是否计入僵尸防具的生命值，**缺省 false = 不计入**，缺省值由常量 `LevelData.DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY` 统一控制 —— 见设计文档 **8.2.2**）；**波次系统本身**见 `gameplay/battle/wave_spawn_queue.gd` 与 `gameplay/battle/wave_director.gd`）、
 `gameplay/debug_zombie_spawner.gd`（**G4 阶段删掉**；它现在只管 `-`/`=`/`Backspace` 手动放僵尸与 `--wave-demo` / `--flag-demo` 的加速时间表 —— 正常情况下波次系统自己会出怪）。
 
 ### 其余的待办（按优先级）

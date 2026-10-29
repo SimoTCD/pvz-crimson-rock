@@ -12,6 +12,9 @@ extends Node
 ##      之后场上清空 -> 再压到 `立即推进倒计时上限`；
 ##      ⚠ 判据的分子分母覆盖**同一批**僵尸（这一波已出场的那些），
 ##        分母是它们**被生成时**的生命值 —— 见 `_health_ratio_reached()`；
+##      ⚠ 第 66 轮：关卡级开关 `LevelData.count_armor_health_in_hurry`
+##        决定这个判据**是否计入僵尸防具的生命值**（缺省**不计入**，
+##        只算本体）—— 分子与分母用同一个口径。
 ##   4. **出怪**：进入一波时向 `wave_spawn_queue.gd` 要一份队列，然后按队列里的
 ##      `delay_cs` 逐个生成僵尸（生成动作交给外面注入的 `spawn_handler`）；
 ##   5. **旗帜波预警**："一大波僵尸正在接近"的预警窗口
@@ -163,6 +166,12 @@ var _wave_zombies: Array = []
 ##   "**这一波生成的**"指**已经出场**的那些，基准就是它们各自的生成时刻。
 ##   出怪是错峰的（`wave_spawn_queue.gd` 每只隔 50~500 厘秒），
 ##   整波计划总血量在第一只落地时就已全额计入分母，正好制造了那个 bug。
+##
+## ⚠ **第 66 轮：分子分母的"是否含防具"由关卡的开关统一决定**
+##   （`LevelData.count_armor_health_in_hurry`，缺省**不计入**）：
+##   · 不计入（缺省）：分母 = 生成时的**本体**血量之和，分子 = 目前的**本体**血量之和；
+##   · 计入：分母 = 生成时的本体 + 防具之和，分子 = 目前的本体 + **还活着的**防具之和。
+##   ⚠ 两边**必须**同一口径，否则那个比例没有意义。
 var _wave_generated_health: int = 0
 ## 本波已经经历了多少厘秒（出怪队列的 `delay_cs` 与它比较）
 var _wave_elapsed_cs: int = 0
@@ -185,6 +194,8 @@ var _advance_countdown_total_cs: int = -1
 ##
 ## ⚠ **"本波加速推进"**（`hurry`）：本波出的所有僵尸的本体 + 防具总生命值之和
 ##   降至 `难度系数` 或以下的比例时置位。此后不可撤销（直到进入下一波）。
+##   ⚠ 第 66 轮：**"本体 + 防具"是否含防具由关卡开关决定**
+##     （`LevelData.count_armor_health_in_hurry`，缺省**不计入** → 只算本体）。
 ## ⚠ **"本波立即推进"**（`rush`）：**在 hurry 已经成立的前提下**，
 ##   一旦场上没有任何僵尸就置位。
 ##   置位时都只把倒计时**压到**对应的上限（`min(剩余, 上限)`），
@@ -276,6 +287,21 @@ func _pacing() -> Resource:
 	if not level.has_method("resolved_wave_pacing"):
 		return null
 	return level.resolved_wave_pacing(current_wave())
+
+
+## **本关的 hurry 判据是否把僵尸防具的生命值算进去**（第 66 轮新增）。
+##
+## ⚠ **关卡级单层**（业主第 66 轮裁定）：不进 `WavePacingData` 的三级覆盖
+##   体系（那套是给**时间参数**用的），只由 `LevelData` 一个字段决定。
+##   缺省**不计入**（只算本体血量），缺省值的唯一出处是
+##   `LevelData.DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY`。
+##
+## ⚠ 鸭子类型兜底：`level` 未必是 `LevelData`（自测替身、老数据），
+##   拿不到这个成员时按**缺省**处理（不计入）。
+func _counts_armor_health() -> bool:
+	if level == null or not level.has_method("hurry_counts_armor_health"):
+		return false
+	return bool(level.hurry_counts_armor_health())
 
 
 ## 把推进倒计时设成 `total_cs`（同时记下"总量"，供调试读数显示"剩余/总量"）。
@@ -378,6 +404,8 @@ func _tick_wave(cs: int) -> void:
 ## **两级条件加速**（业主第 63 轮）：
 ##   ① "本波加速推进"（hurry）：本波出的所有僵尸的本体 + 防具总生命值之和
 ##      降至 `难度系数` 或以下的比例 -> 置位，倒计时压到 `加速推进倒计时上限`；
+##      ⚠ 第 66 轮：这个"本体 + 防具"**是否含防具由关卡开关决定**
+##        （缺省**不含** -> 只算本体，见 `_counts_armor_health()`）；
 ##   ② "本波立即推进"（rush）：**在 hurry 已成立的前提下**场上没有任何僵尸
 ##      -> 置位，倒计时再压到 `立即推进倒计时上限`。
 ##
@@ -443,6 +471,12 @@ func _tick_victory(cs: int) -> void:
 ##      两个各 500 血的僵尸里死掉一个就满足。
 ##   3. 阈值可能等于 0（例如难度系数算出 0）：那时"当前总和 <= 0"即成立，
 ##      也就是"本波的怪全清光了" —— 这是公式的自然结果，不做特判。
+##
+## ⚠ **第 66 轮：分子分母的"是否含防具"由关卡的开关统一决定**
+##   （`LevelData.count_armor_health_in_hurry`，缺省**不计入**）：
+##   分子 `_remaining_wave_health()` 与分母 `_wave_generated_health`
+##   用**同一个**开关，因此这个比例在两种口径下含义一致 ——
+##   都是"这一波打掉了多少比例"。
 func _health_ratio_reached() -> bool:
 	if _wave_generated_health <= 0:
 		# 本波一只怪都没有（例如被覆盖成空表）：没有"剩余生命值"可言，
@@ -453,20 +487,36 @@ func _health_ratio_reached() -> bool:
 	return _remaining_wave_health() <= threshold
 
 
-## 当前这一波**已经出场**的敌人（本体 + 防具）的**当前**生命值之和。
+## 当前这一波**已经出场**的敌人的**当前**生命值之和。
 ##
 ## ⚠ 第 65 轮：与 `_wave_generated_health`（分母）覆盖**同一批僵尸** ——
 ##   分母是它们"被生成时"的值，分子是它们"目前"的值。
 ##   两者一一对应，比例才有意义。
 ##
-## 「本体 + 防具」= `Zombie.total_health()`（它的定义就在那里，**唯一**实现）。
 ## ⚠ 已死的僵尸已被 `forget_zombie()` 从名单里摘掉，因此**不计入**分子
 ##   （它们的当前生命值是 0，计不计入都一样）。
+##
+## ⚠ **第 66 轮：口径随关卡的开关走** ——
+##   · 计入防具（`count_armor_health_in_hurry = true`）：读 `total_health()`
+##     = 本体 + **还活着的**防具；
+##   · **不计入防具（缺省）**：只读**本体**的当前生命值（`body_health()`）。
+##   ⚠ 分母（`_generation_health_of()`）用**同一个**开关，
+##   否则分子分母口径不一致，比例就没有意义了。
 func _remaining_wave_health() -> int:
 	var total := 0
+	var count_armor := _counts_armor_health()
 	for zombie in _wave_zombies:
-		if is_instance_valid(zombie) and zombie.has_method("total_health"):
-			total += int(zombie.total_health())
+		if not is_instance_valid(zombie):
+			continue
+		if count_armor:
+			if zombie.has_method("total_health"):
+				total += int(zombie.total_health())
+		else:
+			# 只算本体：`body_health()` = 本体当前生命值（本体与每件防具各自独立结算）。
+			# ⚠ 用 `has_method()` 而不是直接读 `health` 字段：鸭子类型下
+			#   未必有这个成员，而"本体血量"的语义由 Zombie 自己负责。
+			if zombie.has_method("body_health"):
+				total += int(zombie.body_health())
 	return total
 
 
@@ -636,11 +686,11 @@ func _spawn_entry(entry: Dictionary) -> void:
 			#   而分子只统计**已出场**的 —— 两个量覆盖的僵尸集合不一致，
 			#   于是第一只僵尸刚落地、满血无损时分子就已经远小于阈值，
 			#   `hurry` 被立刻置位（业主报的现象）。
-			_wave_generated_health += _generation_health_of(data)
+			_wave_generated_health += _generation_health_of(data, _counts_armor_health())
 		zombie_spawned.emit(zombie, data, row, is_extra)
 
 
-## 一只僵尸**被生成时**的生命值（本体 + **那一刻携带的**防具）。
+## 一只僵尸**被生成时**的生命值。
 ##
 ## ⚠ 口径与 `Zombie.total_health()` 在**生成那一刻**完全一致：
 ##   本体 `max_health` = `data.health`、防具实例 `health` = `armor_data.health`
@@ -649,13 +699,20 @@ func _spawn_entry(entry: Dictionary) -> void:
 ##   （后来的伤害 / 防具被摧毁都不影响它）。
 ##
 ## ⚠ **衍生物不计入**（8.2 / 9 节）：调用方已经过滤过了。
-static func _generation_health_of(data: Resource) -> int:
+##
+## ⚠ **第 66 轮：`count_armor` 决定防具算不算**（关卡级开关，缺省 `false`）：
+##   · `true`  = 本体 + **那一刻携带的**全部防具（= `total_health()` 的口径）；
+##   · `false` = **只有本体**（= `body_health()` 的口径）。
+##   ⚠ 分母与分子（`_remaining_wave_health()`）**必须用同一个口径**，
+##     否则那个比例就没有意义了。
+static func _generation_health_of(data: Resource, count_armor: bool) -> int:
 	if data == null:
 		return 0
 	var total := int(data.health)
-	for armor in data.armors:
-		if armor != null:
-			total += int(armor.health)
+	if count_armor:
+		for armor in data.armors:
+			if armor != null:
+				total += int(armor.health)
 	return total
 
 
@@ -770,6 +827,9 @@ func debug_set_advance_countdown(cs: int) -> void:
 ##
 ## ⚠ 第 65 轮：两个量覆盖**同一批僵尸**（已出场的那批），分母是它们
 ##   "被生成时"的值（逐只累加，见 `_wave_generated_health`）。
+## ⚠ 第 66 轮：两个量都随关卡的 `count_armor_health_in_hurry` 走
+##   （缺省**不含防具**）—— 因此这个读数在两种口径下都是
+##   "当前 / 初始"的同口径对比。
 func wave_health() -> Vector2i:
 	return Vector2i(_remaining_wave_health(), _wave_generated_health)
 

@@ -613,6 +613,7 @@
 | `zombie_roster` | Array[Resource] | **空** | 本关**会出哪些僵尸**（**纯展示**，业主第 29 轮明确"只是给玩家看的，不定义实际出怪"） |
 | `default_flag_extra_spawns` | Array[Dictionary] | **空** | 旗帜波的**缺省额外出怪**。空 = 业主规定的缺省规则（**一只旗帜僵尸**，`data/zombies/flagzombie.tres`） |
 | **`wave_pacing`** | Resource | **null** | 本关的**波次推进时间参数**（`WavePacingData`，第 63 轮）。null = 七项全用缺省值。字段清单与三级覆盖见 **8.5** |
+| **`count_armor_health_in_hurry`** | bool | **false** | **本关的 hurry 判据是否把僵尸防具的生命值算进去**（第 66 轮）。缺省 **false = 不计入**（只算本体血量）。⚠ **只有关卡级这一层**（不进 `WavePacingData` 的三级覆盖），缺省值由常量 `LevelData.DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY` 统一控制（改成 `true` 即全局生效）。详见 **8.2.2** |
 | **`plant_use_extra_uses`** | Variant（数或三档数组） | **0** | **有使用次数限制的植物在这一关获得的额外使用次数**（第 34 轮新增）。**允许负数**（= 次数减少）。数组顺序同 2.12.1（由易到难） |
 | **`plant_use_multiplier`** | Variant（数或三档数组） | **1.0** | 上面那个次数的**倍率**（第 34 轮新增，浮点数）。先乘倍率、再加额外次数 |
 | **`plant_use_rounding`** | Variant（记号或数组） | **`&"round"`** | 倍率运算的**取整模式**（第 34 轮新增）：`round` 四舍五入 / `floor` 向下 / `ceil` 向上，清单见 `core/rounding.gd`。算式与例子见 **2.16** |
@@ -2247,12 +2248,44 @@ Project Owner 已决定把 `physics_ticks_per_second` 从 60 改为 **100**，
   分子 = 这批僵尸**现在**还剩多少血；分母 = 这批僵尸**刚出场时**有多少血。
   例：普通难度 0.5，本波出了 3 只僵尸（各 200 血），
   只有当它们的当前总血量降到 `600 × 0.5 = 300` 以下时，`hurry` 才成立。
+- ⚠ **第 66 轮：防具血量是否计入，由关卡决定**
+  （`LevelData.count_armor_health_in_hurry`，**缺省 = 不计入**，见下）。
 - 两个标记都是**本波内一次性**：进下一波时清零。
 - **压完之后仍要等倒计时真的走到那个上限** —— 条件**不会**让波次立刻开始。
   这是与旧「条件 1 提前推进」的本质区别（那时是条件成立就推进）。
 - ⚠ **`rush` 依赖 `hurry`**：没有 `hurry` 时场上空场也不压缩，
   免得「清场 → 秒推进 → 清场 → 秒推进」把节奏打乱。
 - 两个上限值本身就是可配参数（`hurry_countdown_cap_cs` / `rush_countdown_cap_cs`，见 8.5）。
+
+> ⚠ **第 66 轮：关卡级开关「防具血量是否计入 hurry 判据」**
+>
+> 业主第 66 轮的规格：*"新增一个变量。让关卡可以控制僵尸的防具的生命值是否计入
+> 这个数值的计算中。缺省值为不计入（也就是说，默认情况下，只计算僵尸本体的血量，
+> 不计算僵尸的防具的血量）（这个缺省值用一个常量来控制，因为以后我可能会把这个
+> 缺省值从 false 改成 true）。目前的所有正式关卡全都使用缺省值。"*
+>
+> | 项 | 内容 |
+> |---|---|
+> | 字段 | `LevelData.count_armor_health_in_hurry`（bool） |
+> | 缺省值 | **false = 不计入**（只算僵尸**本体**的血量） |
+> | 缺省值的唯一出处 | `LevelData.DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY`（常量） |
+> | 覆盖层级 | **只有关卡级这一层**（⚠ 不进 `WavePacingData` 的三级覆盖 —— 那套是给**时间参数**用的） |
+> | 现有关卡 | **全部走缺省值**（`.tres` 里一个都没写这一项） |
+>
+> **分子与分母必须用同一个口径**，否则那个比例没有意义：
+>
+> | 口径 | 分子（目前） | 分母（被生成时） |
+> |---|---|---|
+> | **不计入**（缺省） | 这批僵尸**本体**的当前血量之和 | 它们**被生成时**的**本体**血量之和 |
+> | 计入 | 本体 + **还活着的**防具 | 本体 + **生成那一刻携带的**全部防具 |
+>
+> ⚠ 于是缺省口径下，"打光一只路障僵尸的护栏"**不计入**这个判据 ——
+>   要让 `hurry` 成立，得打到**本体**掉到阈值以下。
+>   （本体与每件防具**各自独立结算**，见 3.1。）
+>
+> ⚠ **改那个常量就能全局生效**：把 `DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY` 改成 `true`，
+>   所有**没有显式覆写**该字段的关卡立刻全部变成"计入防具血量"
+>   （已实测：12 份关卡数据全部跟着变）。
 
 > ⚠ **第 65 轮修正（业主报的现象）**
 >
@@ -4143,6 +4176,7 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 第 63 轮 | **★★ 波次推进机制从「基于条件」整体重写为「基于倒计时」+ 七个参数收进 `WavePacingData`（三级覆盖）+ 调试按键按业主要求重排**（业主给了两件事，见 **8.2** 与 **12.5 的按键表**）。① ★★ **推进机制重写**（业主原话：*"改成基于倒计时控制，但倒计时也可受条件控制"*）：战斗里只留**一个**「波次推进倒计时」，每厘秒自减 1，`<= 0` 且下一波存在才推进（下一波不存在则**不推进**，8.4 的授权仍然成立）；条件不再是另一条通路，只是**把倒计时往下压** ——`hurry`（本波加速推进）压到 `min(剩余, 500)`、`rush`（本波立即推进，**要求 `hurry` 已成立且场上无僵尸**）压到 `min(剩余, 100)`，进下一波时两个标记一并清零。**条件压缩后仍要等倒计时真走到上限**（与旧「条件 1 成立就推进」的本质区别）。② ★★ **七个参数收进独立资源 `core/data/wave_pacing_data.gd`（`WavePacingData`）**：`LevelData` 上原来六个平铺字段**全部删除**，改为 `LevelData.wave_pacing` + `WaveData.wave_pacing`，由 `WavePacingData.resolve()` **一处**做**三级合并**（代码 `DEFAULTS` < 关卡 < 单波）。未配置用哨兵 **`-1`（`UNSET`）**表达 —— `@export` 标量没法区分「没写」与「写了 0」。业主要求的三点澄清全部落地：① `next_wave_countdown_min` **删除**；② 旗帜波预警窗口期间**推进倒计时冻结不走**（因此第 29 轮「预警与出怪倒计时互不等待」那条作废）；③ 三级覆盖用**独立 Resource**。③ ★★ **改名与语义变更**：`next_wave_countdown_before_flag`(4300) -> `flag_wave_extra_countdown_cs`(**1500**)，语义从「替换 2800」变成「**额外加** 1500」，且看的是**刚进入的这一波**自己是不是旗帜波（旧机制看的是下一波）；`hurry` / `rush` 的两个上限常量由我定名为 `hurry_countdown_cap_cs` / `rush_countdown_cap_cs`（用 `cap`「上限」而不是「延迟」，因为它是「最多只能剩多少」）。难度系数三档不变；最后一波不推进 + 清场后再等 100 厘秒仍空场才判胜的规则不变。④ ★★ **不改动任何现有关卡**：唯一用到旧字段的 `data/levels/tutorial_1.tres` 迁成等价的 `wave_pacing` 覆盖（`first_wave_countdown_cs = 1200`，行为不变）。旧字段名全部登记进 `tools/verify_data.gd` 的 `RETIRED_FIELD_NAMES`（`.tres` 里再写会**当场报错**而不是静默失效 —— 这是本轮特意避开的坑：Godot 对`.tres` 里的未知属性**不报错**，不迁移的话教程首波会从 12 秒静默变成 36 秒）。⑤ ★★ **调试按键重排**（业主逐条指定）：**删** `F5`（分辨率预设，改由设置界面的「游戏画面缩放」承担，`_cycle_resolution_preset()` / `_set_canvas()` 整套删除）、`F9`/`F10`/`F11`（三个显示开关 —— 它们是**玩家设置**，`ui/settings_panel.gd` 里仍在，玩家不会失去该功能；`_toggle_display()` 与 `_battle_ui` 一并删）；**迁** `-`（一键冷却）-> `C`、`F3`（占位样例）-> `F9`、`F6`（每行一只普通僵尸，**且不再清场**）-> `-`、`F7`（普通 + 路障一对）-> `=`；**新增** `Backspace`（**直接杀死**场上所有僵尸，走 `Zombie.kill()` 而不是 `queue_free()` —— 后者不发 `died`，`WaveDirector` 的波次名单会留脏引用）、`F3`（波次推进倒计时读数显隐）、`]`（倒计时压到 1 厘秒）。`F3` / `]` 由 `ui/wave_progress_bar.gd` 收（它就是画那行读数的控件，不与 `Battle._handle_ui_input()` 的 S/V/D/F/ESC/空格冲突）。⑥ ★★ **倒计时读数画在关卡进度条下方**（业主：*"默认作为调试信息显示，可被调试键隐藏"*）：`WaveProgressBar` 新增 `COUNTDOWN_GAP` / `COUNTDOWN_H` / `COLOR_COUNTDOWN` 三个可调常量 + `_draw_countdown()`（走 `core/text_draw.gd` 的 `draw_centered_in()`，字体 `Fonts.of_style(default, medium)`），读数形如 `12.3s/28.0s hurry`。⚠ 为此把「第一波之前 `visible = false`」改成「**控件常驻可见、进度条本体按 `_reached > 0` 决定画不画**」—— `CanvasItem.visible = false` 会让 Godot **整个跳过 `_draw()`**，而开局那段时间的倒计时恰恰最需要看（`first_wave_countdown_cs` 配错了正是要在这里抓）。⑦ 同步：`translations/strings.csv` 的 `ui.debug.legend.1` ~ `.4` 按键提示**重写并补上 en_US 列**（`.1` ~ `.5` 原本只有中文）；`docs/ADDING_CONTENT.md` 字段块由 `tools/update_doc_fields.gd` **重生成**（先往 `CLASSES` 里登记 `WavePacingData`，生成器从 `get_property_list()` 自动出表）；设计文档 8.2~ 8.6、12.5 按键表、16.28 ⑤、`HANDOFF_PROMPT.md`、`STYLE_GUIDE.md`、`LAUNCH_ARGUMENTS.md` 同一轮更新。⑧ 实测：临时自测 `_tmp_verify_round63.gd` **58 项断言全过 / 0 失败**（跑完即删；七组：缺省值 7 项 / 三级覆盖与`-1` 哨兵 / 单波覆盖的作用域 / 首波公式与三档难度 / 旗帜波额外值与预警冻结 / `hurry`→`rush` 的依赖与`min` 语义 / 最后一波不推进 / 逐波重置公式 / `debug_set_advance_countdown` / `kill_all()` 真的发 `died`）；`-- --verify` **59 项通过**；全工程 **128 个脚本**解析 0 问题。⑨ ⚠ **自测抓到一个真 bug**：`LevelData.resolved_wave_pacing(wave)` 把**整个 `WaveData`**当成了第二级覆盖传给 `WavePacingData.resolve()` —— 于是 `_pick()` 在波次数据上取`first_wave_countdown_cs` 之类**并不存在的字段**、全部拿到 `null`、静默退回下一级，**单波覆盖等于完全没生效**（三级覆盖里优先级最高的那一级形同虚设，且不报任何错）。修法：本函数自己从 `wave.wave_pacing` 取那份资源再合并。⚠ 期间修掉两个真问题：① `WaveDirector` 里残留的 `var _pacing` 与新的 `func _pacing()` **同名**（Godot 报 `Function "_pacing" has the same name as a previously declared variable`，整个 `battle.gd` 起不来）—— 变量本来就已被函数取代，直接删；② `WavePacingData.resolve()` 里的 `var result = Self.new()` 因为本工程**不用 `class_name`**，不能用类型名自引用，改用**脚本自引用 preload**（`const Self = preload("res://core/data/wave_pacing_data.gd")`，Godot 4.7 实测可行）。 |
 | 第 64 轮 | **★★ 拖曳操作（植物卡 / 铲子 / 叶绿素 全支持）+ 设置「允许拖曳操作」+ 手上东西的指针预览**（业主给了三件事，见 **16.67**）。① ★★ **拖曳操作**（业主要求原文：*"玩家既可以先点选拿起一个植物卡/铲子/叶绿素，再点击目的地；也可以直接用鼠标（PC端）或手指（移动端）按住，通过拖曳的方式，将其直接拖曳到目的地，然后松手"*）：新文件 `gameplay/battle/drag_controller.gd`（`RefCounted` 状态机，`SOURCE_NONE/CARD/SHOVEL/PLANT_FOOD`）**一行"手"的状态都不写** —— 它只回答"这次是不是在拖、拖的是哪个来源"，与 `gameplay/battle/hand.gd`（第 34 轮）**完全解耦、不冲突、不拆毁**；`hand.gd` 本轮**一字未改**。② ★★ **移动阈值做手势分离**（业主在澄清时亲自选定）：`THRESHOLD_DESIGN_PX = 6.0`（随 GUI 缩放走）—— 位移 <= 阈值 = **纯点选**（走 `ui/seed_pack.gd` 既有 `_gui_input()`，逐像素不变）；位移 > 阈值 = 拖曳接管。③ ★★ **按下即"拿起"、松手才分派**：`_drag_begin()` 命中来源后若手上还没拿着它，就立刻走**与点击完全同一个入口**（`SeedPack.press_card()` / `Hand.toggle_shovel()` / `Hand.toggle_plant_food()`）把它拿起来 —— 于是可用性校验（冷却 / 阳光 / 叶绿素数量）、"再点一次 = 取消"（第 19 轮）、不可用提示全都与点选一致，且拖曳过程中手上真的有东西可拖、预览可画。④ ★★ **"推迟 toggle"**（业主澄清后定的细节）：手上**已经**拿着某个来源时，按下它不立刻 toggle（否则"点选拿起后再按住拖"会先把它取消），把 toggle **推迟到松手**。⑤ ★★ **失败一律放回 + 提示与点选完全一致**（业主裁定）：拖曳落点分派后**无条件 `_clear_hand()`** —— 这是拖曳与点选**唯一**的行为差异（点选仍保留第 23 轮"种失败保持选中"）；拖到草坪外 / 屏幕外**不提示**（与点草坪外一致）但同样放回；拖到不合法目标时提示文案**走点选那一条**（种植物失败原因 / 喂食失败提示 / 铲子不提示）。⑥ ★★ **来源覆盖完整**：两列卡槽（常规植物卡 + 奇兵植物卡 `special plant` 都包括）都问 `SeedPack.card_index_at_screen()`；铲子问 `ShovelButton.button_rect()`；叶绿素问 `PlantFoodHud.row_rect()`。⑦ ★★ **设置项「允许拖曳操作」**（业主指定位置与形态）：`core/game_settings.gd` 新增 `allow_drag_operations`（**缺省开**，`DEFAULTS` / `GROUPS[GROUP_ACCESS]` / `to_device_dict()` / `from_dict()` / `_apply_field_default()` 五处接线，走**设备设置**落盘 `user://saves/settings.json`）；`ui/settings_panel.gd` 的**辅助功能页**新增一个**下拉菜单框**（`OptionButton`，`FIELD_ALLOW_DRAG` / `DRAG_OPTIONS = [1, 0]` / `_drag_label()` 复用 `ui.settings.on`+`ui.settings.off`，选项标签与同页下拉框等宽）；关闭后 `Battle._drag_input_allowed()` 立即返回 false，**只能使用点选操作**。⑧ ★★ **指针预览**（业主给了完整规格）：新文件 `ui/hand_preview.gd`（`Control`，`MOUSE_FILTER_IGNORE`，`z_index = 40`，建在 `game_flow_ui` **之前**因而盖在 HUD 之上、模态之下）—— *"不论是通过点选还是通过拖曳，玩家的鼠标上/手指上都要出现那个被拿起的植物/铲子/叶绿素作为预览，它跟随玩家的鼠标/手指，直到玩家的'手上'不再拿着任何东西时，这个预览消失"*；且 *"预览始终只在玩家有鼠标或者手指接触屏幕期间显示"* —— 电脑上有鼠标 = 恒成立；手机上**只在 `InputEventScreenTouch` 按下期间**成立（松手即 `present = false`）。它**只读** `Hand`（订阅 `changed` 信号），因此不可能出现"手上拿着豌豆射手、预览画着坚果墙"。⑨ 接线要点：`Battle._input()` **最前面**加 `_track_pointer(event)`（任何 early return 之前推指针状态），`_handle_drag_input(event)` 排在 `_handle_ui_input(event)` **之前**（`Control._gui_input()` 在 `_input()` 之后才跑，拖曳必须自己命中判定且必须排在模态拦截之前）；`_drag_input_allowed()` 里自己补判 `prebattle_active()` 与 `game_flow_ui.is_blocking()`（暂停 / 失败界面开着时拖曳不生效）；`GameSettings` 变更时 `drag_controller.reset()`。⑩ ⚠ **GDScript 值类型按值传递**：`Vector2` 传进函数后修改不会回到调用方 —— `_drag_pointer_down()` 因此改成**返回数组** `Array`（`[位置]` 或 `[]`），否则拖曳落点恒为 `(0,0)`。⑪ ★★ **追加需求：「快捷键」三态下拉**（业主：*"增加一个下拉菜单框选项：快捷键。它用来控制关卡内显示在屏幕上的快捷键是否隐藏、是否禁用。它给出一个下拉菜单框：显示且启用（默认）；隐藏但启用；隐藏且禁用。"*）：`core/game_settings.gd` 新增 `key_hints_mode`（**int 0/1/2**，缺省 0 = 显示且启用）；**显示**与**生效是两个独立维度** —— 显示 = `core/key_hints.gd::visible()`（管屏幕上那行 `1 2 3`/`Q W E R`/`F`/`D` 要不要画，落点仍是第 59 轮那五处，字未改）；生效 = `core/key_hints.gd::shortcuts_enabled()` -> `battle.gd::_shortcuts_enabled()`（拦下**六个**响应点：数字键 / 字母键选卡 / `D` 铲子 / `F` 叶绿素 / `S` 慢动作 / `V` 倍速）。⚠ **暂停（`ESC`/空格）不受"禁用"影响**（没有键盘的玩家会彻底没法暂停）。⚠ **它取代了第 59 轮的布尔开关「显示按键提示」**（旧开关管不了"禁用"）；旧字段 `show_key_hints` 仍留在设置文件里只为**老存档迁移** —— `show_key_hints=false` -> "隐藏但启用"（旧玩家原本的体验，行为不变）、`true` -> "显示且启用"，坏值退回缺省。界面 = 辅助功能页一个 `OptionButton`（`FIELD_KEY_HINTS_MODE` / `KEY_HINTS_OPTIONS` / `_key_hints_label()`）+ 四个翻译键。⑫ ⚠ **本轮抓到两个真 bug**：**(a) 类型推断失败**（业主报的现象）—— 根因是 `var drag_controller = null` 是**无类型**成员（= `Variant`），于是 `drag_controller.release()` 的返回值也是 `Variant`、`:=` 无法推断；**同类还有第二处**（`grid_manager.grid.world_to_cell()`，只修第一处的话第二处会接着报）。修法 = 新增成员一律写**显式类型**（`var drag_controller: DragController = null`，`DragController` 是文件顶部的 `preload` 常量可直接当类型用），既有成员那处按本文件口径写 `var cell: Vector2i = ...`。**(b) 预览判据写反了** —— `ui/hand_preview.gd::_should_draw()` 原本写 `not _hand.has_selection()`，而 `has_selection()` 的语义是"**手上有东西**"，于是预览**恰好在手空时才画**，与业主要求正好相反；改为 `return _hand.has_selection()`。⑬ 实测：⚠ **上一轮我误报"本机没有 Godot"**（找错地方了）—— Godot 4.7 实际在 `E://Godot//`，**本轮全部结论都出自真实运行**：**全工程 128 个脚本 `--check-only` 0 问题**、`-- --verify` **59 项通过**、无头冒烟退出码 0、0 条 SCRIPT ERROR、引号门禁 0 问题；**临时实机探针 `verify_round64_tmp.gd` 59 项断言 / 0 失败**（跑完即删，实例化真实 `battle.tscn` + 喂真实 `InputEvent`）—— 覆盖拖曳种植物（草坪上真的多一株）/ 拖到已占用格与屏幕外都放回 / 关掉设置后拖曳不响应 / 指针预览四种情形 / **拖曳铲子真把植物铲掉** / 快捷键三态的六个响应点与老存档迁移。⑭ ⚠ **业主要求把当轮全部重跑一遍，并追加四件新事 + 修两条真 bug**（见 **16.67 ⑬**）：**(a) 快捷键隐藏/禁用在慢动作/倍速/铲子/叶绿素上全都不生效** —— 根因不是判据错，而是`KeyHints.visible()` 虽**每帧现读**却**没人重画**（`CanvasItem` 不重画画面就不更新），而 `_on_settings_changed()` 里**没有** `FIELD_KEY_HINTS_MODE` 分支；修法 = 新增 `Battle._refresh_key_hints()` **点名**重画那五处 + 补上该分支。**(b) 同页下拉框参差不齐（英文视频页）** —— 实测 `custom_minimum_size` **五个全是 122**，实际 `size.x` 却是 **122/122/122/126/132**；根因是 `custom_minimum_size` 只是**下限**，实际宽度 = `max(下限, 引擎按当前选中项算的最小尺寸)`；旧算法"文字宽+固定余量 12"补不上（英文语言项差 **10 像素**，差额来自箭头图标与 StyleBox 内边距，**不是常数**）；修法 = 新增 `_option_engine_width()` **实测**（清零下限 → 逐项 `select()` 各量一次 `get_combined_minimum_size()` → 取最大 → 还原；`select()` 不发信号不会误触发落盘），且**必须**在 `_layout()` 里再算一次（`_build_rows()` 那一刻字体还没在控件上解析完，量偏小）。**(c) 指针预览改画植物占位图形** —— 让 `ui/hand_preview.gd` 持有一个真的 `gameplay/placeholder_visual.gd` 子节点（`configure()` 每帧摆位），于是预览与场上那株**完全一致**且将来美术接入自动跟着换；版面 = 占位图形 + 名字 + 右下消耗圆。**(d) 辅助功能页提示字样按业主要求"注释掉不删除"**（`_add_hidden_hint()` 两处注释，函数体与翻译键原样保留）。**(e) 选卡界面完全不能使用叶绿素** —— 根因是 `_handle_ui_input()` 里那道 `prebattle_active()` 闸门**写在铲子之前**、漏掉了后面那行叶绿素 HUD；修法 = 闸门提到三个按钮最前 + **`toggle_plant_food()` 加唯一闸门**（点/按 F/拖/拖曳分派四条路全汇到这里，一行封全）。**(f) 关卡正式开始前一律不显示快捷键** —— `KeyHints.bind_battle()` + `_battle_started()`，`visible()` 第一道就问 `Battle.prebattle_active()`（**不在 KeyHints 里自己记一份**），`Battle._physics_process()` 比对上一帧、变了就 `_refresh_key_hints()`；⚠ **只管显示不管生效**（业主只要求隐藏）。⑮ 实测：128 脚本 `--check-only` 0 问题、`-- --verify` 59 项、冒烟退出码 0、引号门禁 0 问题；**探针 `verify_round64b_tmp.gd` 46 项断言 / 0 失败**（跑完即删）—— 五个下拉框实际宽度**完全相等 132** 且逐项切换选中项仍等宽、局前提示隐藏、局前三条路都用不了叶绿素、「隐藏但启用」时 `D`/`S`/`V` 仍生效、「隐藏且禁用」时五个键全哑而 `ESC` 仍可暂停、预览持有植物占位图形节点。规则与实现细节见 **16.67**。 |
 | 第 65 轮 | **★ 波次推进的「条件加速」（hurry）判据修正**（业主报了一个真 bug，见 **16.68**）。① **现象**：业主原话 *"目前，波次倒计时在场上的僵尸的生命值没有降到难度阈值的比例之下的情况还会进入 hurry"* —— **场上的僵尸满血无损，`hurry` 却已经被置位**。② **根因**：hurry 判据的**分子分母覆盖的僵尸集合不一致** —— 分母取的是**整波计划**生成的生命值总和（`_planned_total_health()`，**含还没出场的**），分子取的是**已出场**僵尸的当前血量；两个量相除，一个刚出场的满血僵尸就能让分子远小于阈值（3 只 200 血的波：第 1 只落地时分子 200 ≤ 阈值 300 → 立刻置位）。③ **修法**：分母改成**逐只累加「它被生成时的生命值」**（本体 + **生成那一刻携带的**防具），与分子覆盖**同一批**僵尸 —— 新增成员 `_wave_generated_health`（`_start_wave()` 重置、`_spawn_entry()` 累加）+ 静态函数 `_generation_health_of(data)`（用数据算而不是读实例，让这个基准在**生成那一刻就被定死**）；判据仍是 `分子 <= 难度系数 × 分母`，此时它的含义才真正是「这一波打掉了一半以上」。④ 顺带删掉三处**死代码**：`_planned_total_health()`（整波计划的血量总和，本轮起已无读者 —— 它的角色由 `_wave_generated_health` 接手）与 `_wave_spawned_total` / `_wave_spawned_count`（**只写不读**：调试读数里的 `queue %d/%d` 用的是 `_queue_cursor` / `_queue.size()`，而 `_wave_spawned_count` 唯一的读者正是本轮删掉的那段「第一只落地时算初始值」）；都按业主第 63 轮的约定「过时无用内容可安全删除」处理，并在原地留了说明（免得后人以为漏改）。⑤ 实测：临时自测 `_tmp_verify_round65.gd` **23 项断言 / 0 失败**（跑完即删）—— 回归组 / 分母逐只累加 / 阈值边界三档（101 不成立、100 成立）/ 防具按生成时计入 / 满血场上绝不置 hurry / 死掉的僵尸留在分母；⚠ **特意用旧实现跑过同一份脚本**，旧实现 **5 项失败**（含业主报的现象本身）、新实现全过 —— 证明这条自测真的抓得住这个 bug；`-- --verify` **59 项通过**、全工程 **130 个脚本**解析 0 问题、无头冒烟 0 错误。规则与实现细节见 **16.68**。 |
+| 第 66 轮 | **★ 关卡级开关：hurry 判据是否计入僵尸防具的生命值**（见 **16.69**）。① **业主的规格**：*"新增一个变量。让关卡可以控制僵尸的防具的生命值是否计入这个数值的计算中。缺省值为不计入（也就是说，默认情况下，只计算僵尸本体的血量，不计算僵尸的防具的血量）（这个缺省值用一个常量来控制，因为以后我可能会把这个缺省值从 false 改成 true）。目前的所有正式关卡全都使用缺省值。"* ② **覆盖粒度（业主裁定）**：**只有关卡级** —— 不进 `WavePacingData` 的三级覆盖体系（那套是给**时间参数**用的），也不做单波覆盖。③ **新增** `LevelData.count_armor_health_in_hurry`（bool）+ 缺省常量 `LevelData.DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY := false`（**缺省值的唯一出处**，改成 `true` 即全局生效 —— 已实测 12 份关卡数据全部跟着变）；读取入口 `LevelData.hurry_counts_armor_health()`（方法名**故意**与字段名不同：GDScript 里同名成员与方法会解析失败）。④ **分子与分母同步切换**：`WaveDirector._remaining_wave_health()` 按开关读 `Zombie.body_health()`（**只有本体**，本轮新增）或 `Zombie.total_health()`（本体 + **还活着的**防具）；`_generation_health_of(data, count_armor)` 按同一个开关决定分母要不要加防具。⚠ **两边必须同口径**，否则那个比例没有意义。⑤ **新增** `Zombie.body_health()`（本体的当前生命值）—— 让"本体血量"的语义留在 Zombie 内部，而不是让 director 知道它存在 `health` 字段里。⑥ **现有关卡一个都没改**：`.tres` 里不写这一项就走缺省值（业主：*"如果关卡的 tres 文件不显示设置，就使用默认值"*），12 份关卡数据实测全部读到 `false`。⑦ 实测：临时自测 `_tmp_verify_round66.gd` **41 项断言 / 0 失败**（跑完即删）—— 缺省常量 / `.tres` 不写就缺省 / 开关可读 / 缺省口径分母 200（不含 300 血防具）/ 计入口径分母 500 / 分子分母同口径 / 阈值边界三档（101 不成立、100 成立）/ 只打防具两种口径的差异 / 真实 `Zombie.body_health()` / 12 份关卡全用缺省；⚠ **另做了一次「把常量改成 true」的对照实验**：12 份关卡全部立刻变成"计入防具"，证明业主要的那个"改一处就全局生效"确实成立；`-- --verify` **59 项通过**、全工程 **130 个脚本**解析 0 问题、无头冒烟 0 错误。 |
 
 ---
 
@@ -12192,4 +12226,97 @@ func _drag_input_allowed() -> bool:
   ④ 防具按生成时计入 ⑤ 满血场上绝不置 hurry ⑥ 死掉的僵尸留在分母。
   ⚠ **特意用旧实现跑过同一份脚本**：旧实现 **5 项失败**（含"第一只僵尸满血无损时
   **不**置 hurry"这条业主报的现象本身），新实现 23 项全过 —— 证明这条自测真的抓得住这个 bug。
+- `-- --verify` **59 项通过**；全工程 **130 个脚本**解析 0 问题；无头冒烟 0 错误。
+
+### 16.69 第 66 轮：关卡级开关「hurry 判据是否计入僵尸防具的生命值」（2026-10-30）
+
+**业主第 66 轮的规格（原文）**：
+
+> *"新增一个变量。让关卡可以控制僵尸的防具的生命值是否计入这个数值的计算中。
+> 缺省值为不计入（也就是说，默认情况下，只计算僵尸本体的血量，不计算僵尸的防具的血量）
+> （这个缺省值用一个常量来控制，因为以后我可能会把这个缺省值从 false 改成 true）。
+> 目前的所有正式关卡全都使用缺省值。"*
+
+#### ① 覆盖粒度（业主裁定）
+
+业主在被问到时明确选择：**只在关卡级**。`.tres` 里不写这一项就用缺省值
+（业主原话：*"如果关卡的 tres 文件不显示设置，就使用默认值"*）。
+
+因此这个开关**不进** `WavePacingData` 的三级覆盖体系 —— 那套是第 63 轮
+为**时间参数**设计的（三级 = 默认值 < 关卡全波 < 单波），
+而这是一个**布尔规则标志**，只有"关卡级"一层。
+把它塞进 `WavePacingData` 反而要为一个布尔量造 `-1 / 0 / 1` 的三态编码
+（因为 `bool` 分不清"没写"与"写了 false"），徒增复杂度。
+
+#### ② 缺省值的唯一出处
+
+```gdscript
+# core/data/level_data.gd
+const DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY := false
+@export var count_armor_health_in_hurry: bool = DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY
+```
+
+⚠ 这正是业主要"一个常量"的原因：把它改成 `true`，
+所有**没有显式覆写**该字段的关卡立刻全部变成"计入防具血量"。
+
+**实测**（把常量临时改成 `true` 跑一遍自测）：
+**12 份关卡数据全部立刻读到 `true`** —— 机制确实成立。
+（自测跑完已把常量还原为 `false`。）
+
+#### ③ 分子与分母必须同步切换
+
+`hurry` 判据是 `分子 ≤ 难度系数 × 分母`，两个量各自怎么算：
+
+| | 分子（`_remaining_wave_health()`） | 分母（`_generation_health_of()`） |
+|---|---|---|
+| **不计入**（缺省） | 本体的**当前**血量之和 | 被生成时的**本体**血量之和 |
+| 计入 | 本体 + **还活着的**防具 | 本体 + **生成那一刻携带的**全部防具 |
+
+⚠ **两边必须用同一个开关** —— 分子不含防具而分母含（或反过来），
+那个比例就失去意义了。因此两处都调同一个 `_counts_armor_health()`。
+
+改动落点：
+
+- `WaveDirector._counts_armor_health()` — 读关卡开关（鸭子类型兜底：
+  `level` 拿不到这个成员时按**缺省**处理，即不计入）；
+- `WaveDirector._remaining_wave_health()` — 按开关选 `body_health()` / `total_health()`；
+- `WaveDirector._generation_health_of(data, count_armor)` — 按开关决定要不要加防具；
+- `Zombie.body_health()` — **本轮新增**，返回**只有本体**的当前生命值。
+
+#### ④ 为什么要在 `Zombie` 上加 `body_health()`
+
+`Zombie` 已经有 `total_health()`（本体 + 还活着的防具，第 29 轮加的）。
+缺的是"**只有本体**"这个口径的对外表达。
+
+⚠ 有了它，**director 不必知道"本体血量存在哪个字段里"** ——
+它只知道"我要本体血量"（`body_health()`）或"我要本体加防具"（`total_health()`）。
+两个口径各自在 Zombie 内部有唯一实现，这符合工程一贯的"唯一出处"约定。
+
+#### ⑤ 行为上的差别（缺省口径下）
+
+一只 **本体 200 血 + 路障 300 血**的僵尸，普通难度（系数 0.5）：
+
+| 口径 | 分母 | 阈值 | 打光路障后分子 | 结果 |
+|---|---|---|---|---|
+| **不计入**（缺省） | 200 | 100 | **200**（路障不算） | **不成立** —— 得打到本体剩 100 |
+| 计入 | 500 | 250 | 200 | **成立** |
+
+⚠ 本体与每件防具**各自独立结算**（3.1），所以缺省口径下
+"只打掉路障"对这个判据**完全没有贡献**。
+
+#### ⑥ 实测
+
+- 临时自测 `_tmp_verify_round66.gd` **41 项断言 / 0 失败**（跑完即删）：
+  ① 缺省常量是 `false` ② `.tres` 不写就缺省 ③ 开关可读
+  ④ 缺省口径（分母 200 / 分子 200 / 打光防具分子不变 / 不置 hurry）
+  ⑤ 计入口径（分母 500 / 分子 500 / 打光防具后分子 200 / 置 hurry）
+  ⑥ 分子分母同口径（两种口径各验一遍）
+  ⑦ 阈值边界三档（101 不成立、100 成立）
+  ⑧ 只打防具在计入口径下成立
+  ⑨ 只打防具在缺省口径下不成立（本体掉到阈值才成立）
+  ⑩ 真实 `Zombie.body_health()`
+  ⑪ **12 份关卡数据全部读到缺省值**。
+- ⚠ **另做了一次对照实验**：把缺省常量临时改成 `true` 重跑同一份脚本 ——
+  12 份关卡全部立刻变成"计入防具"，证明业主要的那个"改一处就全局生效"确实成立
+  （实验后已还原常量）。
 - `-- --verify` **59 项通过**；全工程 **130 个脚本**解析 0 问题；无头冒烟 0 错误。

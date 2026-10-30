@@ -27,7 +27,7 @@ python tools/subset_fonts.py
 | `HouseofTerror-Regular.ttf` | 71 KB | terror 样式（西文） | 免费恐怖风格字体 |
 | `TsangerYuMo-W04.ttf` | 266 KB | terror 样式中文（仓耳与墨 W04） | 商业字体（仓耳与墨），需自行确认授权 |
 | `JingNanBoBoHei-Bold.ttf` | 350 KB | burbank_big 样式中文（荆南波波黑） | 免费字体（个人/非商用授权） |
-| `NotoColorEmoji.ttf` | 156 KB |  | SIL OFL 1.1 (Google Fonts) |
+| `NotoColorEmoji.ttf` | 156 KB | emoji 样式（彩色图符，如骰子） | SIL OFL 1.1 (Google Fonts) |
 
 ## 授权
 

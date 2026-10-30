@@ -2,8 +2,15 @@
 .godot/
 /android/
 
-# WorkBuddy 的工作区数据（记忆 / 任务日志）—— 不是工程内容
-.workbuddy/
+# WorkBuddy 的工作区数据（记忆 / 任务日志）—— 不是工程内容。
+#
+# ⚠ 但 `.workbuddy/memory/` 里**已经跟踪了几个历史文件**（它们随仓库一起长大）。
+#   所以这里**只忽略新产生的日期文件**，不忽略整个目录 ——
+#   否则 gitignore 会让那些历史文件在下次 `git add -A` 时被"删除"。
+.workbuddy/memory/*.md
+!.workbuddy/memory/2026-10-20.md
+!.workbuddy/memory/2026-10-21.md
+!.workbuddy/memory/2026-10-22.md
 
 # 字体**源文件**（第 67 轮起）
 #

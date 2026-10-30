@@ -1,17 +1,17 @@
 # Normalize EOL for all files that Git considers text files.
 * text=auto eol=lf
 
-# Godot 的 `.import` 文件：**不要**做行尾转换（第 67 轮）。
+# Godot 的 `.import` 文件（第 67 轮）。
 #
-# ⚠ 这些文件是 Godot 自己写的（Windows 上是 CRLF）。如果 git 把它们转成 LF，
-#   Godot 下次启动会认为"文件被外部改过"而**重新导入**并重写一遍 ——
-#   于是每次 git 操作后工作区都多出一批无意义的改动。
+# ⚠ 这些文件**由 Godot 自己写**（Windows 上是 CRLF）。如果按二进制原样存取，
+#   Godot 每重写一次（哪怕内容没变）工作区就多出一批无意义的 diff。
 #
-# `-text` = 不做任何行尾转换，按二进制原样存取。
-*.import -text
+# 所以这里让它们**参与行尾归一化**（存进仓库是 LF，检出时按 `eol=lf`）：
+#   * 仓库里的版本稳定（LF），不会因为在哪台机器上生成就不同；
+#   * Godot 写出的 CRLF 在工作区会被 git 视为"未改动"（因为归一化后内容相同）。
+*.import text eol=lf
 
-# 字体文件本身也是二进制的（虽然 git 的自动检测已经能识别，
-# 这里显式写一遍更保险）。
+# 字体文件是二进制的（git 的自动检测已经能识别，这里显式写一遍更保险）。
 fonts/*.ttf -text
 fonts/*.otf -text
 fonts/*.ttc -text

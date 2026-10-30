@@ -609,7 +609,7 @@ def main() -> int:
             "HouseofTerror-Regular.ttf": "terror 样式（西文）",
             "TsangerYuMo-W04.ttf": "terror 样式中文（仓耳与墨 W04）",
             "JingNanBoBoHei-Bold.ttf": "burbank_big 样式中文（荆南波波黑）",
-            "NotoEmoji-VF.ttf": "emoji 样式（图符，如骰子）",
+            "NotoColorEmoji.ttf": "emoji 样式（彩色图符，如骰子）",
         }
         for row in rows:
             row["usage"] = usage.get(row["out"], "")

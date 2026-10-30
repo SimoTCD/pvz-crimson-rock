@@ -1137,6 +1137,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
   ⚠ **要加新的字体时**：`res://fonts/` 里的是**裁剪产物**（不是手写文件）——
   改 `tools/subset_fonts.py` 的 `FONTS` 清单后重跑 `python tools/subset_fonts.py`，
   再在 `core/fonts.gd` 的 `SLOTS` 里登记（`--verify` 会查两边一致）。
+  ★ **完整流程见 `docs/FONT_GUIDE.md`**（专门讲字体增改的指南）。
 - 每类资源的字段自洽（植物 / 僵尸 / 防具 / 子弹）：数值范围、枚举取值、
   行为开关有没有同名脚本、`name_key` 在不在 `strings.csv` 里、
   `available_plants` 引用的植物是否真的存在……

@@ -102,7 +102,7 @@ defect. Before touching any of these, edit the file in the right-hand column —
 
 | Concern | The only place |
 | --- | --- |
-| **Font styles** (which bundled font files a style falls back through, per language) | `core/fonts.gd` -> `SLOTS` (plus `STYLES` / `STYLE_HINT`); the files themselves live in `res://fonts/` |
+| **Font styles** (which bundled font files a style falls back through, per language) | `core/fonts.gd` -> `SLOTS` (plus `STYLES` / `STYLE_HINT`); the files themselves live in `res://fonts/`. How to add or replace a font: `docs/FONT_GUIDE.md` |
 | **Drawing any text** (wrap, line spacing, ink-centred alignment, outline) | `core/text_draw.gd` (see `docs/STYLE_GUIDE.md` 2.4) |
 | **Transient player hints** (how long a hint stays and how it fades) | `core/fading_message.gd`; **in-battle hints** (why-can't-I-plant / no-plant-food, round 60 onward) are `ui/level_tip.gd` |
 | **Lawn row and bare-dirt row colours** (fill + grid stroke; *which* row is dirt is `LevelData.is_lawn_row()`, never a second list) | `ui/debug_paint.gd` -> `COLOR_LAWN` / `COLOR_LAWN_STROKE` / `COLOR_DIRT` / `COLOR_DIRT_STROKE` (see `docs/STYLE_GUIDE.md` 3.3 / 6.21) |

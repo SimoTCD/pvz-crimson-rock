@@ -2723,14 +2723,25 @@ func _check_font_styles() -> void:
 	if theme_font == null or not (theme_font is Font):
 		_problem("theme/default_font.tres 加载失败或不是字体（它是 default 样式的静态副本）")
 		return
-	var expected := Fonts.files_for(Fonts.DEFAULT_LOCALE, Fonts.STYLE_DEFAULT)
+	# ⚠ 对标的是**常规字重下真正会用到的文件**（`files_for_weight`），
+	#   不是"该样式的全部文件"（`files_for`）——
+	#   `.tres` 是**单一字重**的静态副本，而静态字体家族有多个字重文件。
+	var expected := Fonts.files_for_weight(
+		Fonts.DEFAULT_LOCALE, Fonts.STYLE_DEFAULT, Fonts.WEIGHT_REGULAR)
 	var actual := _font_chain_paths(theme_font as Font)
 	if not _same_paths(actual, expected):
-		_problem("theme/default_font.tres 的字体链与 fonts.gd 的 default@%s 不一致：\n"
+		_problem("theme/default_font.tres 的字体链与 fonts.gd 的 default@%s（常规字重）不一致：\n"
 			% Fonts.DEFAULT_LOCALE
 			+ "      theme = %s\n      fonts = %s\n"
 			% [", ".join(actual), ", ".join(expected)]
 			+ "      两者必须一致（前者是编辑器和启动第一帧用的静态副本）")
+	# ③-2 **系统字体兜底槽**（第 68 轮新增）两边都要有
+	#   少了它，玩家自取档案名打的生僻字会显示豆腐块而不是系统字体。
+	if Fonts.has_system_fallback(Fonts.DEFAULT_LOCALE, Fonts.STYLE_DEFAULT) \
+			and not _font_chain_has_system_font(theme_font as Font):
+		_problem("theme/default_font.tres 的字体链**缺少系统字体兜底**"
+			+ "（default 样式在 fonts.gd 里配了兜底槽，静态副本却没有）—— "
+			+ "启动第一帧时生僻字会显示豆腐块")
 
 
 ## 两串路径是不是同一串（顺序也要一样）
@@ -2746,6 +2757,8 @@ func _same_paths(a: PackedStringArray, b: PackedStringArray) -> bool:
 ## 一个字体资源实际引用了哪些**字体文件**（顺着 `base_font` 与 `fallbacks` 往下走）。
 ##
 ## ⚠ `FontVariation.base_font` 指向真正的 `FontFile`；`Font.fallbacks` 是回退链。
+## ⚠ **只收 `res://fonts/` 下的** —— 系统字体兜底资源（`res://theme/system_font_fallback.tres`）
+##   不是内置字体文件，单独用 `_font_chain_has_system_font()` 查。
 func _font_chain_paths(font: Font) -> PackedStringArray:
 	var out := PackedStringArray()
 	_collect_font_paths(font, out)
@@ -2755,14 +2768,33 @@ func _font_chain_paths(font: Font) -> PackedStringArray:
 func _collect_font_paths(font: Font, out: PackedStringArray) -> void:
 	if font == null:
 		return
+	# ⚠ 字体文件有两种挂法：① 当 `base_font`（通常包一层 `FontVariation`）
+	#   ② 直接当 `fallbacks` 里的元素。两种都要认。
+	var path := font.resource_path
+	if path.begins_with("res://fonts/") and not out.has(path):
+		out.append(path)
 	var base: Variant = font.get("base_font")
-	if base is Font and not out.has((base as Font).resource_path):
-		out.append((base as Font).resource_path)
+	if base is Font:
+		_collect_font_paths(base as Font, out)
 	var fallbacks: Variant = font.get("fallbacks")
 	if fallbacks is Array:
 		for fb in (fallbacks as Array):
 			if fb is Font:
 				_collect_font_paths(fb as Font, out)
+
+
+## 这个字体链里**有没有系统字体兜底**（`SystemFont` 资源）。
+func _font_chain_has_system_font(font: Font) -> bool:
+	if font == null:
+		return false
+	if font is SystemFont:
+		return true
+	var fallbacks: Variant = font.get("fallbacks")
+	if fallbacks is Array:
+		for fb in (fallbacks as Array):
+			if fb is Font and _font_chain_has_system_font(fb as Font):
+				return true
+	return false
 
 
 ## default 样式的兜底链（用来判断"是不是掉到了兜底"）。

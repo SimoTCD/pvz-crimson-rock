@@ -18,14 +18,16 @@ python tools/subset_fonts.py
 | 文件 | 大小 | 用途 | 授权 |
 |---|---|---|---|
 | `RobotoSlab-VF.ttf` | 200 KB | 正文西文（可变字重） | Apache-2.0 (Google Fonts / 本机静态实例合成) |
-| `NotoSansSC-VF.ttf` | 3672 KB | 正文中文（可变字重） | SIL OFL 1.1 (Google Fonts) |
+| `HarmonyOSSansSC-Regular.ttf` | 1687 KB | 正文中文（鸿蒙黑体，常规字重） | 免费商用（华为 HarmonyOS Sans，Apache-2.0） |
+| `HarmonyOSSansSC-Bold.ttf` | 1666 KB | 正文中文（鸿蒙黑体，粗体字重） | 免费商用（华为 HarmonyOS Sans，Apache-2.0） |
+| `HarmonyOSSansSC-Medium.ttf` | 1681 KB | 正文中文（鸿蒙黑体，中黑字重） | 免费商用（华为 HarmonyOS Sans，Apache-2.0） |
 | `Cafeteria-Regular.ttf` | 64 KB | cafeteria 样式（西文） | 免费商用字体，授权详见字体自带说明 |
 | `Cafeteria-Bold.ttf` | 55 KB | cafeteria 样式（西文加粗） | 免费商用字体，授权详见字体自带说明 |
 | `BurbankBigRegular-Light.ttf` | 90 KB | burbank_big 样式（PvZ 标题数字） | EA《植物大战僵尸》美术资源字体 |
 | `BurbankBigRegular-Bold.ttf` | 92 KB | burbank_big 样式（PvZ 标题数字加粗） | EA《植物大战僵尸》美术资源字体 |
 | `BurbankBigRegular-Black.ttf` | 92 KB | burbank_big 样式（PvZ 标题数字特粗） | EA《植物大战僵尸》美术资源字体 |
 | `HouseofTerror-Regular.ttf` | 71 KB | terror 样式（西文） | 免费恐怖风格字体 |
-| `TsangerYuMo-W04.ttf` | 266 KB | terror 样式中文（仓耳与墨 W04） | 商业字体（仓耳与墨），需自行确认授权 |
+| `TsangerYuMo-W04.ttf` | 273 KB | terror 样式中文（仓耳与墨 W04） | 商业字体（仓耳与墨），需自行确认授权 |
 | `JingNanBoBoHei-Bold.ttf` | 350 KB | burbank_big 样式中文（荆南波波黑） | 免费字体（个人/非商用授权） |
 | `NotoColorEmoji.ttf` | 156 KB | emoji 样式（彩色图符，如骰子） | SIL OFL 1.1 (Google Fonts) |
 

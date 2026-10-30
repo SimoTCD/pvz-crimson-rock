@@ -3194,6 +3194,50 @@ variation.fallbacks = [next_variation]
 4. 老话题：迷雾本体、融合"多产物"、植物悬停简介、调试叠层遮挡伤害数字、
    **冒险模式的开场演出**。
 
+
+### 4.117 ★★★ 第 68 轮：验证「系统字体兜底有没有生效」**必须先关掉 `allow_system_fallback`**
+
+想验证"内置字体缺字时会不会落到系统字体"，如果直接拿一个
+`load_dynamic_font()` 出来的 `FontFile` 去测，会得到**误导性的结论**：
+
+```gdscript
+var ff := FontFile.new()
+ff.load_dynamic_font("某个只含常用字的字体.ttf")
+# ⚠ 这里 ff.allow_system_fallback 默认是 **true**！
+#    于是「内置直连」也能画出生僻字 → 看起来"兜底没用"（其实是你自己开了全局回退）
+```
+
+**正确做法**（本轮踩过）：
+
+```gdscript
+ff.allow_system_fallback = false      # ← 关键：模拟工程 .import 里的设置
+```
+
+工程的 `.import` 里已经是 `false`（见 4.115），所以**在工程里跑**时天然是对的 ——
+但**临时探针**里用 `load_dynamic_font()` 造出来的 `FontFile` 默认是 `true`，
+不显式关掉就会误判。
+
+⚠ **判据**：关掉之后，"内置直连"的 `has_char('龘')` 是 **false**，
+"内置链 + 系统兜底"的是 **true** —— 两者不同才说明兜底真的在工作。
+
+### 4.118 ★ 第 68 轮：`fontTools.varLib` 合成可变字体**要求各 master 轮廓逐点兼容**
+
+想把一个分字重的静态家族（如鸿蒙黑体的 6 个字重）合成成一个可变字体时，
+`varLib` 要求各 master 的**轮廓拓扑完全一致**（点数、轮廓数都相同），
+否则插值会算出坏字形。
+
+**鸿蒙黑体就过不了这一关** —— 差异集中在 `uni1EA0`~`uni1EB6`
+（越南语组合附加符号）、`Abreve`、`Aogonek` 这些罕见字形上。
+
+**症状**：`varLib.build()` 抛 `VarLibValidationError`，或者合成出来的字体
+在某些字上明显变形。
+
+**正确做法**：**先做兼容预检**再合成（`tools/subset_fonts.py` 的
+`_outline_profile()` 就是干这个的）—— 不兼容就**老实按静态字重分文件**，
+不要强行合成。
+
+判据函数：比较每个字形的 `(坐标点数, 轮廓数)`。
+
 ## 22. 第 61 轮（2026-10-22）的补充教训与交付状态
 
 ### 补充教训
@@ -3355,7 +3399,8 @@ variation.fallbacks = [next_variation]
 | 项 | 状态 |
 |---|---|
 | 字体文件内置 | ✅ `res://fonts/` 下 11 个裁剪产物（合计约 5.0 MB），**按文件名**取用，不再问系统要字体 |
-| 可变字体 | ✅ `RobotoSlab-VF.ttf`（本机 9 个静态实例用 `fontTools.varLib` **合成**，wght 100~900）+ `NotoSansSC-VF.ttf`（本机原生可变字体）—— **一个文件顶所有字重** |
+| 可变字体 | ✅ `RobotoSlab-VF.ttf`（本机 9 个静态实例用 `fontTools.varLib` **合成**，wght 100~900）—— **一个文件顶所有字重** |
+| 正文中文字体 | ✅ **鸿蒙黑体** `HarmonyOSSansSC-{Regular,Medium,Bold}.ttf`（第 68 轮，业主指定；源文件在**用户字体目录**） |
 | 静态字体 | ✅ 按用到的字重各存一份（Cafeteria 2 档 / Burbank Big 3 档 / HouseofTerror 1 / 仓耳与墨 W04 1 / 荆南波波黑 1） |
 | emoji | ✅ `NotoColorEmoji.ttf`（彩色 COLR，156 KB）—— **骰子在所有设备上长得一样**（以前 Windows / Android 各画各的） |
 | 取字体机制 | ✅ `core/fonts.gd` 的 **`SLOTS` 槽位表**取代 `FAMILIES` 家族名表；**五步查找顺序不变**；`families_for()` → `files_for()` |
@@ -3363,7 +3408,7 @@ variation.fallbacks = [next_variation]
 | 字体来源 | ✅ **业主本机 `C://Windows//Fonts`**（业主确认本机已装全部所需字体） |
 | 重建脚本 | ✅ `tools/subset_fonts.py`（扫源码算真实字符集 → 裁剪 → 顺带合成可变字体 → 顺手修 `.import` 参数） |
 | Terror 中文 | ✅ **仓耳与墨 W04**（业主指定的新字体，取代方正剪纸简体）—— 按文件名精确指定，不猜家族名 |
-| 默认字体资源 | ✅ `theme/default_font.tres` 改成 `FontVariation` + `fallbacks`（表达"Roboto Slab → Noto Sans SC"） |
+| 默认字体资源 | ✅ `theme/default_font.tres` 改成 `FontVariation` + `fallbacks`（表达"Roboto Slab → 鸿蒙黑体 → 系统兜底"） |
 | 自检门禁 | ✅ `--verify` 的字体检查改成：文件**存在** + 链非空 + `.tres` 与 `SLOTS[default][zh_CN]` **一致**（顺着 `base_font`/`fallbacks` 走一遍比对） |
 | 验证 | ✅ **全部出自真实运行**：整数轴键下 `wght=100→900` 西文宽度 **315→330**、中文墨色像素 **196→422** 单调递增；`fallbacks` 链渲染「A中」都正常；emoji 样式 `has_char(🎲)=true` 而正文 **false**；`burbank_big` 三档取到三个**不同文件**；像素证据图 `probes/round67_fonts_builtin.png`；`-- --verify` **59 项通过** |
 
@@ -3379,7 +3424,38 @@ variation.fallbacks = [next_variation]
    - 字体 `.import` 里 **`allow_system_fallback=false`** —— 不然"回滚"换个地方发生；
    - `load()` 的 `FontFile` 是**共享实例**，每个使用者自己包一层 `FontVariation`。
 
-3. **中文字符集**：正文用的 `NotoSansSC-VF.ttf` 带 **GB2312 全集**（6763 汉字，
-   3.6 MB），为的是玩家自取档案名时能打出常用字。
+3. **中文字符集**：正文用的 `HarmonyOSSansSC-*.ttf` 带 **GB2312 全集**（6763 汉字，
+   三档各约 1.67 MB），为的是玩家自取档案名时能打出常用字。
    若要缩小体积，改 `tools/subset_fonts.py` 的 `CHARSETS["cjk"]`
-   （去掉 `_gb2312()` 就是"仅工程用字"，724 KB，但玩家打生僻字会显示豆腐块）。
+   （去掉 `_gb2312()` 就是"仅工程用字"，三档各约 320 KB ——
+   但玩家输入的常用字会落到**系统字体**，外观与内置字体不一致）。
+4. ★ **改字体先看 `docs/FONT_GUIDE.md`**（第 68 轮新增的专门指南）。
+
+
+## 26. 第 68 轮（2026-10-31）：鸿蒙黑体 + 生僻字系统兜底 + 字体管理文档
+
+### 26.1 这一轮做了什么
+
+| 项 | 状态 |
+|---|---|
+| 正文中文字体 | ✅ 从**思源黑体**（Noto Sans SC）换成 **鸿蒙黑体 HarmonyOS Sans SC**（业主指定）。引入 **regular + bold**（业主要求的两个字重）+ **medium**（工程里 `Fonts.medium()` 用到 500 字重） |
+| 为何不用可变字体 | ⚠ 实测**鸿蒙黑体各字重轮廓互不兼容**（差异在越南语组合附加符号等罕见字形），`fontTools.varLib` 合成**直接报错** —— 所以按静态字重分文件 |
+| 源字体位置 | ⚠ **不在 `C://Windows//Fonts`**，在**用户字体目录** `%LOCALAPPDATA%\Microsoft\Windows\Fonts\`。脚本查找顺序已扩成三处（`font_sources/` → 用户字体目录 → 系统字体目录） |
+| ★ 生僻字兜底 | ✅ 内置字体链**末尾**挂**系统字体兜底槽**（`{"system_fallback": true}`）。玩家自取档案名打的生僻字 → **玩家设备自己的系统字体**，**不显示豆腐块**。逐字回退天然实现，**不用改任何绘制代码** |
+| 兜底家族名 | `SYSTEM_FALLBACK_FAMILIES`：`HarmonyOS Sans SC` → `Microsoft YaHei UI` → `PingFang SC` → `Noto Sans CJK SC` → `Heiti SC` → `SimHei` → **`sans-serif`**（通用别名，最后保底） |
+| ★ 字体管理文档 | ✅ **新增 `docs/FONT_GUIDE.md`** —— 专门讲「怎么增加 / 替换字体」 |
+| 静态字重"就近取" | ✅ 修好：原来"精确匹配，缺了退第一档"，现按**代表字重与目标字重的距离**排序（只有 regular/bold 的家族请求 500 字重时现在拿 **bold**）；档位名扩到五档（`light`/`regular`/`medium`/`bold`/`black`） |
+| `--verify` 门禁 | ✅ 新增 `Fonts.files_for_weight()`（对标"某字重下真正用哪个文件"）；门禁改为比**常规字重**；另加"两边都要有系统兜底槽"一条 |
+| 验证 | ✅ **全部出自真实运行**：像素证据图 `probes/round68_harmony.png`（鸿蒙黑体三档字重）与 `probes/round68_fallback.png`（三行对照：内置链的「龘」= 完整汉字 / 内置直连的「龘」= **十六进制豆腐块**）；`龘` 在所有正文样式下 `has_char=true`、`🎲` 在正文样式下**仍为 false**；`-- --verify` **59 项通过** |
+
+### 26.2 接手的人要注意的三件事
+
+1. **改字体先读 `docs/FONT_GUIDE.md`** —— 里面有完整流程（改清单 → 跑脚本 → 改槽位表 →
+   `--import` → `--verify`）、四个字符集的区别、可变字体的合成条件、五个坑。
+
+2. ⚠ **验证"系统兜底有没有生效"必须显式关掉系统回退**：
+   字体默认 `allow_system_fallback = true`，开着的话连"内置直连"也能画出生僻字，
+   会**误判"兜底没用"**。工程的 `.import` 里已经是 `false`（见 HANDOFF 4.115）。
+
+3. ⚠ **第一次加新字体要跑两遍脚本**：`.ttf` 还没有 `.import` 时脚本改不了参数，
+   要先 `--import` 生成 `.import`，再跑脚本，再 `--import`（详见 FONT_GUIDE 5.1）。

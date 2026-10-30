@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://bhj6pqn3wecgf"
-path="res://.godot/imported/NotoSansSC-VF.ttf-ebcf4d77b0a8c0a36b9867ce94d82014.fontdata"
+uid="uid://cosqgs1dr5fug"
+path="res://.godot/imported/HarmonyOSSansSC-Regular.ttf-86bd95fbc2341e1c296c49f0319380a0.fontdata"
 
 [deps]
 
-source_file="res://fonts/NotoSansSC-VF.ttf"
-dest_files=["res://.godot/imported/NotoSansSC-VF.ttf-ebcf4d77b0a8c0a36b9867ce94d82014.fontdata"]
+source_file="res://fonts/HarmonyOSSansSC-Regular.ttf"
+dest_files=["res://.godot/imported/HarmonyOSSansSC-Regular.ttf-86bd95fbc2341e1c296c49f0319380a0.fontdata"]
 
 [params]
 

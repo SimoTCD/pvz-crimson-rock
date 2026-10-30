@@ -55,6 +55,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT_DIR = os.path.join(ROOT, "fonts")
 
 WIN_FONTS = r"C:\Windows\Fonts"
+# **业主的用户字体目录**（装在 `%LOCALAPPDATA%\Microsoft\Windows\Fonts` 的字体在这里）。
+# 鸿蒙黑体（HarmonyOS Sans）就是这一类 —— 它是**按用户安装**的，不在 `C:\Windows\Fonts`。
+USER_FONTS = os.path.join(
+    os.environ.get("LOCALAPPDATA", r"C:\Users\SimoTCD_2\AppData\Local"),
+    "Microsoft", "Windows", "Fonts")
 # **业主手动放源字体的地方**（本机没装的字体放这里，文件名与 `FONTS` 的 `src` 相同）。
 SOURCE_OVERRIDE_DIR = os.path.join(ROOT, "tools", "font_sources")
 
@@ -64,8 +69,11 @@ SOURCE_OVERRIDE_DIR = os.path.join(ROOT, "tools", "font_sources")
 # 三种：
 #   latin  —— 纯拉丁（ASCII + Latin-1 + 少量符号）。给只显示西文的字体用。
 #   cjk    —— 中文用：GB2312 全集（6763 汉字，覆盖日常简体输入）+ 工程里用到的
-#             生僻字与标点。玩家自取档案名可以打出 GB2312 之外的字，
-#             那属于"字体里没有"的情况（显示豆腐块），不是 bug。
+#             生僻字与标点。
+#             ⚠ 第 68 轮起，GB2312 之外的生僻字**不会**显示成豆腐块 ——
+#               `core/fonts.gd` 在字体链的**末尾**挂了一个"系统字体兜底槽"，
+#               缺字会自动落到**玩家设备自己的系统字体**上
+#               （那是唯一需要"读玩家设备"的地方；常规文字仍全部走内置字体）。
 #   game   —— 只保留工程自己用到的字（给只显示固定文案、且没有玩家输入的显示字体用）。
 ASCII = "".join(chr(c) for c in range(0x20, 0x7F))
 LATIN1 = "".join(chr(c) for c in range(0xA0, 0x100))
@@ -205,13 +213,34 @@ FONTS = [
         charset="latin",
         licenses="Apache-2.0 (Google Fonts / 本机静态实例合成)",
     ),
-    # ── 正文中文（**可变字体**：一个文件顶所有字重）────────────────────
+    # ── 正文中文（**静态字重**：鸿蒙黑体，业主指定）──────────────────
+    #    ⚠ 业主第 68 轮："中文的常规/默认字体应当是鸿蒙黑体（HarmonyOS Sans），
+    #      简体中文为 HarmonyOS Sans SC，而不是思源黑体。至少要引入 regular 和 bold。"
+    #
+    #    ⚠ 鸿蒙黑体**不是可变字体**（本机 6 个字重各是一个独立文件，
+    #      且各字重的轮廓互不兼容 —— 无法用 varLib 合成）。
+    #      所以按静态字重分文件引入：regular / bold 是业主要求的；
+    #      medium 顺带带上（工程里 `Fonts.medium()` 用到了 500 字重）。
     dict(
-        key="NotoSansSC-VF",
-        out="NotoSansSC-VF.ttf",
-        src="NotoSansSC-VF.ttf",
+        key="HarmonyOSSansSC-Regular",
+        out="HarmonyOSSansSC-Regular.ttf",
+        src="HarmonyOS_Sans_SC_Regular.ttf",
         charset="cjk",
-        licenses="SIL OFL 1.1 (Google Fonts)",
+        licenses="免费商用（华为 HarmonyOS Sans，Apache-2.0）",
+    ),
+    dict(
+        key="HarmonyOSSansSC-Bold",
+        out="HarmonyOSSansSC-Bold.ttf",
+        src="HarmonyOS_Sans_SC_Bold.ttf",
+        charset="cjk",
+        licenses="免费商用（华为 HarmonyOS Sans，Apache-2.0）",
+    ),
+    dict(
+        key="HarmonyOSSansSC-Medium",
+        out="HarmonyOSSansSC-Medium.ttf",
+        src="HarmonyOS_Sans_SC_Medium.ttf",
+        charset="cjk",
+        licenses="免费商用（华为 HarmonyOS Sans，Apache-2.0）",
     ),
     # ── cafeteria 样式（拉丁，静态字重）────────────────────────────────
     dict(
@@ -297,9 +326,9 @@ FONTS = [
 
 
 def _resolve_src(spec: dict) -> str | None:
-    """按 `src` 找源字体：先找业主手动放的地方，再找本机系统字体目录。"""
+    """按 `src` 找源字体：业主手动放的 -> 用户字体目录 -> 系统字体目录。"""
     name = spec["src"]
-    for base in (SOURCE_OVERRIDE_DIR, WIN_FONTS):
+    for base in (SOURCE_OVERRIDE_DIR, USER_FONTS, WIN_FONTS):
         path = os.path.join(base, name)
         if os.path.exists(path):
             return path
@@ -600,7 +629,9 @@ def main() -> int:
         # 用途说明单独写（上面的 rows 没带用途字段）
         usage = {
             "RobotoSlab-VF.ttf": "正文西文（可变字重）",
-            "NotoSansSC-VF.ttf": "正文中文（可变字重）",
+            "HarmonyOSSansSC-Regular.ttf": "正文中文（鸿蒙黑体，常规字重）",
+            "HarmonyOSSansSC-Medium.ttf": "正文中文（鸿蒙黑体，中黑字重）",
+            "HarmonyOSSansSC-Bold.ttf": "正文中文（鸿蒙黑体，粗体字重）",
             "Cafeteria-Regular.ttf": "cafeteria 样式（西文）",
             "Cafeteria-Bold.ttf": "cafeteria 样式（西文加粗）",
             "BurbankBigRegular-Light.ttf": "burbank_big 样式（PvZ 标题数字）",

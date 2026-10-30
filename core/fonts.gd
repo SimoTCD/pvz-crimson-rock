@@ -28,6 +28,18 @@ extends RefCounted
 ##   （`TsangerYuMo W01` ~ `TsangerYuMo W04`），要 W04 就直接指向
 ##   `res://fonts/TsangerYuMo-W04.ttf`，不需要猜家族名、不需要试探字重。
 ##
+##   ⚠ **第 68 轮：正文中文字体换成「鸿蒙黑体」**（业主原话：
+##   *"中文的常规/默认字体应当是鸿蒙黑体（HarmonyOS Sans），简体中文为
+##   HarmonyOS Sans SC，而不是思源黑体。…鸿蒙黑体至少要引入 regular 和 bold
+##   这两个字重。"*）—— 见 `SLOTS` 里的 `HarmonyOSSansSC-*`。
+##   鸿蒙黑体**不是可变字体**（各字重轮廓互不兼容，无法合成），
+##   所以按业主要求引入 **regular + bold**（另加 medium，因为工程里用到了 500 字重）。
+##
+##   ⚠ **第 68 轮：唯一的"读玩家设备"的地方** —— 内置字体链的**末尾**
+##   挂了一个**系统字体兜底槽**（`{"system_fallback": true}`）：
+##   玩家自取档案名打的**生僻字**（内置字体里没有的那些）由**玩家设备自己的
+##   系统字体**画出来，**不显示豆腐块**。详见 `SYSTEM_FALLBACK_FAMILIES`。
+##
 ## ── 三、每个字体样式在哪里定义（一句话：**都在本文件里**）────────
 ##   | 想知道什么 | 看哪里 |
 ##   |---|---|
@@ -47,16 +59,21 @@ extends RefCounted
 ##   一个**槽位 = 一份"字体文件 + 它提供哪些字重"**。
 ##   样式 = 一串槽位（按优先级排列，后者是前者的**补字回退**）。
 ##
-##   槽位分两种：
+##   槽位分三种：
 ##   * **可变字体槽**（`"variable": true`）—— 一个文件 + 一个 `wght` 轴，
 ##     **任意字重都由这一个文件提供**（`FontVariation.variation_opentype`）。
 ##   * **静态字体槽**（`"files"`）—— 每个字重一个文件，槽位自带
-##     `regular` / `bold` / `black` 三个档（缺哪档就近取）。
+##     `light` / `regular` / `medium` / `bold` / `black` 若干档
+##     （缺哪档**就近取**，见 `_pick_static_file()`）。
+##   * **系统字体兜底槽**（`"system_fallback": true`）—— **没有文件**：
+##     它读的是**玩家设备自己的字体**。内置字体全部落空的字（玩家自取档案名
+##     打的生僻字）由它接手，**不会显示豆腐块**（业主第 68 轮要求）。
 ##
 ##   ⚠ **回退链的作用**：字体 A 里没有的字符，去字体 B 找。
-##   所以"西文字体 → 中文字体"这种组合天然由链实现：
-##   `SLOTS[default]["zh_CN"] = [RobotoSlab 槽, NotoSansSC 槽]` ——
-##   西文字符走 Roboto Slab，汉字走 Noto Sans SC。
+##   所以"西文字体 → 中文字体 → 系统字体"这种组合天然由链实现：
+##   `SLOTS[default]["zh_CN"] = [RobotoSlab 槽, 鸿蒙黑体槽, 系统兜底槽]` ——
+##   西文字符走 Roboto Slab，汉字走**鸿蒙黑体 HarmonyOS Sans SC**
+##   （业主第 68 轮指定），只有内置字体都没有的生僻字才落到系统字体。
 ##
 ## ── 五、样式**不**规定字重与字号（业主明确）────────────────────
 ##   样式只回答"用哪些字体文件"；**字重**是取字体时的第二个参数
@@ -143,29 +160,52 @@ const SLOTS := {
 		"zh_CN": [
 			# 西文（可变字体：一个文件顶所有字重）
 			{"file": "res://fonts/RobotoSlab-VF.ttf", "variable": true},
-			# 中文（可变字体）—— 汉字走这里
-			{"file": "res://fonts/NotoSansSC-VF.ttf", "variable": true},
+			# 中文（鸿蒙黑体 HarmonyOS Sans SC，业主第 68 轮指定）—— 汉字走这里。
+			# ⚠ 鸿蒙黑体**不是可变字体**，所以按静态字重各一个文件。
+			{"files": {
+				"regular": "res://fonts/HarmonyOSSansSC-Regular.ttf",
+				"bold": "res://fonts/HarmonyOSSansSC-Bold.ttf",
+				"medium": "res://fonts/HarmonyOSSansSC-Medium.ttf",
+			}},
+			# ★ 链尾兜底：内置字体没有的字（玩家自取档案名打的生僻字）
+			#   → 落到**玩家设备自己的系统字体**，而不是豆腐块。
+			{"system_fallback": true},
 		],
 		"en_US": [
 			{"file": "res://fonts/RobotoSlab-VF.ttf", "variable": true},
-			{"file": "res://fonts/NotoSansSC-VF.ttf", "variable": true},
+			{"files": {
+				"regular": "res://fonts/HarmonyOSSansSC-Regular.ttf",
+				"bold": "res://fonts/HarmonyOSSansSC-Bold.ttf",
+				"medium": "res://fonts/HarmonyOSSansSC-Medium.ttf",
+			}},
+			{"system_fallback": true},
 		],
 	},
 	STYLE_CAFETERIA: {
-		# 西文用 Cafeteria（较瘦，用于控制西文宽度）；汉字回落到 Noto Sans SC。
+		# 西文用 Cafeteria（较瘦，用于控制西文宽度）；汉字回落到鸿蒙黑体。
 		"zh_CN": [
 			{"files": {
 				"regular": "res://fonts/Cafeteria-Regular.ttf",
 				"bold": "res://fonts/Cafeteria-Bold.ttf",
 			}},
-			{"file": "res://fonts/NotoSansSC-VF.ttf", "variable": true},
+			{"files": {
+				"regular": "res://fonts/HarmonyOSSansSC-Regular.ttf",
+				"bold": "res://fonts/HarmonyOSSansSC-Bold.ttf",
+				"medium": "res://fonts/HarmonyOSSansSC-Medium.ttf",
+			}},
+			{"system_fallback": true},
 		],
 		"en_US": [
 			{"files": {
 				"regular": "res://fonts/Cafeteria-Regular.ttf",
 				"bold": "res://fonts/Cafeteria-Bold.ttf",
 			}},
-			{"file": "res://fonts/NotoSansSC-VF.ttf", "variable": true},
+			{"files": {
+				"regular": "res://fonts/HarmonyOSSansSC-Regular.ttf",
+				"bold": "res://fonts/HarmonyOSSansSC-Bold.ttf",
+				"medium": "res://fonts/HarmonyOSSansSC-Medium.ttf",
+			}},
+			{"system_fallback": true},
 		],
 	},
 	STYLE_BURBANK_BIG: {
@@ -182,7 +222,12 @@ const SLOTS := {
 			# 汉字回落到荆南波波黑（粗圆的黑体，跟 Burbank 的气质配）
 			{"file": "res://fonts/JingNanBoBoHei-Bold.ttf", "variable": false},
 			# 再兜一层通用的中文字体
-			{"file": "res://fonts/NotoSansSC-VF.ttf", "variable": true},
+			{"files": {
+				"regular": "res://fonts/HarmonyOSSansSC-Regular.ttf",
+				"bold": "res://fonts/HarmonyOSSansSC-Bold.ttf",
+				"medium": "res://fonts/HarmonyOSSansSC-Medium.ttf",
+			}},
+			{"system_fallback": true},
 		],
 	},
 	STYLE_TERROR: {
@@ -198,7 +243,13 @@ const SLOTS := {
 			#   ⚠ 本机的仓耳与墨是 5 个**独立家族**（W01~W05），
 			#     按文件名取字体就能**精确指定 W04**，不用猜家族名。
 			{"file": "res://fonts/TsangerYuMo-W04.ttf", "variable": false},
-			{"file": "res://fonts/NotoSansSC-VF.ttf", "variable": true},
+			# 再兜一层通用的中文字体（鸿蒙黑体）
+			{"files": {
+				"regular": "res://fonts/HarmonyOSSansSC-Regular.ttf",
+				"bold": "res://fonts/HarmonyOSSansSC-Bold.ttf",
+				"medium": "res://fonts/HarmonyOSSansSC-Medium.ttf",
+			}},
+			{"system_fallback": true},
 		],
 		"en_US": [
 			{"files": {
@@ -206,7 +257,12 @@ const SLOTS := {
 				"bold": "res://fonts/HouseofTerror-Regular.ttf",
 				"black": "res://fonts/HouseofTerror-Regular.ttf",
 			}},
-			{"file": "res://fonts/NotoSansSC-VF.ttf", "variable": true},
+			{"files": {
+				"regular": "res://fonts/HarmonyOSSansSC-Regular.ttf",
+				"bold": "res://fonts/HarmonyOSSansSC-Bold.ttf",
+				"medium": "res://fonts/HarmonyOSSansSC-Medium.ttf",
+			}},
+			{"system_fallback": true},
 		],
 	},
 	# ── emoji（第 55 轮新增）：**所有语言共用一份** ──────────────────
@@ -221,6 +277,43 @@ const SLOTS := {
 		],
 	},
 }
+
+## ★ **系统字体兜底槽**（第 68 轮新增）：链尾的 `{"system_fallback": true}`。
+##
+## 业主第 68 轮的原话：
+##   *"如果玩家打出生僻字显示豆腐块，那么请尽可能让这个字或包含豆腐块的整个字符串
+##   （哪个方便就做哪个）显示成玩家的设备的系统字体（不装在这个游戏项目里面，
+##   直接从玩家的设备里读字体），而不是变成豆腐块。"*
+##
+## ## 它是怎么工作的
+##   内置字体链的**末尾**挂一个 `SystemFont`（家族名见 `SYSTEM_FALLBACK_FAMILIES`）。
+##   Godot 逐字回退：某个字在内置字体里没有 → 顺着链往下找 → 找到 `SystemFont`
+##   → **用玩家设备自己的字体**画出来。
+##
+## ## ⚠ 为什么不用 `allow_system_fallback = true`（那更省事）
+##   `FontFile.allow_system_fallback` 是**整个字体**级别的开关：一旦打开，
+##   **任何**缺字都会偷偷落到系统字体 —— 包括那些"本来就该由内置字体负责"的字。
+##   那样一来，内置字体就只对"它恰好有的字"有效，外观一致性就守不住了。
+##   **显式的兜底槽**只在内置字体链**全部落空**时才生效，语义精确得多。
+##
+## ## ⚠ 为什么不用"整串换字体"
+##   Godot 的逐字回退是**按字符**走的，天然就是"这个字用系统字体、
+##   那几个字用内置字体"。要"整串换字体"得自己拆字符串重新绘制，
+##   反而更麻烦 —— 而且业主说了"哪个方便就做哪个"。
+##
+## ## 兜底的家族名（按优先级）
+##   覆盖 Windows / macOS / Android / Linux 上常见的中文字体。
+##   最后那个 `"sans-serif"` 是各平台都有的**通用无衬线别名**，
+##   几乎保证能兜住 —— 也就是说"生僻字显示豆腐块"这件事实际上不会发生。
+const SYSTEM_FALLBACK_FAMILIES := [
+	"HarmonyOS Sans SC",    # 华为鸿蒙黑体（业主本机有；Android 上部分设备也有）
+	"Microsoft YaHei UI",   # Windows 中文默认
+	"PingFang SC",          # macOS / iOS 中文默认
+	"Noto Sans CJK SC",     # Android / Linux 常见
+	"Heiti SC",             # macOS 旧名
+	"SimHei",               # Windows 旧名
+	"sans-serif",           # ★ 各平台通用别名（最后的保底）
+]
 
 # ---------------------------------------------------------------------------
 # 字重
@@ -287,6 +380,10 @@ static func setup(locale: String = "") -> void:
 ## `locale` 留空 = 当前语言；`style` 留空 = `default` 样式。
 ##
 ## ⚠ 第 67 轮起返回的是**字体文件路径**（不再是系统家族名）。
+##
+## ⚠ **这是"该样式用到的全部文件"** —— 静态字体槽会把它的**每一档字重**
+##   都列出来（因为那个家族有多个文件）。
+##   要看"某个字重下**实际**用哪个文件"，用 `files_for_weight()`。
 static func files_for(locale: String = "", style: StringName = STYLE_DEFAULT) -> PackedStringArray:
 	var wanted_locale := locale if locale != "" else (_locale if _locale != "" else DEFAULT_LOCALE)
 	var table: Dictionary = SLOTS.get(style, {})
@@ -315,6 +412,33 @@ static func files_for(locale: String = "", style: StringName = STYLE_DEFAULT) ->
 	return files_for(DEFAULT_LOCALE, STYLE_DEFAULT)
 
 
+## **某个样式在某个语言下、某个字重下**实际会用到哪些**字体文件**。
+##
+## 与 `files_for()` 的区别：那个函数列出"该样式用到的**全部**文件"
+## （静态字体家族有多个字重文件，全都会被列出来）；
+## 这个函数只列出**在给定字重下真正会被用到**的那几个
+## （与运行时 `_build()` 挑文件的规则一致）。
+##
+## ⚠ 这才是 `theme/default_font.tres`（"启动第一帧"用的静态副本）该对标的：
+##   它是一个**单一字重**（regular）的副本，不是全字重清单。
+static func files_for_weight(locale: String = "", style: StringName = STYLE_DEFAULT,
+		weight: int = WEIGHT_REGULAR) -> PackedStringArray:
+	var wanted_locale := locale if locale != "" else (_locale if _locale != "" else DEFAULT_LOCALE)
+	var out := PackedStringArray()
+	for slot in _slots_for(wanted_locale, style):
+		# 系统字体兜底槽没有文件（读的是玩家设备的字体）
+		if slot.get("system_fallback", false):
+			continue
+		var path := ""
+		if slot.has("files"):
+			path = _pick_static_file(slot["files"], weight)
+		elif slot.has("file"):
+			path = String(slot["file"])
+		if path != "" and not out.has(path):
+			out.append(path)
+	return out
+
+
 ## 一个槽位清单里涉及哪些**文件路径**（去重，按出现顺序）。
 static func _paths_of(slots: Array) -> PackedStringArray:
 	var out := PackedStringArray()
@@ -325,11 +449,14 @@ static func _paths_of(slots: Array) -> PackedStringArray:
 	return out
 
 
-## 一个槽位涉及的文件路径（可变字体一个；静态字体三档全列出来）。
+## 一个槽位涉及的文件路径（可变字体一个；静态字体各档全列出来）。
+##
+## ⚠ **系统字体兜底槽没有文件路径**（它读的是玩家设备上的字体）——
+##   所以它不会出现在这个列表里。
 static func _slot_paths(slot: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
 	if slot.has("files"):
-		for key in ["regular", "bold", "black"]:
+		for key in ["light", "regular", "medium", "bold", "black"]:
 			var path: String = slot["files"].get(key, "")
 			if path != "" and not out.has(path):
 				out.append(path)
@@ -341,6 +468,18 @@ static func _slot_paths(slot: Dictionary) -> PackedStringArray:
 ## 这个样式名认识吗（数据里写错时用；`--verify` 会查）
 static func has_style(style: StringName) -> bool:
 	return STYLES.has(style)
+
+
+## **这个样式（在这个语言下）有没有"系统字体兜底槽"**（第 68 轮新增）。
+##
+## `theme/default_font.tres` 是 default 样式的静态副本，它也得带兜底 ——
+## 否则启动第一帧时生僻字会显示豆腐块。`--verify` 用这一条来核对两边。
+static func has_system_fallback(locale: String = "", style: StringName = STYLE_DEFAULT) -> bool:
+	var wanted_locale := locale if locale != "" else (_locale if _locale != "" else DEFAULT_LOCALE)
+	for slot in _slots_for(wanted_locale, style):
+		if slot.get("system_fallback", false):
+			return true
+	return false
 
 
 ## **按样式 + 字重取字体**（第 41 轮新增；`of_weight()` 是它的 default 样式特例）。
@@ -438,7 +577,7 @@ static func _build(style: StringName, weight: int) -> Font:
 	if chain.is_empty():
 		# 理论上到不了这里（槽位表里总有 `default` 兜底）；真到了也不能返回 null。
 		var fallback := FontVariation.new()
-		fallback.base_font = _load_file("res://fonts/NotoSansSC-VF.ttf")
+		fallback.base_font = _load_file("res://fonts/HarmonyOSSansSC-Regular.ttf")
 		return fallback
 
 	# 显式建立回退链：当前字体缺少字形时，尝试下一个字体。
@@ -469,6 +608,11 @@ static func _slots_for(locale: String, style: StringName) -> Array:
 
 ## 一个槽位 → 一个 `Font`（已经按字重挑好文件 / 调好轴）。
 static func _slot_font(slot: Dictionary, weight: int) -> Font:
+	# ── ★ 系统字体兜底槽（第 68 轮新增）────────────────────────────
+	#   内置字体全部落空时，生僻字落到**玩家设备自己的系统字体**。
+	if slot.get("system_fallback", false):
+		return _system_fallback_font(weight)
+
 	var variation := FontVariation.new()
 
 	# ── 静态字体：按字重挑一个文件 ────────────────────────────────
@@ -476,10 +620,7 @@ static func _slot_font(slot: Dictionary, weight: int) -> Font:
 		var files: Dictionary = slot["files"]
 		if files.is_empty():
 			return null
-		var path := String(files.get(_static_weight_key(weight), ""))
-		if path == "":
-			# 三档都缺（不该发生）—— 用第一档兜底
-			path = String(files.values()[0])
+		var path := _pick_static_file(files, weight)
 		if path == "":
 			return null
 		variation.base_font = _load_file(path)
@@ -497,15 +638,81 @@ static func _slot_font(slot: Dictionary, weight: int) -> Font:
 	return variation
 
 
+## ★ **系统字体兜底**（第 68 轮新增）：用**玩家设备自己的字体**画内置字体没有的字。
+##
+## 返回一个 `SystemFont`（家族名见 `SYSTEM_FALLBACK_FAMILIES`）。
+##
+## ⚠ `allow_system_fallback = true` 是**必须的**：它让 `SystemFont` 在
+##   列出的家族名都找不到时，继续问操作系统"那你有默认字体吗"。
+##   有了它，`"sans-serif"` 这个通用别名几乎保证能兜住 ——
+##   "生僻字显示豆腐块"这件事实际上不会发生。
+##
+## ⚠ `font_weight` 也按请求的字重设：这样系统挑出来的那个字面，
+##   粗细与整段文字是一致的（不会在粗体行里冒出一个细字）。
+static func _system_fallback_font(weight: int) -> Font:
+	var system := SystemFont.new()
+	system.font_names = PackedStringArray(SYSTEM_FALLBACK_FAMILIES)
+	system.font_weight = weight
+	system.allow_system_fallback = true
+	return system
+
+
 ## 目标字重 → 静态槽位里的档位名（就近取）。
 ##
-##   ≤ 450 → regular      451~800 → bold      > 800 → black
+##   ≤ 350 → light       351~450 → regular      451~550 → medium
+##   551~800 → bold      > 800 → black
+##
+## ⚠ 中间两档（`medium` / `semibold`）不是所有字体都有 ——
+##   缺哪档就**就近退到相邻的档**（见 `_pick_static_file()`）。
 static func _static_weight_key(weight: int) -> String:
+	if weight <= 350:
+		return "light"
 	if weight <= 450:
 		return "regular"
+	if weight <= 550:
+		return "medium"
 	if weight <= 800:
 		return "bold"
 	return "black"
+
+
+## 静态槽位里各档的**代表字重**（用于"就近取档"的距离计算）。
+const _STATIC_WEIGHT_VALUES := {
+	"light": 300,
+	"regular": 400,
+	"medium": 500,
+	"bold": 700,
+	"black": 900,
+}
+
+
+## 从一个静态槽位里挑出**最接近目标字重**的那个文件。
+##
+## ⚠ 不能简单地"精确匹配，缺了就退第一档" —— 例如只有 regular/bold 两个档时，
+##   请求 500 应该拿 **bold**（更接近），而不是 regular。
+##   所以这里按**代表字重与目标字重的距离**排序，取最近的一个；
+##   距离相同时取**较粗**的那一档（视觉上更接近"要粗一点"的意图）。
+static func _pick_static_file(files: Dictionary, weight: int) -> String:
+	if files.is_empty():
+		return ""
+	# 目标字重正好对应某一档 —— 直接用
+	var exact := _static_weight_key(weight)
+	if files.has(exact):
+		return String(files[exact])
+
+	var best_key := ""
+	var best_dist := 9999
+	var best_value := -1
+	for key in files.keys():
+		var value: int = _STATIC_WEIGHT_VALUES.get(String(key), 400)
+		var dist: int = absi(value - weight)
+		if dist < best_dist or (dist == best_dist and value > best_value):
+			best_dist = dist
+			best_value = value
+			best_key = String(key)
+	if best_key == "":
+		return String(files.values()[0])
+	return String(files[best_key])
 
 
 ## 取一个字体文件（`res://` 路径 → `FontFile`），带缓存。

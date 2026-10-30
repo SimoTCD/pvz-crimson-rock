@@ -84,23 +84,25 @@
 一台没装的机器上可能变成 Arial，中文变成宋体）。
 
 **改之后**：字体文件就在 `res://fonts/` 里（`tools/subset_fonts.py` 生成的裁剪版，
-合计约 5 MB），由 `core/fonts.gd` 按**文件名**取用。
+合计约 6.3 MB），由 `core/fonts.gd` 按**文件名**取用。
 **无论玩家设备装没装字体，游戏显示的样子完全一样。**
 
 | 想知道什么 | 看哪里 |
 |---|---|
 | 字体文件有哪些 | `res://fonts/`（清单与授权见 `fonts/README.md`） |
 | 怎么重新生成 | `python tools/subset_fonts.py`（需要 Python + fontTools） |
-| 字体文件从哪来 | **业主本机 `C:\Windows\Fonts`**（本机装不装的都有），见脚本的 `FONTS` 清单 |
-| 旧的"系统家族名表" | `core/fonts.gd` 末尾的 `FAMILIES_LEGACY`（**已注释停用**，保留备查） |
+| 字体文件从哪来 | **业主本机的字体**（系统字体目录 + 用户字体目录），见脚本的 `FONTS` 清单 |
+| **怎么增加 / 替换字体** | ★ **`docs/FONT_GUIDE.md`**（专门讲这个的指南） |
+| 旧的"系统字体名表" | `core/fonts.gd` 末尾的 `FAMILIES_LEGACY`（**已注释停用**，保留备查） |
 
 > ⚠ **为什么按"文件名"而不是"家族名"**（业主原话）：
 > *"建议读取字体文件的文件名，而不是字体本身的名称，这是因为有些支持可变字重的字体
 > 并不需要把每个字重的字体文件都放进去，因为游戏用不到每一个字重。"*
 >
-> → 带 `wght` 轴的**可变字体一个文件顶所有字重**（`RobotoSlab-VF.ttf`、
-> `NotoSansSC-VF.ttf`），由 `FontVariation.variation_opentype` 按需取字面；
-> 静态字体才需要为用到的每个字重各放一个文件（Cafeteria 两档、Burbank 三档）。
+> → 带 `wght` 轴的**可变字体一个文件顶所有字重**（`RobotoSlab-VF.ttf`），
+> 由 `FontVariation.variation_opentype` 按需取字面；
+> 静态字体才需要为用到的每个字重各放一个文件（鸿蒙黑体三档、Cafeteria 两档、
+> Burbank 三档）。
 >
 > → **业主"找不到精确指定 W04 字重"的问题因此自动解决**：本机的仓耳与墨是 5 个
 > **独立家族**（`TsangerYuMo W01` ~ `W05`），要 W04 就直接指向
@@ -109,8 +111,8 @@
 > ⚠ **三个必须记住的坑**：
 > 1. `FontVariation.variation_opentype` 的键**必须是整数**（`wght` 标签 = `2003265652`）。
 >    写成字符串 `"wght"` 会**静默失效** —— 字重纹丝不动，也不报错。
-> 2. 字体的 `.import` 里 **`allow_system_fallback=false`** —— 这是"不偷偷用系统字体"
->    的保证。缺字就老实显示豆腐块，行为在所有设备上一致。
+> 2. 字体的 `.import` 里 **`allow_system_fallback=false`** —— 这是"内置字体
+>    不偷偷用系统字体"的保证（**唯一例外是链尾那个显式的系统兜底槽**，见 2.1.2）。
 > 3. `load()` 拿到的 `FontFile` 是**共享实例**：直接改它的 `fallbacks` /
 >    `variation_opentype` 会波及所有使用者。`core/fonts.gd` 的做法是
 >    **每个使用者自己包一层 `FontVariation`**。
@@ -119,17 +121,64 @@
 
 | 样式 | 现在的字体文件链（`zh_CN`） | 谁在用 |
 |---|---|---|
-| `default` | `RobotoSlab-VF.ttf`（西文，**可变字重**） → `NotoSansSC-VF.ttf`（中文，**可变字重**） | **所有**没有规定字体的文字 |
-| `cafeteria`（业主新增，`STYLE_CAFETERIA`） | `Cafeteria-Regular/Bold.ttf`（西文） → `NotoSansSC-VF.ttf`（中文） | ⚠ **目前还没有界面使用它**。业主的原话是用在"需要控制西文字符宽度的地方"；要用时把某处的 `Fonts.of_style(...)` 换成 `STYLE_CAFETERIA` 即可 |
-| `burbank_big` | `BurbankBigRegular-Light/Bold/Black.ttf`（PvZ 方块数字） → `JingNanBoBoHei-Bold.ttf`（荆南波波黑，汉字） → `NotoSansSC-VF.ttf`。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体）；**关卡开场那句"XX 的房子"**（第 42 轮，**常规字重**，白字黑描边）；**图鉴的标题 / 大类名**（第 53 轮，粗体） |
-| `terror` | `HouseofTerror-Regular.ttf`（西文） → `TsangerYuMo-W04.ttf`（**仓耳与墨 W04**，汉字） → `NotoSansSC-VF.ttf` | 两个**大字号演出**：开局 **READY / SET / PLANT!** 与**大波僵尸来袭**预警（业主指定，见第 6 节） |
-| `emoji`（`STYLE_EMOJI`，第 55 轮新增） | `NotoColorEmoji.ttf`（彩色图符）。**所有语言共用这一份** | ⚠ **只给图符用**（目前只有档案面板的骰子按钮 🎲）。**绝不能混进正文链** —— emoji 字体是**彩色**字体，正文一旦缺字掉进去会变成一个彩色方块，比豆腐块还怪。⚠ 正文链本来就没有 emoji 字体（`.import` 里 `allow_system_fallback=false`），所以**要用 emoji 必须显式换字体**，否则 🎲 会被画成 `0x1F3B2` 这样的缺字框 |
+| `default` | `RobotoSlab-VF.ttf`（西文，**可变字重**） → `HarmonyOSSansSC-{Regular,Medium,Bold}.ttf`（中文，**鸿蒙黑体**） → **系统兜底** | **所有**没有规定字体的文字 |
+| `cafeteria`（业主新增，`STYLE_CAFETERIA`） | `Cafeteria-Regular/Bold.ttf`（西文） → `HarmonyOSSansSC-*.ttf`（中文） → **系统兜底** | ⚠ **目前还没有界面使用它**。业主的原话是用在"需要控制西文字符宽度的地方"；要用时把某处的 `Fonts.of_style(...)` 换成 `STYLE_CAFETERIA` 即可 |
+| `burbank_big` | `BurbankBigRegular-Light/Bold/Black.ttf`（PvZ 方块数字） → `JingNanBoBoHei-Bold.ttf`（荆南波波黑，汉字） → `HarmonyOSSansSC-*.ttf` → **系统兜底**。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体）；**关卡开场那句"XX 的房子"**（第 42 轮，**常规字重**，白字黑描边）；**图鉴的标题 / 大类名**（第 53 轮，粗体） |
+| `terror` | `HouseofTerror-Regular.ttf`（西文） → `TsangerYuMo-W04.ttf`（**仓耳与墨 W04**，汉字） → `HarmonyOSSansSC-*.ttf` → **系统兜底** | 两个**大字号演出**：开局 **READY / SET / PLANT!** 与**大波僵尸来袭**预警（业主指定，见第 6 节） |
+| `emoji`（`STYLE_EMOJI`，第 55 轮新增） | `NotoColorEmoji.ttf`（彩色图符）。**所有语言共用这一份** | ⚠ **只给图符用**（目前只有档案面板的骰子按钮 🎲）。**绝不能混进正文链** —— emoji 字体是**彩色**字体，正文一旦缺字掉进去会变成一个彩色方块，比豆腐块还怪。⚠ **emoji 样式没有系统兜底槽**（正文链有）—— emoji 字体缺字就是缺字 |
 
 > ★ **第 67 轮的一个额外好处**：emoji 样式也是内置的，所以**骰子在所有设备上长得一样**。
 > 以前 Windows 画 Segoe UI Emoji、Android 画 Noto Color Emoji，两边不一样。
 >
 > ★ **Terror 的中文字体已按业主的计划换成「仓耳与墨 W04」**（第 67 轮），
 > 原来的「方正剪纸简体」不再使用。
+
+### 2.1.2 ★ 第 68 轮：正文中文字体换成**鸿蒙黑体**，并加**系统字体兜底**
+
+#### ① 正文中文 = 鸿蒙黑体（HarmonyOS Sans SC）
+
+业主原话：*"中文的常规/默认字体应当是鸿蒙黑体（HarmonyOS Sans），
+简体中文为 HarmonyOS Sans SC，而不是思源黑体。…鸿蒙黑体至少要引入 regular 和 bold
+这两个字重。"*
+
+| 项 | 情况 |
+|---|---|
+| 引入的字重 | **regular + bold**（业主要求）+ **medium**（工程里 `Fonts.medium()` 用到 500 字重） |
+| 为什么不能合成可变字体 | 鸿蒙黑体各字重的**轮廓互不兼容**（差异集中在越南语组合附加符号等罕见字形），`fontTools.varLib` 合成会报错 |
+| 源文件在哪 | **用户字体目录** `%LOCALAPPDATA%\Microsoft\Windows\Fonts\HarmonyOS_Sans_SC_*.ttf`（它是按用户安装的，不在 `C:\Windows\Fonts`） |
+| 体积 | 三档各约 1.67 MB（带 GB2312 全集 6763 汉字） |
+
+> ⚠ **为什么带 GB2312 全集**：玩家可以自取档案名，打出来的**常用字**必须由
+> 内置字体画（外观才一致）。GB2312 之外的**生僻字**由下面的系统兜底处理。
+
+#### ② ★ 生僻字 → **玩家设备的系统字体**（不显示豆腐块）
+
+业主原话：*"如果玩家打出生僻字显示豆腐块，那么请尽可能让这个字或包含豆腐块的
+整个字符串（哪个方便就做哪个）显示成玩家的设备的系统字体（不装在这个游戏项目里面，
+直接从玩家的设备里读字体），而不是变成豆腐块。"*
+
+**做法**：内置字体链的**末尾**挂一个**系统字体兜底槽**
+（`{"system_fallback": true}` → `core/fonts.gd` 的 `SYSTEM_FALLBACK_FAMILIES`）。
+Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到系统字体。
+
+**为什么不用 `allow_system_fallback = true`**（那更省事）：
+它是**整个字体**级别的开关 —— 一旦打开，**任何**缺字都会偷偷落到系统字体，
+包括那些"本来就该由内置字体负责"的字。内置字体就只对"它恰好有的字"有效了。
+**显式的兜底槽**只在内置字体链**全部落空**时才生效，语义精确得多。
+
+**为什么不用"整串换字体"**：Godot 的逐字回退本来就是**按字符**走的，
+天然就是"这个字用系统字体、那几个字用内置字体"。要"整串换字体"得自己拆字符串
+重新绘制，反而更麻烦 —— 而业主说了"哪个方便就做哪个"。
+
+**兜底的家族名**（`SYSTEM_FALLBACK_FAMILIES`，按优先级）：
+`HarmonyOS Sans SC` → `Microsoft YaHei UI` → `PingFang SC` → `Noto Sans CJK SC`
+→ `Heiti SC` → `SimHei` → **`sans-serif`**（各平台通用别名，最后的保底）。
+
+> ★ **实测证据**（`probes/round68_fallback.png`，三行对照）：
+> ① 游戏实际用的链 = 「中」是**内置鸿蒙黑体**、「龘」是**完整汉字**；
+> ② 纯系统字体 = 「中」「龘」都是系统字体；
+> ③ 内置鸿蒙**直连**（无兜底）= 「龘」变成**十六进制豆腐块**。
+> → 证明兜底槽确实把生僻字从豆腐块救回来了。
 
 ### 2.2 样式**不**规定字重与字号（业主明确）
 

@@ -979,9 +979,9 @@ func _flag_present(flag: String) -> bool:
 func _draw() -> void:
 	var regular := Fonts.regular()
 	# 卡牌上的**阳光 / 叶绿素数值**用 `burbank_big` 字体样式 + **粗体**（业主第 41 轮指定）。
-	# ⚠ 样式只回答"用哪些字体家族"，**不**规定字重与字号：
+	# ⚠ 样式只回答"用哪些字体文件"，**不**规定字重与字号：
 	#   字重 = 这里的第二个参数，字号仍然是 `COST_FONT_SIZE`。
-	#   （`.tres` / 界面里换样式只改这一行；样式本身在 `core/fonts.gd` 的 FAMILIES 里）
+	#   （`.tres` / 界面里换样式只改这一行；样式本身在 `core/fonts.gd` 的 SLOTS 里）
 	var cost_font := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
 	# ── 局前逐卡错峰（第 47 轮）──────────────────────────────────
 	# ⚠ 只有局前那几个入口会把这个进度推离 1.0（正式战斗恒为 1.0，因此下面这一支

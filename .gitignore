@@ -1,3 +1,18 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+
+# WorkBuddy 的工作区数据（记忆 / 任务日志）—— 不是工程内容
+.workbuddy/
+
+# 字体**源文件**（第 67 轮起）
+#
+# `fonts/` 里放的是**裁剪产物**（游戏真正用的，进 git）。
+# `tools/font_sources/` 放的是**未裁剪的原始字体**（本机没装的那些）——
+# 它们动辄十几二十 MB，**不进 git**（否则仓库会被撑大）。
+#
+# ⚠ 需要重建 `fonts/` 里的字体时：把源字体放进 `tools/font_sources/`，
+#   再跑 `python tools/subset_fonts.py`。
+tools/font_sources/*.ttf
+tools/font_sources/*.otf
+tools/font_sources/*.ttc

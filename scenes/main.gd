@@ -167,7 +167,7 @@ func _save_settings() -> void:
 ## 玩家可以在主菜单右上角的 `中/En` 按钮或设置面板里切换（见 `core/locales.gd`）。
 ##
 ## ⚠ 本函数做两件事，缺一不可：`TranslationServer.set_locale()`（`tr()` 读它）
-##   与 `Fonts.setup()`（字体家族链按语言选）—— 两者都在 `Locales.apply()` 里，
+##   与 `Fonts.setup()`（字体文件链按语言选）—— 两者都在 `Locales.apply()` 里，
 ##   调用方不会漏掉第二件。
 ##
 ## ⚠ 它必须在**任何界面建出来之前**跑（`_ready()` 里的顺序见那里）：

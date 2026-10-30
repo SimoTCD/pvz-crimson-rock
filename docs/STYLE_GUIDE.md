@@ -55,19 +55,19 @@
 
 | 想知道什么 | 看 `core/fonts.gd` 的哪里 |
 |---|---|
-| 一共有哪几种样式 | `STYLES`（名字清单）与 `FAMILIES`（每个样式的家族链） |
-| 某个样式在某个语言下用哪些家族 | `FAMILIES[样式][语言]`；语言键写 `"*"` = **所有语言共用同一份** |
+| 一共有哪几种样式 | `STYLES`（名字清单）与 `SLOTS`（每个样式的**字体文件**槽位表） |
+| 某个样式在某个语言下用哪些字体文件 | `SLOTS[样式][语言]`；语言键写 `"*"` = **所有语言共用同一份** |
 | 缺省样式 / 缺省语言 | `STYLE_DEFAULT`（`default`）/ `DEFAULT_LOCALE`（`zh_CN`，业主指定） |
 | 某处文字**用了**哪个样式 | 那一处的绘制代码：`Fonts.of_style(样式, 字重)`（见 2.3 的对照表） |
-| 数据字段要的下拉提示串 | `STYLE_HINT`（`"default,cafeteria,burbank_big,terror,emoji"`） |
+| 数据字段要下的拉提示串 | `STYLE_HINT`（`"default,cafeteria,burbank_big,terror,emoji"`） |
 
-**取字体时的查找顺序**（`Fonts.families_for()`，五步，缺一不可）：
+**取字体时的查找顺序**（`Fonts.files_for()`，五步，缺一不可）：
 
-1. `FAMILIES[样式][这个语言]`（精确匹配，例如 `"en_US"`）；
-2. `FAMILIES[样式]["*"]`（"所有语言共用一份"的写法）；
-3. `FAMILIES[样式][前缀相同的语言]`（`"en"` 与 `"en_US"` 互相认）；
-4. `FAMILIES[样式][DEFAULT_LOCALE]` —— 这就是"某个语言没定义就用**默认语言**那一份"；
-5. `FAMILIES_DEFAULT`（最后兜底，正常永远走不到；`-- --verify` 会查这一条）。
+1. `SLOTS[样式][这个语言]`（精确匹配，例如 `"en_US"`）；
+2. `SLOTS[样式]["*"]`（"所有语言共用同一份"的写法）；
+3. `SLOTS[样式][前缀相同的语言]`（`"en"` 与 `"en_US"` 互相认）；
+4. `SLOTS[样式][DEFAULT_LOCALE]` —— 这就是"某个语言没定义就用**默认语言**那一份"；
+5. **default 样式**（最后兜底，正常永远走不到；`-- --verify` 会查这一条）。
 
 > ⚠ **"没规定字体的文字用 default"是靠 `Fonts.setup()` 把 default 样式装进引擎默认主题
 > 实现的**（`ThemeDB.get_default_theme().default_font`）。因此引擎 `Label` 只要不写字体覆盖，
@@ -75,30 +75,69 @@
 >
 > ⚠ `theme/default_font.tres`（`project.godot` 的 `theme/custom_font`）是
 > **`default` 样式在 `zh_CN` 下的静态副本**：编辑器和"启动第一帧"要用它（那时 `setup()`
-> 还没跑）。它与 `FAMILIES[default]["zh_CN"]` **必须逐字一致**，`-- --verify` 现在会查。
+> 还没跑）。它与 `SLOTS[default]["zh_CN"]` **必须一致**，`-- --verify` 现在会查。
+
+### 2.1.1 ★ 第 67 轮起：**字体内置在游戏里**（不再问系统要）
+
+**改之前**：字体靠系统家族名（`SystemFont` + 家族链）。设备上没装对应字体 →
+**家族链一路往下回滚** → 显示成完全不同的字体（Windows 上是 Roboto Slab，
+一台没装的机器上可能变成 Arial，中文变成宋体）。
+
+**改之后**：字体文件就在 `res://fonts/` 里（`tools/subset_fonts.py` 生成的裁剪版，
+合计约 5 MB），由 `core/fonts.gd` 按**文件名**取用。
+**无论玩家设备装没装字体，游戏显示的样子完全一样。**
+
+| 想知道什么 | 看哪里 |
+|---|---|
+| 字体文件有哪些 | `res://fonts/`（清单与授权见 `fonts/README.md`） |
+| 怎么重新生成 | `python tools/subset_fonts.py`（需要 Python + fontTools） |
+| 字体文件从哪来 | **业主本机 `C:\Windows\Fonts`**（本机装不装的都有），见脚本的 `FONTS` 清单 |
+| 旧的"系统家族名表" | `core/fonts.gd` 末尾的 `FAMILIES_LEGACY`（**已注释停用**，保留备查） |
+
+> ⚠ **为什么按"文件名"而不是"家族名"**（业主原话）：
+> *"建议读取字体文件的文件名，而不是字体本身的名称，这是因为有些支持可变字重的字体
+> 并不需要把每个字重的字体文件都放进去，因为游戏用不到每一个字重。"*
+>
+> → 带 `wght` 轴的**可变字体一个文件顶所有字重**（`RobotoSlab-VF.ttf`、
+> `NotoSansSC-VF.ttf`），由 `FontVariation.variation_opentype` 按需取字面；
+> 静态字体才需要为用到的每个字重各放一个文件（Cafeteria 两档、Burbank 三档）。
+>
+> → **业主"找不到精确指定 W04 字重"的问题因此自动解决**：本机的仓耳与墨是 5 个
+> **独立家族**（`TsangerYuMo W01` ~ `W05`），要 W04 就直接指向
+> `res://fonts/TsangerYuMo-W04.ttf` —— 不猜家族名、不试探字重。
+
+> ⚠ **三个必须记住的坑**：
+> 1. `FontVariation.variation_opentype` 的键**必须是整数**（`wght` 标签 = `2003265652`）。
+>    写成字符串 `"wght"` 会**静默失效** —— 字重纹丝不动，也不报错。
+> 2. 字体的 `.import` 里 **`allow_system_fallback=false`** —— 这是"不偷偷用系统字体"
+>    的保证。缺字就老实显示豆腐块，行为在所有设备上一致。
+> 3. `load()` 拿到的 `FontFile` 是**共享实例**：直接改它的 `fallbacks` /
+>    `variation_opentype` 会波及所有使用者。`core/fonts.gd` 的做法是
+>    **每个使用者自己包一层 `FontVariation`**。
 
 **现在有五个样式**：
 
-| 样式 | 现在的家族链 | 谁在用 |
+| 样式 | 现在的字体文件链（`zh_CN`） | 谁在用 |
 |---|---|---|
-| `default` | 简中：Roboto Slab → Roboto → HarmonyOS Sans SC → … → Arial → sans-serif；英文另有 `en_US` 一份 | **所有**没有规定字体的文字 |
-| `cafeteria`（业主新增，`STYLE_CAFETERIA`） | 简中：Cafeteria → Cafeteria Bold → Roboto Slab → Roboto → 华康POP2体Std W9 → … → HarmonyOS Sans SC → … → sans-serif；英文另有 `en_US` 一份 | ⚠ **目前还没有界面使用它**。业主的原话是用在"需要控制西文字符宽度的地方"；要用时把某处的 `Fonts.of_style(...)` 换成 `STYLE_CAFETERIA` 即可。本机没装 Cafeteria 时会自动落到后面的家族 |
-| `burbank_big` | Burbank Big → Burbank Big Regular → Burbank Small → Roboto Slab → Roboto → Arial →（汉字兜底）HarmonyOS Sans SC → Noto Sans SC → sans-serif。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体）；**关卡开场那句"XX 的房子"**（第 42 轮，**常规字重**，白字黑描边）；**图鉴的标题 / 大类名**（第 53 轮，粗体） |
-| `terror` | 简中：House of Terror → HouseofTerror → Roboto Slab → Roboto → 万事全兴体 →（中文兜底）HarmonyOS Sans SC → … → sans-serif（第 53 轮前业主把其中两支没装的家族移除了）；英文另有 `en_US` 一份 | 两个**大字号演出**：开局 **READY / SET / PLANT!** 与**大波僵尸来袭**预警（业主指定，见第 6 节） |
-| `emoji`（`STYLE_EMOJI`，第 55 轮新增） | Segoe UI Emoji → Segoe UI Symbol → Apple Color Emoji → Noto Color Emoji → Noto Emoji。**所有语言共用这一份** | ⚠ **只给图符用**（目前只有档案面板的骰子按钮 🎲）。**绝不能混进正文链** —— emoji 字体是**彩色位图**字体，正文一旦缺字掉进去会变成一个彩色方块，比豆腐块还怪。⚠ 正文链本来就没有 emoji 家族（`core/fonts.gd` 的 `_make()` 显式关掉了 `allow_system_fallback`），所以**要用 emoji 必须显式换字体**，否则 🎲 会被画成 `0x1F3B2` 这样的缺字框 |
+| `default` | `RobotoSlab-VF.ttf`（西文，**可变字重**） → `NotoSansSC-VF.ttf`（中文，**可变字重**） | **所有**没有规定字体的文字 |
+| `cafeteria`（业主新增，`STYLE_CAFETERIA`） | `Cafeteria-Regular/Bold.ttf`（西文） → `NotoSansSC-VF.ttf`（中文） | ⚠ **目前还没有界面使用它**。业主的原话是用在"需要控制西文字符宽度的地方"；要用时把某处的 `Fonts.of_style(...)` 换成 `STYLE_CAFETERIA` 即可 |
+| `burbank_big` | `BurbankBigRegular-Light/Bold/Black.ttf`（PvZ 方块数字） → `JingNanBoBoHei-Bold.ttf`（荆南波波黑，汉字） → `NotoSansSC-VF.ttf`。**所有语言共用这一份** | 卡牌上的**阳光 / 叶绿素数值**（业主指定，粗体）；**关卡开场那句"XX 的房子"**（第 42 轮，**常规字重**，白字黑描边）；**图鉴的标题 / 大类名**（第 53 轮，粗体） |
+| `terror` | `HouseofTerror-Regular.ttf`（西文） → `TsangerYuMo-W04.ttf`（**仓耳与墨 W04**，汉字） → `NotoSansSC-VF.ttf` | 两个**大字号演出**：开局 **READY / SET / PLANT!** 与**大波僵尸来袭**预警（业主指定，见第 6 节） |
+| `emoji`（`STYLE_EMOJI`，第 55 轮新增） | `NotoColorEmoji.ttf`（彩色图符）。**所有语言共用这一份** | ⚠ **只给图符用**（目前只有档案面板的骰子按钮 🎲）。**绝不能混进正文链** —— emoji 字体是**彩色**字体，正文一旦缺字掉进去会变成一个彩色方块，比豆腐块还怪。⚠ 正文链本来就没有 emoji 字体（`.import` 里 `allow_system_fallback=false`），所以**要用 emoji 必须显式换字体**，否则 🎲 会被画成 `0x1F3B2` 这样的缺字框 |
 
-> 本机实测（第 41 轮探针）：这三支 Burbank 家族**真的装着**，分别落到
-> `Burbank Big Wide` / `Burbank Big Regular Light` / `Burbank Small Medium`。
-> 同一串数字在 `burbank_big` 下的墨迹明显更宽更粗（`"10"`：默认粗体 6 像素宽、
-> burbank 9 像素宽）—— 这就是业主想要的 PvZ 那种方块数字。
+> ★ **第 67 轮的一个额外好处**：emoji 样式也是内置的，所以**骰子在所有设备上长得一样**。
+> 以前 Windows 画 Segoe UI Emoji、Android 画 Noto Color Emoji，两边不一样。
+>
+> ★ **Terror 的中文字体已按业主的计划换成「仓耳与墨 W04」**（第 67 轮），
+> 原来的「方正剪纸简体」不再使用。
 
 ### 2.2 样式**不**规定字重与字号（业主明确）
 
-样式只回答"用哪些字体家族"；**字重**是取字体时的第二个参数，**字号**由绘制处自己决定：
+样式只回答"用哪些字体文件"；**字重**是取字体时的第二个参数，**字号**由绘制处自己决定：
 
 | 概念 | 在哪里 | 怎么改 |
 |---|---|---|
-| **家族链** | `fonts.gd` 的 `FAMILIES`（按样式 × 语言） | 加/删/调顺序即可；本机没有的名字会被自动跳过 |
+| **字体文件链** | `fonts.gd` 的 `SLOTS`（按样式 × 语言） | 加/删/调顺序即可 |
 | **全局默认字体** | `fonts.gd::setup()`（启动时由 `Locales.apply()` 调一次） | 一般不用动 |
 | **字重常量** | `fonts.gd` 的 `WEIGHT_LIGHT/REGULAR/MEDIUM/SEMIBOLD/BOLD/BLACK`（300/400/500/600/700/900） | 想**全局**把正文调粗：把 `WEIGHT_REGULAR` 从 400 改成 500 |
 | **按样式 + 字重取字体** | `Fonts.of_style(样式, 字重)`（任意 100~900，按 `"样式\|字重"` 缓存） | 想改**某一处**文字：把那一处的 `Fonts.regular()` 换成 `Fonts.of_style(...)` 或 `Fonts.of_weight(600)` |
@@ -106,10 +145,16 @@
 语义化入口（都只是 `of_style(default, …)` 的别名，方便读）：`regular()` 400 / `medium()` 500 /
 `semibold()` 600 / `bold()` 700 / `black()` 900。
 
-> ⚠ **为什么不用"把常规字面描粗"的办法**：本作中文走的是可变的系统字体
-> （HarmonyOS Sans SC / Noto Sans SC 等），`font_weight` 会让系统挑**真正的**那个字面的字，
+> ⚠ **为什么不用"把常规字面描粗"的办法**：本作的中文走的是**可变字体**
+> （`NotoSansSC-VF.ttf`），`variation_opentype` 会取**真正的**那个字重的字面，
 > 而 `FontVariation.variation_embolden` 只是把小字糊粗。所以换字重请走 `of_weight()` /
 > `of_style()`。
+>
+> ⚠ **静态字体没有轴可调**（Cafeteria、Burbank、HouseofTerror、仓耳与墨）：
+> 它们按字重**各存一个文件**，槽位按目标字重就近取（`≤450` → regular、
+> `451~800` → bold、`>800` → black）。想给静态字体加字重档，
+> 往 `fonts/` 里加文件、在 `core/fonts.gd` 的槽位表里加一行、再跑一次
+> `tools/subset_fonts.py` 即可。
 
 ### 2.3 每一处文字分别在哪、用什么字体样式 / 字号
 
@@ -278,9 +323,9 @@
 | 让**某一处**文字粗一点 | 那一处绘制里的 `Fonts.regular()` → `Fonts.of_weight(600)`（或 `Fonts.semibold()`） |
 | **多行文字的行距**太松 / 太紧 | `core/text_draw.gd` 的 `LINE_GAP`（现在 2 像素；**只改这一个**，全工程的换行文字一起变） |
 | **名字**两行之间还是太挤 | 同上（也可调 `INK_RATIO`，一般不必动） |
-| 换**某一处**文字的字体样式（家族链） | 那一处的 `Fonts.of_style(样式, 字重)`；样式本身在 `core/fonts.gd` 的 `FAMILIES` 里加一行（见 2.1） |
-| 加一个**新字体样式** | `core/fonts.gd`：`STYLE_*` 常量 + `STYLES` + `FAMILIES` + `STYLE_HINT` 四处（`-- --verify` 会查清单一致） |
-| **换掉** `burbank_big` 用的家族 | `core/fonts.gd` 的 `FAMILIES[burbank_big]["*"]`（所有语言共用那一份） |
+| 换**某一处**文字的字体样式 | 那一处的 `Fonts.of_style(样式, 字重)`；样式本身在 `core/fonts.gd` 的 `SLOTS` 里加一行（见 2.1） |
+| 加一个**新字体样式** | `core/fonts.gd`：`STYLE_*` 常量 + `STYLES` + `SLOTS` + `STYLE_HINT` 四处（`-- --verify` 会查清单一致） |
+| **换掉** `burbank_big` 用的字体文件 | `core/fonts.gd` 的 `SLOTS[burbank_big]["*"]`（所有语言共用那一份） |
 | **提示**停留多久 / 淡出多久 | **关卡内提示**（第 60 轮起）：`ui/level_tip.gd` 的 `DEFAULT_DURATION_CS`（500 厘秒，无淡出 —— 到点整条收）；**其余界面**的提示：`core/fading_message.gd` 的 `HOLD_CS` / `FADE_CS`（现在 250 / 50 厘秒） |
 | **爆炸范围调试图形**的停留时长 / 不透明度 / 描边 | `gameplay/battle_ui.gd` 的 `DEBUG_SHAPE_CS` / `DEBUG_SHAPE_ALPHA` / `DEBUG_SHAPE_OUTLINE_ALPHA` |
 | 让**血条数字**更清楚 | `ui/creature_health_labels.gd` 的 `FONT_SIZE`（4 → 5）与 `OUTLINE_WIDTH` |
@@ -389,7 +434,7 @@
 | `font_size` | 字号（**设计像素**；屏幕上还要 × 界面缩放） | 28 / 28 / 36 / 28 / 36 |
 | `outline_width` | 外描边粗细（设计像素，0 = 不要描边） | 7 / 7 / 8 / 8 / 8 |
 | `weight` | 字重 | `Fonts.WEIGHT_BLACK`（900）。可换 300/400/500/600/700 |
-| `style` | 字体样式（用哪套字体家族） | `Fonts.STYLE_TERROR`（恐怖风，业主指定；家族链见第 2 节） |
+| `style` | 字体样式（用哪套字体文件） | `Fonts.STYLE_TERROR`（恐怖风，业主指定；字体文件链见第 2 节） |
 | `text_color` | 字色（`Color(红,绿,蓝,透明度)`） | 纯红 `Color(1, 0, 0, 1)` |
 | `outline_color` | 描边色 | 纯黑 |
 | `offset_ratio` | 位置偏移，**按可见区域比例**（窗口改大小，相对位置不变） | READY/SET/PLANT/FINAL_WAVE `(0,0)`；HUGE_WAVE `(0,-0.12)` |
@@ -731,7 +776,7 @@
   `_draw_wrapped_centered()` 三个小工具只是 TextDraw 的包装（居中、折行、裁切、行距都在 TextDraw
   里，见 **2.4**）；**不要在面板里自己算行距 / 换行 / 按墨迹居中**（第 5 节第 4 条）。
 * **没有新增字体样式**：图鉴用的就是 `default` 与 `burbank_big` 两支。想换家族去改
-  `core/fonts.gd`，不要在图鉴里写死字体家族名。
+  `core/fonts.gd`，不要在图鉴里写死字体文件名。
 
 **(d) 小类标签为什么是"横向等宽弹性"（i18n 的理由）**
 

@@ -557,6 +557,12 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
 - **注意**：
   - 改完翻译表**必须**跑一次，否则游戏里新键会显示成原始键名（例如 `name.plant.cherrybomb`）。
   - 它要写工程内的 `.godot/` 缓存；如果该目录不可写，翻译不会重新编译（见 HANDOFF 4.0）。
+  - ⚠ **第 67 轮起字体也是要导入的资源**：改了 `res://fonts/` 里的字体文件之后
+    同样要跑一次 `--import`，Godot 才会重新生成 `fonts/*.ttf.import`。
+    但**别手工改 `.import`** —— `python tools/subset_fonts.py` 会顺手把
+    `allow_system_fallback` 设成 `false`、`hinting` 设成 `1`
+    （这两个是"不偷偷用系统字体"与"小字号不糊"的关键，见 HANDOFF 4.115）。
+    正确顺序：**先改脚本 → 重跑脚本 → 再 `--import`**。
 
 ### `--write-movie <路径>.png`
 

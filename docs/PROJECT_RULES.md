@@ -102,7 +102,7 @@ defect. Before touching any of these, edit the file in the right-hand column —
 
 | Concern | The only place |
 | --- | --- |
-| **Font styles** (which font families a style falls back through, per language) | `core/fonts.gd` -> `FAMILIES` (plus `STYLES` / `STYLE_HINT`) |
+| **Font styles** (which bundled font files a style falls back through, per language) | `core/fonts.gd` -> `SLOTS` (plus `STYLES` / `STYLE_HINT`); the files themselves live in `res://fonts/` |
 | **Drawing any text** (wrap, line spacing, ink-centred alignment, outline) | `core/text_draw.gd` (see `docs/STYLE_GUIDE.md` 2.4) |
 | **Transient player hints** (how long a hint stays and how it fades) | `core/fading_message.gd`; **in-battle hints** (why-can't-I-plant / no-plant-food, round 60 onward) are `ui/level_tip.gd` |
 | **Lawn row and bare-dirt row colours** (fill + grid stroke; *which* row is dirt is `LevelData.is_lawn_row()`, never a second list) | `ui/debug_paint.gd` -> `COLOR_LAWN` / `COLOR_LAWN_STROKE` / `COLOR_DIRT` / `COLOR_DIRT_STROKE` (see `docs/STYLE_GUIDE.md` 3.3 / 6.21) |
@@ -116,7 +116,7 @@ defect. Before touching any of these, edit the file in the right-hand column —
 Two consequences worth writing down:
 
 - **A style never carries a weight or a size.** `Fonts.of_style(style, weight)` picks the family
-  chain, the caller picks the weight and the font size. Putting a weight into `FAMILIES` makes
+  chain, the caller picks the weight and the font size. Putting a weight into `SLOTS` makes
   "change the weight here" a two-place edit.
 - **Renaming a data field is not a plain rename.** `.tres` files that still use the old name do not
   error: Godot silently ignores unknown properties, so the value becomes the default. Add the old

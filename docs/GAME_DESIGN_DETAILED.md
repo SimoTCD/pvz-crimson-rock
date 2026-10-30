@@ -2611,7 +2611,7 @@ Project Owner 已决定把 `physics_ticks_per_second` 从 60 改为 **100**，
 
 **"装上去"是两件事**（都在 `Locales.apply()` 里，调用方不会漏掉第二件）：
 ① `TranslationServer.set_locale()`（`tr()` 从此返回那个语言）；
-② `Fonts.setup()` —— 字体**家族链是按语言选的**（`core/fonts.gd` 的 `FAMILIES`：
+② `Fonts.setup()` —— 字体**文件链是按语言选的**（`core/fonts.gd` 的 `SLOTS`：
 中文要有中文回退字体，英文链更短），因此换语言必须重建字体。
 
 **加一门新语言要改四处**（第 39 轮写进 `core/locales.gd` 的文件头）：
@@ -4177,6 +4177,7 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 第 64 轮 | **★★ 拖曳操作（植物卡 / 铲子 / 叶绿素 全支持）+ 设置「允许拖曳操作」+ 手上东西的指针预览**（业主给了三件事，见 **16.67**）。① ★★ **拖曳操作**（业主要求原文：*"玩家既可以先点选拿起一个植物卡/铲子/叶绿素，再点击目的地；也可以直接用鼠标（PC端）或手指（移动端）按住，通过拖曳的方式，将其直接拖曳到目的地，然后松手"*）：新文件 `gameplay/battle/drag_controller.gd`（`RefCounted` 状态机，`SOURCE_NONE/CARD/SHOVEL/PLANT_FOOD`）**一行"手"的状态都不写** —— 它只回答"这次是不是在拖、拖的是哪个来源"，与 `gameplay/battle/hand.gd`（第 34 轮）**完全解耦、不冲突、不拆毁**；`hand.gd` 本轮**一字未改**。② ★★ **移动阈值做手势分离**（业主在澄清时亲自选定）：`THRESHOLD_DESIGN_PX = 6.0`（随 GUI 缩放走）—— 位移 <= 阈值 = **纯点选**（走 `ui/seed_pack.gd` 既有 `_gui_input()`，逐像素不变）；位移 > 阈值 = 拖曳接管。③ ★★ **按下即"拿起"、松手才分派**：`_drag_begin()` 命中来源后若手上还没拿着它，就立刻走**与点击完全同一个入口**（`SeedPack.press_card()` / `Hand.toggle_shovel()` / `Hand.toggle_plant_food()`）把它拿起来 —— 于是可用性校验（冷却 / 阳光 / 叶绿素数量）、"再点一次 = 取消"（第 19 轮）、不可用提示全都与点选一致，且拖曳过程中手上真的有东西可拖、预览可画。④ ★★ **"推迟 toggle"**（业主澄清后定的细节）：手上**已经**拿着某个来源时，按下它不立刻 toggle（否则"点选拿起后再按住拖"会先把它取消），把 toggle **推迟到松手**。⑤ ★★ **失败一律放回 + 提示与点选完全一致**（业主裁定）：拖曳落点分派后**无条件 `_clear_hand()`** —— 这是拖曳与点选**唯一**的行为差异（点选仍保留第 23 轮"种失败保持选中"）；拖到草坪外 / 屏幕外**不提示**（与点草坪外一致）但同样放回；拖到不合法目标时提示文案**走点选那一条**（种植物失败原因 / 喂食失败提示 / 铲子不提示）。⑥ ★★ **来源覆盖完整**：两列卡槽（常规植物卡 + 奇兵植物卡 `special plant` 都包括）都问 `SeedPack.card_index_at_screen()`；铲子问 `ShovelButton.button_rect()`；叶绿素问 `PlantFoodHud.row_rect()`。⑦ ★★ **设置项「允许拖曳操作」**（业主指定位置与形态）：`core/game_settings.gd` 新增 `allow_drag_operations`（**缺省开**，`DEFAULTS` / `GROUPS[GROUP_ACCESS]` / `to_device_dict()` / `from_dict()` / `_apply_field_default()` 五处接线，走**设备设置**落盘 `user://saves/settings.json`）；`ui/settings_panel.gd` 的**辅助功能页**新增一个**下拉菜单框**（`OptionButton`，`FIELD_ALLOW_DRAG` / `DRAG_OPTIONS = [1, 0]` / `_drag_label()` 复用 `ui.settings.on`+`ui.settings.off`，选项标签与同页下拉框等宽）；关闭后 `Battle._drag_input_allowed()` 立即返回 false，**只能使用点选操作**。⑧ ★★ **指针预览**（业主给了完整规格）：新文件 `ui/hand_preview.gd`（`Control`，`MOUSE_FILTER_IGNORE`，`z_index = 40`，建在 `game_flow_ui` **之前**因而盖在 HUD 之上、模态之下）—— *"不论是通过点选还是通过拖曳，玩家的鼠标上/手指上都要出现那个被拿起的植物/铲子/叶绿素作为预览，它跟随玩家的鼠标/手指，直到玩家的'手上'不再拿着任何东西时，这个预览消失"*；且 *"预览始终只在玩家有鼠标或者手指接触屏幕期间显示"* —— 电脑上有鼠标 = 恒成立；手机上**只在 `InputEventScreenTouch` 按下期间**成立（松手即 `present = false`）。它**只读** `Hand`（订阅 `changed` 信号），因此不可能出现"手上拿着豌豆射手、预览画着坚果墙"。⑨ 接线要点：`Battle._input()` **最前面**加 `_track_pointer(event)`（任何 early return 之前推指针状态），`_handle_drag_input(event)` 排在 `_handle_ui_input(event)` **之前**（`Control._gui_input()` 在 `_input()` 之后才跑，拖曳必须自己命中判定且必须排在模态拦截之前）；`_drag_input_allowed()` 里自己补判 `prebattle_active()` 与 `game_flow_ui.is_blocking()`（暂停 / 失败界面开着时拖曳不生效）；`GameSettings` 变更时 `drag_controller.reset()`。⑩ ⚠ **GDScript 值类型按值传递**：`Vector2` 传进函数后修改不会回到调用方 —— `_drag_pointer_down()` 因此改成**返回数组** `Array`（`[位置]` 或 `[]`），否则拖曳落点恒为 `(0,0)`。⑪ ★★ **追加需求：「快捷键」三态下拉**（业主：*"增加一个下拉菜单框选项：快捷键。它用来控制关卡内显示在屏幕上的快捷键是否隐藏、是否禁用。它给出一个下拉菜单框：显示且启用（默认）；隐藏但启用；隐藏且禁用。"*）：`core/game_settings.gd` 新增 `key_hints_mode`（**int 0/1/2**，缺省 0 = 显示且启用）；**显示**与**生效是两个独立维度** —— 显示 = `core/key_hints.gd::visible()`（管屏幕上那行 `1 2 3`/`Q W E R`/`F`/`D` 要不要画，落点仍是第 59 轮那五处，字未改）；生效 = `core/key_hints.gd::shortcuts_enabled()` -> `battle.gd::_shortcuts_enabled()`（拦下**六个**响应点：数字键 / 字母键选卡 / `D` 铲子 / `F` 叶绿素 / `S` 慢动作 / `V` 倍速）。⚠ **暂停（`ESC`/空格）不受"禁用"影响**（没有键盘的玩家会彻底没法暂停）。⚠ **它取代了第 59 轮的布尔开关「显示按键提示」**（旧开关管不了"禁用"）；旧字段 `show_key_hints` 仍留在设置文件里只为**老存档迁移** —— `show_key_hints=false` -> "隐藏但启用"（旧玩家原本的体验，行为不变）、`true` -> "显示且启用"，坏值退回缺省。界面 = 辅助功能页一个 `OptionButton`（`FIELD_KEY_HINTS_MODE` / `KEY_HINTS_OPTIONS` / `_key_hints_label()`）+ 四个翻译键。⑫ ⚠ **本轮抓到两个真 bug**：**(a) 类型推断失败**（业主报的现象）—— 根因是 `var drag_controller = null` 是**无类型**成员（= `Variant`），于是 `drag_controller.release()` 的返回值也是 `Variant`、`:=` 无法推断；**同类还有第二处**（`grid_manager.grid.world_to_cell()`，只修第一处的话第二处会接着报）。修法 = 新增成员一律写**显式类型**（`var drag_controller: DragController = null`，`DragController` 是文件顶部的 `preload` 常量可直接当类型用），既有成员那处按本文件口径写 `var cell: Vector2i = ...`。**(b) 预览判据写反了** —— `ui/hand_preview.gd::_should_draw()` 原本写 `not _hand.has_selection()`，而 `has_selection()` 的语义是"**手上有东西**"，于是预览**恰好在手空时才画**，与业主要求正好相反；改为 `return _hand.has_selection()`。⑬ 实测：⚠ **上一轮我误报"本机没有 Godot"**（找错地方了）—— Godot 4.7 实际在 `E://Godot//`，**本轮全部结论都出自真实运行**：**全工程 128 个脚本 `--check-only` 0 问题**、`-- --verify` **59 项通过**、无头冒烟退出码 0、0 条 SCRIPT ERROR、引号门禁 0 问题；**临时实机探针 `verify_round64_tmp.gd` 59 项断言 / 0 失败**（跑完即删，实例化真实 `battle.tscn` + 喂真实 `InputEvent`）—— 覆盖拖曳种植物（草坪上真的多一株）/ 拖到已占用格与屏幕外都放回 / 关掉设置后拖曳不响应 / 指针预览四种情形 / **拖曳铲子真把植物铲掉** / 快捷键三态的六个响应点与老存档迁移。⑭ ⚠ **业主要求把当轮全部重跑一遍，并追加四件新事 + 修两条真 bug**（见 **16.67 ⑬**）：**(a) 快捷键隐藏/禁用在慢动作/倍速/铲子/叶绿素上全都不生效** —— 根因不是判据错，而是`KeyHints.visible()` 虽**每帧现读**却**没人重画**（`CanvasItem` 不重画画面就不更新），而 `_on_settings_changed()` 里**没有** `FIELD_KEY_HINTS_MODE` 分支；修法 = 新增 `Battle._refresh_key_hints()` **点名**重画那五处 + 补上该分支。**(b) 同页下拉框参差不齐（英文视频页）** —— 实测 `custom_minimum_size` **五个全是 122**，实际 `size.x` 却是 **122/122/122/126/132**；根因是 `custom_minimum_size` 只是**下限**，实际宽度 = `max(下限, 引擎按当前选中项算的最小尺寸)`；旧算法"文字宽+固定余量 12"补不上（英文语言项差 **10 像素**，差额来自箭头图标与 StyleBox 内边距，**不是常数**）；修法 = 新增 `_option_engine_width()` **实测**（清零下限 → 逐项 `select()` 各量一次 `get_combined_minimum_size()` → 取最大 → 还原；`select()` 不发信号不会误触发落盘），且**必须**在 `_layout()` 里再算一次（`_build_rows()` 那一刻字体还没在控件上解析完，量偏小）。**(c) 指针预览改画植物占位图形** —— 让 `ui/hand_preview.gd` 持有一个真的 `gameplay/placeholder_visual.gd` 子节点（`configure()` 每帧摆位），于是预览与场上那株**完全一致**且将来美术接入自动跟着换；版面 = 占位图形 + 名字 + 右下消耗圆。**(d) 辅助功能页提示字样按业主要求"注释掉不删除"**（`_add_hidden_hint()` 两处注释，函数体与翻译键原样保留）。**(e) 选卡界面完全不能使用叶绿素** —— 根因是 `_handle_ui_input()` 里那道 `prebattle_active()` 闸门**写在铲子之前**、漏掉了后面那行叶绿素 HUD；修法 = 闸门提到三个按钮最前 + **`toggle_plant_food()` 加唯一闸门**（点/按 F/拖/拖曳分派四条路全汇到这里，一行封全）。**(f) 关卡正式开始前一律不显示快捷键** —— `KeyHints.bind_battle()` + `_battle_started()`，`visible()` 第一道就问 `Battle.prebattle_active()`（**不在 KeyHints 里自己记一份**），`Battle._physics_process()` 比对上一帧、变了就 `_refresh_key_hints()`；⚠ **只管显示不管生效**（业主只要求隐藏）。⑮ 实测：128 脚本 `--check-only` 0 问题、`-- --verify` 59 项、冒烟退出码 0、引号门禁 0 问题；**探针 `verify_round64b_tmp.gd` 46 项断言 / 0 失败**（跑完即删）—— 五个下拉框实际宽度**完全相等 132** 且逐项切换选中项仍等宽、局前提示隐藏、局前三条路都用不了叶绿素、「隐藏但启用」时 `D`/`S`/`V` 仍生效、「隐藏且禁用」时五个键全哑而 `ESC` 仍可暂停、预览持有植物占位图形节点。规则与实现细节见 **16.67**。 |
 | 第 65 轮 | **★ 波次推进的「条件加速」（hurry）判据修正**（业主报了一个真 bug，见 **16.68**）。① **现象**：业主原话 *"目前，波次倒计时在场上的僵尸的生命值没有降到难度阈值的比例之下的情况还会进入 hurry"* —— **场上的僵尸满血无损，`hurry` 却已经被置位**。② **根因**：hurry 判据的**分子分母覆盖的僵尸集合不一致** —— 分母取的是**整波计划**生成的生命值总和（`_planned_total_health()`，**含还没出场的**），分子取的是**已出场**僵尸的当前血量；两个量相除，一个刚出场的满血僵尸就能让分子远小于阈值（3 只 200 血的波：第 1 只落地时分子 200 ≤ 阈值 300 → 立刻置位）。③ **修法**：分母改成**逐只累加「它被生成时的生命值」**（本体 + **生成那一刻携带的**防具），与分子覆盖**同一批**僵尸 —— 新增成员 `_wave_generated_health`（`_start_wave()` 重置、`_spawn_entry()` 累加）+ 静态函数 `_generation_health_of(data)`（用数据算而不是读实例，让这个基准在**生成那一刻就被定死**）；判据仍是 `分子 <= 难度系数 × 分母`，此时它的含义才真正是「这一波打掉了一半以上」。④ 顺带删掉三处**死代码**：`_planned_total_health()`（整波计划的血量总和，本轮起已无读者 —— 它的角色由 `_wave_generated_health` 接手）与 `_wave_spawned_total` / `_wave_spawned_count`（**只写不读**：调试读数里的 `queue %d/%d` 用的是 `_queue_cursor` / `_queue.size()`，而 `_wave_spawned_count` 唯一的读者正是本轮删掉的那段「第一只落地时算初始值」）；都按业主第 63 轮的约定「过时无用内容可安全删除」处理，并在原地留了说明（免得后人以为漏改）。⑤ 实测：临时自测 `_tmp_verify_round65.gd` **23 项断言 / 0 失败**（跑完即删）—— 回归组 / 分母逐只累加 / 阈值边界三档（101 不成立、100 成立）/ 防具按生成时计入 / 满血场上绝不置 hurry / 死掉的僵尸留在分母；⚠ **特意用旧实现跑过同一份脚本**，旧实现 **5 项失败**（含业主报的现象本身）、新实现全过 —— 证明这条自测真的抓得住这个 bug；`-- --verify` **59 项通过**、全工程 **130 个脚本**解析 0 问题、无头冒烟 0 错误。规则与实现细节见 **16.68**。 |
 | 第 66 轮 | **★ 关卡级开关：hurry 判据是否计入僵尸防具的生命值**（见 **16.69**）。① **业主的规格**：*"新增一个变量。让关卡可以控制僵尸的防具的生命值是否计入这个数值的计算中。缺省值为不计入（也就是说，默认情况下，只计算僵尸本体的血量，不计算僵尸的防具的血量）（这个缺省值用一个常量来控制，因为以后我可能会把这个缺省值从 false 改成 true）。目前的所有正式关卡全都使用缺省值。"* ② **覆盖粒度（业主裁定）**：**只有关卡级** —— 不进 `WavePacingData` 的三级覆盖体系（那套是给**时间参数**用的），也不做单波覆盖。③ **新增** `LevelData.count_armor_health_in_hurry`（bool）+ 缺省常量 `LevelData.DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY := false`（**缺省值的唯一出处**，改成 `true` 即全局生效 —— 已实测 12 份关卡数据全部跟着变）；读取入口 `LevelData.hurry_counts_armor_health()`（方法名**故意**与字段名不同：GDScript 里同名成员与方法会解析失败）。④ **分子与分母同步切换**：`WaveDirector._remaining_wave_health()` 按开关读 `Zombie.body_health()`（**只有本体**，本轮新增）或 `Zombie.total_health()`（本体 + **还活着的**防具）；`_generation_health_of(data, count_armor)` 按同一个开关决定分母要不要加防具。⚠ **两边必须同口径**，否则那个比例没有意义。⑤ **新增** `Zombie.body_health()`（本体的当前生命值）—— 让"本体血量"的语义留在 Zombie 内部，而不是让 director 知道它存在 `health` 字段里。⑥ **现有关卡一个都没改**：`.tres` 里不写这一项就走缺省值（业主：*"如果关卡的 tres 文件不显示设置，就使用默认值"*），12 份关卡数据实测全部读到 `false`。⑦ 实测：临时自测 `_tmp_verify_round66.gd` **41 项断言 / 0 失败**（跑完即删）—— 缺省常量 / `.tres` 不写就缺省 / 开关可读 / 缺省口径分母 200（不含 300 血防具）/ 计入口径分母 500 / 分子分母同口径 / 阈值边界三档（101 不成立、100 成立）/ 只打防具两种口径的差异 / 真实 `Zombie.body_health()` / 12 份关卡全用缺省；⚠ **另做了一次「把常量改成 true」的对照实验**：12 份关卡全部立刻变成"计入防具"，证明业主要的那个"改一处就全局生效"确实成立；`-- --verify` **59 项通过**、全工程 **130 个脚本**解析 0 问题、无头冒烟 0 错误。 |
+| 第 67 轮 | **★★ 字体内置到游戏（按文件名取字体 / 可变字重一个文件顶所有字重）**（业主第 67 轮的要求，见 **16.70**）。① **问题**：旧的 `SystemFont` 家族链（Roboto Slab → Roboto → HarmonyOS Sans SC → … → sans-serif）靠操作系统匹配，**没装对应字体的设备就一路回滚**，同一份游戏在不同设备上是两种字体。② **方案**：字体文件内置进 `res://fonts/`（11 个文件、约 5.0 MB），`core/fonts.gd` 按**文件名**取用 —— 业主点名「读文件名而不是家族名」的理由是**可变字重一个文件顶所有字重**：`RobotoSlab-VF.ttf`（本机 9 个静态实例用 `fontTools.varLib` **合成**，wght 100~900）与 `NotoSansSC-VF.ttf`（本机原生可变字体）各顶掉全部字重；静态字体才按用到的字重各存一文件（Cafeteria 2 / Burbank 3）。③ ★ **业主「找不到精确指定仓耳与墨 W04 字重」的问题自动解决**：本机的仓耳与墨是 **5 个独立家族**（`TsangerYuMo W01`~`W05`），要 W04 就直接指向 `res://fonts/TsangerYuMo-W04.ttf` —— 不猜家族名、不试探字重；**Terror 样式的中文字体已按业主计划从「方正剪纸简体」换成「仓耳与墨 W04」**。④ ★ **三个坑**（都写进 `core/fonts.gd` 注释）：`variation_opentype` 的键**必须是整数**（`wght` = `2003265652`，写成字符串会**静默失效**且不报错）；字体 `.import` 里 **`allow_system_fallback=false`**（否则缺字时 Godot 会偷偷去系统找 = 把「回滚」换个地方发生）；`load()` 拿到的 `FontFile` 是**共享实例**，每个使用者必须自己包一层 `FontVariation`。⑤ **槽位表 `SLOTS`** 取代旧的 `FAMILIES`（结构 `{样式: {语言: [槽位]}}`，槽位分「可变字体一个文件」与「静态字体按字重取文件」两种），**五步查找顺序不变**。⑥ **业主的「不要彻底删除字体家族」**：旧 `FAMILIES` **整块保留在 `core/fonts.gd` 末尾**（注释停用为 `FAMILIES_LEGACY`），并标注了几个「名字对不上」的坑（旧表写「仓耳与墨 W04」而本机家族名是 `TsangerYuMo W04` 等）。⑦ **字体来源与重建**：源字体全部取自**业主本机 `C://Windows//Fonts`**，由新脚本 `tools/subset_fonts.py` 裁成最小集合（扫工程源码算真实字符集 → fontTools 裁剪 → 顺带合成 Roboto Slab 可变字体）；`tools/font_sources/` 放本机没装的源字体、**不进 git** 且有 `.gdignore` 让 Godot 跳过导入。⑧ **emoji 也内置了**（`NotoColorEmoji.ttf`，彩色 COLR，156 KB）—— 以前 Windows 画 Segoe UI Emoji、Android 画 Noto Color Emoji，**两边不一样**，现在骰子所有设备长得一样；手绘骰子兜底保留不动。⑨ **实测**（全部出自真实运行）：整数轴键下 `wght=100→900` 的西文宽度 **315→330**、中文墨色像素 **196→422** 单调递增（字符串键宽度恒定，证实无效）；`fallbacks` 链渲染 「A中」两字符**都正常**；emoji 样式 `has_char(🎲)=true` 而正文样式 **false**（彩色 emoji 绝不会漏进正文）；`burbank_big` 三档分别取到三个**不同文件**；像素证据图 `probes/round67_fonts_builtin.png`；`-- --verify` **59 项通过**、脚本解析 0 问题、无头冒烟 0 错误。⑩ **顺带改了 `--verify` 的门禁**：`theme/default_font.tres` 现在是 `FontVariation` + `fallbacks` 组合，门禁改成**顺着 `base_font` 与 `fallbacks` 走一遍**取出实际引用的字体文件路径再比对，不再比「家族名逐字一致」。 |
 
 ---
 
@@ -4277,8 +4278,8 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | `gameplay/battle/planting.gd` | 记住场上植物（`_plants` / `plants()` / `plant_count()`），收到 `layout_changed` 时把植物重新贴回格位（`snap_plants_to_cells()`）；新增"只看卡不看格"的 `card_block_reason()` / `card_ready()` |
 | `gameplay/debug_placeholder_spawner.gd` | 占位样例也记住自己的格位，`layout_changed` 时跟着平移 |
 | `ui/seed_pack.gd` | **植物卡槽（种子包）**：竖排 48×28、#50c6aa 底色、阳光占位圆 + 粗体消耗数字（买不起变红）、顺时针轮辐冷却遮罩、叠加式不可种植遮罩、选中态、失败原因显示；`-- --demo-plant` 调试开关也搬到这里（取代旧的临时选卡器） |
-| `core/fonts.gd` | **全局字体家族链**（11.6）：按语言给 `SystemFont.font_names`，粗体用真字重 700 |
-| `theme/default_font.tres` + `project.godot` | 把字体家族链作为 `gui/theme/custom_font`（启动瞬间即生效） |
+| `core/fonts.gd` | **全局字体文件链**（11.6；第 67 轮起改为读 `res://fonts/` 里的内置字体文件，粗体用可变字体的 `wght` 轴） |
+| `theme/default_font.tres` + `project.godot` | 把字体文件链作为 `gui/theme/custom_font`（启动瞬间即生效） |
 | `scenes/main.gd` | `_setup_fonts()`：按当前语言建字体并设为默认主题字体 |
 | `gameplay/placeholder_visual.gd` | 世界里的占位文字改用 `Fonts.regular()`（与 UI 同一套字体） |
 | `ui/sun_hud.gd` | 位置改为"可见矩形左上角 + 边距"（基准分辨率可切换后更稳） |
@@ -8675,12 +8676,12 @@ HUD 的 `handle_click()` **原本不判鼠标按键**，于是"中键点在叶�
 **① 字体样式系统（业主的规格 + 落地结构）**
 
 - 业主的规格原文见 `docs/STYLE_GUIDE.md` 2.1 的引用块。落地结构只有一处：
-  **`core/fonts.gd`** —— `STYLES`（样式清单）、`FAMILIES`（`{样式: {语言: 家族链}}`）、
+  **`core/fonts.gd`** —— `STYLES`（样式清单）、`SLOTS`（`{样式: {语言: 字体文件槽位}}`）、
   `STYLE_DEFAULT`（`default`）、`DEFAULT_LOCALE`（`zh_CN`，业主指定的默认语言）、
-  `STYLE_HINT`（下拉提示串）。**每个字体样式在哪里定义：就是 `FAMILIES`。**
-- 取字体的五步查找（`families_for()`）：精确语言 -> `"*"`（所有语言共用）-> 前缀语言
+  `STYLE_HINT`（下拉提示串）。**每个字体样式在哪里定义：就是 `SLOTS`。**
+- 取字体的五步查找（`files_for()`）：精确语言 -> `"*"`（所有语言共用）-> 前缀语言
   -> **默认语言那一份**（业主的规则）-> 最后兜底。`-- --verify` 会查"不许掉到最后兜底"。
-- `burbank_big`（业主新增）：`FAMILIES[burbank_big]["*"]` = Burbank Big → Burbank Big Regular
+- `burbank_big`（业主新增）：`SLOTS[burbank_big]["*"]` = Burbank Big → Burbank Big Regular
   → Burbank Small → Roboto Slab → Roboto → Arial →（汉字兜底）HarmonyOS Sans SC → Noto Sans SC
   → sans-serif。**所有语言共用同一份**（业主："目前所有语言里的这个字体样式是相同的字体家族"）。
   ⚠ 本机探针确认三个家族真的装着（分别落到 `Burbank Big Wide` / `Burbank Big Regular Light` /
@@ -12320,3 +12321,175 @@ const DEFAULT_COUNT_ARMOR_HEALTH_IN_HURRY := false
   12 份关卡全部立刻变成"计入防具"，证明业主要的那个"改一处就全局生效"确实成立
   （实验后已还原常量）。
 - `-- --verify` **59 项通过**；全工程 **130 个脚本**解析 0 问题；无头冒烟 0 错误。
+
+### 16.70 第 67 轮：字体内置到游戏（按文件名取字体 / 可变字重一个文件顶所有字重）（2026-10-31）
+
+**业主第 67 轮的规格（原文）**：
+
+> *"目前，这个被计划为同时支持多端（至少支持 Windows PC & Android 手机，以及更多设备）的游戏
+> 直接读取用户系统内装载的字体——如果用户的设备里没有装在对应的字体，那么字体的家族就会一路往下回滚。
+> 现在，我希望把字体内置到游戏里，让用户的设备无论是否已装载了对应字体，都能让游戏直接从作为游戏自己的
+> 资源的一部分的字体文件夹（在一个合适的地方创建font文件夹，作为这个游戏的资源文件夹的一部分。
+> 把最小化的字体文件放进去）里读取字体（建议读取字体文件的文件名，而不是字体本身的名称，
+> 这是因为有些支持可变字重的字体并不需要把每个字重的字体文件都放进去，因为游戏用不到每一个字重），
+> 从而显示预期的字体样式。由于目前的字体家族并非我最终敲定的版本（我后续还会不断再调整，
+> 例如对于Terror字形的中文字体，我计划用仓耳与墨 W04代替目前的方正剪纸简体，
+> 但我没自行找出可以精确指定使用仓耳与墨的"W04"字重的方法）。不要彻底删除原本已经写出来的字体家族——
+> 如果它不再需要被用到，让它变得无行为，或者把它注释掉，而不是把它不留痕迹地抹除。
+> 如果你有更好的方案，你可以使用你的更优方案，只要它能更优雅、更高效或更小巧地实现我预期的功能。"*
+
+#### ① 问题：家族链一路往下回滚
+
+旧实现（`core/fonts.gd` + `SystemFont`）把**家族名**交给操作系统去匹配：
+
+```
+zh_CN 的 default 链 = Roboto Slab → Roboto → HarmonyOS Sans SC → Noto Sans SC
+                     → Noto Sans S Chinese → Microsoft YaHei UI → PingFang SC
+                     → Hiragino Sans GB → Segoe UI → Arial → sans-serif
+```
+
+链上每一支都是"**这台机器上恰好装了哪个**"的赌注：
+装了 Roboto Slab 就是 Roboto Slab，没装就落到 Arial —— **中文部分同理**
+（没装鸿蒙就变成宋体）。于是**同一份游戏在不同设备上是两种字体**。
+
+#### ② 方案：内置字体文件，按文件名取
+
+字体文件放进 `res://fonts/`（游戏自己的资源），由 `core/fonts.gd` 按**文件名**取用。
+设备装没装字体，**完全不影响显示**。
+
+业主点名"按文件名而不是家族名"的理由是**可变字体一个文件顶所有字重** ——
+这一点在本工程完全成立：
+
+| 字体 | 类型 | 文件数 | 说明 |
+|---|---|---|---|
+| `RobotoSlab-VF.ttf` | **可变**（wght 100~900） | 1 | 本机只有 9 个静态实例，用 `fontTools.varLib` **合成** |
+| `NotoSansSC-VF.ttf` | **可变**（wght 100~900） | 1 | 本机原本就是可变字体 |
+| `Cafeteria-{Regular,Bold}.ttf` | 静态 | 2 | |
+| `BurbankBigRegular-{Light,Bold,Black}.ttf` | 静态 | 3 | |
+| `HouseofTerror-Regular.ttf` | 静态 | 1 | |
+| `TsangerYuMo-W04.ttf` | 静态 | 1 | **仓耳与墨 W04**（业主指定的新字体） |
+| `JingNanBoBoHei-Bold.ttf` | 静态 | 1 | 荆南波波黑（burbank_big 的汉字） |
+| `NotoColorEmoji.ttf` | 静态（彩色 COLR） | 1 | 骰子等图符 |
+
+**合计 11 个文件、约 5.0 MB**（`NotoSansSC-VF.ttf` 一个就占 3.6 MB —— 它带
+GB2312 全集 6763 汉字，为的是玩家自取档案名时能打出常用字）。
+
+**业主"找不到精确指定 W04 字重"的问题因此自动解决**：本机的仓耳与墨是
+**5 个独立家族**（`TsangerYuMo W01` ~ `W05`，各是一个文件），
+要 W04 就直接指向 `res://fonts/TsangerYuMo-W04.ttf` ——
+**不猜家族名、不试探字重、不依赖任何字重推断机制**。
+
+#### ③ 核心机制：Godot 的可变字重要用**整数轴标签**
+
+Godot 的 `FontVariation.variation_opentype` 是一张 `{标签: 值}` 的表，
+**标签必须是 32 位整数**（OpenType 标签的数值形式）：
+
+```gdscript
+const WGHT_AXIS_TAG := 2003265652   # "wght" 四个 ASCII 码拼成的整数
+variation.variation_opentype = {WGHT_AXIS_TAG: 700}
+```
+
+⚠ **写成字符串 `{"wght": 700}` 会静默失效** —— 字重纹丝不动，而且**不报任何错**。
+这是本轮最容易踩且最难查的坑（本轮实测确认：整数键下 `wght=100→900`
+渲染墨色像素 **1361 → 3624** 单调递增；字符串键下宽度恒定不变）。
+
+#### ④ 槽位表（`core/fonts.gd` 的 `SLOTS`）
+
+样式从"家族名链"改成"**字体文件槽位**链"：
+
+```gdscript
+const SLOTS := {
+	STYLE_DEFAULT: {
+		"zh_CN": [
+			{"file": "res://fonts/RobotoSlab-VF.ttf", "variable": true},   # 西文
+			{"file": "res://fonts/NotoSansSC-VF.ttf", "variable": true},   # 中文
+		],
+	},
+	STYLE_TERROR: {
+		"zh_CN": [
+			{"files": {"regular": "res://fonts/HouseofTerror-Regular.ttf", ...}},
+			{"file": "res://fonts/TsangerYuMo-W04.ttf", "variable": false},  # 仓耳与墨 W04
+			{"file": "res://fonts/NotoSansSC-VF.ttf", "variable": true},
+		],
+	},
+	...
+}
+```
+
+两种槽位：**可变字体**（一个文件 + 轴）与**静态字体**（每个字重一个文件，
+按目标字重就近取：`≤450` → regular、`451~800` → bold、`>800` → black）。
+
+**五步查找顺序完全不变**（精确语言 → `"*"` → 前缀语言 → 默认语言 → 兜底），
+只是查的表从"家族名"换成"文件槽位"。
+
+#### ⑤ 三个必须记住的坑（都写进了 `core/fonts.gd` 的注释）
+
+1. **`variation_opentype` 的键必须是整数** —— 字符串键静默失效（见上）。
+2. **`.import` 里 `allow_system_fallback=false`** —— 这是"不偷偷用系统字体"的保证。
+   默认是 `true`：字体里没有的字符，Godot 会**去系统里找** ——
+   那等于把"家族链回滚"的老毛病换了个地方发生。关掉之后缺字就老实显示豆腐块，
+   **行为在所有设备上一致**。
+3. **`load()` 拿到的 `FontFile` 是共享实例** —— 直接改它的 `fallbacks` /
+   `variation_opentype` 会波及所有使用者（不同样式互相污染）。
+   本工程的做法是**每个使用者自己包一层 `FontVariation`**。
+
+#### ⑥ 业主的"不要彻底删除字体家族"怎么落地
+
+旧的 `FAMILIES`（系统家族名表）**整块保留在 `core/fonts.gd` 末尾**，
+以注释形式停用（`FAMILIES_LEGACY`），并额外标注了几个"名字对不上"的坑
+（旧表里写 `"仓耳与墨 W04"`，本机实际家族名是 `TsangerYuMo W04`；
+旧表里写 `"Burbank Big Regular"`，本机实际是 `Burbank Big Rg Lt` 那一档）。
+业主随时可能改回某几个家族，那张表留着就不用重新考古。
+
+#### ⑦ 字体从哪来 / 怎么重建
+
+**源字体全部取自业主本机 `C:\Windows\Fonts`**（业主确认本机已装全部所需字体），
+由 `tools/subset_fonts.py` 裁剪成最小集合写进 `res://fonts/`：
+
+```
+python tools/subset_fonts.py            # 重新生成全部字体
+python tools/subset_fonts.py --check    # 只检查覆盖，不写文件
+python tools/subset_fonts.py --only roboto_slab   # 只重做某一个
+```
+
+脚本做三件事：
+① 扫工程源码（`translations/strings.csv` + 各 `.gd` 的字符串字面量）算出
+**真正会被显示出来的字符集**；② 裁剪（保留可变字体的 `fvar`/`gvar`）；
+③ 顺便**合成** Roboto Slab 的可变字体（本机静态实例 → varLib → 单文件）。
+
+**源字体目录不进 git**（`tools/font_sources/`，动辄 20 MB），
+且放了 `.gdignore` 让 Godot 不要把它当资源导入。
+
+⚠ **裁剪产物是"生成物"，不是手写文件** —— 要改字体请改脚本的 `FONTS` 清单再重跑。
+
+#### ⑧ 实测（本轮全部结论都出自真实运行）
+
+- **可变字体机制**：整数键下 `wght=100/400/700/900` 的西文宽度 **315→320→326→330**、
+  中文墨色像素 **196→236→363→422**，两者都随字重单调变化；字符串键宽度**恒定**（证实无效）。
+- **回退链**：`FontVariation` 的 `fallbacks` 链渲染 "A中" 两个字符，
+  西文与中文**都正常显示**（不是豆腐块）。
+- **样式隔离**：emoji 样式 `has_char(🎲)=true` 而 `has_char('A')=false`；
+  正文样式 `has_char(🎲)=false` —— **彩色 emoji 绝不会漏进正文**。
+- **字重分档**：`burbank_big` 的 400/700/900 分别取到
+  `Burbank Big Rg Lt` / `Rg Bd` / `Rg Bk` 三个**不同文件**。
+- **像素证据**：`probes/round67_fonts_builtin.png` —— 六行对照图
+  （default 三档字重 / burbank / terror / emoji）逐行看过，
+  汉字在 default 样式下走 Noto Sans SC、在 terror 样式下走仓耳与墨 W04。
+- `-- --verify` **59 项通过**；全工程脚本解析 0 问题；无头冒烟 0 错误。
+
+#### ⑨ emoji 样式也内置了
+
+以前 emoji 走系统字体：Windows 画 Segoe UI Emoji、Android 画 Noto Color Emoji，
+**两边不一样**。现在内置 `NotoColorEmoji.ttf`（彩色 COLR，裁剪后 156 KB），
+**骰子在所有设备上长得一样**。
+
+⚠ 保留了原来的**手绘骰子兜底**（`ui/profile_panel.gd::_draw_dice_fallback`）——
+它仍然会在 emoji 字体不可用时顶上，本轮不动它。
+
+#### ⑩ 顺带修掉的一个真问题
+
+`theme/default_font.tres`（`project.godot` 的 `gui/theme/custom_font`）原来是一份
+`SystemFont` 的静态副本。现在它是 `FontVariation` + `fallbacks` 的组合，
+表达"Roboto Slab → Noto Sans SC"这条链。`-- --verify` 的对应门禁也改了：
+不再比"家族名逐字一致"，而是**顺着 `base_font` 与 `fallbacks` 走一遍**
+取出实际引用的字体文件路径，再与 `SLOTS[default]["zh_CN"]` 比对。

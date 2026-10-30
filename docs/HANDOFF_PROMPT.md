@@ -1293,7 +1293,7 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 >
 > **第 41 轮**（见设计文档 **16.41**）。业主给了 **6 件事**：
 > ① ★ **字体样式系统**（规格见 `STYLE_GUIDE.md` 2.1）：**全部样式都定义在 `core/fonts.gd`**
->    的 `FAMILIES`（`{样式: {语言: 家族链}}`，`"*"` = 所有语言共用）；默认语言 = `zh_CN`，
+>    的 `SLOTS`（`{样式: {语言: 字体文件槽位}}`，`"*"` = 所有语言共用）；默认语言 = `zh_CN`，
 >    某个语言没定义某个样式就用**默认语言那一份**；样式**不规定字重与字号**。
 >    新增 `burbank_big`（Burbank 三支 -> Roboto Slab -> Roboto -> Arial -> 汉字兜底），
 >    用在**卡牌上的阳光 / 叶绿素数值**上（粗体）。
@@ -3110,6 +3110,70 @@ N = 秒数 × `physics_ticks_per_second`）。`--script` 脚本能信的只有 `
 或 `:=` 行显式标类型（`var fw: Array = _wp.flag_waves()`）。
 **给引用型成员写 `: Type` 永远不亏**——它同时是文档和编译期检查。
 
+
+### 4.114 ★★★ 第 67 轮：`FontVariation.variation_opentype` 的键**必须是整数**，字符串会**静默失效**
+
+想给可变字体（带 `wght` 轴）换字重，写成这样：
+
+```gdscript
+# ❌ 错：字重纹丝不动，而且**不报任何错**
+variation.variation_opentype = {"wght": 700}
+
+# ✅ 对：标签必须是 32 位整数（"wght" 四个 ASCII 码拼成的数值）
+const WGHT_AXIS_TAG := 2003265652
+variation.variation_opentype = {WGHT_AXIS_TAG: 700}
+```
+
+**为什么**：OpenType 的轴标签在字体文件里是 4 字节 tag，Godot 的接口用整数值表示。
+传字符串时 Godot **找不到对应的轴**，于是安静地按默认字重渲染 —— 没有警告、没有报错。
+
+**怎么验**（本轮用的方法）：**别看宽度，看墨色像素**。
+CJK 是全角等宽的，换字重**宽度不变**；要数渲染出来的黑像素数量：
+
+```gdscript
+var count := 0
+for y in range(img.get_height()):
+    for x in range(img.get_width()):
+        if img.get_pixel(x, y).a > 0.5:
+            count += 1
+```
+
+本轮实测：整数键下 `wght=100/400/700/900` 的墨色像素 **196 / 236 / 363 / 422**
+单调递增；字符串键下**恒定不变**。
+
+### 4.115 ★★★ 第 67 轮：字体导入的 `allow_system_fallback` 默认是 `true` —— 那等于"回滚"换个地方发生
+
+Godot 导入 `.ttf` 时生成的 `.import` 里，`allow_system_fallback=true` 是**默认值**。
+它的含义是：**这个字体里没有的字符，Godot 会去操作系统里找**。
+
+所以如果只是把字体文件放进游戏、却没关掉这个开关，
+"设备没装字体就换一副脸"的老毛病**依然存在** —— 只是从"家族链回滚"
+变成了"Godot 自己去系统里翻"。
+
+**正确做法**：把 `fonts/*.ttf.import` 里的 `allow_system_fallback` 改成 `false`。
+`tools/subset_fonts.py` 的 `_patch_import_params()` 会自动做这件事
+（跑脚本时顺便改 `.import`）。
+
+⚠ 另外 `hinting` 默认是 `3`（Full），像素风小字号下会糊，
+本工程统一改成 `1`（Light）。
+
+### 4.116 ★ 第 67 轮：`load()` 拿到的 `FontFile` 是**共享实例**，改了会污染所有使用者
+
+`load("res://fonts/X.ttf")` 返回的 `FontFile` **全工程共用一个**。
+直接给它设 `fallbacks` 或 `variation_opentype`，
+会让**所有用到这个字体的样式**一起被改掉（不同样式的回退链互相串台）。
+
+**正确做法**：每个使用者自己包一层 `FontVariation`：
+
+```gdscript
+var variation := FontVariation.new()
+variation.base_font = _load_file(path)      # 共享实例，只读
+variation.variation_opentype = {WGHT_AXIS_TAG: weight}   # 状态在 wrapper 上
+variation.fallbacks = [next_variation]
+```
+
+`core/fonts.gd` 的 `_slot_font()` 就是这么做的。
+
 ### 第 60 轮交付状态
 
 | 项 | 状态 |
@@ -3282,3 +3346,40 @@ N = 秒数 × `physics_ticks_per_second`）。`--script` 脚本能信的只有 `
 4. 老话题：给增益设计并接入玩法（14.4 第 72 项）、补条目内容
    （BOSS 条目 / 场景条目）、迷雾本体、融合"多产物"、植物悬停简介、
    **冒险模式的开场演出**。
+
+
+## 25. 第 67 轮（2026-10-31）：字体内置到游戏
+
+### 25.1 这一轮做了什么
+
+| 项 | 状态 |
+|---|---|
+| 字体文件内置 | ✅ `res://fonts/` 下 11 个裁剪产物（合计约 5.0 MB），**按文件名**取用，不再问系统要字体 |
+| 可变字体 | ✅ `RobotoSlab-VF.ttf`（本机 9 个静态实例用 `fontTools.varLib` **合成**，wght 100~900）+ `NotoSansSC-VF.ttf`（本机原生可变字体）—— **一个文件顶所有字重** |
+| 静态字体 | ✅ 按用到的字重各存一份（Cafeteria 2 档 / Burbank Big 3 档 / HouseofTerror 1 / 仓耳与墨 W04 1 / 荆南波波黑 1） |
+| emoji | ✅ `NotoColorEmoji.ttf`（彩色 COLR，156 KB）—— **骰子在所有设备上长得一样**（以前 Windows / Android 各画各的） |
+| 取字体机制 | ✅ `core/fonts.gd` 的 **`SLOTS` 槽位表**取代 `FAMILIES` 家族名表；**五步查找顺序不变**；`families_for()` → `files_for()` |
+| 旧家族表 | ✅ **整块保留**在 `core/fonts.gd` 末尾（注释停用为 `FAMILIES_LEGACY`），并标注了几个"名字对不上"的坑 |
+| 字体来源 | ✅ **业主本机 `C://Windows//Fonts`**（业主确认本机已装全部所需字体） |
+| 重建脚本 | ✅ `tools/subset_fonts.py`（扫源码算真实字符集 → 裁剪 → 顺带合成可变字体 → 顺手修 `.import` 参数） |
+| Terror 中文 | ✅ **仓耳与墨 W04**（业主指定的新字体，取代方正剪纸简体）—— 按文件名精确指定，不猜家族名 |
+| 默认字体资源 | ✅ `theme/default_font.tres` 改成 `FontVariation` + `fallbacks`（表达"Roboto Slab → Noto Sans SC"） |
+| 自检门禁 | ✅ `--verify` 的字体检查改成：文件**存在** + 链非空 + `.tres` 与 `SLOTS[default][zh_CN]` **一致**（顺着 `base_font`/`fallbacks` 走一遍比对） |
+| 验证 | ✅ **全部出自真实运行**：整数轴键下 `wght=100→900` 西文宽度 **315→330**、中文墨色像素 **196→422** 单调递增；`fallbacks` 链渲染「A中」都正常；emoji 样式 `has_char(🎲)=true` 而正文 **false**；`burbank_big` 三档取到三个**不同文件**；像素证据图 `probes/round67_fonts_builtin.png`；`-- --verify` **59 项通过** |
+
+### 25.2 接手的人要注意的三件事
+
+1. **`fonts/` 里的是"生成物"，不是手写文件。**
+   要改字体请改 `tools/subset_fonts.py` 的 `FONTS` 清单，然后
+   `python tools/subset_fonts.py` 重跑（需要 Python + fontTools）。
+   `tools/font_sources/` 放本机没装的源字体（**不进 git**，且有 `.gdignore` 让 Godot 跳过导入）。
+
+2. **三个坑**（详见 4.114 / 4.115 / 4.116）：
+   - `variation_opentype` 的键**必须是整数**（`2003265652`），字符串**静默失效**；
+   - 字体 `.import` 里 **`allow_system_fallback=false`** —— 不然"回滚"换个地方发生；
+   - `load()` 的 `FontFile` 是**共享实例**，每个使用者自己包一层 `FontVariation`。
+
+3. **中文字符集**：正文用的 `NotoSansSC-VF.ttf` 带 **GB2312 全集**（6763 汉字，
+   3.6 MB），为的是玩家自取档案名时能打出常用字。
+   若要缩小体积，改 `tools/subset_fonts.py` 的 `CHARSETS["cjk"]`
+   （去掉 `_gb2312()` 就是"仅工程用字"，724 KB，但玩家打生僻字会显示豆腐块）。

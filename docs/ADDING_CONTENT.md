@@ -1130,8 +1130,13 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
   不许再作为属性出现在任何 `.tres` / `.tscn` 里。⚠ 引擎对"不认识的属性名"
   **只会静默忽略** —— 例如第 41 轮把 `plant_food_per_wave` 更名成
   `plant_food_this_wave` 之后，旧名字还写着的话那一波叶绿素会直接变成 0 而没有报错。
-- **字体样式系统**（第 41 轮新增）：每个样式都要能解析出家族链且**不掉到最后兜底**；
-  `theme/default_font.tres` 必须与 `core/fonts.gd` 的 `default@zh_CN` 逐字一致。
+- **字体样式系统**（第 41 轮新增，第 67 轮改为内置字体文件）：每个样式都要能解析出字体文件链且**不掉到最后兜底**；链上引用的每个字体文件都要真的存在；
+  `theme/default_font.tres` 必须与 `core/fonts.gd` 的 `default@zh_CN` **一致**
+  （第 67 轮起是"顺着 `base_font` 与 `fallbacks` 走一遍取出实际引用的字体文件路径"再比对，
+  不再比"家族名逐字一致"）。
+  ⚠ **要加新的字体时**：`res://fonts/` 里的是**裁剪产物**（不是手写文件）——
+  改 `tools/subset_fonts.py` 的 `FONTS` 清单后重跑 `python tools/subset_fonts.py`，
+  再在 `core/fonts.gd` 的 `SLOTS` 里登记（`--verify` 会查两边一致）。
 - 每类资源的字段自洽（植物 / 僵尸 / 防具 / 子弹）：数值范围、枚举取值、
   行为开关有没有同名脚本、`name_key` 在不在 `strings.csv` 里、
   `available_plants` 引用的植物是否真的存在……

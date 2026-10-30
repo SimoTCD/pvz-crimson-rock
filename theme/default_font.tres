@@ -1,8 +1,17 @@
-[gd_resource type="SystemFont" format=3]
+[gd_resource type="FontVariation" load_steps=4 format=3]
+
+[ext_resource type="FontFile" path="res://fonts/RobotoSlab-VF.ttf" id="1_roboslab"]
+[ext_resource type="FontFile" path="res://fonts/NotoSansSC-VF.ttf" id="2_notosanssc"]
+
+[sub_resource type="FontVariation" id="FontVariation_notosanssc"]
+base_font = ExtResource("2_notosanssc")
+variation_opentype = {
+2003265652: 400
+}
 
 [resource]
-font_names = PackedStringArray("Roboto Slab", "Roboto", "HarmonyOS Sans SC", "Noto Sans SC", "Noto Sans S Chinese", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Arial", "sans-serif")
-font_weight = 400
-allow_system_fallback = true
-antialiasing = 1
-subpixel_positioning = 1
+base_font = ExtResource("1_roboslab")
+fallbacks = Array[Font]([SubResource("FontVariation_notosanssc")])
+variation_opentype = {
+2003265652: 400
+}

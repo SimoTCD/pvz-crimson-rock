@@ -17,7 +17,7 @@ extends RefCounted
 ##
 ## ── "装上去" = 两件事（都在 `apply()` 里，调用方不会漏掉第二件）──
 ##   ① `TranslationServer.set_locale()` —— 此后 `tr()` 返回那个语言的文本；
-##   ② `Fonts.setup()` —— 字体**家族链**是按语言选的（见 `core/fonts.gd` 的 `FAMILIES`：
+##   ② `Fonts.setup()` —— 字体**文件链**是按语言选的（见 `core/fonts.gd` 的 `SLOTS`：
 ##      中文需要中文回退字体，英文链更短），所以换语言必须重建字体。
 ##
 ## ⚠ **加一门新语言要改几处**（第 39 轮起）：
@@ -96,7 +96,7 @@ static func label_key(code) -> String:
 ##   （那里还要写玩家设置），不要绕过它直接 `TranslationServer.set_locale()`。
 ##
 ## ⚠ **语言没变时不重建字体**：`GameSettings.apply_all()` 每次回主菜单都会跑一遍，
-##   而 `Fonts.setup()` 会为每个字重建一整条 `SystemFont` 回退链（几十个对象）——
+##   而 `Fonts.setup()` 会为每个字重建一整条字体回退链（几十个对象）——
 ##   每帧/每次切界面重来一遍是纯浪费（见 `PROJECT_RULES.md` 的性能一节）。
 static func apply(code) -> String:
 	var target := normalize(code)

@@ -2681,15 +2681,19 @@ func _check_retired_field_names() -> void:
 		file.close()
 
 
-## **字体样式系统**的自检（第 41 轮）。
+## **字体样式系统**的自检（第 41 轮；第 67 轮改成"内置字体文件"）。
 ##
-## 查三件事：
-##   ① `STYLES` 里每个样式都能解析出家族链，而且**不会掉到最后兜底**
+## 查四件事：
+##   ① `STYLES` 里每个样式都能解析出**字体文件链**，而且**不会掉到最后兜底**
 ##      （掉兜底说明"这个样式漏了某个语言的默认语言那一份"，见 `fonts.gd` 的五步顺序）；
-##   ② `theme/default_font.tres`（`project.godot` 的 `custom_font`）与
-##      `FAMILIES[default][zh_CN]` **逐字一致** —— 它是"启动第一帧"用的静态副本，
+##   ② 链上引用的**每一个字体文件都真的存在**（`res://fonts/` 里的裁剪产物）；
+##   ③ `theme/default_font.tres`（`project.godot` 的 `custom_font`）与
+##      `SLOTS[default][zh_CN]` **一致** —— 它是"启动第一帧"用的静态副本，
 ##      两处不一致会让"进游戏前后字体不一样"（而且很难查）；
-##   ③ 样式清单与提示串（`STYLE_HINT`）一致（将来给数据字段做下拉框时不能缺项）。
+##   ④ 样式清单与提示串（`STYLE_HINT`）一致（将来给数据字段做下拉框时不能缺项）。
+##
+## ⚠ 第 67 轮起字体是**内置文件**（`res://fonts/`），不再是系统家族名 ——
+##   所以这里查的是"文件在不在"，而不是"家族名能不能被系统找到"。
 func _check_font_styles() -> void:
 	_checks_run += 1
 	var hint_items := Fonts.STYLE_HINT.split(",", false)
@@ -2698,33 +2702,39 @@ func _check_font_styles() -> void:
 			% [str(Fonts.STYLES), Fonts.STYLE_HINT])
 	for style in Fonts.STYLES:
 		for locale in [Fonts.DEFAULT_LOCALE, "en_US", "zh_TW", "ja_JP"]:
-			var families := Fonts.families_for(locale, style)
-			if families.is_empty():
-				_problem("字体样式「%s」在语言 %s 下解析出空家族链" % [String(style), locale])
-			elif _same_families(families, Fonts.FAMILIES_DEFAULT) \
-					and not _has_own_families(style, locale):
+			var files := Fonts.files_for(locale, style)
+			if files.is_empty():
+				_problem("字体样式「%s」在语言 %s 下解析出空字体文件链" % [String(style), locale])
+			elif _same_paths(files, _default_slot_paths()) \
+					and not _has_own_slots(style, locale):
 				_problem("字体样式「%s」在语言 %s 下掉到了最后兜底链 —— "
 					% [String(style), locale]
 					+ "说明它既没有该语言的定义、也没有 `%s`（默认语言）的定义"
 					% Fonts.DEFAULT_LOCALE)
-	# theme/default_font.tres 的静态副本
+			# ② 链上的每个文件都要真的在
+			for path in files:
+				if not ResourceLoader.exists(path):
+					_problem("字体样式「%s」引用的字体文件不存在：%s\n"
+						% [String(style), path]
+						+ "      （跑一次 `python tools/subset_fonts.py` 重新生成）")
+
+	# ③ theme/default_font.tres 的静态副本
 	var theme_font := load("res://theme/default_font.tres")
 	if theme_font == null or not (theme_font is Font):
 		_problem("theme/default_font.tres 加载失败或不是字体（它是 default 样式的静态副本）")
 		return
-	var expected := Fonts.families_for(Fonts.DEFAULT_LOCALE, Fonts.STYLE_DEFAULT)
-	# ⚠ 显式标类型：右边是未标明类型的调用（4.5）
-	var actual: PackedStringArray = (theme_font as Font).get_font_names()
-	if not _same_families(actual, expected):
-		_problem("theme/default_font.tres 的家族链与 fonts.gd 的 default@%s 不一致：\n"
+	var expected := Fonts.files_for(Fonts.DEFAULT_LOCALE, Fonts.STYLE_DEFAULT)
+	var actual := _font_chain_paths(theme_font as Font)
+	if not _same_paths(actual, expected):
+		_problem("theme/default_font.tres 的字体链与 fonts.gd 的 default@%s 不一致：\n"
 			% Fonts.DEFAULT_LOCALE
 			+ "      theme = %s\n      fonts = %s\n"
 			% [", ".join(actual), ", ".join(expected)]
-			+ "      两者必须逐字一致（前者是编辑器和启动第一帧用的静态副本）")
+			+ "      两者必须一致（前者是编辑器和启动第一帧用的静态副本）")
 
 
-## 两个家族链是不是同一串（顺序也要一样）
-func _same_families(a: PackedStringArray, b: PackedStringArray) -> bool:
+## 两串路径是不是同一串（顺序也要一样）
+func _same_paths(a: PackedStringArray, b: PackedStringArray) -> bool:
 	if a.size() != b.size():
 		return false
 	for i in a.size():
@@ -2733,9 +2743,36 @@ func _same_families(a: PackedStringArray, b: PackedStringArray) -> bool:
 	return true
 
 
+## 一个字体资源实际引用了哪些**字体文件**（顺着 `base_font` 与 `fallbacks` 往下走）。
+##
+## ⚠ `FontVariation.base_font` 指向真正的 `FontFile`；`Font.fallbacks` 是回退链。
+func _font_chain_paths(font: Font) -> PackedStringArray:
+	var out := PackedStringArray()
+	_collect_font_paths(font, out)
+	return out
+
+
+func _collect_font_paths(font: Font, out: PackedStringArray) -> void:
+	if font == null:
+		return
+	var base: Variant = font.get("base_font")
+	if base is Font and not out.has((base as Font).resource_path):
+		out.append((base as Font).resource_path)
+	var fallbacks: Variant = font.get("fallbacks")
+	if fallbacks is Array:
+		for fb in (fallbacks as Array):
+			if fb is Font:
+				_collect_font_paths(fb as Font, out)
+
+
+## default 样式的兜底链（用来判断"是不是掉到了兜底"）。
+func _default_slot_paths() -> PackedStringArray:
+	return Fonts.files_for(Fonts.DEFAULT_LOCALE, Fonts.STYLE_DEFAULT)
+
+
 ## 这个样式在查找顺序里**真的有自己的定义**吗（用于区分"命中兜底"与"恰好相同"）
-func _has_own_families(style: StringName, locale: String) -> bool:
-	var table: Dictionary = Fonts.FAMILIES.get(style, {})
+func _has_own_slots(style: StringName, locale: String) -> bool:
+	var table: Dictionary = Fonts.SLOTS.get(style, {})
 	if table.has(locale) or table.has("*") or table.has(Fonts.DEFAULT_LOCALE):
 		return true
 	var short := locale.split("_")[0]

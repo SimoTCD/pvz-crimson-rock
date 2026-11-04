@@ -116,14 +116,15 @@ func _run() -> void:
 		"Ctrl + ← 切回了「简介」页")
 
 	# ── ⑤ 页签到头时**溢出到相邻条目** ───────────────────────────
-	# 「简介」再往上一格 -> 上一条条目（**停在同一个页签**）
+	# 「简介」再往上一格 -> 上一条条目
+	# ⚠ 第 70 轮：溢出后落在**上一条目**的**最后一个**页签（不再是"同一个页签"）。
 	var before_overflow: Resource = _current_entry()
 	_key(KEY_UP)
 	await process_frame
 	_check(_current_entry() != before_overflow,
 		"在「简介」再按 ↑ -> **溢出到上一条条目**")
-	_check(_panel.current_detail_tab() == Almanac.DETAIL_BRIEF,
-		"溢出后**停在同一个页签**（仍是「简介」，实际 %s）"
+	_check(_panel.current_detail_tab() == Almanac.DETAIL_STORY,
+		"溢出后落在**上一条目的最后一个页签**（「故事」，实际 %s）"
 			% _panel.current_detail_tab())
 	# 回到第一条，再往上一格 -> 回绕到最后一个
 	_panel.navigate_detail(-99)  # 先走回第一条

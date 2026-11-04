@@ -649,6 +649,40 @@ static func detail_tabs(category_value, profile = null) -> Array:
 	return result
 
 
+## **翻页签溢出到相邻条目时，应该落在哪一个页签上**（第 70 轮）。
+##
+## ⚠ **业主第 70 轮的更正**：
+##   *"用 ctrl+{左右键或 AD 键}翻页签时，或用鼠标滚轮翻页签时，如果当前是
+##     第一个/最后一个页签，目前向上/向下翻的效果是翻到上一个/下一个植物条目中的
+##     相同页签。预期为翻到上一个/下一个植物条目中的最后一个/第一个页签。"*
+##
+##   ⇒ **翻到下一个条目 -> 落在它的**第一个**页签**；
+##     **翻到上一个条目 -> 落在它的**最后一个**页签**。
+##   （原先是"落在相同页签"，那是第 69 轮的做法。）
+##
+## `delta` = -1（往上翻 / 翻到**上一个**条目）-> 取**最后一个**页签；
+## `delta` = +1（往下翻 / 翻到**下一个**条目）-> 取**第一个**页签。
+##
+## ⚠ 返回的是**能看的**页签（锁住的页签跳过）—— 与 `_step_detail_tab()` 里
+##   "跳过锁定页签"的规则一致。
+static func detail_tab_edge(category_value, delta: int, profile = null) -> StringName:
+	var tabs := detail_tabs(category_value, profile)
+	if tabs.is_empty():
+		return &""
+	if delta > 0:
+		# 往下翻 -> 下一个条目的**第一个**页签
+		for tab in tabs:
+			if not detail_tab_locked(category_value, tab["id"], profile):
+				return StringName(tab["id"])
+	else:
+		# 往上翻 -> 上一个条目的**最后一个**页签
+		for i in range(tabs.size() - 1, -1, -1):
+			if not detail_tab_locked(category_value, tabs[i]["id"], profile):
+				return StringName(tabs[i]["id"])
+	# 一个能看的都没有 -> 退回清单里的第一个（界面会自己判能不能切）
+	return StringName(tabs[0]["id"])
+
+
 ## **这个详情页页签现在能不能看**（业主第 69 轮：*「列出来」≠「能看」*）。
 ##
 ## 只有**植物的「融合」页签**会被锁住（与**融合种植功能**同一个开关，

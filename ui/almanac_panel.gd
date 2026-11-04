@@ -1576,8 +1576,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 ## ⚠ 业主第 69 轮：
 ##   *"如果在第一页（通常是"简介"）向上翻 / 在最后一页（通常是"故事"）向下翻，
 ##     那么翻到上/下一个植物（或僵尸、场景等）。"*
-##   ⇒ **到头就溢出到相邻条目**，并且**停在同一个页签**
-##   （业主答复："停在最近的"那一个页签）。
+##   ⇒ **到头就溢出到相邻条目**。
+##
+## ⚠ **落在哪一个页签上**（第 70 轮业主更正）：
+##   *"……目前向上/向下翻的效果是翻到上一个/下一个植物条目中的相同页签。
+##     预期为翻到上一个/下一个植物条目中的最后一个/第一个页签。"*
+##   ⇒ **往下翻 -> 下一个条目的第一个页签；往上翻 -> 上一个条目的最后一个页签**
+##   （落点由 `Almanac.detail_tab_edge()` 算，见那里的说明）。
 ##
 ## ⚠ **锁住的页签要跳过**（业主：*"Ctrl 翻页跳过"*）——
 ##   「融合」页签没解锁时，`↑` / `↓` 直接跳过它。
@@ -1611,17 +1616,22 @@ func _step_detail_tab(delta: int) -> void:
 		set_detail_tab(wanted)
 		return
 	# ③ 所有页签都跳过了（只剩当前这一个能看）-> 维持现状
-	# ④ **到头了**：溢出到相邻条目（**停在同一个页签**）
+	# ④ **到头了**：溢出到相邻条目
 	var entry := _current_entry()
 	if entry == null:
 		return
 	var target: Variant = Almanac.navigable_step(_category, entry, delta, _profile)
 	if target == null or target == entry:
 		return
-	# 记住当前页签（跨条目后仍然是它）
-	var keep_tab := _detail_tab
+	# ⚠ 第 70 轮：溢出后落在**相邻条目的端点页签**上 ——
+	#   往下翻 -> 下一个条目的**第一个**页签；
+	#   往上翻 -> 上一个条目的**最后一个**页签。
+	#   （第 69 轮原本落在"相同页签"，那是业主现在更正掉的。）
+	# ⚠ **先算好目标页签再跳条目** —— 跳过去之后 `_detail_tab` 就变了，
+	#   算不出"该落到哪一页"了。
+	var edge_tab := Almanac.detail_tab_edge(_category, delta, _profile)
 	_goto_detail_entry(target)
-	set_detail_tab(keep_tab)
+	set_detail_tab(edge_tab)
 
 
 ## 热区 id 的前缀。

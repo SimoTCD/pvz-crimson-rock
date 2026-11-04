@@ -317,6 +317,20 @@ func _refresh() -> void:
 	var detail := _open and _view == VIEW_DETAIL
 	set_process(detail)
 	_portrait_layer.visible = detail
+	# ⚠ 第 69 轮修：**正文裁剪层也要跟着详情页一起隐藏**。
+	#   业主需求 1：*"退出这个条目并返回上一级时，这些文字并没有被正确的清除，
+	#   而是一直留在了屏幕上面"*。
+	#   根因：`CanvasItem` 的绘制命令会**一直留着**，直到有人 `queue_redraw()`。
+	#   离开详情页时 `_refresh()` 只会给裁剪层重排位置、**不会请求重画**，
+	#   于是上一条植物的简介/故事**原样留在屏幕上**压着列表。
+	#   ⇒ 离开详情页就把这一层藏掉（与 `_portrait_layer` 同一个做法），
+	#     并且让它重画一次 —— 重画时 `_draw_detail_body_layer()` 会因为
+	#     `_view != VIEW_DETAIL` 提前返回，**旧命令被清空**。
+	#   ⇒ 回到详情页时 `_refresh()` 会再 `queue_redraw()`，正文正常回来。
+	if _detail_body_layer != null:
+		_detail_body_layer.visible = detail
+		if not detail:
+			_detail_body_layer.queue_redraw()
 	if detail:
 		var rect := _portrait_area()
 		_portrait_layer.position = rect.position

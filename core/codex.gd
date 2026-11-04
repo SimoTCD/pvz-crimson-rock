@@ -727,9 +727,14 @@ static func _count_placeholders(template: String) -> int:
 
 
 ## 标签的显示文本（`attacker · pea` 这种；没有标签时返回"—"）
+##
+## ⚠ 第 69 轮：**显示顺序**由 `Tags.display_order()` 决定 ——
+##   **分工标签在前**（彼此按字母序），**其余标签在后**（按 id 字母序）。
+##   例：土豆地雷（`trap` + `explosive` + `rhizome`）→ **陷阱型 · 爆炸 · 根茎**。
+##   没有分工标签的植物就**不显示分工标签**（不是显示成空）。
 static func _tags_text(entity: Resource) -> String:
 	var parts := PackedStringArray()
-	for token in entity.tag_tokens():
+	for token in Tags.display_order(entity.tags):
 		parts.append(Tags.display_name(token))
 	if parts.is_empty():
 		return _t(LABEL_NONE)

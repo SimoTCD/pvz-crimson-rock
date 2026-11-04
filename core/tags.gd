@@ -238,7 +238,9 @@ static func normalize(values) -> Array[StringName]:
 	for token in seen.keys():
 		if not ALL.has(token):
 			extras.append(token)
-	extras.sort()
+	# ⚠ `Array[StringName].sort()` **不是按字母序**（按内部指针排，顺序随机）——
+	#   必须显式按字符串比。详见 `_by_string()` 的说明。
+	extras.sort_custom(_by_string)
 	result.append_array(extras)
 	return result
 
@@ -250,6 +252,55 @@ static func unknown(values) -> Array[StringName]:
 		if not ALL.has(token):
 			result.append(token)
 	return result
+
+
+## **显示顺序**（第 69 轮新增）：玩家在图鉴「标签」栏目里看到的排列。
+##
+## 业主的要求：
+##   *"植物的类型标签总是显示在标签栏目里的最前面。如果同一个植物有多个
+##   类型标签，按字母顺序排序。然后再显示其他的标签，按 id 的英文字母顺序
+##   排序。"*
+##
+## ⇒ **分工标签（`ROLE_TAGS`）在前**，彼此**按字母序**；
+##   **其余标签在后**，彼此**按 id 的字母序**。
+##
+## 例：土豆地雷（`trap` + `explosive` + `rhizome`）→ **陷阱型 · 爆炸 · 根茎**。
+##   火炬树（`defender` + `supporter`）→ **防御型 · 辅助型**（两个都是分工标签，按字母序）。
+##
+## ⚠ **没有分工标签的植物就是"不显示分工标签"**（不是显示成空）——
+##   这一句是业主第 69 轮的原话：*"植物可以没有分工标签，如果没有分工标签
+##   就不显示分工标签"*。
+##   `cherrybomb` / `doomshroom` 就是这种情况（它们只有 `special` / `explosive`
+##   这类**非分工**标签）。
+##
+## ⚠ 与 `normalize()` 的区别：`normalize()` 给的是**数据层**的稳定顺序
+##   （预定义在前、自定义在后），那是给自测断言与调试读数用的；
+##   本函数给的是**玩家看到的顺序**（分工标签在前）。
+static func display_order(values) -> Array[StringName]:
+	var tokens := normalize(values)
+	var roles: Array[StringName] = []
+	var others: Array[StringName] = []
+	for token in tokens:
+		if ROLE_TAGS.has(token):
+			roles.append(token)
+		else:
+			others.append(token)
+	roles.sort_custom(_by_string)
+	others.sort_custom(_by_string)
+	var result: Array[StringName] = []
+	result.append_array(roles)
+	result.append_array(others)
+	return result
+
+
+## **按字符串比较两个记号**（给 `Array[StringName]` 排序用的比较函数）。
+##
+## ⚠⚠ **踩过的坑**：`Array[StringName].sort()` **不是按字母序排的** ——
+##   它按 `StringName` 的**内部指针/散列**排，顺序是随机的（实测
+##   `[special, explosive, fruit]` 排成 `[special, fruit, explosive]`）。
+##   ⇒ 必须用 `sort_custom()` 显式按 `String()` 比较。
+static func _by_string(a: StringName, b: StringName) -> bool:
+	return String(a) < String(b)
 
 
 ## 这一串标签里有没有**重复元素**（业主："标签是一个不允许重复元素的无序集合"）。

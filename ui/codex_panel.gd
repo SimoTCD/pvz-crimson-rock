@@ -1382,11 +1382,16 @@ func _draw_paragraph(font: Font, text: String, rect: Rect2, font_size: int,
 ## 占位形状（与 `gameplay/placeholder_visual.gd` 的四种形状同一套记号）。
 ## 描边画在内侧，因此图形占用尺寸不超过 `rect`。
 ##
-## 与 `_draw_round()` 同一个理由拆成 `_on(canvas, ...)` 版本：立绘层在自己的
-## `draw` 信号里画时，必须显式指定画到那个子控件上。
+## ⚠ 第 69 轮修：**必须画到 `_target()`，不能写死 `self`**。
+##   详情页正文期间 `_target()` = 裁剪层 `_detail_body_layer`（第 57 轮），
+##   在别人的 draw 信号里调 `self.draw_*()` 会被引擎**静默丢弃** ——
+##   这正是「融合」页配方只显示色块、不显示植物图标的原因。
+##   列表页上 `_target()` 恰好等于 `self`，因此对原有调用点无副作用。
+##
+## 立绘层在自己的 `draw` 信号里画时，用 `_draw_shape_on(canvas, ...)` 显式指定。
 func _draw_shape(rect: Rect2, shape: StringName, fill: Color,
 		outline: Color, outline_width: float) -> void:
-	_draw_shape_on(self, rect, shape, fill, outline, outline_width)
+	_draw_shape_on(_target(), rect, shape, fill, outline, outline_width)
 
 
 func _draw_shape_on(canvas: CanvasItem, rect: Rect2, shape: StringName, fill: Color,
@@ -1768,6 +1773,10 @@ func _draw_card_badge(entry: Resource, card: Rect2, icon: Dictionary,
 
 
 ## 按宽度折行、居中、最多画 `max_lines` 行（超出时最后一行加省略号）
+##
+## ⚠ 第 69 轮修：**画到 `_target()`，不能写死 `self`**（理由同 `_draw_shape()`）。
+##   详情页正文期间 `_target()` = 裁剪层，写死 `self` 会被引擎**静默丢弃** ——
+##   这正是「融合」页配方只显示色块、不显示植物名字的原因。
 func _draw_wrapped_centered(font: Font, text: String, rect: Rect2, font_size: int,
 		color: Color, max_lines: int) -> void:
 	if font == null or text == "" or rect.size.y <= 0.0:
@@ -1779,12 +1788,13 @@ func _draw_wrapped_centered(font: Font, text: String, rect: Rect2, font_size: in
 	var shown := mini(lines.size(), max_lines)
 	# 竖直方向按"画出来的这几行"整体居中
 	var top := rect.position.y + (rect.size.y - advance * float(shown)) * 0.5
+	var canvas := _target()
 	for index in shown:
 		var line := String(lines[index])
 		if index == shown - 1 and shown < lines.size():
 			line += "…"
 		var baseline := top + advance * float(index) + font.get_ascent(font_size)
-		TextDraw.draw_centered_on(self, font, line, rect.get_center().x, baseline,
+		TextDraw.draw_centered_on(canvas, font, line, rect.get_center().x, baseline,
 			font_size, color, maxi(1, int(round(_k()))), COLOR_TEXT_SHADOW)
 
 

@@ -7,6 +7,8 @@ extends SceneTree
 ## 产物：
 ##   `probes/probe69/round69_codex_attr_peashooter.png` —— 攻击型（豌豆射手）
 ##   `probes/probe69/round69_codex_attr_snowpea.png`    —— **显式指定 + 假属性**（寒冰射手）
+##   `probes/probe69/round69_codex_mech_peashooter.png` —— 「详细」页的**机制详解段落**
+##   `probes/probe69/round69_codex_mech_zombie.png`    —— 僵尸的机制详解段落
 ##
 ## 它验的是业主第 69 轮的新需求 3 / 4：
 ##   *"植物的简介界面被预期为展示出它的部分属性条目……"*
@@ -41,6 +43,29 @@ func _run() -> void:
 	# ② 显式指定 + 假属性（寒冰射手）：「攻击节奏 · 中（1.5 秒）」
 	if await _open(panel, "snowpea", Codex.TAB_PLANT_ORDINARY):
 		await _snap("round69_codex_attr_snowpea.png")
+	# ③ 「详细」页的**机制详解段落**（数值表下面那一段）
+	#    ⚠ 数值表本身就占满一屏 ⇒ 机制详解在**下面**，要滚到底才看得到。
+	if await _open(panel, "peashooter", Codex.TAB_PLANT_ORDINARY):
+		panel.set_detail_tab(Codex.DETAIL_DETAIL)
+		await process_frame
+		# ⚠ 要先让裁剪层画过一次（`_detail_scroll_max` 是在那里算出来的），
+		#   再用面板自己的滚动接口滚到底（直接设 `_detail_scroll` 不会触发重画）。
+		await process_frame
+		await process_frame
+		panel.call("_scroll_by", 9999.0)
+		await _snap("round69_codex_mech_peashooter.png")
+	# ④ 机制详解（僵尸）—— 先切到大类
+	panel.open(Codex.CATEGORY_ZOMBIES)
+	await process_frame
+	if await _open(panel, "barbecuingzombie", Codex.TAB_ZOMBIE_REGULAR):
+		panel.set_detail_tab(Codex.DETAIL_DETAIL)
+		await process_frame
+		# ⚠ 要先让裁剪层画过一次（`_detail_scroll_max` 是在那里算出来的），
+		#   再用面板自己的滚动接口滚到底（直接设 `_detail_scroll` 不会触发重画）。
+		await process_frame
+		await process_frame
+		panel.call("_scroll_by", 9999.0)
+		await _snap("round69_codex_mech_zombie.png")
 
 
 func _open(panel, plant_id: String, tab_id) -> bool:

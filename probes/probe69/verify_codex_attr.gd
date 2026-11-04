@@ -16,6 +16,7 @@ extends SceneTree
 const Codex = preload("res://core/codex.gd")
 const Tags = preload("res://core/tags.gd")
 const ContentRegistry = preload("res://core/content_registry.gd")
+const CodexRegistry = preload("res://core/codex_registry.gd")
 
 var _total := 0
 var _failed := 0
@@ -146,6 +147,40 @@ func _run() -> void:
 				worst = String(plant.id)
 	_check(bad == 0, "**每一株植物**的每一条属性条目都有标题与内容（异常 %d 条%s）" % [
 		bad, "" if worst == "" else "，例：" + worst])
+
+	# ── ⑩ 「机制详解」段落：植物 / 僵尸 / 场景**每一个都有** ────────
+	var missing: Array = []
+	var total := 0
+	for entry in ContentRegistry.plants():
+		total += 1
+		if Codex.entry_mechanics(Codex.CATEGORY_PLANTS, entry) == "":
+			missing.append("plant:" + String(entry.id))
+	for entry in ContentRegistry.zombies():
+		total += 1
+		if Codex.entry_mechanics(Codex.CATEGORY_ZOMBIES, entry) == "":
+			missing.append("zombie:" + String(entry.id))
+	for entry in CodexRegistry.entries():
+		if String(entry.kind) == "perk":
+			continue
+		total += 1
+		if Codex.entry_mechanics(Codex.CATEGORY_SCENES, entry) == "":
+			missing.append("scene:" + String(entry.id))
+	print("[attr-test]   「机制详解」：%d 个条目，缺 %d 个" % [total, missing.size()])
+	_check(missing.is_empty(),
+		"植物 / 僵尸 / 场景的**每一个**都有「机制详解」段落（缺 %s）" % str(missing))
+
+	# 段落内容**不能是键名本身**（漏翻译的典型症状）
+	var raw_key := 0
+	for entry in ContentRegistry.plants():
+		var text: String = Codex.entry_mechanics(Codex.CATEGORY_PLANTS, entry)
+		if text.contains("ui.codex.mech."):
+			raw_key += 1
+	_check(raw_key == 0, "没有哪一条把**翻译键本身**显示出来了（%d 条）" % raw_key)
+
+	# ⚠ **占位植物**（第 44 轮那批）要**如实**说明"还没实现行为"
+	var doomshroom := ContentRegistry.plant_by_id("doomshroom")
+	_check(Codex.entry_mechanics(Codex.CATEGORY_PLANTS, doomshroom).contains("没有实现"),
+		"毁灭菇（占位）的机制段落**如实**说明它还没有行为")
 
 
 func _titles(entries: Array) -> Array:

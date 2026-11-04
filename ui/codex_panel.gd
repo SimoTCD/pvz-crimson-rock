@@ -2768,7 +2768,9 @@ func _measure_detail_content(entry: Resource, kind: StringName, body: Rect2,
 				return advance
 			var row_height := maxf(9.0 * k,
 				minf(13.0 * k, body.size.y / float(maxi(1, row_count))))
-			return float(row_count) * row_height
+			# ⚠ 第 69 轮新需求 3 追加：「机制详解」段落**也在正文高度里**。
+			var table_height := float(row_count) * row_height
+			return table_height + _mechanics_height(entry, body, advance)
 		Codex.DETAIL_FUSION:
 			var fusions := Codex.fusion_entries(entry)
 			if fusions.is_empty():
@@ -2776,6 +2778,17 @@ func _measure_detail_content(entry: Resource, kind: StringName, body: Rect2,
 			var chip_height := minf(46.0 * k, body.size.y * 0.42)
 			return float(fusions.size()) * (chip_height + 5.0 * k) + advance
 	return body.size.y
+
+
+## **「机制详解」段落占掉的高度**（第 69 轮新需求 3 追加）。
+##
+## ⚠ 与 `_draw_mechanics()` **同一套行高算法**（`advance` 一行一条），
+##   否则滚到底时最后一行会被裁掉。
+func _mechanics_height(entry: Resource, body: Rect2, advance: float) -> float:
+	var text := Codex.entry_mechanics(_category, entry)
+	if text == "":
+		return 0.0
+	return _text_height(Fonts.regular(), text, body.size.x, _fs(6)) + 4.0 * _k()
 
 
 ## **属性条目列表占掉的高度**（第 69 轮新需求 3）。
@@ -2918,6 +2931,33 @@ func _draw_detail_content(entry: Resource, kind: StringName, body: Rect2,
 			draw_line(Vector2(body.position.x, line_y),
 				Vector2(body.end.x, line_y), Color(COLOR_BORDER_SOFT, 0.25),
 				maxf(1.0, k))
+	# ⚠ 第 69 轮新需求 3 追加：**数值表下面**再来一段「机制详解」。
+	#   文本**完全由翻译文件控制**（`ui.codex.mech.<id>`）；没有键就不显示。
+	var table_bottom := body.position.y + float(row_count) * row_height
+	_draw_mechanics(entry, Rect2(Vector2(body.position.x, table_bottom + 4.0 * k),
+		Vector2(body.size.x, maxf(0.0, body.end.y - table_bottom - 4.0 * k))),
+		font_body)
+
+
+## **「机制详解」段落**（第 69 轮新需求 3 追加）。
+##
+## 业主：*"详细页在展示具体[数值表]之外，下面再追加一段文字，用来详细介绍一个
+## 植物的机制给玩家（这只是一段文字，没有实际的游戏效果，由语言翻译文件控制它）"*
+##
+## ⚠ 文本来自 `Codex.entry_mechanics()`（= `ui.codex.mech.<id>` 的译文）；
+##   **没有键就不画**（那一段直接不出现）。
+func _draw_mechanics(entry: Resource, rect: Rect2, font_body: Font) -> void:
+	if rect.size.y <= 0.0:
+		return
+	var text := Codex.entry_mechanics(_category, entry)
+	if text == "":
+		return
+	# 上面先来一条分隔线（与数值表区分开）
+	draw_line(Vector2(rect.position.x, rect.position.y - 2.0 * _k()),
+		Vector2(rect.end.x, rect.position.y - 2.0 * _k()),
+		Color(COLOR_BORDER_SOFT, 0.35), maxf(1.0, _k()))
+	_draw_paragraph(font_body, text,
+		Rect2(rect.position, rect.size), _fs(6), COLOR_INK_DIM, false)
 
 
 ## 「融合」页签：把 `core/fusion.gd` 的配方画成`[原料] + [原料] = [产物]`

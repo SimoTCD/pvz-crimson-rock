@@ -568,6 +568,28 @@ static func entry_name(category_value, entry) -> String:
 	return id_text
 
 
+## **这一条的「机制详解」段落**（第 69 轮新需求 3 追加）。
+##
+## 业主：*"详细页在展示具体[数值表]之外，下面再追加一段文字，用来详细介绍一个
+## 植物的机制给玩家（这只是一段文字，没有实际的游戏效果，由语言翻译文件控制它；
+## 你实现这个功能时先按现在的实际去写，如果我不满意，之后我会自己在语言翻译文件
+## 里改它）。"*
+##
+## ⇒ **文本完全由翻译文件控制**：键 = `ui.codex.mech.<条目 id>`
+##   （与现有的 `desc.plant.*` / `story.plant.*` 同一套写法）。
+##   **没有键就不显示那一段**（返回空串）。
+##
+## ⚠ 植物 / 僵尸 / 场景都有这一段（业主只说了植物，但代码是共用的）。
+static func entry_mechanics(category_value, entry) -> String:
+	if entry == null:
+		return ""
+	return _t(MECH_KEY_PREFIX + String(entry.id))
+
+
+## **「机制详解」段落的翻译键前缀**（`ui.codex.mech.<id>`）。
+const MECH_KEY_PREFIX := "ui.codex.mech."
+
+
 ## 简介（已翻译；没有时返回空串，界面显示 `ui.codex.text_missing`）
 static func entry_brief(category_value, entry) -> String:
 	if entry == null:
@@ -942,6 +964,9 @@ static func attribute_value(category_value, entity: Resource, field: String) -> 
 	#    （这样能随语言切换；缺键就原样显示）。
 	if field.begins_with(ATTR_FAKE_PREFIX):
 		return _fake_attribute_value(entity, field)
+	# ⚠ **这一段对植物与僵尸都要能跑** ⇒ 植物专属的字段**先确认存在**再用
+	#   （僵尸数据里没有 `attack_form` / `has_sun_cost` 这些 ——
+	#    实测：直接访问会刷 "Invalid access to property" 错误）。
 	match field:
 		"type":
 			return _t(PlantTypes.name_key(entity.plant_type))
@@ -950,23 +975,37 @@ static func attribute_value(category_value, entity: Resource, field: String) -> 
 		"health":
 			return str(entity.health)
 		"sun_cost":
+			if not entity.has_method("has_sun_cost"):
+				return ""
 			return str(entity.sun_cost) if entity.has_sun_cost() else ""
 		"plant_food_cost":
+			if not entity.has_method("has_plant_food_cost"):
+				return ""
 			return str(entity.plant_food_cost) if entity.has_plant_food_cost() else ""
 		"cooldown":
+			if not entity.has_method("resolved_cooldown_cs"):
+				return ""
 			var cooldown_cs := int(entity.resolved_cooldown_cs())
 			if cooldown_cs <= 0:
 				return ""
-			var cooldown_name := _t(Cooldowns.name_key(entity.cooldown_cs))
+			var cooldown_name := _t(Cooldowns.name_key(entity.get("cooldown_cs")))
 			if cooldown_name == "":
 				cooldown_name = _seconds_text(cooldown_cs)
 			return cooldown_name
 		"use_limit":
-			return str(entity.use_limit_per_level) if int(entity.use_limit_per_level) >= 0 else ""
+			var limit_value = entity.get("use_limit_per_level")
+			if limit_value == null or int(limit_value) < 0:
+				return ""
+			return str(int(limit_value))
 		"attack_form":
-			var form := AttackForm.normalize(entity.attack_form)
+			var raw_form = entity.get("attack_form")
+			if raw_form == null:
+				return ""
+			var form := AttackForm.normalize(raw_form)
 			return _t(AttackForm.name_key(form)) if form != AttackForm.NONE else ""
 		"damage":
+			if not entity.has_method("bullet"):
+				return ""
 			var bullet = entity.bullet()
 			if bullet == null or bullet.total_damage() <= 0:
 				return ""
@@ -974,13 +1013,17 @@ static func attribute_value(category_value, entity: Resource, field: String) -> 
 				str(bullet.total_damage()),
 				_t(DamageTypes.name_key(bullet.primary_damage_type()))])
 		"attack_interval":
-			return _seconds_text(entity.attack_interval_cs) if int(entity.attack_interval_cs) > 0 else ""
+			var interval = entity.get("attack_interval_cs")
+			return _seconds_text(int(interval)) if interval != null and int(interval) > 0 else ""
 		"size":
 			return _t(EntitySize.name_key(entity.size))
 		"sun_produce":
-			return str(entity.sun_produce_amount) if int(entity.sun_produce_amount) > 0 else ""
+			var produce = entity.get("sun_produce_amount")
+			return str(int(produce)) if produce != null and int(produce) > 0 else ""
 		"sun_produce_interval":
-			return _seconds_text(entity.sun_produce_interval_cs) if int(entity.sun_produce_interval_cs) > 0 else ""
+			var produce_interval = entity.get("sun_produce_interval_cs")
+			return _seconds_text(int(produce_interval)) \
+				if produce_interval != null and int(produce_interval) > 0 else ""
 		"defenses":
 			# ⚠ **没有就显示"无"**，不是"不显示这一项" ——
 			#   防御型植物的缺省里**就包含**防御 / 抗性（业主："防御型植物展示

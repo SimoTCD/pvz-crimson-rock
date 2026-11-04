@@ -386,23 +386,24 @@ static func entry_detail_text(category_value, entry) -> String:
 
 ## 详情页要显示哪几个页签：`[{id, name}]`
 ##
-## ## ⚠ 第 58 轮：**融合页签受功能解锁约束** ────────────────────────
-##   业主要求：*"通关 1-5 解锁寒冰射手，并解锁融合种植功能，**且图鉴里的融合页面
-##   自此可以被查看**"*，以及关于教程-3 的*"但不解锁融合种植功能，**图鉴里的融合页面
-##   依然被锁定，无法查看**"*。
+## ## ⚠ 第 69 轮：**「列出来」与「现在能不能看」拆成两件事** ──────────────
+##   业主第 69 轮的要求（原文口径）：
+##     * *"植物总是显示「简介、详细、融合、故事」这 4 个条目"* ——
+##       **融合功能没解锁时，那个页签照样列出来**，只是**置灰、点不动**；
+##     * *"僵尸和场景都不涉及融合条目"* —— **永远不列**「融合」。
 ##
-##   这两条合起来说明**融合页签与融合功能由同一个开关控制**（因此 `core/unlocks.gd`
-##   里**没有**"融合页签"这个独立记号）。于是本函数多一个 `profile` 参数：
-##   `profile == null` 或没有档案时**照旧显示**融合页签（无头自测与调试演示走这条路），
-##   与本文件"`profile` 为 null = 全部解锁"的既有约定一致。
+##   ⇒ 本函数**只回答"列哪几个"**；"现在能不能看"走 `detail_tab_locked()`。
+##     （第 58 轮那条"融合页签与融合功能同一个开关"的规则**仍然成立**，
+##      只是不再用"**藏起来**"表达"**锁住**"。）
+##
+## ⚠ `profile` 参数**保留**（7 个调用点都传它），但本页签**集合已经与档案无关** ——
+##   解锁与否只影响"能不能点"，不影响"列不列"。
 static func detail_tabs(category_value, profile = null) -> Array:
 	var ids: Array = []
 	match _category(category_value):
-		CATEGORY_PLANTS, CATEGORY_ZOMBIES:
+		CATEGORY_PLANTS:
 			ids = [DETAIL_BRIEF, DETAIL_DETAIL, DETAIL_FUSION, DETAIL_STORY]
-			if not fusion_tab_visible(profile):
-				ids.erase(DETAIL_FUSION)
-		CATEGORY_SCENES:
+		CATEGORY_ZOMBIES, CATEGORY_SCENES:
 			ids = [DETAIL_BRIEF, DETAIL_DETAIL, DETAIL_STORY]
 		CATEGORY_PERKS:
 			ids = [DETAIL_BRIEF, DETAIL_DETAIL]
@@ -410,6 +411,24 @@ static func detail_tabs(category_value, profile = null) -> Array:
 	for tab_id in ids:
 		result.append({"id": tab_id, "name": _t(detail_tab_name_key(tab_id))})
 	return result
+
+
+## **这个详情页页签现在能不能看**（业主第 69 轮：*「列出来」≠「能看」*）。
+##
+## 只有**植物的「融合」页签**会被锁住（与**融合种植功能**同一个开关，
+## 见第 58 轮）。锁住时那个页签**仍然列出来**（`detail_tabs()` 里它在），
+## 但界面要**置灰、点不动**。
+##
+## ⚠ 与 `tab_locked()` 是**两件事**：
+##   `tab_locked()` 问的是**小类标签页**（常规 / 融合 / 奇兵植物）整页是否都没解锁；
+##   本函数问的是**详情页里的某一个页签**能不能点。
+static func detail_tab_locked(category_value, tab_id, profile = null) -> bool:
+	if StringName(tab_id) != DETAIL_FUSION:
+		return false
+	# 只有植物才有融合页签（僵尸 / 场景的 `detail_tabs()` 根本不会列它）。
+	if _category(category_value) != CATEGORY_PLANTS:
+		return false
+	return not fusion_tab_visible(profile)
 
 
 ## **融合页签现在能不能看**（业主第 58 轮：与**融合种植功能**同一个开关）。

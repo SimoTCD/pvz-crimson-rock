@@ -184,6 +184,17 @@ var _sliding: bool = false
 var _hover_id: String = ""
 ## 详情页立绘的 idle 计时（秒）
 var _idle_t: float = 0.0
+## ── 第 69 轮：**图鉴自己的提示条** ──────────────────────────────
+##
+## 用来告诉玩家"你点了但点不动"（例：融合页签没解锁）。
+## 口径与主菜单那套一致（`core/fading_message.gd`）：定住 2.5 秒再淡出 0.5 秒。
+var _hint_text: String = ""
+## 提示条的年纪（厘秒）
+var _hint_age_cs: float = 0.0
+## 提示条的定住时长（厘秒）
+const HINT_HOLD_CS := 250.0
+## 提示条的淡出时长（厘秒）
+const HINT_FADE_CS := 50.0
 ## 当前所有可点击热区：`[{id: String, rect: Rect2, enabled: bool}]`
 var _hotspots: Array = []
 ## 详情页的立绘动画层（只画这一小块，见文件头的性能一节）
@@ -315,7 +326,9 @@ func _refresh() -> void:
 	if _portrait_layer == null:
 		return
 	var detail := _open and _view == VIEW_DETAIL
-	set_process(detail)
+	# ⚠ 第 69 轮：提示条在**任何视图**下都要能淡出 ⇒ 只要它还在，
+	#   `_process` 就得继续跑（否则切走视图后它会永远停在那儿不消失）。
+	set_process(detail or _hint_text != "")
 	_portrait_layer.visible = detail
 	# ⚠ 第 69 轮修：**正文裁剪层也要跟着详情页一起隐藏**。
 	#   业主需求 1：*"退出这个条目并返回上一级时，这些文字并没有被正确的清除，
@@ -436,9 +449,19 @@ func navigate_detail(delta: int) -> void:
 
 
 ## 切详情页的页签（简介 / 详细 / 融合 / 故事）
+##
+## ⚠ 第 69 轮：**锁住的页签切不过去**（业主：*"未解锁时置灰、点不动"*）。
+##   判据走 `Codex.detail_tab_locked()`（与"这个页签列不列出来"是两件事）：
+##   植物的「融合」页签**永远列出来**，但融合种植功能没解锁时**点不动**。
+##   —— 这样就保住了第 58 轮那条"图鉴里的融合页面依然被锁定，无法查看"。
 func set_detail_tab(tab_id) -> void:
 	var wanted := StringName(tab_id)
 	if wanted == _detail_tab:
+		return
+	# ⚠ 锁住的页签：给提示条递一句话（提示条本身在第 69 轮需求 6 之二里加），
+	#   但**绝不切过去**。
+	if Codex.detail_tab_locked(_category, wanted, _profile):
+		_show_hint(tr("ui.codex.fusion_locked_hint"))
 		return
 	for tab in Codex.detail_tabs(_category, _profile):
 		if tab["id"] == wanted:
@@ -448,6 +471,15 @@ func set_detail_tab(tab_id) -> void:
 			_sliding = false
 			_refresh()
 			return
+
+
+## 递一条提示（**第 69 轮需求 6 之二**：图鉴自己的提示条）。
+##
+## 口径与主菜单那套一致（`core/fading_message.gd`：定住 2.5 秒再淡出 0.5 秒）。
+func _show_hint(text: String) -> void:
+	_hint_text = text
+	_hint_age_cs = 0.0
+	queue_redraw()
 
 
 ## 返回上一层：详情 -> 列表 -> 总览 -> 关闭
@@ -1275,6 +1307,14 @@ func _process(delta: float) -> void:
 	_idle_t += delta
 	if _portrait_layer != null:
 		_portrait_layer.queue_redraw()
+	# ⚠ 第 69 轮：**提示条也要走时间**（定住 -> 淡出 -> 消失）。
+	#   它自己会 `queue_redraw()`，因此**不用**每帧都重画整块面板。
+	if _hint_text != "":
+		_hint_age_cs += delta * 100.0
+		if _hint_age_cs >= HINT_HOLD_CS + HINT_FADE_CS:
+			_hint_text = ""
+			_hint_age_cs = 0.0
+		queue_redraw()
 
 
 ## **翻页滑动动画的缓动**（快出慢入，接近"快速滑动"的手感）。
@@ -1304,6 +1344,39 @@ func _draw() -> void:
 			# `_detail_scroll` / `_detail_scroll_max`（它们是在绘制正文时量出来的），
 			# 而热区是在绘制**之前**建的。顺序反了就永远是"灰的"。
 			_rebuild_hotspots()
+	# ⚠ 第 69 轮：**提示条画在最上层**（它要盖住底下的一切）。
+	_draw_hint()
+
+
+## **图鉴的提示条**（第 69 轮需求 6 之二）。
+##
+## 用来告诉玩家"你点了但点不动"（例：融合页签没解锁）。
+## 口径与主菜单那套一致（`core/fading_message.gd` / `ui/main_menu.gd::_draw_message()`）：
+## 定住 2.5 秒 -> 淡出 0.5 秒 -> 消失。
+func _draw_hint() -> void:
+	if _hint_text == "":
+		return
+	var k := _k()
+	var font := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
+	if font == null:
+		return
+	var size := _fs(8)
+	var visible_rect := get_viewport().get_visible_rect()
+	if visible_rect.size.x <= 0.0:
+		visible_rect = _visible_rect()
+	var center_x := visible_rect.position.x + visible_rect.size.x * 0.5
+	# 放在**底部**（正文区的下方），别挡住正在看的内容
+	var baseline := visible_rect.position.y + visible_rect.size.y - 14.0 * k
+	# 不透明度：定住阶段 1.0，之后线性淡出
+	var alpha := 1.0
+	if _hint_age_cs > HINT_HOLD_CS:
+		alpha = clampf(1.0 - (_hint_age_cs - HINT_HOLD_CS) / HINT_FADE_CS, 0.0, 1.0)
+	var fill := COLOR_TEXT_LIGHT
+	fill.a *= alpha
+	var outline := COLOR_TEXT_SHADOW
+	outline.a *= alpha
+	TextDraw.draw_centered_on(self, font, _hint_text, center_x, baseline, size,
+		fill, maxi(1, int(round(2.0 * k))), outline)
 
 
 # ---------------------------------------------------------------------------
@@ -2181,6 +2254,10 @@ func _draw_edge_fade(rect: Rect2, at_top: bool) -> void:
 
 
 ## 详情页的一个页签
+##
+## ⚠ 第 69 轮：**锁住的页签要置灰**（业主：*"未解锁时置灰、点不动"*）。
+##   判据走 `Codex.detail_tab_locked()` —— 与"这个页签列不列出来"
+##   （`Codex.detail_tabs()`）是**两件事**。
 func _draw_detail_tab(tab: Dictionary, rect: Rect2, accent: Color,
 		font_bold: Font) -> void:
 	var k := _k()
@@ -2188,17 +2265,24 @@ func _draw_detail_tab(tab: Dictionary, rect: Rect2, accent: Color,
 		return
 	var active: bool = tab["id"] == _detail_tab
 	var hovered := _hover_id == HID_DETAIL_TAB + String(tab["id"])
+	var locked := Codex.detail_tab_locked(_category, tab["id"], _profile)
 	var fill := COLOR_PAPER.darkened(0.10)
 	if active:
 		fill = COLOR_PAPER_LIGHT
 	elif hovered:
 		fill = COLOR_PAPER.darkened(0.03)
+	# 锁住的那一页**压暗**（与列表页锁定页签同一套做法，见 `_draw_tab()`）
+	if locked and not active:
+		fill = fill.darkened(0.45)
 	_draw_round(rect, fill, 3.0 * k, COLOR_BORDER_SOFT, maxf(1.0, k))
 	if active:
 		draw_rect(Rect2(Vector2(rect.position.x + 2.0 * k, rect.end.y - 3.0 * k),
 			Vector2(rect.size.x - 4.0 * k, 2.0 * k)), accent, true)
-	_draw_line(font_bold, String(tab["name"]), rect, _fs(7),
-		COLOR_INK if active else COLOR_INK_DIM)
+	# 锁住的那一页用更暗的字（与置灰底色配套）
+	var text_color := COLOR_INK if active else COLOR_INK_DIM
+	if locked and not active:
+		text_color = COLOR_INK_DIM.darkened(0.45)
+	_draw_line(font_bold, String(tab["name"]), rect, _fs(7), text_color)
 
 
 ## 「详细」页签：植物 / 僵尸显示数值表；场景 / 增益显示长文

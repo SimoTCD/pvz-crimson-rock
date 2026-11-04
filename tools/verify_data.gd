@@ -2360,6 +2360,14 @@ func _require_key(translations: Dictionary, key: String, what: String) -> void:
 		_problem("%s：翻译键「%s」不在 %s 里" % [what, key, STRINGS_CSV])
 
 
+## **详情页的页签清单里有没有某一个页签**（第 69 轮新增）。
+func _has_detail_tab(tabs: Array, tab_id) -> bool:
+	for tab in tabs:
+		if String(tab["id"]) == String(tab_id):
+			return true
+	return false
+
+
 ## **代码里 `tr("...")` 用到的翻译键必须真的存在**（第 33 轮新增）。
 ##
 ## ── 它防的是什么 ────────────────────────────────────────────
@@ -3092,14 +3100,34 @@ func _check_codex(translations: Dictionary) -> void:
 	for token in Tags.ALL:
 		_require_key(translations, String(Tags.NAME_KEYS.get(token, "")),
 			"标签 %s 的显示名" % String(token))
+	# ── 第 69 轮：**「页签列不列出来」与「现在能不能看」是两件事** ──────
+	#   植物：**永远**列出 4 个（融合没解锁时那个页签照样在，只是点不动）；
+	#   僵尸 / 场景：**永远不列**「融合」（融合只与植物有关）。
 	if Codex.detail_tabs(Codex.CATEGORY_PLANTS).size() != 4:
 		_problem("图鉴：植物详情页应有 4 个页签（简介 / 详细 / 融合 / 故事）")
-	if Codex.detail_tabs(Codex.CATEGORY_ZOMBIES).size() != 4:
-		_problem("图鉴：僵尸详情页应有 4 个页签（简介 / 详细 / 融合 / 故事）")
+	if Codex.detail_tabs(Codex.CATEGORY_ZOMBIES).size() != 3:
+		_problem("图鉴：僵尸详情页应有 3 个页签（简介 / 详细 / 故事 —— 没有融合）")
 	if Codex.detail_tabs(Codex.CATEGORY_SCENES).size() != 3:
 		_problem("图鉴：场景详情页应有 3 个页签（简介 / 详细 / 故事）")
 	if Codex.detail_tabs(Codex.CATEGORY_PERKS).size() != 2:
 		_problem("图鉴：增益详情页应有 2 个页签（简介 / 详细）")
+	# 融合页签**永远**在植物的页签里（哪怕没解锁），但**点不动**。
+	if not _has_detail_tab(Codex.detail_tabs(Codex.CATEGORY_PLANTS), Codex.DETAIL_FUSION):
+		_problem("图鉴：植物详情页应当**永远**列出「融合」页签（没解锁时置灰、点不动）")
+	if _has_detail_tab(Codex.detail_tabs(Codex.CATEGORY_ZOMBIES), Codex.DETAIL_FUSION):
+		_problem("图鉴：僵尸详情页**不该**有「融合」页签")
+	if _has_detail_tab(Codex.detail_tabs(Codex.CATEGORY_SCENES), Codex.DETAIL_FUSION):
+		_problem("图鉴：场景详情页**不该**有「融合」页签")
+	# 「能不能看」由 `detail_tab_locked()` 回答，与"列不列"分开。
+	# ⚠ 这个函数**返回 true = 锁住了**。
+	if Codex.detail_tab_locked(Codex.CATEGORY_PLANTS, Codex.DETAIL_FUSION, null):
+		_problem("图鉴：没有档案时（= 全部解锁）「融合」页签不该是锁住的")
+	if Codex.detail_tab_locked(Codex.CATEGORY_PLANTS, Codex.DETAIL_BRIEF, null):
+		_problem("图鉴：「简介」页签永远不该是锁住的")
+	if Codex.detail_tab_locked(Codex.CATEGORY_ZOMBIES, Codex.DETAIL_FUSION, null):
+		_problem("图鉴：僵尸的「融合」页签（根本不列）不该报成锁住")
+	_require_key(translations, "ui.codex.fusion_locked_hint",
+		"「融合」页签没解锁时的提示")
 	# ── 4) 数值表 / 融合 / BOSS 分组的行为──端到端抽查 ──────────
 	var peashooter: Resource = ContentRegistry.plant_by_id("peashooter")
 	if peashooter == null:

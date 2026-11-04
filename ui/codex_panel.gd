@@ -685,9 +685,11 @@ func detail_tab_rects() -> Array:
 	return result
 
 
-## 详情页两侧翻页箭头：`{"prev": Rect2, "next": Rect2}`
+## 详情页底部的翻页按钮：`{"first", "prev", "next", "last"}`（各一个 Rect2）
+##
+## ⚠ 第 69 轮（需求 5）：这四个按钮从**屏幕左右边缘**挪到了**页面底部**一行。
 func arrow_rects() -> Dictionary:
-	return {"prev": _arrow_rect(true), "next": _arrow_rect(false)}
+	return _detail_pager_button_rects()
 
 
 func describe() -> String:
@@ -950,45 +952,57 @@ func _detail_body_rect() -> Rect2:
 			maxf(1.0, right.end.y - pad - top)))
 
 
-## 详情页左右两侧的翻页箭头（在**整屏边缘**，不是内容板边缘 —— 参考图 3~5）
-func _arrow_rect(left_side: bool) -> Rect2:
-	var board := _board_rect()
-	var left := _detail_left_rect()
-	var height := minf(ARROW_HEIGHT * _k(), left.size.y * 0.7)
-	var width := ARROW_WIDTH * _k()
-	var y := left.position.y + (left.size.y - height) * 0.5
-	# ⚠ 第 57 轮：**内移一个「翻到最前/最后」按钮的宽度** ——
-	#   屏幕最边缘那两小块地方归那两个新按钮（业主要求它们分列在翻页箭头两侧）。
-	var inset := FIRSTLAST_WIDTH * _k()
-	if left_side:
-		return Rect2(Vector2(board.position.x + inset, y), Vector2(width, height))
-	return Rect2(Vector2(board.end.x - width - inset, y), Vector2(width, height))
-
-
-## **"翻到最前 / 翻到最后"按钮**（第 57 轮新增）。
-##
-## ⚠ 位置：业主要求*"分别放在向左和向右翻页的左边和右边（原本的滚动一定范围的按钮让位）"*
-##   —— 也就是**在翻页箭头的外侧**（左边那个在左箭头的左边，右边那个在右箭头的右边）。
-##
-## ⚠ 因此**翻页箭头整体内移**了一个按钮的宽度（`_arrow_rect()` 里减掉），
-##   否则两者会**重叠**在同一块屏幕边缘上（实测踩过）。
-func _firstlast_rect(to_last: bool) -> Rect2:
-	var board := _board_rect()
-	var arrow := _arrow_rect(not to_last)   # "翻到最后"在右箭头的右边
-	var height := minf(ARROW_HEIGHT * _k(), _detail_left_rect().size.y * 0.7)
-	var width := FIRSTLAST_WIDTH * _k()
-	var y := arrow.position.y
-	if to_last:
-		return Rect2(Vector2(board.end.x - width, y), Vector2(width, height))
-	return Rect2(Vector2(board.position.x, y), Vector2(width, height))
-
-
 ## 详情页底部的"第 N / M 个"位置指示（右端同样给关闭按钮让位，免得文字钻到按钮下面）
+##
+## ⚠ 第 69 轮（需求 5）：这一行现在**与四个翻页按钮同处一行**（`_detail_pager_row_rect()`），
+##   文字画在中间两个按钮之间。
 func _detail_counter_rect() -> Rect2:
 	var board := _board_rect()
 	var right := _close_rect().position.x - 5.0 * _k()
 	return Rect2(Vector2(board.position.x, board.end.y - 15.0 * _k()),
 		Vector2(maxf(1.0, right - board.position.x), 13.0 * _k()))
+
+
+# ---------------------------------------------------------------------------
+# 第 69 轮：详情页底部的翻页行（需求 5）
+# ---------------------------------------------------------------------------
+#
+# ⚠ 业主第 69 轮需求 5：
+#   *"在植物、僵尸、场景的具体条目中，翻页按钮（向左/右翻一页，和翻到最左/右，
+#     都是）应当被放在页面下方的部分，就像在所有的植物、僵尸、场景的索引界面中
+#     的这些按钮一样放到页面下方。"*
+#
+# ⇒ 四个按钮（**最前 / 上一条 / 下一条 / 最后**）从**屏幕左右边缘**挪到
+#   **页面底部的一行**，与列表页的分页行同一套做法（`_pager_row_rect()`）。
+#
+# ⚠ 按钮的**行为**也按需求 2 改了：
+#   * 「上一条 / 下一条」= **切换条目**（不再是"滚动正文一定范围"）；
+#   * 「最前 / 最后」= 与 **Shift + 方向键完全相同**（业主明确这么说）。
+
+## 详情页底部的翻页行（与列表页的分页行同一套位置口径）。
+func _detail_pager_row_rect() -> Rect2:
+	var board := _board_rect()
+	var height := 16.0 * _k()
+	# ⚠ 右端给"关闭"按钮让位（与 `_pager_row_rect()` 同一个理由）。
+	var left := board.position.x + 4.0 * _k()
+	var right := _close_rect().position.x - 6.0 * _k()
+	return Rect2(Vector2(left, board.end.y - height - 3.0 * _k()),
+		Vector2(maxf(1.0, right - left), height))
+
+
+## 详情页底部翻页行的四个按钮：
+## `{"first": 最前, "prev": 上一条, "next": 下一条, "last": 最后}`
+func _detail_pager_button_rects() -> Dictionary:
+	var row := _detail_pager_row_rect()
+	var k := _k()
+	var size := Vector2(18.0 * _k(), row.size.y)
+	# 左边两个：最前 / 上一条（**最前**在最外侧）
+	var first := Rect2(row.position, size)
+	var prev := Rect2(Vector2(row.position.x + size.x + 2.0 * k, row.position.y), size)
+	# 右边两个：下一条 / 最后（**最后**在最外侧）
+	var next := Rect2(Vector2(row.end.x - size.x * 2.0 - 2.0 * k, row.position.y), size)
+	var last := Rect2(Vector2(row.end.x - size.x, row.position.y), size)
+	return {"first": first, "prev": prev, "next": next, "last": last}
 
 
 ## 详情页左栏底部的类型条 / 增益开关
@@ -1056,11 +1070,13 @@ func _rebuild_hotspots() -> void:
 				_add_hotspot(HID_DETAIL_TAB + String(tab["id"]),
 					_detail_tab_rect(tab["id"]))
 			var count := current_entries().size()
-			_add_hotspot(HID_ARROW_PREV, _arrow_rect(true), _detail_index > 0)
-			_add_hotspot(HID_ARROW_NEXT, _arrow_rect(false), _detail_index < count - 1)
-			# 第 57 轮："翻到最前 / 翻到最后"（可滚时才可用）
-			_add_hotspot(HID_FIRST, _firstlast_rect(false), _detail_scroll > 0.5)
-			_add_hotspot(HID_FIRST_LAST, _firstlast_rect(true), _detail_scroll_max > 0.5)
+			# ⚠ 第 69 轮（需求 5）：四个翻页按钮**挪到页面底部**的翻页行里。
+			var pager := _detail_pager_button_rects()
+			var has_entries := Codex.navigable_count(_category, _profile) > 1
+			_add_hotspot(HID_ARROW_PREV, pager["prev"], has_entries)
+			_add_hotspot(HID_ARROW_NEXT, pager["next"], has_entries)
+			_add_hotspot(HID_FIRST, pager["first"], has_entries)
+			_add_hotspot(HID_FIRST_LAST, pager["last"], has_entries)
 			var entry := _current_entry()
 			if entry != null and Codex.entry_kind(_category, entry) == Codex.KIND_PERK:
 				var locked: bool = Codex.entry_locked(_category, entry, _profile)
@@ -1481,19 +1497,20 @@ func _activate(id_text: String) -> void:
 	if id_text.begins_with(HID_DETAIL_TAB):
 		set_detail_tab(StringName(id_text.substr(HID_DETAIL_TAB.length())))
 		return
+	# ⚠ 第 69 轮（需求 2）：这四个按钮**切换条目**了（不再是"滚动正文一定范围"）。
+	#   「上一条 / 下一条」= 上一条 / 下一条（跨小类时连续）；
+	#   「最前 / 最后」= 与 **Shift + 方向键完全相同**（业主明确这么说）。
 	if id_text == HID_ARROW_PREV:
-		_page_scroll(-1)
+		navigate_detail(-1)
 		return
-	# 第 57 轮：**翻页按钮改为"滚动一定范围"**（带滑动动画）；
-	# "翻到最前 / 翻到最后"两个新按钮同理。
 	if id_text == HID_ARROW_NEXT:
-		_page_scroll(1)
+		navigate_detail(1)
 		return
 	if id_text == HID_FIRST:
-		_scroll_to_first()
+		navigate_detail_to_subclass_end(false)
 		return
 	if id_text == HID_FIRST_LAST:
-		_scroll_to_last()
+		navigate_detail_to_subclass_end(true)
 		return
 	if id_text == HID_PERK_TOGGLE_DETAIL:
 		toggle_perk_at(_detail_index)
@@ -2149,12 +2166,14 @@ func _draw_arrow(rect: Rect2, left_side: bool, hovered: bool, enabled: bool) -> 
 ##
 ## 画法：一个圆角小方块 + 里面的**双三角**（像"快进到头"）。
 ## `to_last` = true = 翻到最后（双三角朝右）；false = 翻到最前（朝左）。
-func _draw_firstlast_button(rect: Rect2, to_last: bool) -> void:
+##
+## ⚠ 第 69 轮（需求 5）：这个按钮**挪到页面底部**的翻页行里，
+##   并且行为改成"跳到当前小类的首 / 末"（与 Shift + 方向键完全相同）。
+func _draw_firstlast_button(rect: Rect2, to_last: bool, enabled: bool = true) -> void:
 	var k := _k()
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return
 	var id_text := HID_FIRST_LAST if to_last else HID_FIRST
-	var enabled: bool = (_detail_scroll_max > 0.5) if to_last else (_detail_scroll > 0.5)
 	var hovered: bool = _hover_id == id_text
 	var fill := COLOR_ARROW if enabled else COLOR_ARROW_OFF
 	if hovered and enabled:
@@ -2229,17 +2248,97 @@ func _draw_detail_page() -> void:
 		_draw_line(font_bold, type_text, bar, _fs(6), COLOR_TEXT_LIGHT)
 	# 右侧内容板 + 页签
 	_draw_right_panel(entry, kind, accent, font_body, font_bold)
-	# 左右翻页箭头（在所有内容之上画，保证可点）
-	var count := current_entries().size()
-	var arrows := arrow_rects()
-	_draw_arrow(arrows["prev"], true, _hover_id == HID_ARROW_PREV, _detail_index > 0)
-	_draw_arrow(arrows["next"], false, _hover_id == HID_ARROW_NEXT, _detail_index < count - 1)
-	# 第 57 轮：**"翻到最前 / 翻到最后"**两个按钮（在翻页箭头的外侧）
-	_draw_firstlast_button(_firstlast_rect(false), false)
-	_draw_firstlast_button(_firstlast_rect(true), true)
-	# 底部位置指示
-	_draw_line(font_body, "%d / %d" % [_detail_index + 1, count],
-		_detail_counter_rect(), _fs(6), COLOR_INK_DIM)
+	# ⚠ 第 69 轮（需求 5）：四个翻页按钮**挪到页面底部的一行**
+	#   （与列表页的分页行同一套做法），不再钉在屏幕左右边缘。
+	_draw_detail_pager(font_body)
+
+
+## **详情页底部的翻页行**（第 69 轮需求 5）。
+##
+## 从左到右：**最前 · 上一条 ···· 第 N / M 个 ···· 下一条 · 最后**
+## ⚠ 按钮行为按需求 2 改了：
+##   * 「上一条 / 下一条」= **切换条目**（跨小类时连续）；
+##   * 「最前 / 最后」= 与 **Shift + 方向键完全相同**（业主明确这么说）。
+func _draw_detail_pager(font_body: Font) -> void:
+	var k := _k()
+	var pager := _detail_pager_button_rects()
+	# ── 「最前 / 最后」两个按钮（双三角）──────────────────────────
+	# 可用性：当前条目**不是**当前小类的端点时才有意义
+	#（在端点上时按它 = 跨到相邻小类，那条路也归它管）。
+	var entry := _current_entry()
+	var at_sub_first := false
+	var at_sub_last := false
+	if entry != null:
+		var sub_first: Variant = Codex.navigable_subclass_end(
+			_category, _tab_id, entry, false, _profile)
+		var sub_last: Variant = Codex.navigable_subclass_end(
+			_category, _tab_id, entry, true, _profile)
+		at_sub_first = sub_first == entry
+		at_sub_last = sub_last == entry
+	var total := Codex.navigable_count(_category, _profile)
+	var has_entries := total > 1
+	_draw_firstlast_button(pager["first"], false, not at_sub_first or has_entries)
+	_draw_firstlast_button(pager["last"], true, not at_sub_last or has_entries)
+	# ── 「上一条 / 下一条」两个箭头 ──────────────────────────────
+	_draw_arrow(pager["prev"], true, _hover_id == HID_ARROW_PREV, has_entries)
+	_draw_arrow(pager["next"], false, _hover_id == HID_ARROW_NEXT, has_entries)
+	# ── 中间的「第 N / M 个」────────────────────────────────────
+	var text_rect := Rect2(
+		Vector2(pager["prev"].end.x + 4.0 * k, _detail_pager_row_rect().position.y),
+		Vector2(maxf(1.0, pager["next"].position.x - pager["prev"].end.x - 8.0 * k),
+			_detail_pager_row_rect().size.y))
+	var counter := _counter_position_and_total()
+	_draw_line(font_body, "%d / %d" % [counter[0], counter[1]], text_rect, _fs(6),
+		COLOR_INK_DIM)
+
+
+## **当前条目在"可查看条目扁平序列"里的位置**（第 N / M 个的 N）。
+##
+## ⚠ 第 69 轮（任务 Q）：**分母用常量控制** ——
+##   业主原话：*"请在代码里用一个常量来控制。目前先做成「当前小类的条数」。
+##   修改这个常量就可以切换回「改成整个大类的可查看总数」。"*
+##
+## ⇒ `COUNTER_SCOPE` 就是那个常量：
+##   * `COUNTER_SCOPE_SUBCLASS`（**当前**）—— 分母 = 当前小类的可查看条目数；
+##   * `COUNTER_SCOPE_CATEGORY` —— 分母 = 整个大类（植物 / 僵尸 / 场景 / 增益）
+##     的可查看条目数。
+const COUNTER_SCOPE_SUBCLASS := 0
+const COUNTER_SCOPE_CATEGORY := 1
+
+## **「第 N / M 个」的口径**（改这一个常量就能切换分母）。
+const COUNTER_SCOPE := COUNTER_SCOPE_SUBCLASS
+
+
+## **「第 N / M 个」的 N 与 M**（`{position, total}`，都是从 1 起算的界面口径）。
+##
+## ⚠ 分子与分母**必须同一个口径**（否则"N / M"会看着像越界）。
+func _counter_position_and_total() -> Array:
+	var entry := _current_entry()
+	if entry == null:
+		return [1, 1]
+	if COUNTER_SCOPE == COUNTER_SCOPE_CATEGORY:
+		var all := Codex.navigable_entries(_category, _profile)
+		for i in all.size():
+			if all[i]["entry"] == entry:
+				return [i + 1, all.size()]
+		return [1, all.size()]
+	# 当前小类
+	var same: Array = []
+	for item in Codex.navigable_entries(_category, _profile):
+		if item["tab_id"] == _tab_id:
+			same.append(item["entry"])
+	for i in same.size():
+		if same[i] == entry:
+			return [i + 1, same.size()]
+	return [1, maxi(1, same.size())]
+
+
+## **当前条目在"可查看条目扁平序列"里的位置**（从 0 起算；找不到返回 0）。
+func _navigable_position() -> int:
+	var entry := _current_entry()
+	if entry == null:
+		return 0
+	return Codex.navigable_position(_category, entry, _profile)
 
 
 ## 详情页左栏的主题色：植物绿 / 僵尸红蓝 / 场景青 / 增益金

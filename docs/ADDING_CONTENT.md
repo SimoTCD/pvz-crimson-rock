@@ -790,6 +790,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
+| `codex_attributes` | Array | （空数组） |  |
+| `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 植物 PlantData
 
@@ -862,6 +864,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
+| `codex_attributes` | Array | （空数组） |  |
+| `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 僵尸 ZombieData
 
@@ -912,6 +916,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
+| `codex_attributes` | Array | （空数组） |  |
+| `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 防具 ArmorData
 
@@ -940,6 +946,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
+| `codex_attributes` | Array | （空数组） |  |
+| `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 子弹 BulletData
 
@@ -968,6 +976,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
+| `codex_attributes` | Array | （空数组） |  |
+| `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 关卡 LevelData
 
@@ -1098,6 +1108,15 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `icon_size` | Vector2 | `(40.0, 40.0)` |  |
 | `perk_enabled_by_default` | bool | `false` |  |
 | `design_note` | String | （空字符串） |  |
+
+### 图鉴属性条目 CodexAttribute（第 69 轮新需求 3）
+
+`res://core/data/codex_attribute.gd`
+
+| 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
+| --- | --- | --- | --- |
+| `title` | String | （空字符串） |  |
+| `content` | String | （空字符串） |  |
 
 ### 通关奖励 LevelReward（第 58 轮）
 
@@ -1485,3 +1504,84 @@ design_note = "……"
 
 **给图鉴加「故事」**：植物 / 僵尸在各自的 `.tres` 里写 `story_key = "story.plant.<id>"` /
 `story.zombie.<id>`，补 CSV 并 `--import`（详见第 2 / 3 节）。没写就显示 **"暂无故事。"**。
+
+### 9.11 第 69 轮：给图鉴加「属性条目」与「机制详解」
+
+**这两样都只给图鉴显示用，不影响任何实际玩法数据。**
+
+#### 「属性条目」（简介页：描述文字**下面**的那几行）
+
+每一条 = **标题（必选）** + **内容（可选）**（脚本 `res://core/data/codex_attribute.gd`）。
+
+**三种写法**（`title` 字段）：
+
+| 写法 | 标题从哪来 | 内容从哪来 |
+|---|---|---|
+| `title = "health"` | 自动查表（`core/codex.gd::ATTR_TITLE_KEYS`）-> 翻译键 | **自动**读那个属性的实际值 |
+| `title = "key:ui.codex.attr.my_cool"` | 直接用这个**翻译键**（自定义标题） | 见下 |
+| `title = "fake_xxx"` | `ui.codex.attr.fake_xxx` | `.tres` 里 `fake_attributes` 的那个值 |
+
+**内容**（`content` 字段）：
+
+* **留空** => 自动读实际属性值；
+* **写了一个翻译键** => 用那个键的译文；译文里可以带 `%s`，实参数值**自动带进去**
+  （所以"中（1.5 秒）"里的 `1.5` 会**跟着实际数据走**）。
+
+**没写 `codex_attributes` 的话**，按植物的**类型标签**走**缺省**
+（`core/codex.gd::ATTR_DEFAULTS_BY_ROLE`）：
+
+| 类型标签 | 缺省展示 |
+|---|---|
+| `attacker` 攻击型 | 伤害 / 攻击间隔 / 攻击形态 |
+| `producer` 生产型 | 产阳光量 / 产阳光间隔 / 生命值 |
+| `defender` 防御型 | 生命值 / 防御 / 抗性 |
+| `supporter` 辅助型 | 攻击形态 / 生命值 |
+| `trap` 陷阱型 | 攻击形态 / 生命值 |
+| **没有分工标签** | **通用缺省**：生命值 / 攻击形态 / 阳光消耗 |
+
+⚠ **一个植物有多个类型标签**时（`torchwood` = defender + supporter），
+按 `core/tags.gd` 的 `ROLE_TAGS` 顺序**依次合并**，重复的只留第一个。
+⚠ 类型标签清单**只用** `core/tags.gd` 的 `ROLE_TAGS`，**不要在别处另写一份**。
+
+**最小例子**（寒冰射手 `data/plants/snowpea.tres`）：
+
+```ini
+[ext_resource type="Script" path="res://core/data/codex_attribute.gd" id="3_attr"]
+
+[sub_resource type="Resource" id="Resource_attr_snowpea"]
+script = ExtResource("3_attr")
+title = "fake_attack_interval"
+
+[resource]
+script = ExtResource("1_plant_data")
+codex_attributes = Array[Resource]([SubResource("Resource_attr_snowpea")])
+fake_attributes = {
+"fake_attack_interval": "ui.codex.attr.fake_pace"
+}
+```
+
+配合 CSV 里的两条译文（`ui.codex.attr.fake_attack_interval` = "攻击节奏"、
+`ui.codex.attr.fake_pace` = "中（%s）"），图鉴上就显示成
+**「攻击节奏 · 中（1.5 秒）」** —— 那个 `1.5` 是**实际**的攻击间隔。
+
+⚠ **假属性的键必须带 `fake_` 前缀**（业主："变量名前面要有一个一眼看出来的前缀"）。
+⚠ 假属性的**值是一个翻译键**（这样能随语言切换）；键不存在时**原样显示**那串字。
+
+#### 「机制详解」（详细页：数值表**下面**的那一段）
+
+* **纯文本**，**完全由翻译文件控制**：键 = **`ui.codex.mech.<条目 id>`**
+  （植物 `ui.codex.mech.peashooter`、僵尸 `ui.codex.mech.zombie`、场景 `ui.codex.mech.lawn`）；
+* **没有键就不显示那一段**（缺键不是错误）；
+* 植物 / 僵尸 / 场景**都有**这一段；
+* ⚠ 写的时候**按现在的实际**写（伤害数值、攻击间隔、爆炸范围都取自 `.tres`），
+  业主不满意可以自己改 CSV。
+
+#### 三步
+
+1. 改 `data/plants/<id>.tres`（或 `data/zombies/` / `data/codex/`）里的
+   `codex_attributes` / `fake_attributes`；
+2. `translations/strings.csv` 补齐 `ui.codex.attr.*` 与 `ui.codex.mech.*` 的键，
+   然后**必须**跑 `--headless --import`；
+3. 跑 `-- --verify` 与 `probes/probe69/verify_codex_attr.gd`。
+
+**不用改代码** —— 属性条目的取值、排序、缺省全在 `core/codex.gd` 里。

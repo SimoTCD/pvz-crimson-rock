@@ -7,9 +7,9 @@
 
 ## 0. 你的角色与工作方式
 
-你是这个项目的实现者（coding agent），我是 **Project Owner**。项目已有 **62 轮**迭代历史，
+你是这个项目的实现者（coding agent），我是 **Project Owner**。项目已有 **69 轮**迭代历史，
 所有已确认的规则、决策理由、踩过的坑都写在 `docs/GAME_DESIGN_DETAILED.md` 里
-（**约 11600 行，必须优先读它**，尤其第 2、3、16 节）。
+（**约 12700 行，必须优先读它**，尤其第 2、3、16 节）。
 **要动手加东西（植物 / 僵尸 / 关卡）时先读 `docs/ADDING_CONTENT.md`** ——
 它是操作手册：字段清单、缺省值、`.tres` 的三条铁律、自检命令。（第 35 轮新增）
 **要改文字 / 字体 / 字体样式 / 字重 / 描边 / 颜色 / 提示的停留时间时先读
@@ -1026,7 +1026,8 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 
 ## 8. ★ 下一步该干什么（这是你接手后的第一件事）
 
-> **最近一轮是第 64 轮（2026-10-22）**（设计文档 **16.67**）。业主要求给关卡内的
+> **最近一轮是第 69 轮（2026-11-05）**（设计文档 **16.72**；交付状态见**第 29 节**）。
+> ⚠ 下面这段是**第 64 轮**的原始记录（拖曳操作那一轮），**保留作参考**。业主要求给关卡内的
 > **拖曳操作** + 一个**「允许拖曳操作」设置** + **手上东西的指针预览**：
 > ① ★★ **拖曳操作**（植物卡 / 铲子 / 叶绿素 全支持，**常规卡与奇兵卡都包括**）：
 >    新文件 `gameplay/battle/drag_controller.gd` 是一个**与"手"完全解耦**的状态机
@@ -2963,6 +2964,90 @@ Godot 的 `InputEventMouseButton` 有 `double_click` 属性，但本工程**不�
 ⚠ **有的下拉框选项是后来才装进去的**（"窗口分辨率"那一列在 `_rebuild_resolution_options()`
 里才装）—— 因此那一处之后**还要再算一次**，否则它按"空列表"算出来的宽度偏小。
 
+### 4.119 ★★★ `CanvasItem` 的绘制命令会**一直留着**，直到有人 `queue_redraw()`（第 69 轮）
+
+**症状**：业主报"退出条目后，介绍文字一直留在屏幕上"。
+
+**根因**：第 57 轮把详情页正文搬进了一个 `clip_contents = true` 的**子控件**
+`_detail_body_layer`，绘制期间 `_canvas` 指向那个子控件。
+离开详情页时 `_refresh()` 只给它**重排位置**、**不请求重画** ⇒
+**上一条植物的简介/故事原样留在屏幕上**，压着列表。
+
+**做法**：离开详情页时把这一层**藏掉**（`visible = false`，与 `_portrait_layer` 同一做法）
+**并且** `queue_redraw()` 一次（重画时 `_draw_detail_body_layer()` 因
+`_view != VIEW_DETAIL` 提前返回 ⇒ **旧命令被清空**）。
+
+> ⚠ 教训的推广：**凡是把内容画在子控件上的界面，"离开这个视图"时必须
+>   **同时**做两件事：藏起来 + 清掉绘制命令。只做一件就会出现"残留"。
+
+### 4.120 ★★★ 在**别人的 draw 信号**里调 `self.draw_*()` 会被引擎**静默丢弃**（第 69 轮）
+
+**症状**：业主报"融合页的配方只剩色块，植物名与图标整块消失"。
+
+**根因**：两个绘制 helper **写死了 `self`**（`_draw_shape()` / `_draw_wrapped_centered()`），
+而正文期间绘制目标其实是**裁剪层**。在别人的 draw 信号里调 `self.draw_*()`，
+引擎**只报一行** "Drawing is only allowed inside this node's `_draw()`"，
+**没有任何其他症状** —— 底色 / `+` / `=` / 标题都正常（它们走了 `_target()`），
+**只有图标和名字消失**。
+
+**做法**：绘制一律走 `_target()`（一个"当前画到哪"的开关）。
+⚠ 列表页上 `_target()` 恰好等于 `self`，所以对原有调用点无副作用。
+
+### 4.121 ★★★ Godot 的 `_unhandled_key_input` 是**逆树序**分发，且**隐藏节点照样收得到键**（第 69 轮）
+
+**症状**：从**选关界面**打开图鉴，方向键与 ESC 全被选关面板吃掉，图鉴收不到。
+
+**三条实测事实**：
+
+1. `_unhandled_key_input` 按**逆树序**分发（**后加的兄弟先收到**）；
+2. **隐藏的节点照样收得到键**；
+3. 先收到的那一个若调了 `accept_event()`，后面的**全都收不到**。
+
+`scenes/main.gd` 里 codex_panel **先加**（:260）、level_select **后加**（:270）
+⇒ 选关先收到；而 `_open_codex()` 只把选关 `visible = false`
+（`_open` 仍是 true —— 图鉴关掉后还要把它放回来），
+选关的键盘处理**只判 `_open` 不判 `visible`** ⇒ 键被吃掉。
+
+**做法**：**隐藏的面板不该响应输入** ⇒ 三个面板的 `_unhandled_key_input()`
+判据都加上 `visible`（`level_select_panel` / `profile_panel` / `settings_panel`）。
+
+### 4.122 ★★ `Array[StringName].sort()` **不是按字母序**（第 69 轮）
+
+它按 `StringName` 的**内部指针 / 散列**排，顺序是**随机**的。
+实测 `[special, explosive, fruit]` 排成 `[special, fruit, explosive]`。
+
+✅ 一律用 `sort_custom(func(a, b): return String(a) < String(b))`
+（`core/tags.gd` 里有 `_by_string()` 这个比较函数）。
+⚠ 写"按字母序排"的自测时**一定要自己算一遍** ——
+探针 `probes/probe69/verify_codex_tags.gd` 就是靠它抓出这个坑的。
+
+### 4.123 ★★ `Input.is_key_pressed()` **读不到** `Input.parse_input_event()` 送进去的合成事件（第 69 轮）
+
+Godot 4.7 实测：送一个 `InputEventKey`（`keycode` 与 `physical_keycode` 都设了）
+进去之后，`Input.is_key_pressed(KEY_CTRL)` **仍然是 false**。
+⇒ 自测探针**没法**用这条路造"按住 Ctrl"的状态。
+
+✅ 滚轮的修饰键**直接读事件自带的标志位**：
+`InputEventMouseButton` 继承自 `InputEventWithModifiers`，
+自带 `ctrl_pressed` / `shift_pressed` ⇒ `_on_wheel(delta, ctrl, shift)`。
+⚠ **空格不是修饰键**（滚轮事件里没有它的标志位）⇒ 用 `_input()` 自己跟踪
+（`_input()` 比 `_unhandled_key_input()` 更早、更全）。
+
+### 4.124 ★★ 无头模式下**拿不到画面**，带窗口跑时**真实鼠标事件会被派发**（第 69 轮）
+
+* `get_viewport().get_texture().get_image()` 在 `--headless` 下返回 **null**
+  ⇒ 要看画面**必须带窗口**跑探针（`--script` 不加 `--headless`）；
+* **带窗口跑时真实鼠标事件会被派发** ⇒ 鼠标停在卡片上会给那张卡片加一圈
+  **悬停高亮**，两次截图的高亮落在不同卡片上 ⇒ **比对结果会飘**
+  （实测 603~2505 不等）。
+  ✅ 截图前一律 `Input.warp_mouse((3, 3))`，两次的悬停状态完全一致。
+
+### 4.125 ★ 像素栅格是**半像素**的极限（第 69 轮）
+
+徽章上的数字按**墨迹**居中之后，偏差仍是 **0.5 像素**（数字高 5 像素、圆高 10 像素）；
+再往下挪 1 像素就变成偏上 0.5 像素 —— 只是换个方向偏。
+⇒ **别再微调了**（0.5/10 = 5%，看不出来），把旋钮留着并**把实测值写进注记**。
+
 ### 第 59 轮交付状态
 
 | 项 | 状态 |
@@ -3463,7 +3548,9 @@ ff.allow_system_fallback = false      # ← 关键：模拟工程 .import 里的
 
 ---
 
-## 27. ★ 第 69 轮（2026-11-04）：图鉴功能改进 —— **8 条需求的根因与待办（尚未动工）**
+## 27. ★ 第 69 轮（2026-11-04）：图鉴功能改进 —— **8 条需求的根因与待办**
+
+> ✅ **已全部落地**（2026-11-05，第 29 节有交付状态表）。这一节保留为**根因分析**（仍然值得读）。
 
 > **本轮只梳理需求，一行代码都没改。** 业主要求：*"你这一次先梳理我的需求，暂时不做任何事"*
 > —— 于是这一节就是**动手前的施工图**：8 条需求各自的**根因（落到文件+行号）**、
@@ -3583,10 +3670,14 @@ ORDER=LEVEL_SELECT_ACCEPTS   # 先收到的那个 accept_event() 之后，后面
 
 ---
 
-## 28. ★ 第 69 轮续：业主的 3 项拍板 + 5 条新需求（2026-11-04 深夜，仍未动工）
+## 28. ★ 第 69 轮续：业主的 3 项拍板 + 5 条新需求（2026-11-04 深夜）
+
+> ✅ **本节已全部落地** —— 交付状态见 **第 29 节**（2026-11-05）。
+> 这一节保留为**施工图**（业主的原话与拍板记录仍然有效）。
 
 > 业主答复了 27.7 的三个小决策，并追加了 **5 条新需求**。本节是**第二轮的施工图**。
-> 与第 27 节合起来 = 本轮（69 轮）全部待办。**仍然一行代码都没改。**
+> 与第 27 节合起来 = 本轮（69 轮）全部待办。
+> ✅ **已全部落地**（2026-11-05，第 29 节有交付状态表）。
 
 ### 28.1 业主对 27.7 三个小决策的答复（已确认）
 
@@ -3753,3 +3844,69 @@ Ctrl / Shift 按住 → 翻页签 / 首末。
    `core/tags.gd` 已有 `ROLE_TAGS`（= 业主点名的五个类型标签），**直接用它**，
    不要在 `core/codex.gd` 里另写一份 —— 否则"哪些是类型标签"就有了两个出处
    （这正是 `PROJECT_RULES.md` "One source of truth per concern" 要防的事）。
+
+## 29. ★★★ 第 69 轮（2026-11-05）：图鉴八条需求 **全部落地**
+
+> 第 27 节（8 条需求的根因）与第 28 节（业主的 3 项拍板 + 5 条新需求）是这一轮的施工图；
+> 本节是**交付状态**。**21 次 git 提交**，工作区干净。
+
+### 29.1 交付状态
+
+| # | 业主的要求 | 落在哪 | 状态 |
+|---|---|---|---|
+| 1 | 退出条目后**介绍文字残留** | `ui/codex_panel.gd::_refresh()`（裁剪层 `visible` + `queue_redraw()`） | ✅ `33468ec` |
+| 2 | 翻页按钮改成**切换条目**；**翻到最左/最右** = 已解锁可查看的第一个/最后一个 | `core/codex.gd::navigable_*` + `ui/codex_panel.gd::navigate_detail()` | ✅ `573ff42` |
+| 3 | **融合页配方只显示色块** | `ui/codex_panel.gd::_draw_shape()` / `_draw_wrapped_centered()` 改走 `_target()` | ✅ `486664a` |
+| 4 | **键盘翻页**（方向键 / A D / 滚轮） | `ui/codex_panel.gd::_unhandled_key_input()` / `_on_wheel()` | ✅ `573ff42` |
+| 5 | 翻页按钮**挪到页面下方** | `ui/codex_panel.gd::_detail_pager_row_rect()` | ✅ `177e41d` |
+| 6 | 僵尸 / 场景**不显示**「融合」页签；植物**永远显示** 4 个 | `core/codex.gd::detail_tabs()` / `detail_tab_locked()` | ✅ `112ed31` |
+| 7 | 条目标题改 **burbank_big** | `ui/codex_panel.gd::_draw_detail_page()` | ✅ `bc1f13d` |
+| 8 | 费用徽章**左上角** + 叶绿素**紫色** + **burbank_big** | `ui/codex_panel.gd::_draw_card_badge()` | ✅ `bc1f13d` |
+| 新 1 | 方向键**重新分工** | 同 #4 | ✅ `573ff42` |
+| 新 2 | 融合芯片**可点击跳转** + 悬停高亮 | `ui/codex_panel.gd::_jump_to_fusion_chip()` | ✅ `8b97edc` |
+| 新 3 | 「简介」页的**属性条目** | `core/codex.gd::attribute_entries()` + `core/data/codex_attribute.gd`（新） | ✅ `c76b67b` |
+| 新 4 | **假属性**（`fake_` 前缀） | `core/data/entity_data.gd::fake_attributes` | ✅ `c76b67b` |
+| 新 5 | 类型标签**排最前** | `core/tags.gd::display_order()` | ✅ `7ce6111` |
+| 追加 | 「详细」页的**机制详解**段落（46 条中英双语） | `core/codex.gd::entry_mechanics()` | ✅ `9397de7` |
+| 数据 | 毁灭菇改成**奇兵植物**（业主的数据改动 + 设计注记同步） | `data/plants/doomshroom.tres` | ✅ `c3df526` |
+| 追加 | **滚轮方案 A -> B**（常量控制）；**列表页跨小类翻页**；**费用数字**字号/居中/白色 | `ui/codex_panel.gd`（`WHEEL_MODE` / `_page_across_subcategories()` / `_draw_card_badge()`） | ✅ `a432c25` |
+
+### 29.2 自测（本轮建的探针全在 `probes/probe69/`）
+
+**13 个探针，合计 190 项断言**，每个都做了**负向对照**（改回去必然失败）：
+
+| 探针 | 断言数 | 验什么 |
+|---|---|---|
+| `verify_codex_fusion.gd` | 9 | 融合页正文**画在裁剪层**上 |
+| `verify_codex_tabs.gd` | 18 | 页签「列出来」与「能看」分开 + 锁定态 |
+| `verify_codex_tags.gd` | 37 | 标签排序（**逐株核对 31 株**） |
+| `verify_codex_nav.gd` | 15 | 跨小类导航模型 + 跳过锁定条目 |
+| `verify_codex_keys.gd` | 18 | 方向键 / A D W S / Ctrl / Shift（**送真事件**） |
+| `verify_codex_fusion_chip.gd` | 11 | 融合芯片点击跳转 + 锁定时给提示 |
+| `verify_codex_wheel.gd` | 18 | 滚轮方案 B + 列表页跨小类 |
+| `verify_codex_attr.gd` | 24 | 属性条目 + 假属性 + 机制详解覆盖度 |
+| `verify_key_steal.gd` | 8 | **隐藏面板不吞键** |
+| `verify_codex_badge.gd` / `_badge_digit.gd` | 6 + 6 | 徽章位置/颜色/字号/居中 |
+| `capture_codex_*.gd` | （截图） | 实机画面取证 |
+
+### 29.3 下一步（**这一轮没有欠账**）
+
+业主第 69 轮的**全部**需求已落地。下一轮可能的方向（**动手前先问业主**）：
+
+* **机制详解的文本**业主说"如果我不满意，之后我会自己在语言翻译文件里改它" ——
+  他可能会来改 CSV；**不要**把文本写进代码；
+* **属性条目**同理：业主随时可能给某株植物加 `codex_attributes` / `fake_attributes`；
+* 路线图上的**下一件正事**（与本轮无关）：见 `docs/GAME_DESIGN_DETAILED.md` 的路线图小节。
+
+### 29.4 ⚠ 下一位接手的人请先读这几条
+
+1. **`core/codex.gd` 是图鉴的唯一读取模型** —— "图鉴里显示什么"全部在那里回答一次，
+   `ui/codex_panel.gd` 只负责画。**别在界面里算**。
+2. **本轮那七条教训（4.119 ~ 4.125）** 是这一轮踩出来的，**每一条都有探针佐证** ——
+   改图鉴之前先读一遍，能省几个小时。
+3. **探针要带窗口跑**（`--script` 不加 `--headless`）才能看画面；
+   截图前 `Input.warp_mouse((3,3))` 把悬停状态固定住。
+4. **假档案必须在 `panel.open()` 之后才设**（`open()` 第一行就把 `_profile` 冲掉了）；
+   **整页都锁定的小类切不过去**（`select_tab()` 会拒绝）。
+5. 改完 `translations/strings.csv` **必须** `--headless --import`，
+   否则新键在游戏里显示成键名本身。

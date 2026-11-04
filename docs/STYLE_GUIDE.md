@@ -1457,3 +1457,51 @@ var drag_controller: DragController = null    # ← 这样推断才有类型
 
 - 好处：预览与场上那株**永远一致**，将来美术接入（G1）时**自动跟着换**，
   不需要第二处修改 —— 这正是本工程"同一件事只画一次"的惯例。
+
+### 6.26 第 69 轮：图鉴的费用徽章 / 条目标题 / 属性条目 / 提示条
+
+**(a) 费用徽章上的那个数字**（图鉴**列表页**的卡片左上角）
+
+| 想改什么 | 常量 / 出处 | 现在的值 |
+|---|---|---|
+| 徽章**位置** | `ui/codex_panel.gd::_draw_card_badge()` | 卡片**左上角**（第 69 轮从右上角挪过来） |
+| 徽章**圆色** | **引用选卡界面那一支**：`SeedPack.SUN_COLOR`（黄）/ `SeedPack.PLANT_FOOD_COST_COLOR`（紫） | `#f5d21a` / `#8b2fd6` |
+| 数字**颜色** | `SeedPack.COST_COLOR_OK`（阳光 = **黑**）/ `SeedPack.COST_COLOR_PLANT_FOOD`（叶绿素 = **白**） | 黑 / 白 |
+| 数字**字号** | `BADGE_DIGIT_FONT_SIZE` | 7（= 选卡界面 `SeedPack.COST_FONT_SIZE`） |
+| 数字**微调** | `BADGE_DIGIT_NUDGE` | `(0, 0)`（量出来的：半像素就是像素栅格的极限） |
+
+> ⚠ **颜色一律引用 `ui/seed_pack.gd`**，不要在图鉴里第三处写死 ——
+>   业主原话：*"颜色依然用常量去控制，而不是写死在代码里"*。
+
+**(b) 条目标题**（详情页左栏顶部那行植物 / 僵尸 / 场景 / 增益名）
+
+* 字体 = `Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)`，
+  字号 `_fs(8)`（第 69 轮从 `STYLE_DEFAULT` 改成 burbank_big）；
+* 描边 `COLOR_TEXT_SHADOW`、字色 `COLOR_TEXT_LIGHT`。
+
+**(c) 属性条目与机制详解**（第 69 轮新需求 3）
+
+| 想改什么 | 出处 | 说明 |
+|---|---|---|
+| 「简介」页**属性条目**的排版 | `ui/codex_panel.gd::_draw_attribute_list()` | 标题用 `font_bold`（`STYLE_DEFAULT` 粗体）、内容用 `font_body`，字号 `_fs(7)`，内容色 `COLOR_INK_DIM` |
+| 「详细」页**机制详解**的排版 | `ui/codex_panel.gd::_draw_mechanics()` | 字号 `_fs(6)`、色 `COLOR_INK_DIM`；上面一条 `COLOR_BORDER_SOFT` 分隔线 |
+| **属性条目显示什么** | `core/codex.gd::attribute_entries()` / `attribute_value()` | **取值与缺省都在模型层**，界面只画 |
+| **机制详解的文本** | `translations/strings.csv` 的 `ui.codex.mech.*` | 纯文本，不在代码里 |
+
+**(d) 图鉴自己的提示条**（第 69 轮：点锁定的东西时给一句话）
+
+| 想改什么 | 出处 | 现在的值 |
+|---|---|---|
+| 提示**时长** | `HINT_HOLD_CS` / `HINT_FADE_CS` | 250 厘秒定住 + 50 厘秒淡出（与主菜单 `core/fading_message.gd` 同一套） |
+| 提示**颜色** | `ui/codex_panel.gd::_draw_hint()` | 字 `COLOR_TEXT_LIGHT` + 投影 `COLOR_TEXT_SHADOW`，字号 `_fs(8)` |
+| 提示**位置** | 同上 | 屏幕**底部**（别挡住正在看的内容） |
+
+> ⚠ 图鉴**没有**用 `core/fading_message.gd` —— 那个对象是 `Resource`，
+>   自己不带绘制；图鉴这里是自己画，但**时长口径与它一致**。
+
+**(e) 滚轮方案**（第 69 轮：业主选了 B）
+
+| 想改什么 | 常量 | 现在的值 |
+|---|---|---|
+| 滚轮 = 翻页签 / 滚正文 | `WHEEL_MODE`（`WHEEL_MODE_TAB` = B / `WHEEL_MODE_TEXT` = A） | **B**（滚轮翻页签，Ctrl+滚轮滚正文） |
+| 「第 N / M 个」的**分母口径** | `COUNTER_SCOPE`（`COUNTER_SCOPE_SUBCLASS` / `COUNTER_SCOPE_CATEGORY`） | **当前小类**的条数 |

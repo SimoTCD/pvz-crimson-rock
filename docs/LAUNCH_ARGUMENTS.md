@@ -497,6 +497,38 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
   ```
 - **注意**：字段表是**自动生成**的；手工改那一段会在下次运行时被覆盖（改的是数据类的 `@export`）。
 
+### `probes/probe69/*.gd` — 第 69 轮图鉴的**自测探针**（13 个）
+
+- **作用**：验图鉴那一轮的全部改动（融合页绘制、页签锁定、标签排序、跨小类导航、
+  键盘分工、融合芯片点击、滚轮方案、属性条目与机制详解、隐藏面板吞键、费用徽章）。
+- **生效条件**：只能用**引擎参数 `--script`** 调用；**没有自己的参数**。
+- **两类，跑法不同** ⚠ **这是最容易踩的地方**：
+
+  | 类别 | 文件 | 跑法 |
+  |---|---|---|
+  | **逻辑探针**（`verify_*.gd`） | 9 个 | `--headless --script res://probes/probe69/verify_xxx.gd` |
+  | **取证探针**（`capture_*.gd`） | 4 个 | **必须带窗口**：`--script res://probes/probe69/capture_xxx.gd` |
+
+  ⚠ **取证探针不能加 `--headless`** —— 无头模式下
+    `get_viewport().get_texture().get_image()` 返回 **null**（拿不到画面）。
+  ⚠ 取证探针**会把截图写进 `probes/probe69/`**（`round69_*.png`），
+    它们是**交付物**（进 git），不是临时文件。
+  ⚠ 取证探针跑的时候**真实鼠标事件会被派发** ⇒ 鼠标停在卡片上会给那张卡片加一圈
+    悬停高亮，**两次截图会不一样** ⇒ 探针内部已经统一 `Input.warp_mouse((3,3))`
+    把悬停状态固定住；**你另写探针时也要这么做**。
+- **实际效果**：打印 `[xxx-test] OK —— N 项断言，0 项失败` 并**退出码 0**；
+  有失败项则逐条打印并**退出码 1**。
+- **示例**：
+  ```bat
+  :: 逻辑探针（无头）
+  & $godot --headless --path $root --script res://probes/probe69/verify_codex_nav.gd
+  :: 取证探针（带窗口，会存 PNG）
+  & $godot --path $root --script res://probes/probe69/capture_codex_attr.gd
+  ```
+- **注意**：探针**不要**用 `ProfileManager` 的真实档案 —— 它们用**假档案**
+  （`FakeProfile`），且**必须在 `panel.open()` 之后**才设
+  （`open()` 第一行就把 `_profile` 冲掉了）。
+
 ---
 
 ## 九、引擎级参数（给 Godot 本身，写在 `--` 之前）

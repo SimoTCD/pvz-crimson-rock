@@ -63,6 +63,9 @@ const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 const Codex = preload("res://core/codex.gd")
 const ContentRegistry = preload("res://core/content_registry.gd")
 const ProfileManager = preload("res://core/profile_manager.gd")
+## 第 69 轮：**费用徽章的颜色常量**（阳光 / 叶绿素）—— 直接引用选卡界面那一支，
+##   不在图鉴里另写一份（`ui/hand_preview.gd` 已有同样的引用先例）。
+const SeedPack = preload("res://ui/seed_pack.gd")
 
 # ---------------------------------------------------------------------------
 # 视图
@@ -1823,7 +1826,7 @@ func _draw_entry_card(index: int, rect: Rect2, font_body: Font, font_bold: Font)
 			maxf(1.0, rect.end.y - art_rect.end.y - 2.0 * k)))
 	_draw_wrapped_centered(font_bold, Codex.entry_display_name(_category, entry, _profile),
 		name_rect, _fs(7), COLOR_TEXT_LIGHT, 2)
-	# 右上角消耗徽章（植物：阳光 / 叶绿素；参考图 2 的代价圆）
+	# 左上角消耗徽章（植物：阳光 / 叶绿素；参考图 2 的代价圆）
 	_draw_card_badge(entry, rect, icon, font_bold)
 	# 锁定标记
 	if locked:
@@ -1833,7 +1836,14 @@ func _draw_entry_card(index: int, rect: Rect2, font_body: Font, font_bold: Font)
 		draw_rect(rect.grow(-1.5 * k), COLOR_ACCENT, false, maxf(1.0, 2.0 * k))
 
 
-## 卡片右上角的消耗徽章。只有"需要阳光 / 叶绿素"的植物才有 —— 与选卡界面同一套语义。
+## 卡片**左上角**的消耗徽章。只有"需要阳光 / 叶绿素"的植物才有 —— 与选卡界面同一套语义。
+##
+## ⚠ 第 69 轮（业主需求 8）：
+##   ① **位置**：从**右上角**挪到**左上角**；
+##   ② **颜色**：叶绿素费用圆从**绿色**改成**紫色**；
+##   ③ 两个颜色**引用常量**（`ui/seed_pack.gd` 的 `SUN_COLOR` /
+##      `PLANT_FOOD_COST_COLOR`）—— 不在图鉴里第三处写死；
+##   ④ 数字用 **burbank_big** 粗体（与选卡界面同一支）。
 func _draw_card_badge(entry: Resource, card: Rect2, icon: Dictionary,
 		font_bold: Font) -> void:
 	if Codex.entry_kind(_category, entry) != Codex.KIND_PLANT:
@@ -1842,19 +1852,26 @@ func _draw_card_badge(entry: Resource, card: Rect2, icon: Dictionary,
 	var sun_cost := int(entry.sun_cost)
 	var food_cost := int(entry.plant_food_cost)
 	var text := ""
-	var fill := Color(1.0, 0.80, 0.24)
+	var fill := SeedPack.SUN_COLOR
 	if sun_cost > 0:
 		text = str(sun_cost)
 	elif food_cost > 0:
 		text = str(food_cost)
-		fill = Color(0.62, 1.0, 0.20)
+		# ⚠ 叶绿素费用是**紫色**（与选卡界面同一支常量，见 `ui/seed_pack.gd`）
+		fill = SeedPack.PLANT_FOOD_COST_COLOR
 	else:
 		return
 	var radius := minf(7.0 * k, card.size.x * 0.18)
-	var center := Vector2(card.end.x - radius - 2.0 * k, card.position.y + radius + 2.0 * k)
+	# ⚠ **左上角**（业主需求 8：从右上角挪过来）
+	var center := Vector2(card.position.x + radius + 2.0 * k,
+		card.position.y + radius + 2.0 * k)
 	draw_circle(center, radius, COLOR_BORDER)
 	draw_circle(center, maxf(1.0, radius - 1.0 * k), fill)
-	TextDraw.draw_centered_in_ink(self, font_bold, text,
+	# ⚠ 数字用 **burbank_big**（业主需求 8：与选卡界面同一支）
+	var font_cost := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	if font_cost == null:
+		font_cost = font_bold
+	TextDraw.draw_centered_in_ink(self, font_cost, text,
 		Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0),
 		_fs(6), COLOR_INK, 0, Color(0, 0, 0, 0), false)
 
@@ -1959,6 +1976,11 @@ func _draw_detail_page() -> void:
 	var font_title := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
 	var font_body := Fonts.regular()
 	var font_bold := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
+	# ⚠ 第 69 轮（业主需求 7）：**条目标题**用 burbank_big 样式
+	#   （植物 / 僵尸 / 场景 / 增益四种都走它）。
+	var font_name := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
+	if font_name == null:
+		font_name = font_bold
 	var entry := _current_entry()
 	if entry == null:
 		return
@@ -1981,9 +2003,11 @@ func _draw_detail_page() -> void:
 	var inner := left.grow(-4.0 * k)
 	_draw_round(inner, accent.darkened(0.18), 4.0 * k, COLOR_BORDER, maxf(1.0, k))
 	# 名字（左栏顶部）
+	# ⚠ 第 69 轮（业主需求 7）：**用 burbank_big 样式**显示
+	#   （植物 / 僵尸 / 场景 / 增益**四种**都走这一行）。
 	var name_rect := Rect2(Vector2(inner.position.x + 3.0 * k, inner.position.y + 2.0 * k),
 		Vector2(inner.size.x - 6.0 * k, 18.0 * k))
-	_draw_line(font_bold, Codex.entry_name(_category, entry), name_rect, _fs(8),
+	_draw_line(font_name, Codex.entry_name(_category, entry), name_rect, _fs(8),
 		COLOR_TEXT_LIGHT, true, maxi(1, int(round(1.2 * k))), COLOR_TEXT_SHADOW)
 	# 左栏底部：类型条（增益则画开关）
 	if kind == Codex.KIND_PERK:

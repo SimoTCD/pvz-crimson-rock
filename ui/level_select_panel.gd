@@ -705,8 +705,19 @@ func _gui_input(event: InputEvent) -> void:
 
 
 ## 键盘：Esc = 返回主菜单；左右方向键 = 切换场景
+##
+## ⚠ 第 69 轮修：**必须判 `visible`**。
+##   业主需求 4 要在图鉴详情页用方向键翻条目，而从**选关界面**打开图鉴时，
+##   `scenes/main.gd::_open_codex()` 只是把本面板 `visible = false`
+##   （`_open` 仍是 true，因为图鉴关掉后还要把它放回来）。
+##
+##   ⚠ Godot 的 `_unhandled_key_input` 是**逆树序分发**（后加的兄弟先收到），
+##     **隐藏的节点照样收得到键**；而本函数对 LEFT/RIGHT 调了 `accept_event()`，
+##     一旦先收到就把事件吃掉 —— 图鉴再也收不到方向键。
+##   （`scenes/main.gd` 里 codex_panel 先加、level_select 后加 ⇒ 选关先收。）
+##   ⇒ 隐藏时直接不处理。
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not _open or not (event is InputEventKey):
+	if not _open or not visible or not (event is InputEventKey):
 		return
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:

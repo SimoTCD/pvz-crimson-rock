@@ -111,6 +111,40 @@ const _DRAG_THRESHOLD := 3.0
 ## 第 57 轮：**"翻到最前 / 翻到最后"**两个按钮的宽（它们分列在左右翻页箭头的外侧）
 const FIRSTLAST_WIDTH := 12.0
 
+## ── 第 69 轮：费用徽章上那个数字的调校（业主新需求）────────────────
+##
+## 字号（**基准字号**，实际会乘 GUI 缩放）：与选卡界面
+## `SeedPack.COST_FONT_SIZE`（= 7）**完全一致** —— 那个是业主认可的。
+const BADGE_DIGIT_FONT_SIZE := 7
+##
+## 数字相对圆心的**微调**（虚拟像素，X / Y）。
+##
+## ⚠ 数字已经按**墨迹框**居中了（`TextDraw.draw_centered_in_ink`），
+##   但字形的"视觉重心"与墨迹框中心**不是一回事** —— "2""3"这类上重下轻的
+##   字形尤其明显，看着就是"没正中"。
+##   ⇒ 这个偏移是**量出来的**（探针 `probes/probe69/verify_codex_badge_digit.gd`
+##   量"数字墨迹中心"与"圆心"的偏差）：
+##   ⚠ **实测**：未微调时 dx = 0.00、dy = **-0.50 像素**（数字偏上半像素）。
+##     再往下挪 1.0 像素会变成 dy = +0.50（一样偏，只是反方向）——
+##     ⇒ **半个像素就是像素栅格的极限**（数字高 5 像素、圆高 10 像素，
+##     0.5/10 = 5%，看不出来）。所以这里**保持 0**，把旋钮留着。
+const BADGE_DIGIT_NUDGE := Vector2(0.0, 0.0)
+
+## ── 第 69 轮：滚轮方案（业主新需求，用一个常量控制）────────────────
+##
+## | 方案 | 什么都不按 | 按住 Ctrl |
+## |---|---|---|
+## | **A** `WHEEL_MODE_TEXT` | 滚正文 | 翻页签 |
+## | **B** `WHEEL_MODE_TAB`  | 翻页签 | 滚正文 |
+##
+## ⇒ 业主选了 **B**（*"B 的实际使用体验会更好一些"*），所以当前是 B。
+##   改回 A 只需要把下面这个常量改成 `WHEEL_MODE_TEXT`。
+const WHEEL_MODE_TEXT := 0
+const WHEEL_MODE_TAB := 1
+
+## **当前生效的滚轮方案**（改这一个常量就能切换 A / B）。
+const WHEEL_MODE := WHEEL_MODE_TAB
+
 # ---------------------------------------------------------------------------
 # 配色
 # ---------------------------------------------------------------------------
@@ -187,6 +221,9 @@ var _sliding: bool = false
 var _hover_id: String = ""
 ## 详情页立绘的 idle 计时（秒）
 var _idle_t: float = 0.0
+## **空格键当前按着吗**（第 69 轮：滚轮"翻条目"分支要用）。
+## ⚠ 空格不是修饰键 ⇒ 滚轮事件里没有它的标志位 ⇒ 自己跟踪（见 `_input()`）。
+var _key_space: bool = false
 ## ── 第 69 轮：**图鉴自己的提示条** ──────────────────────────────
 ##
 ## 用来告诉玩家"你点了但点不动"（例：融合页签没解锁）。
@@ -406,6 +443,66 @@ func select_tab(tab_id) -> void:
 ## 列表翻页（`delta` = ±1；自动夹到合法范围）
 func change_page(delta: int) -> void:
 	set_page(_page + delta)
+
+
+## **在列表页翻页，并且**跨小类**（第 69 轮业主新需求）。
+##
+## 业主：*"在图鉴的类别界面中，如果同一类别（植物、僵尸、场景）下的一个子类别的
+## 页面（比如植物是普通植物、融合植物、奇兵植物，僵尸是常规僵尸和 BOSS）通过
+## 鼠标滚轮、左右方向键或 A、D 键滚到了顶/底，那么再往上/下滚的时候，让它滚动到
+## 上一个子类别的最后一页/下一个子类别的第一页。如果子类别顶到头/尾，循环滚到
+## 另一端。"*
+##
+## ⇒ 三步：
+##   ① 当前小类**还有**上一页 / 下一页 -> 正常翻；
+##   ② **到头了** -> 跨到**相邻**小类的另一端
+##      （往下 -> **下一个**小类的**第一页**；往上 -> **上一个**小类的**最后一页**）；
+##   ③ 小类也到头了 -> **循环**到序列的另一头
+##      （`posmod()` 自然完成环绕）。
+##
+## ⚠ 触发方式：**鼠标滚轮**、**左右方向键**、**A / D 键**（都走这一个函数）。
+##   分页按钮（「上一页 / 下一页」）**只**在当前小类内翻（它本来就是
+##   "翻到最前 / 最后"的语义），不跨小类。
+func _page_across_subcategories(delta: int) -> void:
+	var tab_ids: Array = []
+	for tab in Codex.tabs(_category):
+		tab_ids.append(tab["id"])
+	if tab_ids.is_empty():
+		return
+	var pos := tab_ids.find(StringName(_tab_id))
+	if pos < 0:
+		pos = 0
+	# ① 当前小类还有下一页 / 上一页 -> 正常翻
+	if delta > 0 and _page < page_count() - 1:
+		change_page(1)
+		return
+	if delta < 0 and _page > 0:
+		change_page(-1)
+		return
+	# ② 到头了 -> 找相邻小类（`posmod()` 自然完成环绕）
+	var step := 1 if delta > 0 else -1
+	for i in range(1, tab_ids.size() + 1):
+		var scan := posmod(pos + step * i, tab_ids.size())
+		var target := StringName(tab_ids[scan])
+		if target == _tab_id:
+			continue
+		var before := _tab_id
+		select_tab(target)
+		if _tab_id == before:
+			# 切不过去（整页锁定）-> 试下一个
+			continue
+		# 切过去了 -> 定位到那一端：
+		#   往下 = **下一个**小类的**第一页**；往上 = **上一个**小类的**最后一页**
+		if delta < 0:
+			set_page(page_count() - 1)
+		else:
+			set_page(0)
+		return
+	# ③ 所有相邻小类都切不过去 -> 循环到序列的另一头
+	if delta > 0:
+		set_page(0)
+	else:
+		set_page(page_count() - 1)
 
 
 func set_page(value: int) -> void:
@@ -1142,6 +1239,21 @@ func _hit_test(pos: Vector2) -> String:
 # 输入
 # ---------------------------------------------------------------------------
 
+## **跟踪"空格键当前按着吗"**（第 69 轮）。
+##
+## ⚠ 空格**不是修饰键** ⇒ 滚轮事件里没有它的标志位 ⇒ 只能自己跟踪。
+##   `_input()` 比 `_unhandled_key_input()` **更早、更全**（它先于 GUI 处理，
+##   而且**被聚焦控件吃掉的事件它也看得到**）⇒ 用它最稳。
+##
+## ⚠ 这里**只记状态、不吃事件**（不调 `accept_event()`）——
+##   否则会把别的面板的按键也吞掉。
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if key.keycode == KEY_SPACE:
+			_key_space = key.pressed
+
+
 func _gui_input(event: InputEvent) -> void:
 	if not _open:
 		return
@@ -1154,11 +1266,12 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mouse := event as InputEventMouseButton
 		if mouse.pressed and mouse.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_on_wheel(-1)
+			# ⚠ 修饰键**直接读事件自带的标志位**（见 `_on_wheel()` 的说明）
+			_on_wheel(-1, mouse.ctrl_pressed, mouse.shift_pressed)
 			accept_event()
 			return
 		if mouse.pressed and mouse.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_on_wheel(1)
+			_on_wheel(1, mouse.ctrl_pressed, mouse.shift_pressed)
 			accept_event()
 			return
 		# ⚠ **第 57 轮：鼠标右键 = 返回上一级**（业主：*"我希望在图鉴界面中，
@@ -1236,55 +1349,79 @@ func _gui_input(event: InputEvent) -> void:
 ##   切换条目仍然可以用**左右方向键**（见 `_unhandled_key_input()`）。
 ## 滚轮。
 ##
-## ⚠ 第 69 轮（业主答复）：**滚轮的分工**由**修饰键**决定 ——
-##   | 按住 | 滚轮 |
-##   |---|---|
-##   | **什么都不按** | **滚动详情页正文**（第 57 轮的行为，保留） |
-##   | **空格** | **翻条目**（同 A / D） |
-##   | **Ctrl** | **翻页签**（同 ↑ / ↓） |
-##   | **Shift** | **跳到当前小类的首 / 末**（同 Shift + 方向键） |
+## ⚠ 第 69 轮（业主新需求）：**滚轮的分工由一个常量控制** ——
+##   两种方案，业主选了 **B**（*"我发现 B 的实际使用体验会更好一些"*）：
 ##
-##   业主原话：*"空格 / Ctrl / Shift **都没按** → 滚轮**滚正文**；
-##   **空格**按住 → 滚轮**翻条目**；Ctrl / Shift 按住 → 翻页签 / 首末。"*
+##   | 方案 | 什么都不按 | 按住 Ctrl |
+##   |---|---|---|
+##   | **A** | **滚正文** | **翻页签** |
+##   | **B**（当前） | **翻页签** | **滚正文** |
+##
+##   ⇒ `WHEEL_MODE` 就是那个常量：`WHEEL_MODE_TEXT` = A，`WHEEL_MODE_TAB` = B。
+##
+##   ⚠ **空格 / Shift 两条分支与方案无关**（两种方案下都一样）：
+##     **空格** = 翻条目；**Shift** = 跳到当前小类的首 / 末。
+##
+## ⚠ **拖曳滚动文字**（鼠标或手指）**永远可用** ——
+##   业主：*"无论如何，应当支持用鼠标或触控来拖曳文字来实现滚动文字的操作
+##   （绝大多数情况下，文字不需要滚动，一屏就能显示完）。"*
+##   它走的是 `_gui_input()` 的拖曳分支，**与滚轮方案无关**。
 ##
 ## ⚠ 滚轮**向上**（`delta < 0`）= **上一条 / 上一页签 / 最前**；
 ##   **向下**（`delta > 0`）= **下一条 / 下一页签 / 最后**。
-func _on_wheel(delta: int) -> void:
+##
+## ⚠ **Ctrl / Shift 直接读滚轮事件自带的标志位**
+##   （`InputEventMouseButton` 继承自 `InputEventWithModifiers`，
+##   自带 `ctrl_pressed` / `shift_pressed`）——
+##   ⚠ **不要用 `Input.is_key_pressed()`**：实测（Godot 4.7）它**读不到
+##   `Input.parse_input_event()` 送进去的合成事件**，自测探针根本没法测。
+##
+## ⚠ 第 69 轮**顺带修了一个老 bug**：滚轮滚动正文的**方向是反的** ——
+##   `_scroll_by()` 的约定是"**向下为正**"（`_detail_scroll` 越大 = 看得越下面），
+##   而原来这里传的是 `-delta` ⇒ **滚轮往下 = 往上滚**，而且**在正文顶部时
+##   往下滚什么都不会发生**（被 `clampf()` 夹在 0）。⇒ 改成 `+delta`。
+##
+## ⚠ 第 69 轮**顺带修了一个老 bug**：滚轮滚动正文的**方向是反的** ——
+##   `_scroll_by()` 的约定是"**向下为正**"（`_detail_scroll` 越大 = 看得越下面），
+##   而原来这里传的是 `-delta` ⇒ **滚轮往下 = 往上滚**，而且**在正文顶部时
+##   往下滚什么都不会发生**（被 `clampf()` 夹在 0）。
+##   ⇒ 改成 `+delta`（滚轮往下 = 往下滚）。
+func _on_wheel(delta: int, ctrl: bool = false, shift: bool = false) -> void:
 	match _view:
 		VIEW_LIST:
-			if page_count() > 1:
-				change_page(delta)
+			# ⚠ 列表页：滚轮 = **翻页**，并且**跨小类**（业主新需求）
+			_page_across_subcategories(delta)
 		VIEW_DETAIL:
-			# ↑ 修饰键分支（与方向键**同一套**逻辑）
-			if _shift_held():
+			# ── 修饰键分支（与方案无关）─────────────────────────
+			if shift:
 				# Shift + 滚轮 = 跳到当前小类的首 / 末（向上=最前，向下=最后）
 				navigate_detail_to_subclass_end(delta > 0)
-				return
-			if _ctrl_held():
-				# Ctrl + 滚轮 = 翻页签（向上=上一页，向下=下一页）
-				_step_detail_tab(1 if delta > 0 else -1)
 				return
 			if _space_held():
 				# 空格 + 滚轮 = 翻条目（向上=上一条，向下=下一条）
 				navigate_detail(1 if delta > 0 else -1)
 				return
-			# 什么都不按 -> **滚正文**（第 57 轮的行为）
-			_scroll_by(-float(delta) * _scroll_step())
+			# ── 方案分支（`WHEEL_MODE` 决定）────────────────────
+			if WHEEL_MODE == WHEEL_MODE_TAB:
+				# **B**：什么都不按 = **翻页签**；Ctrl + 滚轮 = **滚正文**
+				if ctrl:
+					_scroll_by(float(delta) * _scroll_step())
+				else:
+					_step_detail_tab(1 if delta > 0 else -1)
+				return
+			# **A**：什么都不按 = **滚正文**；Ctrl + 滚轮 = **翻页签**
+			if ctrl:
+				_step_detail_tab(1 if delta > 0 else -1)
+			else:
+				_scroll_by(float(delta) * _scroll_step())
 
 
 ## **空格键当前按着吗**（滚轮的"翻条目"分支要用）。
+##
+## ⚠ 空格**不是修饰键** ⇒ 滚轮事件里没有它的标志位 ⇒ 只能**自己跟踪**
+##   （`_input()` 里记，见 `_key_space`）。
 func _space_held() -> bool:
-	return Input.is_key_pressed(KEY_SPACE)
-
-
-## **Ctrl 当前按着吗**（滚轮的"翻页签"分支要用）。
-func _ctrl_held() -> bool:
-	return Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META)
-
-
-## **Shift 当前按着吗**（滚轮的"跳首末"分支要用）。
-func _shift_held() -> bool:
-	return Input.is_key_pressed(KEY_SHIFT)
+	return _key_space
 
 
 ## **滚轮滚一格的距离**（虚拟像素）。
@@ -1383,10 +1520,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match key.keycode:
 		KEY_LEFT, KEY_A:
 			if _view != VIEW_DETAIL:
-				# ⚠ 列表页：左右键**翻页**（既有行为，第 69 轮没要求改它）。
+				# ⚠ 列表页：左右键**翻页**，并且**跨小类**（业主新需求）。
 				#   详情页里左右键才是"切换条目"（新需求 1）。
 				if _view == VIEW_LIST:
-					change_page(-1)
+					_page_across_subcategories(-1)
 					accept_event()
 				return
 			if ctrl:
@@ -1401,7 +1538,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_RIGHT, KEY_D:
 			if _view != VIEW_DETAIL:
 				if _view == VIEW_LIST:
-					change_page(1)
+					_page_across_subcategories(1)
 					accept_event()
 				return
 			if ctrl:
@@ -2144,9 +2281,24 @@ func _draw_card_badge(entry: Resource, card: Rect2, icon: Dictionary,
 	var font_cost := Fonts.of_style(Fonts.STYLE_BURBANK_BIG, Fonts.WEIGHT_BOLD)
 	if font_cost == null:
 		font_cost = font_bold
+	# ⚠ 第 69 轮（业主新需求）改三处：
+	#   ① **字号**：`_fs(6)` -> `_fs(7)`。原来的 6 太小了，数字在圆里
+	#      只有两三个像素，看着像"一个小点"。`_fs(7)` 与选卡界面的
+	#      `SeedPack.COST_FONT_SIZE` **完全一致**（那个是业主认可的）。
+	#   ② **视觉居中**：数字按**墨迹**居中（`draw_centered_in_ink`）之后，
+	#      还要**额外微调**一点点 —— 字形的"视觉重心"与墨迹框中心有差别
+	#      （"2""3"这类上重下轻的字形尤其明显）。
+	#      微调量 `BADGE_DIGIT_NUDGE` 是**量出来的**（探针量数字墨迹中心
+	#      与圆心的偏差），不是拍脑袋。
+	#   ③ **颜色**：阳光 = **黑**（黄底上更显眼），叶绿素 = **白**（紫底上更显眼）
+	#      —— 两个颜色都**引用选卡界面的常量**，不另写一份。
+	var text_color := SeedPack.COST_COLOR_OK
+	if fill == SeedPack.PLANT_FOOD_COST_COLOR:
+		text_color = SeedPack.COST_COLOR_PLANT_FOOD
 	TextDraw.draw_centered_in_ink(self, font_cost, text,
-		Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0),
-		_fs(6), COLOR_INK, 0, Color(0, 0, 0, 0), false)
+		Rect2(center - Vector2(radius, radius) + BADGE_DIGIT_NUDGE * k,
+			Vector2(radius, radius) * 2.0),
+		_fs(BADGE_DIGIT_FONT_SIZE), text_color, 0, Color(0, 0, 0, 0), false)
 
 
 ## 按宽度折行、居中、最多画 `max_lines` 行（超出时最后一行加省略号）

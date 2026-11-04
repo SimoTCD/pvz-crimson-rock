@@ -2,10 +2,19 @@
 
 [ext_resource type="Script" path="res://core/data/plant_data.gd" id="1_plant_data"]
 [ext_resource type="Resource" path="res://data/bullets/ice_pea.tres" id="2_bullet"]
+[ext_resource type="Script" path="res://core/data/codex_attribute.gd" id="3_attr"]
+
+[sub_resource type="Resource" id="Resource_attr_snowpea"]
+script = ExtResource("3_attr")
+title = "fake_attack_interval"
 
 [resource]
 script = ExtResource("1_plant_data")
 tags = Array[StringName]([&"attacker", &"icetype", &"pea"])
+codex_attributes = Array[Resource]([SubResource("Resource_attr_snowpea")])
+fake_attributes = {
+"fake_attack_interval": "ui.codex.attr.fake_pace"
+}
 sun_cost = 5
 cooldown_cs = &"fast"
 attack_form = &"straight"

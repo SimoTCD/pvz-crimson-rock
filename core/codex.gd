@@ -135,6 +135,12 @@ const LABEL_NONE := "ui.codex.detail.none"
 const LABEL_SECONDS := "ui.codex.detail.seconds"
 const LABEL_CELLS_PER_SECOND := "ui.codex.detail.cells_per_second"
 const LABEL_DAMAGE_VALUE := "ui.codex.detail.damage_value"
+## 第 69 轮新需求 3：**属性条目**自己那几个键（产阳光 / 防御 / 抗性 / 免疫）。
+const LABEL_SUN_PRODUCE := "ui.codex.attr.sun_produce"
+const LABEL_SUN_PRODUCE_INTERVAL := "ui.codex.attr.sun_produce_interval"
+const LABEL_DEFENSES := "ui.codex.attr.defenses"
+const LABEL_RESISTANCE := "ui.codex.attr.resistance"
+const LABEL_IMMUNITIES := "ui.codex.attr.immunities"
 
 ## 上面全部标签键的清单（`--verify` 用它逐条核对）
 const DETAIL_LABEL_KEYS: Array[String] = [
@@ -144,6 +150,71 @@ const DETAIL_LABEL_KEYS: Array[String] = [
 	LABEL_EAT_INTERVAL, LABEL_ARMOR, LABEL_NONE, LABEL_SECONDS,
 	LABEL_CELLS_PER_SECOND, LABEL_DAMAGE_VALUE,
 ]
+
+
+# ---------------------------------------------------------------------------
+# 第 69 轮新需求 3 / 4：「简介」页的**属性条目**
+# ---------------------------------------------------------------------------
+#
+# ── 业主拍板的结构 ────────────────────────────────────────────
+#   每一条属性条目 = **标题（必选）** + **内容（可选）**。
+#   * 标题：① 引用一个**属性**（标题自动从翻译文件取），
+#           ② **自定义标题**（`key:` + 翻译键，**不是写死在代码里**）；
+#   * 内容：留空 = **自动读实际属性值**；写了 = 一个**翻译键**
+#           （译文可带 `%s`，实参数值自动带进去）。
+#   * 简介页 = **描述文字 + 其下的属性条目列表**（"详细"页那套数值表不变）。
+#
+# ── 缺省值按**类型标签**走 ────────────────────────────────────
+#   业主：*"对于不同类型的植物，缺省展示的属性条目是对于这个植物来说
+#   『最重要的』那些属性。例如，攻击型植物展示攻击力等，防御型植物展示生命值
+#   和防御、抗性等"*
+#   ⇒ 一张 **类型标签 -> 缺省属性清单** 的表（就在这里）。
+#   ⚠ **类型标签清单直接用 `core/tags.gd` 的 `ROLE_TAGS`**（业主点名的五个），
+#     不另写一份（否则"哪些是类型标签"就有了两个出处）。
+
+## **自定义标题**的前缀：`key:ui.codex.attr.my_cool` = 直接用这个翻译键。
+const ATTR_KEY_PREFIX := "key:"
+## **假属性**的前缀：`fake_xxx`（第 69 轮新需求 4）。
+const ATTR_FAKE_PREFIX := "fake_"
+## **假属性**的标题键前缀（`fake_xxx` -> `ui.codex.attr.fake_xxx`，**保留前缀**）。
+const ATTR_FAKE_TITLE_PREFIX := "ui.codex.attr."
+
+## **属性名 -> 标题翻译键**（预定义的那些）。
+const ATTR_TITLE_KEYS := {
+	"type": LABEL_TYPE,
+	"tags": LABEL_TAGS,
+	"health": LABEL_HEALTH,
+	"sun_cost": LABEL_SUN_COST,
+	"plant_food_cost": LABEL_PLANT_FOOD_COST,
+	"cooldown": LABEL_COOLDOWN,
+	"use_limit": LABEL_USE_LIMIT,
+	"attack_form": LABEL_ATTACK_FORM,
+	"damage": LABEL_DAMAGE,
+	"attack_interval": LABEL_ATTACK_INTERVAL,
+	"size": LABEL_SIZE,
+	"sun_produce": LABEL_SUN_PRODUCE,
+	"sun_produce_interval": LABEL_SUN_PRODUCE_INTERVAL,
+	"defenses": LABEL_DEFENSES,
+	"resistance": LABEL_RESISTANCE,
+	"immunities": LABEL_IMMUNITIES,
+}
+
+## **类型标签 -> 缺省展示的属性清单**（业主：按"最重要的那些属性"选）。
+##
+## ⚠ **多类型标签**（如 `torchwood` = defender + supporter）——
+##   按 `Tags.ROLE_TAGS` 的顺序**依次合并**，重复的只留第一个。
+const ATTR_DEFAULTS_BY_ROLE := {
+	Tags.ATTACKER: ["damage", "attack_interval", "attack_form"],
+	Tags.PRODUCER: ["sun_produce", "sun_produce_interval", "health"],
+	Tags.DEFENDER: ["health", "defenses", "resistance"],
+	Tags.SUPPORTER: ["attack_form", "health"],
+	Tags.TRAP: ["attack_form", "health"],
+}
+
+## **没有分工标签**时的**通用缺省**（业主第 69 轮拍板：cherrybomb / doomshroom
+## 用这一份，**不改业主的数据**）。
+const ATTR_DEFAULTS_GENERIC := ["health", "attack_form", "sun_cost"]
+
 
 
 # ---------------------------------------------------------------------------
@@ -774,6 +845,206 @@ static func entry_detail_rows(category_value, entry) -> Array:
 	return rows
 
 
+# ---------------------------------------------------------------------------
+# 第 69 轮新需求 3 / 4：「简介」页的**属性条目**
+# ---------------------------------------------------------------------------
+
+## **这一条的属性条目**：`[{title, content}]`（都已是给玩家看的字符串）。
+##
+## ① 这一条**显式指定**了属性条目（`.tres` 里的 `codex_attributes`）⇒ 用它；
+## ② 没指定 ⇒ 按**类型标签**取**缺省**（`ATTR_DEFAULTS_BY_ROLE`）；
+## ③ 没有分工标签（`cherrybomb` / `doomshroom`）⇒ 用**通用缺省**
+##    （`ATTR_DEFAULTS_GENERIC`，业主第 69 轮拍板：*不改业主的数据*）。
+##
+## ⚠ 某一项**取不到值**就**不显示那一项**（例：没有伤害的攻击型植物不显示"伤害"）。
+static func attribute_entries(category_value, entry, profile = null) -> Array:
+	if entry == null:
+		return []
+	var explicit := _explicit_attribute_entries(category_value, entry, profile)
+	if not explicit.is_empty():
+		return explicit
+	var result: Array = []
+	for field in _default_attribute_fields(entry):
+		var value := attribute_value(category_value, entry, field)
+		if value == "":
+			continue
+		result.append({"title": _t(String(ATTR_TITLE_KEYS.get(field, ""))),
+			"content": value})
+	return result
+
+
+## **这一条**显式指定的那些**属性条目**（`.tres` 里的 `codex_attributes`）。
+##
+## ⚠ 每一项的**标题**有两种写法（见 `core/data/codex_attribute.gd`）：
+##   * 属性名（`health`）⇒ 标题自动从翻译文件取，内容自动读实际值；
+##   * `key:` + 翻译键 ⇒ 自定义标题（内容留空时没有"实际值"，可不显示）。
+## ⚠ **内容**留空 = 自动读实际值；写了 = 一个翻译键（可带 `%s`）。
+static func _explicit_attribute_entries(category_value, entry,
+		profile) -> Array:
+	var result: Array = []
+	if not entry.has_method("codex_attribute_list"):
+		return result
+	for attribute in entry.codex_attribute_list():
+		if attribute == null:
+			continue
+		var field := String(attribute.title)
+		if field == "":
+			continue
+		var title := ""
+		var actual := ""
+		if field.begins_with(ATTR_KEY_PREFIX):
+			title = _t(field.substr(ATTR_KEY_PREFIX.length()))
+		elif field.begins_with(ATTR_FAKE_PREFIX):
+			# ⚠ 标题键**保留 `fake_` 前缀**（`fake_xxx` -> `ui.codex.attr.fake_xxx`）
+			#   —— 与字段名**一一对应**，不会与预定义字段的键撞车。
+			title = _t(ATTR_FAKE_TITLE_PREFIX + field)
+			# ⚠ 假属性的**内容**就是它自己的值（`.tres` 里写的那个翻译键）。
+			actual = _fake_attribute_value(entry, field)
+		else:
+			title = _t(String(ATTR_TITLE_KEYS.get(field, "")))
+			actual = attribute_value(category_value, entry, field)
+			if title == "":
+				continue
+		# ── 内容：显式给了翻译键就用它（`%s` 自动带实际值），
+		#    否则用实际值。
+		var content_key := String(attribute.content)
+		var content := actual
+		if content_key != "":
+			content = format_text_key(content_key, [actual] if actual != "" else [])
+		elif actual == "":
+			# 没有内容也没有实际值 -> 这一项没什么可显示的
+			continue
+		result.append({"title": title, "content": content})
+	return result
+
+
+## **这一条**的**缺省属性清单**（按类型标签；多标签按 `ROLE_TAGS` 顺序合并）。
+static func _default_attribute_fields(entry: Resource) -> Array:
+	var fields: Array = []
+	for role in Tags.ROLE_TAGS:
+		if not entry.has_method("has_tag") or not entry.has_tag(role):
+			continue
+		for field in (ATTR_DEFAULTS_BY_ROLE.get(role, []) as Array):
+			if not fields.has(field):
+				fields.append(field)
+	if fields.is_empty():
+		fields.append_array(ATTR_DEFAULTS_GENERIC)
+	return fields
+
+
+## **属性名 -> 它的"实际值"**（给玩家看的字符串；取不到 = 空串）。
+##
+## ⚠ **这一处是"属性条目"的唯一取值口** —— 显式指定的与缺省的两条路都走它。
+static func attribute_value(category_value, entity: Resource, field: String) -> String:
+	if entity == null or field == "":
+		return ""
+	# ── 假属性（`fake_xxx`）：值写在 `.tres` 里，**本身是一个翻译键**
+	#    （这样能随语言切换；缺键就原样显示）。
+	if field.begins_with(ATTR_FAKE_PREFIX):
+		return _fake_attribute_value(entity, field)
+	match field:
+		"type":
+			return _t(PlantTypes.name_key(entity.plant_type))
+		"tags":
+			return _tags_text(entity)
+		"health":
+			return str(entity.health)
+		"sun_cost":
+			return str(entity.sun_cost) if entity.has_sun_cost() else ""
+		"plant_food_cost":
+			return str(entity.plant_food_cost) if entity.has_plant_food_cost() else ""
+		"cooldown":
+			var cooldown_cs := int(entity.resolved_cooldown_cs())
+			if cooldown_cs <= 0:
+				return ""
+			var cooldown_name := _t(Cooldowns.name_key(entity.cooldown_cs))
+			if cooldown_name == "":
+				cooldown_name = _seconds_text(cooldown_cs)
+			return cooldown_name
+		"use_limit":
+			return str(entity.use_limit_per_level) if int(entity.use_limit_per_level) >= 0 else ""
+		"attack_form":
+			var form := AttackForm.normalize(entity.attack_form)
+			return _t(AttackForm.name_key(form)) if form != AttackForm.NONE else ""
+		"damage":
+			var bullet = entity.bullet()
+			if bullet == null or bullet.total_damage() <= 0:
+				return ""
+			return format_key(LABEL_DAMAGE_VALUE, [
+				str(bullet.total_damage()),
+				_t(DamageTypes.name_key(bullet.primary_damage_type()))])
+		"attack_interval":
+			return _seconds_text(entity.attack_interval_cs) if int(entity.attack_interval_cs) > 0 else ""
+		"size":
+			return _t(EntitySize.name_key(entity.size))
+		"sun_produce":
+			return str(entity.sun_produce_amount) if int(entity.sun_produce_amount) > 0 else ""
+		"sun_produce_interval":
+			return _seconds_text(entity.sun_produce_interval_cs) if int(entity.sun_produce_interval_cs) > 0 else ""
+		"defenses":
+			# ⚠ **没有就显示"无"**，不是"不显示这一项" ——
+			#   防御型植物的缺省里**就包含**防御 / 抗性（业主："防御型植物展示
+			#   生命值和防御、抗性等"）；整项消失会让玩家看不到"它没有防御"。
+			return _damage_type_values(entity.defenses) if not entity.defenses.is_empty() \
+				else _t(LABEL_NONE)
+		"resistance":
+			return _damage_type_multipliers(entity.resistance_multipliers) \
+				if not entity.resistance_multipliers.is_empty() else _t(LABEL_NONE)
+		"immunities":
+			var names := PackedStringArray()
+			for damage_type in entity.immunities:
+				names.append(_t(DamageTypes.name_key(damage_type)))
+			return " · ".join(names) if not names.is_empty() else _t(LABEL_NONE)
+	return ""
+
+
+## **假属性的值**（第 69 轮新需求 4）。
+##
+## ⚠ `.tres` 里写的是一个**翻译键**（这样能随语言切换）；译文里可以带 `%s`，
+##   实参数值 = **同名预定义属性**的实际值（`fake_attack_interval` -> `attack_interval`），
+##   于是"中（1.5 秒）"里的数字**跟着实际数据走**
+##   （业主第 69 轮拍板：*默认自动取*）。
+static func _fake_attribute_value(entity: Resource, field: String) -> String:
+	if not entity.has_method("fake_attribute"):
+		return ""
+	var raw := String(entity.fake_attribute(field))
+	if raw == "":
+		return ""
+	var template := _t(raw)
+	if template == "":
+		# 不是翻译键（键缺失）-> 原样显示（业主：*"可以手写死"*）
+		return raw
+	var companion := field.substr(ATTR_FAKE_PREFIX.length())
+	var arg := attribute_value(CATEGORY_PLANTS, entity, companion)
+	if arg == "":
+		return template
+	return format_text_key(raw, [arg])
+
+
+## **减算防御**那一栏的文字（`伤害类型: 减免值`）。
+static func _damage_type_values(values: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for damage_type in values.keys():
+		var amount := int(values[damage_type])
+		if amount == 0:
+			continue
+		parts.append("%s: %d" % [_t(DamageTypes.name_key(StringName(damage_type))), amount])
+	return " · ".join(parts)
+
+
+## **乘算抗性**那一栏的文字（`伤害类型: 减免比例`）。
+static func _damage_type_multipliers(values: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for damage_type in values.keys():
+		var ratio := float(values[damage_type])
+		if is_zero_approx(ratio):
+			continue
+		parts.append("%s: %d%%" % [
+			_t(DamageTypes.name_key(StringName(damage_type))),
+			int(round(ratio * 100.0))])
+	return " · ".join(parts)
+
+
 static func _plant_detail_rows(plant: Resource, rows: Array) -> void:
 	_add_row(rows, LABEL_TYPE,
 		_t(PlantTypes.name_key(plant.plant_type)))
@@ -848,6 +1119,22 @@ static func format_key(key: String, values: Array) -> String:
 	for value in values:
 		parts.append(str(value))
 	return " ".join(parts)
+
+
+## **带参译文（宽容版）**：占位符个数对不上时**原样返回译文**。
+##
+## ⚠ 与 `format_key()` 的区别：那个在"对不上"时会退化成"参数用空格连起来"
+##   （参数只有一个、且是空串时 ⇒ **返回空串**，整条属性就白写了）。
+##   这里要的是"译文里**没有**占位符就原样显示译文"。
+static func format_text_key(key: String, values: Array) -> String:
+	var template := _t(key)
+	if template == "":
+		return ""
+	if values.is_empty():
+		return template
+	if _count_placeholders(template) == values.size():
+		return template % values
+	return template
 
 
 ## 数一数译文里有几个 `%s` / `%d` / `%f` 占位符（`%%` 不算）

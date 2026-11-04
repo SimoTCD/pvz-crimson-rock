@@ -2668,6 +2668,42 @@ func _draw_scrollable_body(entry: Resource, kind: StringName, body: Rect2,
 	_draw_scroll_edge_masks(body)
 
 
+## **「简介」页描述文字下方的**属性条目列表**（第 69 轮新需求 3）。
+##
+## 每一条 = **标题 · 内容**（标题加粗，内容跟着正文颜色）。
+## ⚠ **画在裁剪层里**（`_target()`）—— 理由同 `_draw_paragraph()`。
+## ⚠ `offset` = 描述文字**占掉的高度**（列表紧跟在它下面）。
+func _draw_attribute_list(entry: Resource, kind: StringName, body: Rect2,
+		offset: int, font_body: Font, font_bold: Font) -> void:
+	var entries := Codex.attribute_entries(_category, entry, _profile)
+	if entries.is_empty():
+		return
+	var k := _k()
+	var advance := TextDraw.line_advance(_fs(7))
+	var y := body.position.y + advance * float(offset) + 4.0 * k
+	for item in entries:
+		var title := String(item["title"])
+		var content := String(item["content"])
+		if title == "" and content == "":
+			continue
+		if y + advance > body.end.y:
+			break
+		var line := Rect2(Vector2(body.position.x, y), Vector2(body.size.x, advance))
+		TextDraw.draw(_target(), font_bold, title,
+			TextDraw.baseline_left_aligned(font_bold, title, line.position.x,
+				line.position.y + font_bold.get_ascent(_fs(7)), _fs(7)),
+			_fs(7), COLOR_INK)
+		# 内容跟在标题后面（用**实际宽度**推进，不是固定间距）
+		var title_width: float = TextMetrics.advance_width(font_bold, title, _fs(7))
+		var content_x: float = line.position.x + title_width + 4.0 * k
+		if content != "":
+			TextDraw.draw(_target(), font_body, content,
+				TextDraw.baseline_left_aligned(font_body, content, content_x,
+					line.position.y + font_body.get_ascent(_fs(7)), _fs(7)),
+				_fs(7), COLOR_INK_DIM)
+		y += advance
+
+
 ## **正文区里到底画什么**（按当前页签分发）。
 ##
 ## ⚠ 这一段是第 57 轮从 `_draw_right_panel()` 里**原样搬出来**的 ——
@@ -2679,7 +2715,10 @@ func _draw_detail_body_content(entry: Resource, kind: StringName, body: Rect2,
 			var brief := Codex.entry_brief(_category, entry)
 			if brief == "":
 				brief = tr("ui.codex.text_missing")
-			_draw_paragraph(font_body, brief, body, _fs(7), COLOR_INK, false)
+			# ⚠ 第 69 轮新需求 3：**描述文字的下面追加属性条目列表**。
+			var brief_height := _draw_paragraph(font_body, brief, body, _fs(7),
+				COLOR_INK, false)
+			_draw_attribute_list(entry, kind, body, brief_height, font_body, font_bold)
 		Codex.DETAIL_DETAIL:
 			_draw_detail_content(entry, kind, body, font_body, font_bold)
 		Codex.DETAIL_FUSION:
@@ -2709,7 +2748,9 @@ func _measure_detail_content(entry: Resource, kind: StringName, body: Rect2,
 			var brief := Codex.entry_brief(_category, entry)
 			if brief == "":
 				brief = tr("ui.codex.text_missing")
-			return _text_height(font_body, brief, body.size.x, _fs(7))
+			var brief_height := _text_height(font_body, brief, body.size.x, _fs(7))
+			# ⚠ 第 69 轮新需求 3：属性条目列表**也在正文高度里**（否则滚不到）。
+			return brief_height + _attribute_list_height(entry, body, advance)
 		Codex.DETAIL_STORY:
 			var story := Codex.entry_story(_category, entry)
 			if story == "":
@@ -2735,6 +2776,17 @@ func _measure_detail_content(entry: Resource, kind: StringName, body: Rect2,
 			var chip_height := minf(46.0 * k, body.size.y * 0.42)
 			return float(fusions.size()) * (chip_height + 5.0 * k) + advance
 	return body.size.y
+
+
+## **属性条目列表占掉的高度**（第 69 轮新需求 3）。
+##
+## ⚠ 与 `_draw_attribute_list()` **同一套行高算法**（`advance` 一行一条），
+##   否则滚到底时最后一条会被裁掉。
+func _attribute_list_height(entry: Resource, body: Rect2, advance: float) -> float:
+	var entries := Codex.attribute_entries(_category, entry, _profile)
+	if entries.is_empty():
+		return 0.0
+	return advance * float(entries.size()) + 4.0 * _k()
 
 
 ## **一段长文本换行后的总高度**。

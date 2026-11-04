@@ -238,3 +238,31 @@ func is_immune(damage_type: StringName) -> bool:
 	#   免疫**看起来没生效**（`immunities.has()` 是精确匹配）。
 	#   归一化对已登记的类型是恒等操作，因此不会改变既有行为。
 	return immunities.has(DamageTypes.normalize(damage_type))
+
+
+# ---------------------------------------------------------------------------
+# 第 69 轮新需求 3 / 4：图鉴「简介」页的**属性条目**
+# ---------------------------------------------------------------------------
+
+## **图鉴「简介」页要展示的属性条目**（**可选**；不写就用"按类型标签的缺省"）。
+##
+## 每一条 = **标题（必选）** + **内容（可选）**，见 `core/data/codex_attribute.gd`。
+@export var codex_attributes: Array[Resource] = []
+
+## **图鉴「简介」页的假属性**（第 69 轮新需求 4）。
+##
+## ⚠ **键必须带 `fake_` 前缀**（业主：*"变量名前面要有一个一眼看出来的前缀"*）
+##   —— `fake_xxx` 的标题键是 `ui.codex.attr.xxx`。
+## ⚠ **值是一个翻译键**（这样能随语言切换）；译文里可以带 `%s`，
+##   实参数值取**同名预定义属性**的实际值（`fake_attack_interval` -> `attack_interval`）。
+## ⚠ **只给图鉴显示用**，**不影响任何实际玩法数据**。
+@export var fake_attributes: Dictionary = {}
+
+## **显式指定的属性条目**（给 `core/codex.gd` 用）。
+func codex_attribute_list() -> Array:
+	return codex_attributes
+
+
+## **某个假属性的原始值**（给 `core/codex.gd` 用；没有就是空串）。
+func fake_attribute(field: String) -> String:
+	return String(fake_attributes.get(field, ""))

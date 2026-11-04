@@ -19,7 +19,7 @@ extends Control
 ##      -> `_gui_input()` 的"点卡片"那一支只调 `add_plant()`；`toggle_plant()` 已**删除**。
 ##   2. *"【查看图鉴】按钮太长、占地面积太大，应当移动到预览块的右下角，以便留出更多的
 ##      空间来展示植物的预览图以及植物的简介。"*
-##      -> `codex_button_rect()`：预览块右下角，宽 `CODEX_BUTTON_WIDTH`；中间那一段的
+##      -> `almanac_button_rect()`：预览块右下角，宽 `ALMANAC_BUTTON_WIDTH`；中间那一段的
 ##         顶部留白比例因此降成 **0**（`MIDDLE_TOP_BLANK_RATIO`），整块留给预览块。
 ##   3. *"开始游戏按钮也太长，应当移到右侧出怪预览（"本关会出的僵尸"）的部分的
 ##      内部的下方区域。"* -> `start_rect()` = 右段底部（僵尸列表之下）。
@@ -119,7 +119,7 @@ signal tab_changed(group: StringName)
 ## 左侧那一列显示的就是这个名单，因此每次变化都要让演出层把它推进真实卡槽。
 signal lineup_changed
 
-const ACTION_CODEX := &"codex"
+const ACTION_ALMANAC := &"almanac"
 
 ## 两个页签（= 两列卡槽的分组，值就是 `PlantTypes.slot_group()` 的返回值）
 const TAB_PLANTS := &"ordinary"
@@ -232,7 +232,7 @@ const ZOMBIE_INFO_GAP := 6.0
 const ZOMBIE_INFO_TITLE_GAP := 7.0
 ## "查看图鉴"按钮（第 44 轮起在**预览块的右下角**）的高度与宽度
 const INFO_BUTTON_HEIGHT := 13.0
-const CODEX_BUTTON_WIDTH := 54.0
+const ALMANAC_BUTTON_WIDTH := 54.0
 
 ## ── 滚动（第 44 轮新增）────────────────────────────────────
 ## 滚动条：宽度 / 距视口右边缘的空隙 / 滑块的**最小**高度
@@ -911,18 +911,18 @@ func start_rect() -> Rect2:
 ## **"查看图鉴"按钮**（第 44 轮搬到**预览块的右下角** —— 业主：*"【查看图鉴】按钮太长、
 ## 占地面积太大，应当移动到预览块的右下角，以便留出更多的空间来展示植物的预览图以及
 ## 植物的简介。"*）
-func codex_button_rect() -> Rect2:
+func almanac_button_rect() -> Rect2:
 	var k := _k()
 	var preview := preview_rect()
 	var height := INFO_BUTTON_HEIGHT * k
-	var width := CODEX_BUTTON_WIDTH * k
+	var width := ALMANAC_BUTTON_WIDTH * k
 	return Rect2(Vector2(roundf(preview.end.x - 3.0 * k - width),
 		roundf(preview.end.y - 3.0 * k - height)), Vector2(width, height))
 
 
 ## 兼容旧名字（第 42 轮的"中间那一段顶部留白里的一排按钮"现在只剩"查看图鉴"一个）
 func header_button_rects() -> Dictionary:
-	return {"codex": codex_button_rect()}
+	return {"almanac": almanac_button_rect()}
 
 
 ## 预览块（中间那一段的 0%~40%，第 44 轮起顶部留白归零）
@@ -1255,8 +1255,8 @@ func _click(point: Vector2) -> void:
 		clear_all()
 		return
 	# 2) 预览块右下角的"查看图鉴"
-	if codex_button_rect().has_point(point):
-		action_requested.emit(ACTION_CODEX)
+	if almanac_button_rect().has_point(point):
+		action_requested.emit(ACTION_ALMANAC)
 		return
 	# 3) 右段底部的"开始游戏"
 	if start_rect().has_point(point):
@@ -1548,7 +1548,7 @@ func _draw_plant_block(rect: Rect2, plant: Resource, name_font: Font,
 	draw_rect(rect, COLOR_PANEL_BORDER, true)
 	draw_rect(rect.grow(-1.0 * k), Color(0.10, 0.13, 0.12, 1.0), true)
 	var inner := rect.grow(-3.0 * k)
-	var button := codex_button_rect()
+	var button := almanac_button_rect()
 	var button_h := button.size.y if show_button else 0.0
 	# 1) 植物名（burbank 粗体 —— 业主第 44 轮的规格）
 	var name_rect := Rect2(inner.position, Vector2(inner.size.x, 14.0 * k))
@@ -1591,7 +1591,7 @@ func _draw_plant_block(rect: Rect2, plant: Resource, name_font: Font,
 				maxi(1, int(round(k))), COLOR_OUTLINE)
 	# 4) "查看图鉴"按钮（预览块右下角）
 	if show_button:
-		_draw_button(button, tr("ui.seedselect.codex"), Fonts.of_style(
+		_draw_button(button, tr("ui.seedselect.almanac"), Fonts.of_style(
 			Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD), true, Color(0.24, 0.42, 0.62, 1.0))
 
 

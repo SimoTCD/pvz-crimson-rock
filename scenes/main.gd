@@ -40,7 +40,7 @@ const MainMenu = preload("res://ui/main_menu.gd")
 const ProfilePanel = preload("res://ui/profile_panel.gd")
 const SettingsPanel = preload("res://ui/settings_panel.gd")
 ## **图鉴**（第 53 轮）：主菜单左下角那颗绿色「图鉴」按钮现在真的能打开它了
-const CodexPanel = preload("res://ui/codex_panel.gd")
+const AlmanacPanel = preload("res://ui/almanac_panel.gd")
 ## **选关界面**（第 54 轮）：冒险模式的关卡选择（路线图 F3 的最后一块）
 const LevelSelectPanel = preload("res://ui/level_select_panel.gd")
 ## **教程关询问界面**（第 54 轮）：第一次进入冒险模式时问"要不要玩教程关"
@@ -57,7 +57,7 @@ var main_menu = null
 var profile_panel = null
 var menu_settings = null
 ## **图鉴面板**（第 53 轮）：与主菜单 / 档案面板同住菜单那一层
-var codex_panel = null
+var almanac_panel = null
 ## **选关界面**（第 54 轮）：与主菜单同住菜单层；打开时主菜单藏起来
 var level_select = null
 ## **教程关询问界面**（第 54 轮）：第一次点「开始冒险」时弹出
@@ -99,8 +99,8 @@ func _ready() -> void:
 	GameSettings.apply_all(menu_layer, get_viewport())
 	_show_main_menu()
 	_setup_auto_quit()
-	# 调试 / 验收用：`-- --codex` 启动即打开图鉴（见 docs/LAUNCH_ARGUMENTS.md）
-	_open_codex_if_requested()
+	# 调试 / 验收用：`-- --almanac` 启动即打开图鉴（见 docs/LAUNCH_ARGUMENTS.md）
+	_open_almanac_if_requested()
 
 
 # ---------------------------------------------------------------------------
@@ -253,11 +253,11 @@ func _build_menu_ui() -> void:
 	menu_layer.add_child(menu_settings)
 
 	# 图鉴（第 53 轮）：最后加进来 = 画在最上层；它与其它面板一样只在打开时可见
-	codex_panel = CodexPanel.new()
-	codex_panel.name = "CodexPanel"
-	codex_panel.setup(menu_layer)
-	codex_panel.closed.connect(_on_codex_closed)
-	menu_layer.add_child(codex_panel)
+	almanac_panel = AlmanacPanel.new()
+	almanac_panel.name = "AlmanacPanel"
+	almanac_panel.setup(menu_layer)
+	almanac_panel.closed.connect(_on_almanac_closed)
+	menu_layer.add_child(almanac_panel)
 
 	# 选关界面（第 54 轮）：与主菜单同层，打开时主菜单藏起来。
 	# ⚠ 刻意**不接** `closed` 信号：点关卡开打时 `_start_level()` 也会关面板，
@@ -288,8 +288,8 @@ func _show_main_menu() -> void:
 	if menu_layer != null and menu_layer.get_viewport() != null:
 		GameSettings.apply_all(menu_layer, get_viewport())
 	# 图鉴是"另一个界面"：回主菜单时一定收起来（它开着时主菜单是藏起来的）
-	if codex_panel != null and codex_panel.is_open():
-		codex_panel.close_panel()
+	if almanac_panel != null and almanac_panel.is_open():
+		almanac_panel.close_panel()
 	if main_menu != null:
 		main_menu.visible = true
 	if profile_panel != null:
@@ -311,18 +311,18 @@ func _show_main_menu() -> void:
 ## 因此"把谁藏起来"要按当前可见的是主菜单还是选关界面来定。
 ##
 ## 图鉴是整屏界面，因此打开时把下面那一层藏起来（省一次整屏重画，也避免误点）。
-func _open_codex() -> void:
-	if codex_panel == null:
+func _open_almanac() -> void:
+	if almanac_panel == null:
 		return
 	if main_menu != null and main_menu.visible:
 		main_menu.visible = false
 	elif level_select != null and level_select.is_open():
 		level_select.visible = false
-	codex_panel.open()
+	almanac_panel.open()
 
 
 ## 图鉴关闭了 -> 把下面那一层重新显示出来（主菜单或选关界面）
-func _on_codex_closed() -> void:
+func _on_almanac_closed() -> void:
 	if level_select != null and level_select.is_open():
 		level_select.visible = true
 		level_select.rebuild_for_scale()
@@ -332,12 +332,12 @@ func _on_codex_closed() -> void:
 	_refresh_menu()
 
 
-## `-- --codex`：启动后直接打开图鉴（验收 / 截图用；见 docs/LAUNCH_ARGUMENTS.md）
-func _open_codex_if_requested() -> void:
+## `-- --almanac`：启动后直接打开图鉴（验收 / 截图用；见 docs/LAUNCH_ARGUMENTS.md）
+func _open_almanac_if_requested() -> void:
 	var args := OS.get_cmdline_args()
 	args.append_array(OS.get_cmdline_user_args())
-	if args.has("--codex"):
-		_open_codex()
+	if args.has("--almanac"):
+		_open_almanac()
 
 
 ## ── 第 57 轮：**键盘退出**（主菜单 / 设置面板 / 存档管理面板）──────
@@ -399,7 +399,7 @@ func _handle_exit_key(is_space: bool) -> void:
 func _overlay_open() -> bool:
 	if tutorial_prompt != null and tutorial_prompt.is_open():
 		return true
-	if codex_panel != null and codex_panel.is_open():
+	if almanac_panel != null and almanac_panel.is_open():
 		return true
 	if level_select != null and level_select.is_open():
 		return true
@@ -522,8 +522,8 @@ func _on_menu_action(action: StringName) -> void:
 		MainMenu.ACTION_SHOP, MainMenu.ACTION_ACHIEVEMENT:
 			if main_menu != null:
 				main_menu.show_message(tr("ui.menu.coming_soon"))
-		MainMenu.ACTION_CODEX:
-			_open_codex()
+		MainMenu.ACTION_ALMANAC:
+			_open_almanac()
 		_:
 			pass
 
@@ -574,8 +574,8 @@ func _open_level_select() -> void:
 	if main_menu != null:
 		main_menu.visible = false
 		main_menu.close_confirm()
-	if codex_panel != null and codex_panel.is_open():
-		codex_panel.close_panel()
+	if almanac_panel != null and almanac_panel.is_open():
+		almanac_panel.close_panel()
 	level_select.open(campaign, ProfileManager.active())
 
 
@@ -591,8 +591,8 @@ func _on_level_select_action(action: StringName) -> void:
 				# 「跳过教程关」那一行的状态由档案决定（已跳过 / 已通关时不可改）
 				menu_settings.set_tutorial_resolved(_tutorial_resolved())
 				menu_settings.open(SettingsPanel.MODE_MENU)
-		LevelSelectPanel.ACTION_CODEX:
-			_open_codex()
+		LevelSelectPanel.ACTION_ALMANAC:
+			_open_almanac()
 		LevelSelectPanel.ACTION_SHOP:
 			if level_select != null:
 				level_select.show_message(tr("ui.menu.coming_soon"))
@@ -722,8 +722,8 @@ func _start_level(level_path: String, difficulty: StringName, run_id: String) ->
 		# 进关前把"确认退出"弹窗收掉（第 40 轮）：它是个全屏 STOP 覆盖层，
 		# 留着会挡住战斗界面的点击
 		main_menu.close_confirm()
-	if codex_panel != null and codex_panel.is_open():
-		codex_panel.close_panel()
+	if almanac_panel != null and almanac_panel.is_open():
+		almanac_panel.close_panel()
 	if profile_panel != null:
 		profile_panel.close_panel()
 	if menu_settings != null:
@@ -828,8 +828,8 @@ func _on_menu_settings_changed(field: StringName) -> void:
 				menu_settings.rebuild_for_scale()
 			if profile_panel != null:
 				profile_panel.rebuild_for_scale()
-			if codex_panel != null:
-				codex_panel.rebuild_for_scale()
+			if almanac_panel != null:
+				almanac_panel.rebuild_for_scale()
 		SettingsPanel.FIELD_LANGUAGE:
 			_refresh_after_language_change()
 		SettingsPanel.FIELD_WORLD_ZOOM:
@@ -878,8 +878,8 @@ func _refresh_after_reset() -> void:
 		menu_settings.rebuild_for_scale.call_deferred()
 	if profile_panel != null:
 		profile_panel.rebuild_for_scale.call_deferred()
-	if codex_panel != null:
-		codex_panel.rebuild_for_scale.call_deferred()
+	if almanac_panel != null:
+		almanac_panel.rebuild_for_scale.call_deferred()
 	if level_select != null:
 		level_select.rebuild_for_scale.call_deferred()
 	if tutorial_prompt != null:
@@ -915,8 +915,8 @@ func _refresh_after_language_change() -> void:
 		menu_settings.rebuild_for_scale.call_deferred()
 	if profile_panel != null:
 		profile_panel.rebuild_for_scale.call_deferred()
-	if codex_panel != null:
-		codex_panel.rebuild_for_scale.call_deferred()
+	if almanac_panel != null:
+		almanac_panel.rebuild_for_scale.call_deferred()
 	if level_select != null:
 		level_select.rebuild_for_scale.call_deferred()
 	if tutorial_prompt != null:

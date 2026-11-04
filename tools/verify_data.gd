@@ -73,9 +73,9 @@ const Tags = preload("res://core/tags.gd")
 ## **预制爆炸范围**的注册表（第 47 轮）：`data/explosions/` 的六份范围要逐项核对
 const ExplosionRanges = preload("res://core/explosion_ranges.gd")
 ## **图鉴**（第 53 轮）：条目数据类 / 注册表 / 读取模型
-const CodexEntry = preload("res://core/data/codex_entry.gd")
-const CodexRegistry = preload("res://core/codex_registry.gd")
-const Codex = preload("res://core/codex.gd")
+const AlmanacEntry = preload("res://core/data/almanac_entry.gd")
+const AlmanacRegistry = preload("res://core/almanac_registry.gd")
+const Almanac = preload("res://core/almanac.gd")
 
 ## 玩家可见文案要走国际化（11.1）。数据里的名字键都在这一列。
 const STRINGS_CSV := "res://translations/strings.csv"
@@ -138,7 +138,7 @@ func _run_all() -> void:
 	# 第 45 轮新增：融合配方（无序配方 / 三个 id 都在册 / 与运行时入口一致）
 	_check_fusion_recipes()
 	# 第 53 轮新增：图鉴（场景 / 增益条目 + 四大类模型 + 故事键）
-	_check_codex(translations)
+	_check_almanac(translations)
 	# 第 47 轮新增：预制爆炸范围（六份业主规格 + 植物 / 子弹引用的范围都存在）
 	_check_explosion_ranges(plants, bullets)
 	_check_levels(plants)
@@ -170,15 +170,15 @@ func _check_unlocks() -> void:
 	_checks_run += 1
 	var Unlocks = load("res://core/unlocks.gd")
 	var ContentRegistry = load("res://core/content_registry.gd")
-	var CodexRegistry = load("res://core/codex_registry.gd")
+	var AlmanacRegistry = load("res://core/almanac_registry.gd")
 
 	# ① 每个功能记号在 `FEATURE_PERK_IDS` 里有对应增益的，那条增益**必须在册**
 	for feature_value in Unlocks.ALL:
 		var perk_id: String = String(Unlocks.perk_id_of(feature_value))
 		if perk_id == "":
 			continue
-		if CodexRegistry.by_id(perk_id) == null:
-			_problem("功能 %s 声明的图鉴增益「%s」不在 data/codex/ 里（解锁它时图鉴不会跟着亮）"
+		if AlmanacRegistry.by_id(perk_id) == null:
+			_problem("功能 %s 声明的图鉴增益「%s」不在 data/almanac/ 里（解锁它时图鉴不会跟着亮）"
 				% [String(feature_value), perk_id])
 	# ② 每个功能记号都有玩家可见的名字（`NAME_KEYS` + 翻译键）
 	var translations := _load_translation_keys()
@@ -216,14 +216,14 @@ func _check_unlocks() -> void:
 			_problem("关卡 %s 的 centered_lawn_rows = %d 超过本关总行数 %d"
 				% [level_id, centered, level.resolved_lawn_rows()])
 		_check_reward_ids(level.resolved_first_clear_rewards(), level_id, "first_clear",
-			Unlocks, ContentRegistry, CodexRegistry)
+			Unlocks, ContentRegistry, AlmanacRegistry)
 		_check_reward_ids(level.resolved_repeat_clear_rewards(), level_id, "repeat_clear",
-			Unlocks, ContentRegistry, CodexRegistry)
+			Unlocks, ContentRegistry, AlmanacRegistry)
 
 
 ## 逐条核对一个关卡的奖励表（`_check_unlocks()` 的逐条落点）
 func _check_reward_ids(rewards: Array, level_id: String, which: String,
-		Unlocks, ContentRegistry, CodexRegistry) -> void:
+		Unlocks, ContentRegistry, AlmanacRegistry) -> void:
 	for reward in rewards:
 		if reward == null:
 			_problem("关卡 %s 的 %s 奖励里有 null" % [level_id, which])
@@ -248,10 +248,10 @@ func _check_reward_ids(rewards: Array, level_id: String, which: String,
 				# 因此只有"既不是功能、也不在册"才报。
 				if Unlocks.is_valid(id_text):
 					continue
-				if CodexRegistry.by_id(id_text) == null:
+				if AlmanacRegistry.by_id(id_text) == null:
 					_problem("关卡 %s 的 %s 奖励要解锁增益「%s」，但它既不是功能记号、"
 						% [level_id, which, id_text]
-						+ "也不在 data/codex/ 里")
+						+ "也不在 data/almanac/ 里")
 
 
 ## **选卡界面的三段比例自检**（第 42 轮续新增）。
@@ -1013,7 +1013,7 @@ func _check_bullet(bullet: Resource, translations: Dictionary) -> void:
 		_problem("%s：没有 name_key" % where)
 	elif not translations.has(bullet.name_key):
 		# ⚠ 第 55 轮新增：与植物 / 僵尸 / 护甲同一条规矩。
-		#   子弹的 name_key 会显示在图鉴里（`core/codex.gd` 的数值表），
+		#   子弹的 name_key 会显示在图鉴里（`core/almanac.gd` 的数值表），
 		#   键不在翻译表里 -> 屏幕上直接显示原始键名。
 		#   此前这条**没查**，所以第 55 轮三份新子弹（业主手写）能"侥幸通过"。
 		_problem("%s：name_key「%s」不在 %s 里（屏幕上会直接显示这个键名）"
@@ -3017,35 +3017,35 @@ func _check_fusion_recipe(recipe: Resource, pair_counts: Dictionary) -> void:
 # 图鉴（第 53 轮）
 # ---------------------------------------------------------------------------
 
-## **图鉴自检**：`data/codex/` 的条目、故事键、以及 `core/codex.gd` 的四类模型。
+## **图鉴自检**：`data/almanac/` 的条目、故事键、以及 `core/almanac.gd` 的四类模型。
 ##
 ## ── 它防的是什么（都是"运行时不会报错"的那一类）────────────────
 ##   1. 图鉴条目少写一个键 -> 界面显示兜底文案 / 干脆是空白，玩家看不出是数据缺了；
 ##   2. `kind` 写错 / id 重复 -> 注册表会忽略整条，图鉴里静默少一个条目；
 ##   3. 植物 / 僵尸的 `story_key` 指向一条不存在的译文 -> 「故事」页签永远是
 ##      「暂无故事」，而 `tr()` 不报错；
-##   4. 大类 / 页签的名字键缺失 -> 屏幕上出现 `ui.codex.tab.plants.ordinary` 这种键名。
+##   4. 大类 / 页签的名字键缺失 -> 屏幕上出现 `ui.almanac.tab.plants.ordinary` 这种键名。
 ##
 ## ⚠ 与所有其它检查一样：**读 CSV 源文件**验键（`translations` 参数），
 ##   不读 `TranslationServer` —— 后者依赖 `.translation` 是否已经导入过。
-func _check_codex(translations: Dictionary) -> void:
+func _check_almanac(translations: Dictionary) -> void:
 	_checks_run += 1
 	# 先丢掉缓存重新扫：自检必须读磁盘上的最新数据
-	CodexRegistry.reload()
-	for message in CodexRegistry.problems():
+	AlmanacRegistry.reload()
+	for message in AlmanacRegistry.problems():
 		_problem("图鉴：%s" % message)
-	var entries: Array = CodexRegistry.entries()
+	var entries: Array = AlmanacRegistry.entries()
 	if entries.is_empty():
 		_problem("图鉴：%s 里没有任何 .tres（「场景 / 增益」两页会是空的）"
-			% CodexRegistry.DIR)
+			% AlmanacRegistry.DIR)
 	# ── 1) 场景 / 增益条目：四个文本键 + 图标数据 ──────────────
 	for entry in entries:
 		var where := "图鉴条目 %s（%s）" % [String(entry.id), String(entry.resource_path)]
 		if String(entry.id).strip_edges() == "":
 			_problem("%s：没有写 id" % where)
-		if not CodexEntry.is_valid_kind(entry.kind):
+		if not AlmanacEntry.is_valid_kind(entry.kind):
 			_problem("%s：kind = %s 不在清单里（%s）"
-				% [where, str(entry.kind), CodexEntry.KIND_HINT])
+				% [where, str(entry.kind), AlmanacEntry.KIND_HINT])
 		# 名字必填；简介 / 详细必填（详情页的页签就是这两个键）
 		_require_key(translations, String(entry.name_key), "%s 的名字" % where)
 		_require_key(translations, String(entry.brief_key), "%s 的简介" % where)
@@ -3073,10 +3073,10 @@ func _check_codex(translations: Dictionary) -> void:
 	for zombie in ContentRegistry.zombies():
 		_check_entity_story(zombie, "僵尸", translations)
 	# ── 3) 四类模型：页签名 / 每个大类至少有一个可显示条目 ─────
-	for category in Codex.CATEGORIES:
-		_require_key(translations, Codex.category_name_key(category),
+	for category in Almanac.CATEGORIES:
+		_require_key(translations, Almanac.category_name_key(category),
 			"图鉴大类 %s 的名字" % String(category))
-		var tabs: Array = Codex.tabs(category)
+		var tabs: Array = Almanac.tabs(category)
 		if tabs.is_empty():
 			_problem("图鉴：大类 %s 一个标签页都没有（界面会是空白）" % String(category))
 			continue
@@ -3088,12 +3088,12 @@ func _check_codex(translations: Dictionary) -> void:
 		if total == 0:
 			_problem("图鉴：大类 %s 一个条目都没有" % String(category))
 	# 详情页的四个页签名（植物 / 僵尸用全部四个；场景三个；增益两个）
-	for tab_id in [Codex.DETAIL_BRIEF, Codex.DETAIL_DETAIL, Codex.DETAIL_FUSION,
-			Codex.DETAIL_STORY]:
-		_require_key(translations, Codex.detail_tab_name_key(tab_id),
+	for tab_id in [Almanac.DETAIL_BRIEF, Almanac.DETAIL_DETAIL, Almanac.DETAIL_FUSION,
+			Almanac.DETAIL_STORY]:
+		_require_key(translations, Almanac.detail_tab_name_key(tab_id),
 			"图鉴详情页签 %s" % String(tab_id))
-	# 「详细」数值表的行标签（它们不经 `tr("字面量")`，代码扫描看不到，见 Codex 的清单）
-	for label_key in Codex.DETAIL_LABEL_KEYS:
+	# 「详细」数值表的行标签（它们不经 `tr("字面量")`，代码扫描看不到，见 Almanac 的清单）
+	for label_key in Almanac.DETAIL_LABEL_KEYS:
 		_require_key(translations, label_key, "图鉴数值表的行标签")
 	# 图鉴的「详细」会显示标签名 -> `core/tags.gd` 的显示名键必须真的写了译文
 	# （在这些键出现之前，标签以前从不出现在玩家界面上，因此这是第 53 轮新增的要求）
@@ -3103,46 +3103,46 @@ func _check_codex(translations: Dictionary) -> void:
 	# ── 第 69 轮：**「页签列不列出来」与「现在能不能看」是两件事** ──────
 	#   植物：**永远**列出 4 个（融合没解锁时那个页签照样在，只是点不动）；
 	#   僵尸 / 场景：**永远不列**「融合」（融合只与植物有关）。
-	if Codex.detail_tabs(Codex.CATEGORY_PLANTS).size() != 4:
+	if Almanac.detail_tabs(Almanac.CATEGORY_PLANTS).size() != 4:
 		_problem("图鉴：植物详情页应有 4 个页签（简介 / 详细 / 融合 / 故事）")
-	if Codex.detail_tabs(Codex.CATEGORY_ZOMBIES).size() != 3:
+	if Almanac.detail_tabs(Almanac.CATEGORY_ZOMBIES).size() != 3:
 		_problem("图鉴：僵尸详情页应有 3 个页签（简介 / 详细 / 故事 —— 没有融合）")
-	if Codex.detail_tabs(Codex.CATEGORY_SCENES).size() != 3:
+	if Almanac.detail_tabs(Almanac.CATEGORY_SCENES).size() != 3:
 		_problem("图鉴：场景详情页应有 3 个页签（简介 / 详细 / 故事）")
-	if Codex.detail_tabs(Codex.CATEGORY_PERKS).size() != 2:
+	if Almanac.detail_tabs(Almanac.CATEGORY_PERKS).size() != 2:
 		_problem("图鉴：增益详情页应有 2 个页签（简介 / 详细）")
 	# 融合页签**永远**在植物的页签里（哪怕没解锁），但**点不动**。
-	if not _has_detail_tab(Codex.detail_tabs(Codex.CATEGORY_PLANTS), Codex.DETAIL_FUSION):
+	if not _has_detail_tab(Almanac.detail_tabs(Almanac.CATEGORY_PLANTS), Almanac.DETAIL_FUSION):
 		_problem("图鉴：植物详情页应当**永远**列出「融合」页签（没解锁时置灰、点不动）")
-	if _has_detail_tab(Codex.detail_tabs(Codex.CATEGORY_ZOMBIES), Codex.DETAIL_FUSION):
+	if _has_detail_tab(Almanac.detail_tabs(Almanac.CATEGORY_ZOMBIES), Almanac.DETAIL_FUSION):
 		_problem("图鉴：僵尸详情页**不该**有「融合」页签")
-	if _has_detail_tab(Codex.detail_tabs(Codex.CATEGORY_SCENES), Codex.DETAIL_FUSION):
+	if _has_detail_tab(Almanac.detail_tabs(Almanac.CATEGORY_SCENES), Almanac.DETAIL_FUSION):
 		_problem("图鉴：场景详情页**不该**有「融合」页签")
 	# 「能不能看」由 `detail_tab_locked()` 回答，与"列不列"分开。
 	# ⚠ 这个函数**返回 true = 锁住了**。
-	if Codex.detail_tab_locked(Codex.CATEGORY_PLANTS, Codex.DETAIL_FUSION, null):
+	if Almanac.detail_tab_locked(Almanac.CATEGORY_PLANTS, Almanac.DETAIL_FUSION, null):
 		_problem("图鉴：没有档案时（= 全部解锁）「融合」页签不该是锁住的")
-	if Codex.detail_tab_locked(Codex.CATEGORY_PLANTS, Codex.DETAIL_BRIEF, null):
+	if Almanac.detail_tab_locked(Almanac.CATEGORY_PLANTS, Almanac.DETAIL_BRIEF, null):
 		_problem("图鉴：「简介」页签永远不该是锁住的")
-	if Codex.detail_tab_locked(Codex.CATEGORY_ZOMBIES, Codex.DETAIL_FUSION, null):
+	if Almanac.detail_tab_locked(Almanac.CATEGORY_ZOMBIES, Almanac.DETAIL_FUSION, null):
 		_problem("图鉴：僵尸的「融合」页签（根本不列）不该报成锁住")
-	_require_key(translations, "ui.codex.fusion_locked_hint",
+	_require_key(translations, "ui.almanac.fusion_locked_hint",
 		"「融合」页签没解锁时的提示")
 	# ── 4) 数值表 / 融合 / BOSS 分组的行为──端到端抽查 ──────────
 	var peashooter: Resource = ContentRegistry.plant_by_id("peashooter")
 	if peashooter == null:
 		_problem("图鉴：在册植物里没有 peashooter（数值表抽查没法跑）")
-	elif Codex.entry_detail_rows(Codex.CATEGORY_PLANTS, peashooter).size() < 4:
+	elif Almanac.entry_detail_rows(Almanac.CATEGORY_PLANTS, peashooter).size() < 4:
 		_problem("图鉴：豌豆射手的「详细」数值表少于 4 行（数据字段读不到？）")
 	var zombie: Resource = ContentRegistry.zombie_by_id("zombie")
 	if zombie == null:
 		_problem("图鉴：在册僵尸里没有 zombie（数值表抽查没法跑）")
-	elif Codex.entry_detail_rows(Codex.CATEGORY_ZOMBIES, zombie).size() < 4:
+	elif Almanac.entry_detail_rows(Almanac.CATEGORY_ZOMBIES, zombie).size() < 4:
 		_problem("图鉴：普通僵尸的「详细」数值表少于 4 行")
 	var repeater: Resource = ContentRegistry.plant_by_id("repeater")
 	if repeater != null:
 		var found_result := false
-		for item in Codex.fusion_entries(repeater):
+		for item in Almanac.fusion_entries(repeater):
 			if String(item["role"]) == "result":
 				found_result = true
 		if not found_result:
@@ -3150,12 +3150,12 @@ func _check_codex(translations: Dictionary) -> void:
 				+ "（data/fusion_recipes/repeater.tres 还在吗？）")
 	# BOSS 页签现在允许为空（业主："BOSS 暂无，但之后会加"），但**非 BOSS 的僵尸
 	# 必须都落在「常规僵尸」里**，否则它们会从图鉴里消失。
-	for boss_tab in Codex.tabs(Codex.CATEGORY_ZOMBIES):
-		if boss_tab["id"] != Codex.TAB_ZOMBIE_BOSS:
+	for boss_tab in Almanac.tabs(Almanac.CATEGORY_ZOMBIES):
+		if boss_tab["id"] != Almanac.TAB_ZOMBIE_BOSS:
 			continue
 		var regular_total := 0
-		for regular_tab in Codex.tabs(Codex.CATEGORY_ZOMBIES):
-			if regular_tab["id"] == Codex.TAB_ZOMBIE_REGULAR:
+		for regular_tab in Almanac.tabs(Almanac.CATEGORY_ZOMBIES):
+			if regular_tab["id"] == Almanac.TAB_ZOMBIE_REGULAR:
 				regular_total = (regular_tab["entries"] as Array).size()
 		var boss_total := (boss_tab["entries"] as Array).size()
 		if regular_total + boss_total != ContentRegistry.zombies().size():

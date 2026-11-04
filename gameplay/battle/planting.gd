@@ -590,7 +590,7 @@ func fusion_preview(data: Resource, cell: Vector2i) -> Dictionary:
 	#   于是未解锁时既不会命中配方、也不会消耗阳光 / 叶绿素 / 次数 / 冷却
 	#   （调用方看到空预览，按"这一格已经被占用"处理，与配方不命中的结果完全一致）。
 	#   ⚠ 没有 `is_feature_unlocked` 方法时（无头自测的替身档案）按"已解锁"处理，
-	#   与 `core/codex.gd::entry_locked()` 同一口径。
+	#   与 `core/almanac.gd::entry_locked()` 同一口径。
 	var profile = _active_profile()
 	if profile != null and profile.has_method("is_feature_unlocked") \
 			and not bool(profile.is_feature_unlocked(Unlocks.FUSION)):

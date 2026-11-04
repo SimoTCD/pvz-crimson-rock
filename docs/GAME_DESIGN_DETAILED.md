@@ -4074,8 +4074,8 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 | 71 | **空卡槽的观感与中间网格描边的比例**（第 51 轮）：空槽目前是"近黑外框 + 灰绿内底"（沿用第 47 轮之前面板自绘空槽的配色，与真卡同尺寸），中间网格的卡牌描边从 1.0 调到 0.8 是**按比例估计**的（它比卡槽卡大）。实机若觉得空槽太实 / 太淡、或网格卡仍偏粗偏细，改 `SeedPack.EMPTY_SLOT_COLOR` / `_draw_empty_slot()` 与 `SeedSelectPanel.CARD_BORDER` 即可，左列与网格互不影响。**已登记待业主验收。** |
 | 72 | **增益（Perk）的效果尚未设计、也尚未接入玩法**（第 53 轮）：图鉴里 4 条增益（开局额外阳光 / 每行额外小推车 / 额外常规卡槽 / 开局叶绿素）都是**占位数据**，图鉴只负责"浏览 + 启用 / 禁用 + 记住玩家的选择"。玩家的选择已经落在 `PlayerProfile.perk_states`，唯一读取点是 `PlayerProfile.perk_enabled(id, default)`；将来做任何一种效果时**不要另开一个状态来源**，从它读即可。具体效果数值（加多少阳光 / 多几个卡槽 / 多几辆小推车）请业主定；图鉴详情页里已经如实写着"此增益尚未接入玩法"。见 **16.58** |
 | 73 | **BOSS 条目待业主加**（第 53 轮）：图鉴的僵尸大类已经有「BOSS」页签，判据是 `ZombieData.is_boss`（缺省 false）。目前**一只 BOSS 都没有**，业主说"之后会加"。要加时**不需要改任何代码**：把某只僵尸的 `is_boss = true` 写进它的 `.tres`，它就会从「常规僵尸」移到「BOSS」并自动按 `data/content_order.tres` 的顺序排队（`--verify` 会核对"常规 + BOSS = 在册僵尸数"）。⚠ 这个字段**不参与任何玩法规则**（没有专属血量 / 抗性 / 出场规则） |
-| 74 | **场景条目的内容量**（第 53 轮）：现有 6 条（场景环境 2 + 场景机制 4），其中**只有草坪 / 房屋 / 小推车是已实现的**，墓碑 / 迷雾 / 潮汐三条在 `data/codex/` 里**如实写明"尚未实现"**（墓碑会占格挡种植、迷雾本体、潮汐区都还没有）。等这些机制真正落地时要**回头改这几条的中英 detail / story**；要不要再加更多场景条目（例如按关卡分的场景）也请业主定 |
-| 75 | **将来要不要做图鉴筛选 / 搜索**（第 53 轮）：现在图鉴只有"大类 -> 小类标签页"这一级，没有按标签 / 关键字筛选。数据侧已经准备好（植物 / 僵尸都有 `tags`，`core/tags.gd` 有预定义清单），但**界面上没有任何筛选入口**。业主没有要求，因此本轮**没做**；将来若要加，落点是 `core/codex.gd`（筛出条目）+ `ui/codex_panel.gd` 的列表页（加一行筛选按钮），不要在两处各算一遍 |
+| 74 | **场景条目的内容量**（第 53 轮）：现有 6 条（场景环境 2 + 场景机制 4），其中**只有草坪 / 房屋 / 小推车是已实现的**，墓碑 / 迷雾 / 潮汐三条在 `data/almanac/` 里**如实写明"尚未实现"**（墓碑会占格挡种植、迷雾本体、潮汐区都还没有）。等这些机制真正落地时要**回头改这几条的中英 detail / story**；要不要再加更多场景条目（例如按关卡分的场景）也请业主定 |
+| 75 | **将来要不要做图鉴筛选 / 搜索**（第 53 轮）：现在图鉴只有"大类 -> 小类标签页"这一级，没有按标签 / 关键字筛选。数据侧已经准备好（植物 / 僵尸都有 `tags`，`core/tags.gd` 有预定义清单），但**界面上没有任何筛选入口**。业主没有要求，因此本轮**没做**；将来若要加，落点是 `core/almanac.gd`（筛出条目）+ `ui/almanac_panel.gd` 的列表页（加一行筛选按钮），不要在两处各算一遍 |
 
 ---
 
@@ -4161,7 +4161,7 @@ Project Owner 建议：开展每个任务时都应附带**临时调试开关**�
 
 | 第 51 轮 | **★ 选卡左列的空卡槽 + 局前一律可用 + 植物卡描边变细**（业主三条：*"让选卡界面左侧板块用空卡槽提示玩家拥有的常规、奇兵卡槽数量，这些空槽随选卡界面退场；开局前左侧所有植物卡一律显示为可用状态（不置灰、阳光数字不变红）；并把所有植物卡及其阳光 / 叶绿素消耗圆的黑色描边略微变细"*）。① ★★ **空卡槽由真卡槽自己画**（11.9.1）：`SeedPack.set_prebattle_lineup()` 新增 `slot_limit`，由 `LevelIntro._push_lineup_to_packs()` 从 `_slots` 传入（常规 5 / 奇兵 3，不写第二份数字）；新增 `slot_count()`（局前 = `maxi(card_count(), slots)`、**战斗恒 = `card_count()`**），`_draw()` / `_column_size()` / `prebattle_item_count()` 全部改走它 —— 因此开局 `clear_prebattle()` 一关掉 `prebattle_edit`，空槽就自然消失、不可能留到战斗里。空槽只画矩形（`CARD_BORDER_COLOR` 外框 + `EMPTY_SLOT_COLOR` 灰绿内底），不进 `_card_index_at()` / `handle_prebattle_click()`，不占冷却与次数账户。② ★★ **局前"一律可用"收成两个判据**：`cost_text_color()`（局前阳光数字恒黑、叶绿素圆恒白）与 `card_available()`（局前恒 true），冷却遮罩 / `×N` 次数 / 不可种植遮罩在局前一律不画；开局立刻恢复 `Planting.card_ready()` 的原规则。③ ★ **描边变细**：`SeedPack.BORDER` 2.0 -> **1.5**、新增 `CIRCLE_BORDER = 0.8`（消耗圆由 `maxf(1.0, k)` 改成 `maxf(0.5, 0.8 × k)`）、选中态亮黄边框拆出 `SELECTED_BORDER = 2.0` **不受影响**；中间网格 `SeedSelectPanel` 新增 `CARD_BORDER = 0.8` / `CIRCLE_BORDER = 0.8`（它本来就更细）。④ ★ **`_carried_explicit`**：`set_carried()` 被显式调用过（**含空数组**）之后 `prebuilt` 即权威值，正式战斗不再回退到"关卡前 N 张"—— 修掉"玩家一张奇兵植物都没带、开局后右列却凭空出现关卡里的奇兵植物"（那些卡还没有冷却 / 次数账户）。⑤ 实测：临时自测 `tmp_round51.gd` **23 项断言 / 0 失败**（空槽数、错峰条目数、列高、空槽不可点、局前黑字 / 白字、开局恢复红色、奇兵 3 槽、空名单仍画满槽、战斗空名单不回退、四个描边常量）；`--check-only` 三个改动脚本通过；`-- --verify` **21 项**通过；无头冒烟 `-- --quit-after-cs 50` 退出码 0、无 `SCRIPT ERROR`。规则见 **11.9.1 / 11.13.10**，实现与实测见 **16.56**。 |
 | 第 52 轮 | **★ 空卡槽随预览僵尸淡出 + 最后一波横幅让位大波横幅 + READY 前游戏不开始**（业主三条 + 一个半成品报错）。① **空卡槽淡出**：`SeedPack.prebattle_empty_alpha`（第 51 轮 WIP 已有）+ `LevelIntro._set_empty_slot_alpha()`（本轮补上，同时写两列卡槽）；`PHASE_STARTING` 的 150 厘秒里与名单僵尸**共用同一个 `_ease(t)`**（1→0），终点精确钉 0；真卡不受影响。⚠ 开工时工作区里的半成品在 `level_intro.gd` 第 1112 行调用了**不存在的** `_set_empty_slot_alpha(1.0)`（另一个 agent 被中断），本轮补齐函数并按"实际值"起算。② **最后一波横幅让位**：根因是波次倒计时走"被倍率缩放的厘秒"、横幅动画走"真实物理帧"，**加速时倒计时先走完、大波横幅还在屏幕上**（1 倍速下只是刚好前后脚）。`ui/wave_banner.gd` 新增 `finished` 信号 + `remaining_cs()`；`Battle._on_final_wave()` 发现大波横幅还在播就只记 `_final_wave_pending`，等它 `finished`（`_on_huge_wave_banner_finished()`）再进场 —— **不能写固定延迟**（不同倍速下时间差不同，慢动作下甚至是负的）。③ **READY 闸门**：`Battle` 新增 `_ready_animation_pending`，`_tick_cs()` 在 `prebattle_active()` 之后再看它 —— READY/SET/PLANT 播放期间（或被点击跳过之前）**阳光进度 / 冷却 / 植物 / 波次全部不推进**，播完 / 跳过的同一帧才放开；闸门在 `ReadySetPlant` 的 `add_child()` **之前**拉上（无头自动跳过会在 `_ready()` 里同步发 `finished`）。④ 实测：临时集成自测 `tmp_r52_test.gd`（真实 battle.tscn，`-- --wait-ready`）**42 项断言 / 0 失败**（空槽与僵尸 alpha 同步、READY 期间阳光三字段全不变且波次仍 IDLE、跳过后恢复增长；大波横幅在播时最后一波横幅不进场、退场后下一帧进场）；`--check-only` 4 脚本全过；`-- --verify` **21 项**；冒烟 0 SCRIPT ERROR。规则见 **11.9.1 / 11.13.9 / 11.13.10**，实现与实测见 **16.57**。 |
-| 第 53 轮 | **★ 图鉴系统（三层视图 / 四大类 / 详情页四页签 / 增益开关 / 覆盖式入口）**（业主给了一件"做图鉴" + 五张 PVZ 3: Evolved 参考图）。① ★★ **三层视图**（新文件 `ui/codex_panel.gd`，全部手绘）：**总览**（石质标题栏「郊区图鉴 · 总览」+ 2×2 四张大卡片 = 植物 / 僵尸 / 场景 / 增益，每张显示图标、名字、条目数，右下角"关闭 X"）-> **分类列表**（返回 / 大类名 / 关闭；**横向等宽弹性**小类标签页；6×2 = 12 条/页的卡片网格 + 分页（只有多页时才画"第 N / M 页"与左右按钮）；植物卡片右上角有阳光 / 叶绿素消耗徽章；空页签显示空态提示）-> **详情页**（左栏立绘面板 + 名字 + 类型条，增益则显示启用 / 禁用开关；右栏米白内容板 + 页签；左右**屏幕边缘**的橙色翻页箭头；底部"第 N / M 个"）。② ★★ **数据来源只有一处汇编**（新文件 `core/codex.gd`，**唯一读取模型**，界面只画不算）：植物 / 僵尸复用 `core/content_registry.gd`（顺序仍走 `data/content_order.tres`；植物 = 常规 / 融合 / 奇兵 三个页签，僵尸 = 常规 / BOSS 两个页签，BOSS 判据是 `ZombieData.is_boss`，**目前为空**）；场景 / 增益走新的 `core/codex_registry.gd`（`data/codex/` **目录即登记处**，10 条 = 环境 2 + 机制 4 + 增益 4，同类内按 `display_order` 升序、相同则按 id）；新数据类 `core/data/codex_entry.gd`（kind / name_key / brief_key / detail_key / story_key / display_order / icon_color / icon_shape / icon_size / perk_enabled_by_default，文本一律走翻译键）。③ ★★ **详情页的页签由条目种类决定**：植物 / 僵尸 = **简介 / 详细 / 融合 / 故事**；场景 = 简介 / 详细 / 故事；增益 = 简介 / 详细。「详细」里植物 / 僵尸是**从数据字段自动生成的数值表**（不抄数据，`entry_detail_rows()`，只列这份数据真的有的行），场景 / 增益是长文；「融合」复用 `core/fusion.gd` 且**只列启用中的配方**（分"作为产物 / 作为原料"两段）；「故事」读 `EntityData.story` / `story_key` / `resolved_story()`，缺省显示"暂无故事。"。④ ★★ **翻页箭头的语义**（业主专门强调）：详情页左右两侧屏幕边缘的橙色箭头**只切换"当前标签页里的上一条 / 下一条"**，**不是**切换标签页；到两端夹取、箭头变灰；Esc = 返回上一层（详情 -> 列表 -> 总览 -> 关闭），左右方向键与滚轮同义。⑤ ★ **横向等宽弹性标签**（业主："不能竖排、不能太窄"）：官方图鉴的小类标签在屏幕左侧竖排，而本作要支持中 / 英双语 —— 英文竖排必须旋转 90°、窄条会折行，因此做成**横向一排、宽度 = 可用宽度 ÷ 标签数**，换成更长的语言也不会被挤爆。⑥ ★★ **增益启用 / 禁用与存档形状**：列表页**行内就有开关**、详情页左栏底部也有一个（共用 `_draw_perk_pill()`）；状态写进玩家档案新增的 `unlocked_perks` / `perk_states`（`core/player_profile.gd`），`set_perk_enabled()` **与数据缺省值相同时删掉覆盖项**（避免表里堆无意义记录），读取唯一入口 `perk_enabled()`；目前没有解锁入口 = 全部已解锁。⚠ **增益只是占位数据，尚未接入任何玩法**（详情页如实写着"此增益尚未接入玩法"）。⑦ ★ **入口**：主菜单左下角绿色「图鉴」按钮（`MainMenu.ACTION_CODEX` -> `main.gd::_open_codex()`，打开时藏起主菜单、关闭再现）；`-- --codex` 启动参数直接打开（验收 / 截图用）；选卡界面的「查看图鉴」改成**覆盖式图鉴**（`level_intro.gd::_request_codex()`，`z_index = 30`、`set_paused(true)` 冻住时间轴、关闭时 `set_paused(false)` 并 `queue_free()`，选卡状态原样保留）。⑧ ★ **i18n**：全部文案走 `translations/strings.csv`（`ui.codex.*` / `name.codex.*` / `brief.codex.*` / `detail.codex.*` / `story.codex.*` / `story.plant.*` / `story.zombie.*` / `ui.tag.*`）；`core/codex.gd` 是静态函数、不能 `tr()`，统一走 `TranslationServer.translate()`；新增 `format_key()` **安全格式化**（键缺失 / 占位符个数不符时不报错、退化成空格拼接，见 4.82）。⑨ **性能**：图鉴只在主菜单 / 选卡界面打开，不在战斗稳态里；详情页立绘的 idle 呼吸动画只重画子控件 `_portrait_layer`，面板其余部分只在状态变化时重画，不在详情页时 `_process` 关闭。⑩ **验证**：临时自测 `probe_codex.gd` **468 项断言全过 / 0 失败**（大小类与条目数、状态机与左右翻页夹取、四个页签的数据、增益开关落盘后重读仍在、几何不越界不重叠、中英双语下标签放得下、GUI 缩放 125% 重排）；离屏渲染 `probe53/` **21 张图逐张看过**（总览 / 三类列表 / 四个详情页签 / 融合 / 增益列表 / 中英对照；临时图不进提交）；`-- --verify` 新增 **`_check_codex()`**（条目四个文本键、kind / id / icon_size、植物僵尸的 story_key、四类页签名、数值表与融合 / BOSS 分组的端到端抽查）。规则与接入点见 **16.58**，加条目见 **ADDING_CONTENT.md 9.10**。 |
+| 第 53 轮 | **★ 图鉴系统（三层视图 / 四大类 / 详情页四页签 / 增益开关 / 覆盖式入口）**（业主给了一件"做图鉴" + 五张 PVZ 3: Evolved 参考图）。① ★★ **三层视图**（新文件 `ui/almanac_panel.gd`，全部手绘）：**总览**（石质标题栏「郊区图鉴 · 总览」+ 2×2 四张大卡片 = 植物 / 僵尸 / 场景 / 增益，每张显示图标、名字、条目数，右下角"关闭 X"）-> **分类列表**（返回 / 大类名 / 关闭；**横向等宽弹性**小类标签页；6×2 = 12 条/页的卡片网格 + 分页（只有多页时才画"第 N / M 页"与左右按钮）；植物卡片右上角有阳光 / 叶绿素消耗徽章；空页签显示空态提示）-> **详情页**（左栏立绘面板 + 名字 + 类型条，增益则显示启用 / 禁用开关；右栏米白内容板 + 页签；左右**屏幕边缘**的橙色翻页箭头；底部"第 N / M 个"）。② ★★ **数据来源只有一处汇编**（新文件 `core/almanac.gd`，**唯一读取模型**，界面只画不算）：植物 / 僵尸复用 `core/content_registry.gd`（顺序仍走 `data/content_order.tres`；植物 = 常规 / 融合 / 奇兵 三个页签，僵尸 = 常规 / BOSS 两个页签，BOSS 判据是 `ZombieData.is_boss`，**目前为空**）；场景 / 增益走新的 `core/almanac_registry.gd`（`data/almanac/` **目录即登记处**，10 条 = 环境 2 + 机制 4 + 增益 4，同类内按 `display_order` 升序、相同则按 id）；新数据类 `core/data/almanac_entry.gd`（kind / name_key / brief_key / detail_key / story_key / display_order / icon_color / icon_shape / icon_size / perk_enabled_by_default，文本一律走翻译键）。③ ★★ **详情页的页签由条目种类决定**：植物 / 僵尸 = **简介 / 详细 / 融合 / 故事**；场景 = 简介 / 详细 / 故事；增益 = 简介 / 详细。「详细」里植物 / 僵尸是**从数据字段自动生成的数值表**（不抄数据，`entry_detail_rows()`，只列这份数据真的有的行），场景 / 增益是长文；「融合」复用 `core/fusion.gd` 且**只列启用中的配方**（分"作为产物 / 作为原料"两段）；「故事」读 `EntityData.story` / `story_key` / `resolved_story()`，缺省显示"暂无故事。"。④ ★★ **翻页箭头的语义**（业主专门强调）：详情页左右两侧屏幕边缘的橙色箭头**只切换"当前标签页里的上一条 / 下一条"**，**不是**切换标签页；到两端夹取、箭头变灰；Esc = 返回上一层（详情 -> 列表 -> 总览 -> 关闭），左右方向键与滚轮同义。⑤ ★ **横向等宽弹性标签**（业主："不能竖排、不能太窄"）：官方图鉴的小类标签在屏幕左侧竖排，而本作要支持中 / 英双语 —— 英文竖排必须旋转 90°、窄条会折行，因此做成**横向一排、宽度 = 可用宽度 ÷ 标签数**，换成更长的语言也不会被挤爆。⑥ ★★ **增益启用 / 禁用与存档形状**：列表页**行内就有开关**、详情页左栏底部也有一个（共用 `_draw_perk_pill()`）；状态写进玩家档案新增的 `unlocked_perks` / `perk_states`（`core/player_profile.gd`），`set_perk_enabled()` **与数据缺省值相同时删掉覆盖项**（避免表里堆无意义记录），读取唯一入口 `perk_enabled()`；目前没有解锁入口 = 全部已解锁。⚠ **增益只是占位数据，尚未接入任何玩法**（详情页如实写着"此增益尚未接入玩法"）。⑦ ★ **入口**：主菜单左下角绿色「图鉴」按钮（`MainMenu.ACTION_ALMANAC` -> `main.gd::_open_almanac()`，打开时藏起主菜单、关闭再现）；`-- --almanac` 启动参数直接打开（验收 / 截图用）；选卡界面的「查看图鉴」改成**覆盖式图鉴**（`level_intro.gd::_request_almanac()`，`z_index = 30`、`set_paused(true)` 冻住时间轴、关闭时 `set_paused(false)` 并 `queue_free()`，选卡状态原样保留）。⑧ ★ **i18n**：全部文案走 `translations/strings.csv`（`ui.almanac.*` / `name.almanac.*` / `brief.almanac.*` / `detail.almanac.*` / `story.almanac.*` / `story.plant.*` / `story.zombie.*` / `ui.tag.*`）；`core/almanac.gd` 是静态函数、不能 `tr()`，统一走 `TranslationServer.translate()`；新增 `format_key()` **安全格式化**（键缺失 / 占位符个数不符时不报错、退化成空格拼接，见 4.82）。⑨ **性能**：图鉴只在主菜单 / 选卡界面打开，不在战斗稳态里；详情页立绘的 idle 呼吸动画只重画子控件 `_portrait_layer`，面板其余部分只在状态变化时重画，不在详情页时 `_process` 关闭。⑩ **验证**：临时自测 `probe_almanac.gd` **468 项断言全过 / 0 失败**（大小类与条目数、状态机与左右翻页夹取、四个页签的数据、增益开关落盘后重读仍在、几何不越界不重叠、中英双语下标签放得下、GUI 缩放 125% 重排）；离屏渲染 `probe53/` **21 张图逐张看过**（总览 / 三类列表 / 四个详情页签 / 融合 / 增益列表 / 中英对照；临时图不进提交）；`-- --verify` 新增 **`_check_almanac()`**（条目四个文本键、kind / id / icon_size、植物僵尸的 story_key、四类页签名、数值表与融合 / BOSS 分组的端到端抽查）。规则与接入点见 **16.58**，加条目见 **ADDING_CONTENT.md 9.10**。 |
 | 第 54 轮 | **★ 选关界面 + 教程关 + 关卡 id 命名规范**（业主给了"做冒险模式的选关界面"一件大事 + 两个附带要求）。① ★★ **选关界面**（新文件 `ui/level_select_panel.gd`，规则见 **11.14**）：顶栏（返回 / 标题 / 货币小签 / 图鉴 / 商店 / 设置）+ **场景页签**（等宽弹性，id 中 `_` 之前的部分 = 一个场景）+ 屏幕左右边缘的**场景切换箭头** + **关卡节点**（大序号 + 关卡名 + 已通关 / 当前 / 未解锁徽章，节点间画路径线）；解锁判据只有一条（`CampaignData.is_level_unlocked()`：第一关永远能玩、其余要前一关已通关），点锁着的关卡弹淡出提示；默认停在"第一个还有未通关关卡的场景"；`Esc` 返回、左右方向键切场景。② ★★ **准入判据**（`scenes/main.gd::_start_adventure()`）：设置「继续冒险时 -> 进入选关界面」**开着** + `PlayerProfile.formal_adventure_unlocked`（第 54 轮新增的布尔字段）才进选关；只满足前一半 -> 照旧直接继续 + 一句如实提示（`ui.menu.level_select_locked`）；从没玩过冒险的玩家点的是「开始冒险」，走教程询问流程，因此本功能对他们不生效。③ ★★ **教程关询问界面**（新文件 `ui/tutorial_prompt.gd`）：第一次点「开始冒险」（无进度 + 未解锁）时弹二选一 ——「玩教程关」从 `tutorial_1` 开始；「跳过教程」走 `PlayerProfile.apply_tutorial_skip()`（**教程关全部标记为已通关 + 解锁正式冒险**，于是下游规则零特例）后从第一个正式关开始；`Esc` = 玩教程关（安全默认项）。⚠ 业主要求它出现在"看完开场动画之后"—— 开场动画还没做，因此现在立即弹出（接线只有 `main.gd` 一处，将来挪）。④ ★★ **正式冒险解锁的三条路径**（只写同一个字段）：通关教程关的最后一把（`battle.gd::_show_victory()` 挂钩，`CampaignData.is_last_tutorial_level()`）、首次询问时选跳过、设置面板打开「跳过教程关」（`GameSettings.skip_tutorial`，**只有主菜单模式建那一行**，与难度同款；跳过是**单向门** —— 教程关一旦被跳过 / 通关，那一行变成不可点的"开"）。⑤ ★★ **关卡 id 命名规范**（**2.17**，业主原话入档）：`.tres` 文件名 == id == `name_key` 在 `name.level.` 之后的部分；冒险关卡 id = 场景 + `_` + 第几关（教程 `tutorial_N` / 正式 `场景_N` 从 1 数起 / 测试 `test_N`；其他模式暂不确立）；同一场景序号 1..N 连续、一个场景在关卡表里占连续一段；场景显示名 = `name.scene.<场景>`。⑥ **数据**：`level_1.tres` **git mv** 成 `test_1.tres`（改 id / name_key，内容一字未动）并**移出冒险关卡表**；新建 5 个占位关卡 `tutorial_1/2/3`（限定可携带植物、2~4 波、末波旗帜波）与 `1_1` / `1_2`（留空 = 全部植物，6 / 8 波）；`adventure.tres` 重排为 3 教程 + 2 正式（`tutorial_levels = 3`）。⑦ **档案**：新增 `formal_adventure_unlocked` + **F4 预留**的 `coins` / `coins_unlocked` / `gems` / `gems_unlocked`（旧存档缺字段 -> 缺省，不坏档）；选关界面顶栏的货币小签按"各自解锁后才显示"接好。⑧ **`--verify` 新增 `_check_level_id_naming()`**：三者一致、id 形状、序号连续、场景块连续、`tutorial_levels` 与教程场景对应、场景名翻译键存在 —— **负面对照 5 个埋错全部当场抓出**。⑨ 实测：临时自测 `verify_round54.gd`（跑完即删）**92 项断言 / 0 失败**（关卡表助手、档案字段与旧存档兼容、选关界面三种档案状态 + 命中 + 箭头 + 页签 + 顶栏 + 几何、教程询问点击 / Esc、设置行主菜单建 / 暂停不建 / 单向门、**真实 main.tscn 五条全流程**）；离屏渲染 4 张（`probes/round54_*.png`，教程场景 / 第 1 场景全锁 / 跳过后 / 教程询问）逐张看过；最终门禁 `--check-only` **109 脚本 0 问题**、引号门禁 **83 份 0 问题**、`--verify` **33 项通过**、冒烟退出码 0。 |
 
 | 第 55 轮 | **★ 档案面板三弹窗 / 随机档案名（骰子）/ 教程询问可取消 / 内测调试开关**（业主给了五条要求，见 **16.60** ①）。① ★★ **档案面板左下角改成三个按钮 + 三个模态弹窗**（`ui/profile_panel.gd`，规则见 **11.15**）：「新建」「重命名」「删除」各自弹窗，**输入框从面板搬进弹窗**（左下角不再有输入框）；起名弹窗 = 输入框 + [🎲 骰子][确定][取消]，删除弹窗 = 不可逆警告 + [确定][取消]，重名弹窗 = 「你希望把档案重命名成 %s 吗？」；⚠ 弹窗**整块建在档案面板之上**（`z_index = 200` + STOP 遮罩），Enter = 确定 / Esc = 取消。② ★★ **骰子按钮与随机档案名**（新文件 `core/random_names.gd`）：24 个形容词 × 18 个植物名词 -> 「形容词 + 的 + 名词」（例如「开朗的向日葵」）；重名自动加后缀「 (2)」「 (3)」（`unique_name()`，**调用方传全量名单**，函数自己不读存档）；⚠ 只有中文表（档案名上限 12 字符，等义英文名会被静默截断）。③ ★★ **重名与最后一个档案**（两条硬规则）：重名**不直接拒绝**而是再弹一个建议名确认（重命名时**排除自己** —— 改成同名 = 什么都不发生）；**只剩一个档案时删除键置灰**（用 `modulate` 而不是 `disabled` —— 置灰按钮在引擎里收不到点击，而业主要求「被点击时提示玩家无法删除最后一个档案」）。④ ★★ **教程关询问界面可以取消**（`ui/tutorial_prompt.gd`）：新增右上角 **× 取消按钮** + `cancel_requested` 信号；**Esc 从「玩教程关」改成「取消」**（业主要求允许玩家先不开始新的冒险）；Enter = 确认当前高亮项（无高亮 = 玩教程关，仍是安全默认项）。⑤ ★★ **内测模式总开关**（新文件 `core/beta_mode.gd`）：`ENABLED` 是「是不是内测」的**唯一**说了算的地方；正式版改成 `false`，设置面板里那一行**整个不建**（隐藏且禁用），只改一个常量、界面与逻辑都不用动；开着时新建档案免弹窗（直接随机不重名）、删除档案免二次确认（**重命名不享受**）。⑥ ★★ **设置面板两行条件可见**（业主要求「隐藏(并禁用)」，实现为**整行不建**）：「继续冒险时」在正式冒险**未**解锁时不显示；「跳过教程关」在**已**解锁时（及暂停模式）不显示；「跳过教程关」**从开关改成按钮 + 二次确认**（一次性不可撤销的动作不该用开关暗示能来回切）；判据由调用方在 `open()` 之前调 `set_tutorial_resolved()` 设好，**「恢复默认」也不许偷改看不见的行**。⑦ **本轮修掉的三个真问题**（都是实测抓出来的，不在业主的五条要求里）：**骰子 emoji 画成缺字框**（工程字体链显式关掉了 `allow_system_fallback`，正文链里没有 emoji 家族，🎲 被画成 `0x1F3B2` 这样的十六进制豆腐块）-> 给 emoji **单开一个字体样式** `Fonts.STYLE_EMOJI`（不能混进正文链：emoji 是彩色位图字体，正文缺字掉进去会变成彩色方块），并在**一个 emoji 字体都没有时退回手绘骰子**；**`queue_free()` 延迟释放导致画到别的节点上**（档案面板是本工程唯一会连续开关同一个弹窗的界面，旧 frame 在本帧仍发 `draw` 信号而字段已指向新 frame -> Godot 报 "Drawing is only allowed inside this node's `_draw()`"，离屏渲染时 **7 条**）-> 改成先 `remove_child()` 再 `queue_free()`；**子弹 id 重复**（业主复制 `pea.tres` 时漏改 id，`--verify` 报「子弹 id 重复：pea」）-> 改成 `big_pea`。⑧ **`--verify` 新增一条门禁**：子弹的 `name_key` **必须在翻译表里**（此前只查「非空」，第 55 轮三份新子弹是侥幸通过的；**负面对照 2 个埋错全部当场抓出**）。⑨ **顺手修好的老 bug**：`skip_tutorial` 与 `debug_quick_profile` 原先**只写不读**（`to_dict()` 有、`from_dict()` 漏了）—— 玩家跳过教程后退出游戏再进来，设置又变回原样。⑩ 实测：临时自测 `verify_round55.gd`（跑完即删）**96 项断言 / 0 失败**；离屏渲染 **8 张**（`probes/round55_*.png`：档案面板 / 新建弹窗 / 删除弹窗 / 重名弹窗 / 设置游戏页两态 / 二次确认 / 教程询问）逐张看过，**0 条 draw 错误**；最终门禁 `--check-only` **111 脚本 0 问题**、引号门禁 **86 份 0 问题**、`--verify` **33 项通过**、无头冒烟退出码 0。 |
@@ -10548,7 +10548,7 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 
 业主这一轮只给了一件事：**做图鉴**，并给了五张 PVZ 3: Evolved 的参考图（总览 / 分类列表 /
 三个详情页）。观感与布局按参考图做，**数据一条都没有复制** —— 全部来自本工程已有的注册表和新加的
-一份"场景 / 增益"条目表。规则速查：`ui/codex_panel.gd` 的文件头、`core/codex.gd` 的文件头、
+一份"场景 / 增益"条目表。规则速查：`ui/almanac_panel.gd` 的文件头、`core/almanac.gd` 的文件头、
 `docs/ADDING_CONTENT.md` **9.10**。
 
 #### ① 三层视图与几何
@@ -10567,7 +10567,7 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 * **绘制与命中判定共用同一批 `_xxx_rect()`**（本工程 4.41 的约定）：热区在 `_rebuild_hotspots()`
   里从同一批矩形重建，不存在"看到的"和"点得到的"不一致。
 
-主要可调常量（全在 `ui/codex_panel.gd` 顶部，`STYLE_GUIDE.md` 6.15 有表）：
+主要可调常量（全在 `ui/almanac_panel.gd` 顶部，`STYLE_GUIDE.md` 6.15 有表）：
 `MARGIN 4` / 标题 `TITLE_HEIGHT 24` 且宽度 `min(68%, 336)` / 卡片 `CARD_GAP 10` /
 标签 `TAB_HEIGHT 18` + `TAB_GAP 3` / 网格 `GRID_COLS 6` × `GRID_ROWS 2` /
 增益每页 `PERK_ROWS_PER_PAGE 6` / 详情左栏 `DETAIL_LEFT_RATIO 0.33` + `DETAIL_PANEL_RATIO 0.76` /
@@ -10575,20 +10575,20 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 
 #### ② 四大类与小类标签页
 
-| 大类 | 小类标签页 | 条目来源（**唯一汇编处** = `core/codex.gd`） | 本轮条目数 |
+| 大类 | 小类标签页 | 条目来源（**唯一汇编处** = `core/almanac.gd`） | 本轮条目数 |
 |---|---|---|---|
 | **植物** | 常规植物 / 融合植物 / 奇兵植物 | `ContentRegistry.plants()`，按 `PlantTypes` 的三类分组（顺序 = `data/content_order.tres`） | 在册全部植物（含第 44 轮那 15 株 `[T]`） |
 | **僵尸** | 常规僵尸 / BOSS | `ContentRegistry.zombies()`，按 `ZombieData.is_boss` 分组（顺序同上） | 在册全部僵尸；**BOSS 目前为 0** |
-| **场景** | 场景环境 / 场景机制 | 新注册表 `core/codex_registry.gd` 扫 `data/codex/`，按 `CodexEntry.kind` 分组 | **2 + 4** |
+| **场景** | 场景环境 / 场景机制 | 新注册表 `core/almanac_registry.gd` 扫 `data/almanac/`，按 `AlmanacEntry.kind` 分组 | **2 + 4** |
 | **增益** | 已解锁增益（**直接一个列表**，没有小类） | 同上，`kind = &"perk"` | **4** |
 
-* **目录即登记处**（与 `core/content_registry.gd` 同一套做法）：加一条场景 / 增益 = 往 `data/codex/`
+* **目录即登记处**（与 `core/content_registry.gd` 同一套做法）：加一条场景 / 增益 = 往 `data/almanac/`
   放一个 `.tres`，不需要在别处写第二遍。
 * 同类内的顺序 = `display_order` 升序、相同再按 `id` 字典序（与文件名顺序无关）。
 * 进入一个大类时停在**第一个有条目的页签**（`default_tab_id()`）；**空页签**（例如现在的 BOSS）
   画一行"这里还没有条目" + 一行小字提示，不是一块空白。
 * 界面**不读** `.tres`、不碰 `ContentRegistry`：所有"图鉴里有什么、按什么顺序、详情显示什么"
-  都由 `core/codex.gd` 回答一次（静态函数，不能 `tr()`，所以统一走 `TranslationServer.translate()`）。
+  都由 `core/almanac.gd` 回答一次（静态函数，不能 `tr()`，所以统一走 `TranslationServer.translate()`）。
 
 #### ③ 详情页的页签与数据来源
 
@@ -10647,7 +10647,7 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 * 旧存档没有这两个字段 -> 读档时按缺省处理（全部解锁 + 用数据自己的 `perk_enabled_by_default`），
   **不会坏档**；JSON 里只认真正的 `bool`。
 * ⚠ **增益目前只是占位数据，尚未接入任何玩法**：4 条全是占位，详情页「详细」末尾固定显示一行
-  红字"此增益尚未接入玩法，目前只会记录你的选择。"（`ui.codex.perk.not_wired`）。
+  红字"此增益尚未接入玩法，目前只会记录你的选择。"（`ui.almanac.perk.not_wired`）。
   将来接入效果时**不要另开状态来源**：唯一读取点是 `PlayerProfile.perk_enabled()`。
 
 #### ⑦ 占位数据要如实说明（不是 bug，是阶段标注）
@@ -10658,13 +10658,13 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 * 图鉴的图标 / 立绘全部是占位图形（色块 + 形状），真实美术接入（G 阶段）时随
   `gameplay/placeholder_visual.gd` 一起退休。
 
-#### ⑧ 入口、覆盖式图鉴与 `-- --codex`
+#### ⑧ 入口、覆盖式图鉴与 `-- --almanac`
 
 | 入口 | 实现 | 说明 |
 |---|---|---|
-| 主菜单左下角绿色「图鉴」按钮 | `MainMenu.ACTION_CODEX` -> `scenes/main.gd::_open_codex()` | 第 33 轮就画出了按钮（当时点了给"还没做"提示），本轮接上。打开时 `main_menu.visible = false`（图鉴是整屏界面，省一次整屏重画、也避免误点），`closed` 信号 -> `_on_codex_closed()` 再把主菜单显示回来 |
-| 启动参数 `-- --codex` | `main.gd::_open_codex_if_requested()`（`_ready()` 末尾，`_show_main_menu()` 之后） | 直接打开图鉴；验收 / 截图用。与 `--verify` 同时写时 **`--verify` 先赢**：`_ready()` 第一件事是自检并退出，图鉴根本不会打开 |
-| 选卡界面的「查看图鉴」 | `gameplay/battle/level_intro.gd::_request_codex()` | 新建一个 `CodexPanel` 挂到 `_screen_ui` 上，`z_index = 30`（高于选卡面板 0 与按钮层 21），`set_paused(true)` 冻住开场时间轴、并让选卡面板不再吃点击；关闭 -> `_on_codex_overlay_closed()` `queue_free()` + `set_paused(false)`，背后的选卡状态（已选植物、页签）**原样保留**。⚠ 没有屏幕 UI 层时（自测里单独实例化）退回一句如实的提示 `ui.codex.open_hint`，不静默无视 |
+| 主菜单左下角绿色「图鉴」按钮 | `MainMenu.ACTION_ALMANAC` -> `scenes/main.gd::_open_almanac()` | 第 33 轮就画出了按钮（当时点了给"还没做"提示），本轮接上。打开时 `main_menu.visible = false`（图鉴是整屏界面，省一次整屏重画、也避免误点），`closed` 信号 -> `_on_almanac_closed()` 再把主菜单显示回来 |
+| 启动参数 `-- --almanac` | `main.gd::_open_almanac_if_requested()`（`_ready()` 末尾，`_show_main_menu()` 之后） | 直接打开图鉴；验收 / 截图用。与 `--verify` 同时写时 **`--verify` 先赢**：`_ready()` 第一件事是自检并退出，图鉴根本不会打开 |
+| 选卡界面的「查看图鉴」 | `gameplay/battle/level_intro.gd::_request_almanac()` | 新建一个 `AlmanacPanel` 挂到 `_screen_ui` 上，`z_index = 30`（高于选卡面板 0 与按钮层 21），`set_paused(true)` 冻住开场时间轴、并让选卡面板不再吃点击；关闭 -> `_on_almanac_overlay_closed()` `queue_free()` + `set_paused(false)`，背后的选卡状态（已选植物、页签）**原样保留**。⚠ 没有屏幕 UI 层时（自测里单独实例化）退回一句如实的提示 `ui.almanac.open_hint`，不静默无视 |
 
 * **语言切换 / GUI 缩放 / 可见范围变化**：`_refresh_after_language_change()` 会重建菜单侧界面；
   图鉴接了 `rebuild_for_scale()` / `on_gui_scale_changed()` / `viewport.size_changed` 三处，
@@ -10676,19 +10676,19 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 
 | 门禁 | 结果 |
 |---|---|
-| 临时逻辑自测 `probe_codex.gd`（无头；跑完即删） | **468 项断言 / 0 失败**：大小类与条目数、三层状态机与左右翻页夹取、四个页签都有内容、增益开关写入档案后**重读仍在**、几何（卡片 / 标签 / 箭头都在可见范围内、互不重叠）、中英双语下标签文字放得下、GUI 缩放 125% 重排 |
-| 离屏渲染探针 `probe_codex_visual.gd` -> `probe53/`（**临时图，不进提交**） | **21 张图逐张看过**：00 总览 / 01~05 植物列表与四个页签、06 双发射手融合 / 07~08 僵尸 / 09~10 场景 / 11~12 增益列表与详情 / 13~16 英文四张 / 17~20 GUI 缩放 150% |
-| **真实窗口证据图（入库，供业主复核）** | `probes/round53_codex_entry.png`（主菜单「图鉴」-> 总览）/ `round53_codex_list.png`（植物分类列表、横向标签与分页）/ `round53_codex_detail.png`（详情页四页签 + 左右箭头）/ `round53_codex_overlay.png`（选卡界面的覆盖式图鉴）；均为 1920×1080 实机截图 |
-| `--check-only` | 本轮 11 个相关脚本全部通过（`core/codex.gd` / `core/codex_registry.gd` / `core/data/codex_entry.gd` / `ui/codex_panel.gd` / `scenes/main.gd` / `gameplay/battle/level_intro.gd` / `core/player_profile.gd` / `core/data/entity_data.gd` / `core/data/zombie_data.gd` / `tools/verify_data.gd` / `tools/update_doc_fields.gd`） |
-| `-- --verify` | **22 项检查全部通过**（第 52 轮是 21 项；本轮新增 `_check_codex()` 一项，见下） |
-| `tools/update_doc_fields.gd` | 通过，`ADDING_CONTENT.md` 的字段总表新增 **CodexEntry** 一节，并带上 `EntityData.story` / `ZombieData.is_boss` |
+| 临时逻辑自测 `probe_almanac.gd`（无头；跑完即删） | **468 项断言 / 0 失败**：大小类与条目数、三层状态机与左右翻页夹取、四个页签都有内容、增益开关写入档案后**重读仍在**、几何（卡片 / 标签 / 箭头都在可见范围内、互不重叠）、中英双语下标签文字放得下、GUI 缩放 125% 重排 |
+| 离屏渲染探针 `probe_almanac_visual.gd` -> `probe53/`（**临时图，不进提交**） | **21 张图逐张看过**：00 总览 / 01~05 植物列表与四个页签、06 双发射手融合 / 07~08 僵尸 / 09~10 场景 / 11~12 增益列表与详情 / 13~16 英文四张 / 17~20 GUI 缩放 150% |
+| **真实窗口证据图（入库，供业主复核）** | `probes/round53_almanac_entry.png`（主菜单「图鉴」-> 总览）/ `round53_almanac_list.png`（植物分类列表、横向标签与分页）/ `round53_almanac_detail.png`（详情页四页签 + 左右箭头）/ `round53_almanac_overlay.png`（选卡界面的覆盖式图鉴）；均为 1920×1080 实机截图 |
+| `--check-only` | 本轮 11 个相关脚本全部通过（`core/almanac.gd` / `core/almanac_registry.gd` / `core/data/almanac_entry.gd` / `ui/almanac_panel.gd` / `scenes/main.gd` / `gameplay/battle/level_intro.gd` / `core/player_profile.gd` / `core/data/entity_data.gd` / `core/data/zombie_data.gd` / `tools/verify_data.gd` / `tools/update_doc_fields.gd`） |
+| `-- --verify` | **22 项检查全部通过**（第 52 轮是 21 项；本轮新增 `_check_almanac()` 一项，见下） |
+| `tools/update_doc_fields.gd` | 通过，`ADDING_CONTENT.md` 的字段总表新增 **AlmanacEntry** 一节，并带上 `EntityData.story` / `ZombieData.is_boss` |
 
-`-- --verify` 新增的 `_check_codex()` 抓的是"**运行时不会报错**"的那一类问题：
+`-- --verify` 新增的 `_check_almanac()` 抓的是"**运行时不会报错**"的那一类问题：
 
-1. `data/codex/` 的条目少写一个文本键 -> 界面显示兜底文案 / 干脆空白，玩家看不出是数据缺了；
+1. `data/almanac/` 的条目少写一个文本键 -> 界面显示兜底文案 / 干脆空白，玩家看不出是数据缺了；
 2. `kind` 写错 / id 重复 -> 注册表会忽略整条，图鉴里**静默少一个条目**；
 3. 植物 / 僵尸的 `story_key` 指向不存在的译文 -> 「故事」页签永远是"暂无故事"，而 `tr()` 不报错；
-4. 大类 / 页签的名字键缺失 -> 屏幕上出现 `ui.codex.tab.plants.ordinary` 这种键名。
+4. 大类 / 页签的名字键缺失 -> 屏幕上出现 `ui.almanac.tab.plants.ordinary` 这种键名。
 
 它还会抽查"端到端行为"：豌豆射手 / 普通僵尸的数值表至少 4 行、双发射手的「融合」找得到
 作为产物的配方、**常规僵尸 + BOSS = 在册僵尸总数**（BOSS 页签允许为空，但非 BOSS 不许丢）。
@@ -10712,12 +10712,12 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 
 1. **`Control` 没设 `size` -> 鼠标完全点不动（阻断级）**：图鉴画得完全正确，但真实鼠标点
    大类 / 标签 / 卡片 / 箭头 / 关闭**全部无反应**，只有 `ESC` 有效。根因是
-   `ui/codex_panel.gd` 从未设自身 `size`，而 Godot 的鼠标命中按 Control 自己的矩形判定
+   `ui/almanac_panel.gd` 从未设自身 `size`，而 Godot 的鼠标命中按 Control 自己的矩形判定
    （`size = (0,0)` 永远收不到 `_gui_input`）。修法：`_ready()` 与每次 `_refresh()` 调
    `_sync_bounds()`（`position / size = 可见矩形`）。教训见 HANDOFF **4.84**。
 2. **覆盖式图鉴关不掉（软锁，阻断级）**：选卡界面打开图鉴后，点关闭无效；`ESC` 被
    `Battle._input()` 当成"暂停"并标记已处理，于是打开的是暂停菜单、再按 `ESC` 回到的仍是
-   图鉴，只能退出关卡。修法：`level_intro.gd` 暴露 `is_codex_open()`，`battle.gd` 的
+   图鉴，只能退出关卡。修法：`level_intro.gd` 暴露 `is_almanac_open()`，`battle.gd` 的
    `_input()` 在最前面让行（`_handle_ui_input()` 也挡一道）。教训见 HANDOFF **4.85**。
 3. **「下一页」箭头压住「关闭」按钮**：两者都在最底下那一行，分页行横跨整宽时两个热区相交、
    后加的分页先被命中 —— 点关闭变成翻页。修法：`_pager_row_rect()` 右端给关闭按钮让位
@@ -10758,7 +10758,7 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 | `core/data/campaign_data.gd` | 新增 `tutorial_ids()` / `first_non_tutorial()` / `is_last_tutorial_level()` / `is_level_unlocked(id, profile)`（**唯一解锁判据**）/ `first_uncleared_level(profile)` / 静态 `scene_of()` / `level_number_of()` / `scene_ids_in_order()` / `levels_of_scene()` |
 | `core/game_settings.gd` | 新增 `skip_tutorial`（缺省 false，`GROUP_GAME`） |
 | `gameplay/battle/battle.gd` | `_show_victory()` 里记通关之后：若这一关是最后一把教程关 -> `unlock_formal_adventure()` |
-| `scenes/main.gd` | `_start_adventure()` 三叉判据（选关 / 教程询问 / 直接继续）；新增 `_open_level_select()` / `_on_level_select_action()` / `_on_level_select_level_play()` / `_play_level_resource()` / `_open_tutorial_prompt()` / `_on_tutorial_play()` / `_on_tutorial_skip()` / `_apply_tutorial_skip()` / `_tutorial_resolved()`；`_adventure_target()` 改成"第一个未通关的关"（跳过教程后直奔 1_1）；`_open_codex()` / `_on_codex_closed()` 兼顾选关界面；语言 / 恢复默认的重建清单加上两个新面板 |
+| `scenes/main.gd` | `_start_adventure()` 三叉判据（选关 / 教程询问 / 直接继续）；新增 `_open_level_select()` / `_on_level_select_action()` / `_on_level_select_level_play()` / `_play_level_resource()` / `_open_tutorial_prompt()` / `_on_tutorial_play()` / `_on_tutorial_skip()` / `_apply_tutorial_skip()` / `_tutorial_resolved()`；`_adventure_target()` 改成"第一个未通关的关"（跳过教程后直奔 1_1）；`_open_almanac()` / `_on_almanac_closed()` 兼顾选关界面；语言 / 恢复默认的重建清单加上两个新面板 |
 | `ui/level_select_panel.gd`（新） | 见 11.14 ③；几何与命中共用 `_xxx_rect()`、`_k()` 缩放、`TextDraw` 绘字、`FadingMessage` 提示、只认左键 |
 | `ui/tutorial_prompt.gd`（新） | 见 11.14 ④ |
 | `ui/settings_panel.gd` | 「跳过教程关」行（仅 `MODE_MENU` 建）+ `set_tutorial_resolved()`（单向门：不可点）+ `_fields_of_groups()` 暂停模式跳过该字段（恢复默认也不许偷改） |
@@ -11156,7 +11156,7 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 - ⚠ **旗帜僵尸是例外**：它不由波次 `unlock`，而是由**旗帜波的缺额外出怪**带出来
   （`flag_default_extra_spawns()`，业主第 29 轮的缺省规则）——
   因此判据是"**这一关有没有旗帜波**"。
-- **场地**同一时机解锁，判据 = 该关的**地图类型**（`MapTypes.codex_entry_id()`）。
+- **场地**同一时机解锁，判据 = 该关的**地图类型**（`MapTypes.almanac_entry_id()`）。
 - ⚠ **第一关永远是可玩的**，因此它从来没有触发过上面那条；
   `on_level_cleared()` 里额外兜底一次，否则新玩家通关教程-1 后图鉴里仍然一只僵尸都看不到。
 
@@ -11223,7 +11223,7 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 | `plant_food` | 叶绿素 | HUD 可见 + 僵尸携带的叶绿素会发 + 可种奇兵植物 |
 | `special_plants` | 奇兵植物栏 | 选卡第二页签 + 战场第二列卡槽 |
 | `currency` | 货币 | 选关界面显示金币 / 宝石 |
-| `codex` | 图鉴 | 主菜单与选关界面出现图鉴按钮 |
+| `almanac` | 图鉴 | 主菜单与选关界面出现图鉴按钮 |
 | `fusion` | 融合种植 | 可融合种植 + **图鉴融合页签变为可查看** |
 
 ⚠ **功能解锁的缺省与植物相反**（"什么都没有"），且**没有**"空 = 全部"这种特殊含义。
@@ -11238,18 +11238,18 @@ if _ready_animation_pending:  return   # READY/SET/PLANT 还没播完 / 没被�
 
 #### ④ 图鉴：四类都按解锁状态置灰
 
-业主要求逐条落地（`core/codex.gd` + `ui/codex_panel.gd`）：
+业主要求逐条落地（`core/almanac.gd` + `ui/almanac_panel.gd`）：
 
 | 类别 | 未解锁时的表现 | 判据 |
 |---|---|---|
 | 植物 | 置灰 + 不可点击，**名字照旧显示** | `profile.is_plant_unlocked()` |
 | 僵尸 | 置灰 + 不可点击 + **不显示名字、不画预览** | `profile.is_zombie_unlocked()` |
-| 场地 | 同僵尸 | `profile.is_codex_entry_unlocked()` |
+| 场地 | 同僵尸 | `profile.is_almanac_entry_unlocked()` |
 | 增益 | 置灰 + 不可点击 + 开关显示"锁定" | 先看功能、再看 `is_perk_unlocked()` |
 
 - ⚠ **置灰 ≠ 隐藏**：条目照旧出现在列表里（`tabs()` 照旧返回全部条目），
   玩家知道"这里有个没被解锁的东西"，但**点不了**、也**看不出是什么**。
-- ⚠ **标签页**：一页里**一条都没解锁**时整页置灰且不可点（`Codex.tab_locked()`）。
+- ⚠ **标签页**：一页里**一条都没解锁**时整页置灰且不可点（`Almanac.tab_locked()`）。
   判据放在 `_hit_test()` 的 `enabled` 上（**一处**），而不是每个 `_activate()` 分支里各判一遍。
 - ⚠ **图鉴里的「铲子 / 割草机 / 叶绿素」三条增益与功能同锁**（`Unlocks.feature_of_perk()`），
   因此不会出现"铲子能用了但图鉴里还灰着"。
@@ -12591,7 +12591,7 @@ Godot 的**逐字回退**是按字符走的 —— 某个字在内置字体里�
 
 #### ① 大类 / 小类的定义（新增的概念）
 
-* **大类** = 植物 / 僵尸 / 场景 / 增益（`Codex.CATEGORY_*`）；
+* **大类** = 植物 / 僵尸 / 场景 / 增益（`Almanac.CATEGORY_*`）；
 * **小类** = 大类下面的标签页（植物：常规植物 / 融合植物 / 奇兵植物；
   僵尸：常规僵尸 / BOSS；场景：场景环境 / 场景机制；增益：已解锁增益）。
 
@@ -12605,15 +12605,15 @@ Godot 的**逐字回退**是按字符走的 —— 某个字在内置字体里�
   **端点回绕**（业主：*"如果在最后一个条目向下翻，那么直接翻到下一个部分的第一个
   条目"*；*"如果在第一个条目向上翻，那么直接翻到最后一个部分的最后一个条目"*）。
 
-**唯一读取模型**：`core/codex.gd::navigable_entries()` / `navigable_step()` /
-`navigable_subclass_end()`。界面（`ui/codex_panel.gd`）只画不算。
+**唯一读取模型**：`core/almanac.gd::navigable_entries()` / `navigable_step()` /
+`navigable_subclass_end()`。界面（`ui/almanac_panel.gd`）只画不算。
 
 #### ② 详情页页签：「列出来」与「能看」是**两件事**
 
 | | 决定什么 | 判据 |
 |---|---|---|
-| `Codex.detail_tabs()` | **列出**哪几个页签 | 按大类：植物 4 个 / 僵尸 3 个 / 场景 3 个 / 增益 2 个 |
-| `Codex.detail_tab_locked()` | 那个页签**现在能不能点** | 只有植物的「融合」会锁（与融合种植功能同一个开关） |
+| `Almanac.detail_tabs()` | **列出**哪几个页签 | 按大类：植物 4 个 / 僵尸 3 个 / 场景 3 个 / 增益 2 个 |
+| `Almanac.detail_tab_locked()` | 那个页签**现在能不能点** | 只有植物的「融合」会锁（与融合种植功能同一个开关） |
 
 ⇒ 植物**永远显示**「简介 / 详细 / 融合 / 故事」**4 个**（业主：*"植物总是显示…"*），
   融合功能没解锁时那个页签**置灰、点不动**（点了给提示）；
@@ -12676,7 +12676,7 @@ Godot 的**逐字回退**是按字符走的 —— 某个字在内置字体里�
 
 #### ⑧ 「详细」页的**机制详解**段落
 
-* **纯文本**，**完全由翻译文件控制**：键 = `ui.codex.mech.<条目 id>`；
+* **纯文本**，**完全由翻译文件控制**：键 = `ui.almanac.mech.<条目 id>`；
 * **没有键就不显示**（缺键不是错误）；植物 / 僵尸 / 场景都有；
 * 第 69 轮**按现在的实际**写好了 **46 条**（中英双语）；
   ⚠ 第 44 轮那 15 株**占位植物**的段落**如实**写明"还没有实现任何行为"。

@@ -154,14 +154,14 @@ static func all() -> Array[StringName]:
 ##   图鉴里置灰，不可预览且不可被点击……）"*。于是"这一关是哪种地图"必须能翻成
 ##   "图鉴里对应的那一条场地条目"。
 ##
-##   映射表放在**这里**而不是 `core/codex.gd` / `core/progression.gd`：
-##   `core/codex.gd` 不该认识地图类型（它是图鉴的读取模型，不是玩法数据），
+##   映射表放在**这里**而不是 `core/almanac.gd` / `core/progression.gd`：
+##   `core/almanac.gd` 不该认识地图类型（它是图鉴的读取模型，不是玩法数据），
 ##   `core/progression.gd` 也不该（它不认识具体是哪种地图）。
 ##   "地图类型是什么"的家就是本文件 —— 加一种新地图时，**这里加一行**即可。
 ##
-## ⚠ 值 = `data/codex/` 下那条场地条目的 **id**（不是资源路径 —— 与第 44 轮
+## ⚠ 值 = `data/almanac/` 下那条场地条目的 **id**（不是资源路径 —— 与第 44 轮
 ##   "`.tres` 不要反复导入 ext_resource"一致），因此**不导入任何资源**。
-const CODEX_ENTRY_IDS := {
+const ALMANAC_ENTRY_IDS := {
 	LAWN: &"lawn",
 }
 
@@ -171,5 +171,5 @@ const CODEX_ENTRY_IDS := {
 ## ⚠ 认不出地图类型时返回空记号（而不是退回 LAWN 的那条）——
 ##   `CampaignData.scenes_of_level()` 拿到空记号就不解锁任何场地，
 ##   于是"数据写错了"表现为"这一关不解锁场地"，而 `--verify` 会把错记号报出来。
-static func codex_entry_id(value) -> StringName:
-	return CODEX_ENTRY_IDS.get(normalize(value), &"")
+static func almanac_entry_id(value) -> StringName:
+	return ALMANAC_ENTRY_IDS.get(normalize(value), &"")

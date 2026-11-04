@@ -430,7 +430,7 @@ first_clear_rewards = Array[Resource]([ExtResource("3_r_snowpea")])
 | `plant_food` | 叶绿素 | 叶绿素 HUD 可见、僵尸携带的叶绿素会发、可以种奇兵植物 |
 | `special_plants` | 奇兵植物栏 | 选卡界面出现第二个页签、战场上多一列卡槽 |
 | `currency` | 货币 | 选关界面显示金币 / 宝石 |
-| `codex` | 图鉴 | 主菜单与选关界面出现图鉴按钮 |
+| `almanac` | 图鉴 | 主菜单与选关界面出现图鉴按钮 |
 | `fusion` | 融合种植 | 可以融合种植；**图鉴里的融合页签同时变为可查看** |
 
 ⚠ `feature` 与 `perk` 怎么选：**铲子 / 割草机 / 叶绿素这类"既是功能又是图鉴增益"的**
@@ -790,7 +790,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `codex_attributes` | Array | （空数组） |  |
+| `almanac_attributes` | Array | （空数组） |  |
 | `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 植物 PlantData
@@ -864,7 +864,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `codex_attributes` | Array | （空数组） |  |
+| `almanac_attributes` | Array | （空数组） |  |
 | `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 僵尸 ZombieData
@@ -916,7 +916,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `codex_attributes` | Array | （空数组） |  |
+| `almanac_attributes` | Array | （空数组） |  |
 | `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 防具 ArmorData
@@ -946,7 +946,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `codex_attributes` | Array | （空数组） |  |
+| `almanac_attributes` | Array | （空数组） |  |
 | `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 子弹 BulletData
@@ -976,7 +976,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `codex_attributes` | Array | （空数组） |  |
+| `almanac_attributes` | Array | （空数组） |  |
 | `fake_attributes` | Dictionary | （空字典） |  |
 
 ### 关卡 LevelData
@@ -1090,9 +1090,9 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `row_scope` | StringName | `&"any"` | 枚举：`same` / `adjacent` / `any` |
 | `design_note` | String | （空字符串） |  |
 
-### 图鉴条目 CodexEntry（第 53 轮；场景 / 增益）
+### 图鉴条目 AlmanacEntry（第 53 轮；场景 / 增益）
 
-`res://core/data/codex_entry.gd`
+`res://core/data/almanac_entry.gd`
 
 | 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
 | --- | --- | --- | --- |
@@ -1109,9 +1109,9 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `perk_enabled_by_default` | bool | `false` |  |
 | `design_note` | String | （空字符串） |  |
 
-### 图鉴属性条目 CodexAttribute（第 69 轮新需求 3）
+### 图鉴属性条目 AlmanacAttribute（第 69 轮新需求 3）
 
-`res://core/data/codex_attribute.gd`
+`res://core/data/almanac_attribute.gd`
 
 | 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
 | --- | --- | --- | --- |
@@ -1205,7 +1205,7 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
   ③ 玉米投手的 `alternate_bullet` / `alternate_chance` 必须成对、概率在 0~1、替代子弹有伤害；
   黄油毛茛的 `bite_counter_bullet` / `bite_counter_cooldown_cs` 与 `counter_on_bite` 行为要配套
   （写了子弹却没有行为 / 写了冷却却没有子弹都会被报出来）。
-- **图鉴**（第 53 轮新增）：`data/codex/` 的每一条都要有 `id`、合法 `kind`、
+- **图鉴**（第 53 轮新增）：`data/almanac/` 的每一条都要有 `id`、合法 `kind`、
   `name_key` / `brief_key` / `detail_key` 三个必填键真的在 `strings.csv` 里；
   场景条目还要有可用的 `story_key`（增益写了 `story_key` 只**警告**"不会被显示"）；
   `icon_size` 必须非零；大类 / 页签名键齐全；再端到端抽查"豌豆射手 / 普通僵尸的数值表 >= 4 行"、
@@ -1439,24 +1439,24 @@ bite_counter_cooldown_cs = 150                  # 厘秒
 **植物与僵尸会自动出现在图鉴里**（目录即登记处，顺序走 `data/content_order.tres`），
 **不需要为图鉴再写任何东西**；只有**场景**与**增益**这类"没有玩法数据"的条目要单独写一份。
 
-**放哪**：`data/codex/<id>.tres`（脚本 `res://core/data/codex_entry.gd`）。
-**目录即登记处** —— `core/codex_registry.gd` 扫这个目录，**不用在别处登记第二遍**。
+**放哪**：`data/almanac/<id>.tres`（脚本 `res://core/data/almanac_entry.gd`）。
+**目录即登记处** —— `core/almanac_registry.gd` 扫这个目录，**不用在别处登记第二遍**。
 
-**最小例子**（照抄一份现有文件再改字段最省事，例如 `data/codex/codex_lawn.tres`）：
+**最小例子**（照抄一份现有文件再改字段最省事，例如 `data/almanac/almanac_lawn.tres`）：
 
 ```ini
 [gd_resource type="Resource" format=3]
 
-[ext_resource type="Script" path="res://core/data/codex_entry.gd" id="1_codex_entry"]
+[ext_resource type="Script" path="res://core/data/almanac_entry.gd" id="1_almanac_entry"]
 
 [resource]
-script = ExtResource("1_codex_entry")
+script = ExtResource("1_almanac_entry")
 id = &"tide"
 kind = &"scene_mechanic"
-name_key = "name.codex.tide"
-brief_key = "brief.codex.tide"
-detail_key = "detail.codex.tide"
-story_key = "story.codex.tide"
+name_key = "name.almanac.tide"
+brief_key = "brief.almanac.tide"
+detail_key = "detail.almanac.tide"
+story_key = "story.almanac.tide"
 display_order = 3
 icon_color = Color(0.25, 0.55, 0.78, 1)
 icon_shape = &"circle"
@@ -1481,14 +1481,14 @@ design_note = "……"
 
 **三步**：
 
-1. 新增 / 修改 `data/codex/<id>.tres`（想加**一条新的**就复制一份现有文件改名）；
-2. `translations/strings.csv` 补齐上面那些键（键前缀约定：`name.codex.*` / `brief.codex.*` /
-   `detail.codex.*` / `story.codex.*`），然后**必须**跑 `--headless --import`
+1. 新增 / 修改 `data/almanac/<id>.tres`（想加**一条新的**就复制一份现有文件改名）；
+2. `translations/strings.csv` 补齐上面那些键（键前缀约定：`name.almanac.*` / `brief.almanac.*` /
+   `detail.almanac.*` / `story.almanac.*`），然后**必须**跑 `--headless --import`
    （否则屏幕上显示的是键名本身）；
 3. 跑 `-- --verify`：它会逐条检查四个文本键、`kind` 合法、id 唯一、`icon_size` 非零，
    并抽查四类模型（大类 / 页签名字键、植物僵尸数值表、融合、BOSS 分组）。
 
-**不用改代码**：加场景 / 增益条目不需要碰 `core/codex.gd` 或 `ui/codex_panel.gd` ——
+**不用改代码**：加场景 / 增益条目不需要碰 `core/almanac.gd` 或 `ui/almanac_panel.gd` ——
 前者按 `kind` 分组，后者只负责画。
 
 > ⚠ **增益目前只是占位数据，尚未接入任何玩法**：图鉴只负责"浏览 + 启用 / 禁用 + 记住玩家选择"。
@@ -1511,15 +1511,15 @@ design_note = "……"
 
 #### 「属性条目」（简介页：描述文字**下面**的那几行）
 
-每一条 = **标题（必选）** + **内容（可选）**（脚本 `res://core/data/codex_attribute.gd`）。
+每一条 = **标题（必选）** + **内容（可选）**（脚本 `res://core/data/almanac_attribute.gd`）。
 
 **三种写法**（`title` 字段）：
 
 | 写法 | 标题从哪来 | 内容从哪来 |
 |---|---|---|
-| `title = "health"` | 自动查表（`core/codex.gd::ATTR_TITLE_KEYS`）-> 翻译键 | **自动**读那个属性的实际值 |
-| `title = "key:ui.codex.attr.my_cool"` | 直接用这个**翻译键**（自定义标题） | 见下 |
-| `title = "fake_xxx"` | `ui.codex.attr.fake_xxx` | `.tres` 里 `fake_attributes` 的那个值 |
+| `title = "health"` | 自动查表（`core/almanac.gd::ATTR_TITLE_KEYS`）-> 翻译键 | **自动**读那个属性的实际值 |
+| `title = "key:ui.almanac.attr.my_cool"` | 直接用这个**翻译键**（自定义标题） | 见下 |
+| `title = "fake_xxx"` | `ui.almanac.attr.fake_xxx` | `.tres` 里 `fake_attributes` 的那个值 |
 
 **内容**（`content` 字段）：
 
@@ -1527,8 +1527,8 @@ design_note = "……"
 * **写了一个翻译键** => 用那个键的译文；译文里可以带 `%s`，实参数值**自动带进去**
   （所以"中（1.5 秒）"里的 `1.5` 会**跟着实际数据走**）。
 
-**没写 `codex_attributes` 的话**，按植物的**类型标签**走**缺省**
-（`core/codex.gd::ATTR_DEFAULTS_BY_ROLE`）：
+**没写 `almanac_attributes` 的话**，按植物的**类型标签**走**缺省**
+（`core/almanac.gd::ATTR_DEFAULTS_BY_ROLE`）：
 
 | 类型标签 | 缺省展示 |
 |---|---|
@@ -1546,7 +1546,7 @@ design_note = "……"
 **最小例子**（寒冰射手 `data/plants/snowpea.tres`）：
 
 ```ini
-[ext_resource type="Script" path="res://core/data/codex_attribute.gd" id="3_attr"]
+[ext_resource type="Script" path="res://core/data/almanac_attribute.gd" id="3_attr"]
 
 [sub_resource type="Resource" id="Resource_attr_snowpea"]
 script = ExtResource("3_attr")
@@ -1554,14 +1554,14 @@ title = "fake_attack_interval"
 
 [resource]
 script = ExtResource("1_plant_data")
-codex_attributes = Array[Resource]([SubResource("Resource_attr_snowpea")])
+almanac_attributes = Array[Resource]([SubResource("Resource_attr_snowpea")])
 fake_attributes = {
-"fake_attack_interval": "ui.codex.attr.fake_pace"
+"fake_attack_interval": "ui.almanac.attr.fake_pace"
 }
 ```
 
-配合 CSV 里的两条译文（`ui.codex.attr.fake_attack_interval` = "攻击节奏"、
-`ui.codex.attr.fake_pace` = "中（%s）"），图鉴上就显示成
+配合 CSV 里的两条译文（`ui.almanac.attr.fake_attack_interval` = "攻击节奏"、
+`ui.almanac.attr.fake_pace` = "中（%s）"），图鉴上就显示成
 **「攻击节奏 · 中（1.5 秒）」** —— 那个 `1.5` 是**实际**的攻击间隔。
 
 ⚠ **假属性的键必须带 `fake_` 前缀**（业主："变量名前面要有一个一眼看出来的前缀"）。
@@ -1569,8 +1569,8 @@ fake_attributes = {
 
 #### 「机制详解」（详细页：数值表**下面**的那一段）
 
-* **纯文本**，**完全由翻译文件控制**：键 = **`ui.codex.mech.<条目 id>`**
-  （植物 `ui.codex.mech.peashooter`、僵尸 `ui.codex.mech.zombie`、场景 `ui.codex.mech.lawn`）；
+* **纯文本**，**完全由翻译文件控制**：键 = **`ui.almanac.mech.<条目 id>`**
+  （植物 `ui.almanac.mech.peashooter`、僵尸 `ui.almanac.mech.zombie`、场景 `ui.almanac.mech.lawn`）；
 * **没有键就不显示那一段**（缺键不是错误）；
 * 植物 / 僵尸 / 场景**都有**这一段；
 * ⚠ 写的时候**按现在的实际**写（伤害数值、攻击间隔、爆炸范围都取自 `.tres`），
@@ -1578,10 +1578,10 @@ fake_attributes = {
 
 #### 三步
 
-1. 改 `data/plants/<id>.tres`（或 `data/zombies/` / `data/codex/`）里的
-   `codex_attributes` / `fake_attributes`；
-2. `translations/strings.csv` 补齐 `ui.codex.attr.*` 与 `ui.codex.mech.*` 的键，
+1. 改 `data/plants/<id>.tres`（或 `data/zombies/` / `data/almanac/`）里的
+   `almanac_attributes` / `fake_attributes`；
+2. `translations/strings.csv` 补齐 `ui.almanac.attr.*` 与 `ui.almanac.mech.*` 的键，
    然后**必须**跑 `--headless --import`；
-3. 跑 `-- --verify` 与 `probes/probe69/verify_codex_attr.gd`。
+3. 跑 `-- --verify` 与 `probes/probe69/verify_almanac_attr.gd`。
 
-**不用改代码** —— 属性条目的取值、排序、缺省全在 `core/codex.gd` 里。
+**不用改代码** —— 属性条目的取值、排序、缺省全在 `core/almanac.gd` 里。

@@ -176,7 +176,7 @@ func first_uncleared_level(profile) -> Resource:
 ##   "解锁该关的场地"是同一个时刻（见 `core/progression.gd::on_level_unlocked()`）。
 ##
 ## ## 为什么这里只给"草坪"，不给"雾 / 墓碑 / 潮汐" ───────────────────
-##   那三者**不是地图类型**，而是**地图里的机制**（`codex_gravestone` 等条目的 kind
+##   那三者**不是地图类型**，而是**地图里的机制**（`almanac_gravestone` 等条目的 kind
 ##   是 `scene_mechanic`），它们由关卡的**机制开关**决定，而那套开关（墓碑格、
 ##   潮汐、雾浓度）**在本工程里还没有数据**。因此现在只有地图类型这一路。
 ##   ⚠ 将来做完那套开关，这里要扩成"地图类型 + 本关启用的机制"两条，
@@ -185,7 +185,7 @@ func scenes_of_level(level: Resource) -> Array:
 	var result: Array = []
 	if level == null:
 		return result
-	var entry_id := MapTypes.codex_entry_id(level.map_type)
+	var entry_id := MapTypes.almanac_entry_id(level.map_type)
 	if entry_id != &"":
 		result.append(String(entry_id))
 	return result

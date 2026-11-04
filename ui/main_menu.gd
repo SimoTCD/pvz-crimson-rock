@@ -54,7 +54,7 @@ const ACTION_QUIT := &"quit"
 const ACTION_QUIT_CONFIRMED := &"quit_confirmed"
 const ACTION_PROFILES := &"profiles"
 const ACTION_SHOP := &"shop"
-const ACTION_CODEX := &"codex"
+const ACTION_ALMANAC := &"almanac"
 const ACTION_ACHIEVEMENT := &"achievement"
 const ACTION_SURVIVAL := &"survival"
 const ACTION_MINIGAME := &"minigame"
@@ -188,16 +188,16 @@ func refresh(player_line: String, version_line: String, adventure: Dictionary) -
 func _visible_squares() -> Array:
 	var all: Array = [
 		["ui.menu.shop", ACTION_SHOP],
-		["ui.menu.codex", ACTION_CODEX],
+		["ui.menu.almanac", ACTION_ALMANAC],
 		["ui.menu.achievement", ACTION_ACHIEVEMENT],
 		["ui.menu.more", ACTION_SHOP],
 	]
-	if _is_feature_unlocked(Unlocks.CODEX):
+	if _is_feature_unlocked(Unlocks.ALMANAC):
 		return all
 	# 图鉴没解锁 -> 去掉那一格（其余保持原顺序）
 	var result: Array = []
 	for item in all:
-		if String(item[1]) == ACTION_CODEX:
+		if String(item[1]) == ACTION_ALMANAC:
 			continue
 		result.append(item)
 	return result

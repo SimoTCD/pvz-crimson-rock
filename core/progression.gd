@@ -30,7 +30,7 @@ extends RefCounted
 const Unlocks = preload("res://core/unlocks.gd")
 const LevelReward = preload("res://core/data/level_reward.gd")
 const ContentRegistry = preload("res://core/content_registry.gd")
-const CodexRegistry = preload("res://core/codex_registry.gd")
+const AlmanacRegistry = preload("res://core/almanac_registry.gd")
 
 ## 全部功能记号（`--verify` 遍历它；见 `core/unlocks.gd::ALL`）
 const ALL_FEATURES: Array[StringName] = Unlocks.ALL
@@ -114,12 +114,12 @@ static func on_level_unlocked(profile, level, campaign = null) -> Dictionary:
 			if profile.set_zombie_unlocked(flag_text, true):
 				result["zombies"].append(flag_text)
 	# ② 场地：这一关的**地图类型**对应的图鉴场景条目。
-	#   判据 = `MapTypes` 里的 `codex_entry_id()`（草坪 -> `lawn`）；
+	#   判据 = `MapTypes` 里的 `almanac_entry_id()`（草坪 -> `lawn`）；
 	#   认不出地图类型时按"什么都不解锁"处理（不猜）。
 	if campaign != null and campaign.has_method("scenes_of_level"):
 		for scene_id in campaign.scenes_of_level(level):
 			var scene_text := String(scene_id).strip_edges()
-			if scene_text != "" and profile.set_codex_entry_unlocked(scene_text, true):
+			if scene_text != "" and profile.set_almanac_entry_unlocked(scene_text, true):
 				result["scenes"].append(scene_text)
 	return result
 

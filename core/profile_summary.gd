@@ -29,7 +29,7 @@ extends RefCounted
 ##   const ProfileSummary = preload("res://core/profile_summary.gd")
 ## 引用。
 
-const Codex = preload("res://core/codex.gd")
+const Almanac = preload("res://core/almanac.gd")
 const ContentRegistry = preload("res://core/content_registry.gd")
 
 ## **教程关的显示前缀**（业主的规格：教程关是 `T-1` 这种形式）
@@ -136,7 +136,7 @@ static func trophy_count(profile) -> int:
 		unlocked = maxi(0, ContentRegistry.plant_ids().size() - ids.size())
 	count += unlocked
 	# 增益：同上（`unlocked_perks` 是字典，**空 = 全部已解锁**）
-	var perks_total := Codex.category_total(Codex.CATEGORY_PERKS)
+	var perks_total := Almanac.category_total(Almanac.CATEGORY_PERKS)
 	if perks_total > 0:
 		var locked_perks := 0
 		if "unlocked_perks" in profile:
@@ -151,7 +151,7 @@ static func trophy_count(profile) -> int:
 ## **最大奖杯数**（全部条目都解锁 = 满杯）。
 static func trophy_max() -> int:
 	return ContentRegistry.plant_ids().size() \
-		+ Codex.category_total(Codex.CATEGORY_PERKS)
+		+ Almanac.category_total(Almanac.CATEGORY_PERKS)
 
 
 ## **右对齐那一段**（`0/0` —— 奖杯数 / 最大奖杯数）。

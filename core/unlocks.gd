@@ -65,7 +65,7 @@ const CURRENCY := &"currency"
 
 ## **图鉴**（业主：*"图鉴功能不解锁"*）。
 ## 解锁它 = 主菜单左下角出现「图鉴」按钮、选关界面出现图鉴按钮。
-const CODEX := &"codex"
+const ALMANAC := &"almanac"
 
 ## **融合种植**（业主：*"不解锁融合种植功能"*）。
 ## 解锁它 = 种植时允许触发融合配方 + **图鉴里的融合页签可以被查看**。
@@ -81,7 +81,7 @@ const ALL: Array[StringName] = [
 	PLANT_FOOD,
 	SPECIAL_PLANTS,
 	CURRENCY,
-	CODEX,
+	ALMANAC,
 	FUSION,
 ]
 
@@ -89,11 +89,11 @@ const ALL: Array[StringName] = [
 ## 图鉴「增益」里，**哪个功能记号对应哪一条增益数据**。
 ##
 ## ⚠ 业主第 58 轮要求把铲子与割草机**做成增益放进图鉴**（见上面两个记号的说明）。
-##   于是"功能解锁"与"增益解锁"必须指向**同一条 `data/codex/*.tres`**，
+##   于是"功能解锁"与"增益解锁"必须指向**同一条 `data/almanac/*.tres`**，
 ##   否则会出现"铲子能用了但图鉴里那条还是灰的"这种自相矛盾。
 ##
-## 键 = 功能记号；值 = `data/codex/` 下那条增益的 **id**。
-## ⚠ **id 不能与场景条目撞名**：`data/codex/` 的 id 全局唯一（`CodexRegistry` 遇到重复
+## 键 = 功能记号；值 = `data/almanac/` 下那条增益的 **id**。
+## ⚠ **id 不能与场景条目撞名**：`data/almanac/` 的 id 全局唯一（`AlmanacRegistry` 遇到重复
 ##   会**整条忽略**后加载的那份并记一条问题），因此：
 ##     · 铲子用 `shovel`（场景里没有同名条目）；
 ##     · 割草机用 `mower_perk` —— 而**不是** `lawn_mower`，因为 `lawn_mower`
@@ -155,7 +155,7 @@ const NAME_KEYS := {
 	PLANT_FOOD: "ui.unlock.plant_food",
 	SPECIAL_PLANTS: "ui.unlock.special_plants",
 	CURRENCY: "ui.unlock.currency",
-	CODEX: "ui.unlock.codex",
+	ALMANAC: "ui.unlock.almanac",
 	FUSION: "ui.unlock.fusion",
 }
 

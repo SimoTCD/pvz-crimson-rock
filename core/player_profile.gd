@@ -165,7 +165,7 @@ func unlocked_plant_ids() -> Array:
 ## ── **图鉴的增益（Perk）状态**（第 53 轮新增）───────────────────
 ##
 ## 图鉴的第四个分类「增益」里，玩家可以浏览并**启用 / 禁用**已经解锁的增益。
-## 增益本体是 `data/codex/*.tres`（`kind = &"perk"`），而"玩家选了什么"必须
+## 增益本体是 `data/almanac/*.tres`（`kind = &"perk"`），而"玩家选了什么"必须
 ## 跟着存档走，因此住在这里。两个字段与植物解锁是**同一套口径**：
 ##
 ##   * `unlocked_perks`：空字典 = **全部已解锁**（目前没有解锁入口，与
@@ -210,12 +210,12 @@ var unlocked_features: Dictionary = {}
 ##   因此这一组字段**只被图鉴的置灰判据读**，界面任何地方都不该拿它取名字。
 var unlocked_zombies: Dictionary = {}
 
-## **玩家已解锁可查看的图鉴条目**（`data/codex/*.tres` 的 `id` -> true）。
+## **玩家已解锁可查看的图鉴条目**（`data/almanac/*.tres` 的 `id` -> true）。
 ##
 ## 覆盖两类：**场景**（场地：草坪 / 房屋 / 雾 / 小推车通道……）与将来可能直接解锁的增益。
 ## 业主要求：*"已经解锁可查看的场地（未解锁的场地在图鉴里置灰，不可预览且不可被点击，
 ## 只让玩家知道"这里有个没被解锁的东西"，但玩家不知道具体是什么）"*
-var unlocked_codex_entries: Dictionary = {}
+var unlocked_almanac_entries: Dictionary = {}
 
 
 ## **这个玩法功能解锁了吗**（**唯一**判据；界面与玩法都调它）。
@@ -267,25 +267,25 @@ func set_zombie_unlocked(zombie_id, value: bool = true) -> bool:
 	return true
 
 
-## 这条图鉴条目可以查看了吗（场地 / 增益；见 `unlocked_codex_entries` 的说明）
-func is_codex_entry_unlocked(entry_id) -> bool:
+## 这条图鉴条目可以查看了吗（场地 / 增益；见 `unlocked_almanac_entries` 的说明）
+func is_almanac_entry_unlocked(entry_id) -> bool:
 	if unlock_rules_version < UNLOCK_RULES_PROGRESSIVE:
 		return true
-	return bool(unlocked_codex_entries.get(String(entry_id), false))
+	return bool(unlocked_almanac_entries.get(String(entry_id), false))
 
 
 ## 解锁一条图鉴条目的查看权。**返回是否真的改动了**（幂等）
-func set_codex_entry_unlocked(entry_id, value: bool = true) -> bool:
+func set_almanac_entry_unlocked(entry_id, value: bool = true) -> bool:
 	var id_text := String(entry_id).strip_edges()
 	if id_text == "":
 		return false
-	var was := bool(unlocked_codex_entries.get(id_text, false))
+	var was := bool(unlocked_almanac_entries.get(id_text, false))
 	if value == was:
 		return false
 	if value:
-		unlocked_codex_entries[id_text] = true
+		unlocked_almanac_entries[id_text] = true
 	else:
-		unlocked_codex_entries.erase(id_text)
+		unlocked_almanac_entries.erase(id_text)
 	return true
 
 
@@ -294,7 +294,7 @@ func set_codex_entry_unlocked(entry_id, value: bool = true) -> bool:
 ## 业主要求新存档从零开始，但**不能**让升级前的玩家突然丢掉已有的植物与功能。
 ## 因此这里把"规则版本为 0"的旧档案原样留在旧语义上：
 ##   * `is_plant_unlocked` / `is_feature_unlocked` / `is_zombie_unlocked` /
-##     `is_codex_entry_unlocked` 在版本为 0 时一律返回 true（= 全部已解锁）；
+##     `is_almanac_entry_unlocked` 在版本为 0 时一律返回 true（= 全部已解锁）；
 ##   * 版本**不**被抬高，于是旧档案永远走那条"全解锁"的路。
 ##
 ## ⚠ 反过来，**新档案**（`create()`）会显式置 `UNLOCK_RULES_PROGRESSIVE`
@@ -304,6 +304,34 @@ func migrate_legacy_unlocks() -> void:
 		return
 	# 旧档案保持 0：不改任何名单（`is_*` 会按"全解锁"处理）
 	unlock_rules_version = 0
+
+
+## ── **第 70 轮：图鉴改名（`codex` -> `almanac`）的一次性迁移**──────
+##
+## 业主要求把项目里表示"图鉴"的 `codex` 全部改成 `almanac`。这**动到了两个
+## 存在存档里的字符串**，因此旧存档必须迁移，否则玩家的解锁会**悄悄丢掉**：
+##
+##   ① `unlocked_features` 里的**功能记号**：`"codex"` -> `"almanac"`
+##      （`Unlocks.ALMANAC` 的值；旧存档写的是 `"codex"`）。
+##      ⚠ 这一条**要紧**：认不出的记号一律当成"没解锁"
+##        （见 `Unlocks.normalize()` 的说明）—— 不迁移的话，
+##        旧玩家的**图鉴按钮会消失**。
+##   ② 存档字段名：`unlocked_codex_entries` -> `unlocked_almanac_entries`
+##      （键名改了，旧存档里还是老名字）。
+##
+## ⚠ **幂等**：迁移后存档里已经没有旧名字了，再跑一次不会出事。
+## ⚠ **只补不改**：新字段已经有的内容**一律以新字段为准**
+##   （理论上不会出现两者都有的存档，但那样时新字段才是玩家最新的状态）。
+func migrate_almanac_rename(data: Dictionary) -> void:
+	# ① 功能记号
+	if bool(unlocked_features.get("codex", false)):
+		unlocked_features["almanac"] = true
+	unlocked_features.erase("codex")
+	# ② 存档字段名
+	var legacy_entries := _true_keys(data.get("unlocked_codex_entries", {}))
+	for key in legacy_entries.keys():
+		if not bool(unlocked_almanac_entries.get(String(key), false)):
+			unlocked_almanac_entries[String(key)] = true
 
 
 ## ── **正式冒险关卡解锁**（第 54 轮新增）─────────────────────────
@@ -451,7 +479,7 @@ func unlock_all_perks() -> void:
 
 ## **这一条增益现在是启用还是禁用**（图鉴与将来的玩法共用这**一个**判据）。
 ##
-## `default_value` = 数据里的缺省状态（`CodexEntry.perk_enabled_by_default`）：
+## `default_value` = 数据里的缺省状态（`AlmanacEntry.perk_enabled_by_default`）：
 ## 玩家手动切换过就用玩家的选择，否则用缺省值。
 func perk_enabled(perk_id, default_value: bool = false) -> bool:
 	var id_text := String(perk_id)
@@ -496,7 +524,7 @@ func perk_state_ids() -> Array:
 ##
 ##   于是这里把 `unlock_rules_version` 置为 `UNLOCK_RULES_PROGRESSIVE`（新语义 =
 ##   "名单即一切"），并只放**豌豆射手**一株植物。三个功能名单
-##   （`unlocked_features` / `unlocked_zombies` / `unlocked_codex_entries`）全部留空 ——
+##   （`unlocked_features` / `unlocked_zombies` / `unlocked_almanac_entries`）全部留空 ——
 ##   它们的缺省就是"什么都没有"，因此**不需要**在这里写任何解锁。
 static func create(profile_name := ""):
 	var profile = new()
@@ -523,7 +551,7 @@ static func create(profile_name := ""):
 	profile.perk_states = {}
 	profile.unlocked_features = {}
 	profile.unlocked_zombies = {}
-	profile.unlocked_codex_entries = {}
+	profile.unlocked_almanac_entries = {}
 	# 第 54 轮新增：正式冒险解锁 + 货币预留字段（旧存档没有它们 -> 缺省值）
 	profile.formal_adventure_unlocked = false
 	profile.coins = 0
@@ -610,7 +638,9 @@ static func from_dict(data: Dictionary):
 	# 第 58 轮新增的三组解锁名单（旧存档没有 -> 空字典；版本为 0 时"空 = 全部已解锁"）
 	profile.unlocked_features = _true_keys(data.get("unlocked_features", {}))
 	profile.unlocked_zombies = _true_keys(data.get("unlocked_zombies", {}))
-	profile.unlocked_codex_entries = _true_keys(data.get("unlocked_codex_entries", {}))
+	profile.unlocked_almanac_entries = _true_keys(data.get("unlocked_almanac_entries", {}))
+	# 第 70 轮：图鉴改名的**一次性迁移**（见 `migrate_almanac_rename()`）。
+	profile.migrate_almanac_rename(data)
 	# 旧档案的一次性迁移（幂等；当前实现是"保持旧语义"，见那个函数的说明）
 	profile.migrate_legacy_unlocks()
 	# 第 54 轮新增的四个字段：旧存档里没有 -> 用缺省（不坏档）
@@ -644,7 +674,7 @@ func to_dict() -> Dictionary:
 		"perk_states": perk_states,
 		"unlocked_features": unlocked_features,
 		"unlocked_zombies": unlocked_zombies,
-		"unlocked_codex_entries": unlocked_codex_entries,
+		"unlocked_almanac_entries": unlocked_almanac_entries,
 		"formal_adventure_unlocked": formal_adventure_unlocked,
 		"coins": coins,
 		"coins_unlocked": coins_unlocked,
@@ -991,9 +1021,9 @@ static func _new_run_id() -> String:
 
 ## 调试读数
 func describe() -> String:
-	return "profile %s(%s) runs=%d cleared=%d rules=v%d plants=%d features=%d zombies=%d codex=%d formal=%s coins=%d/%s gems=%d/%s" % [
+	return "profile %s(%s) runs=%d cleared=%d rules=v%d plants=%d features=%d zombies=%d almanac=%d formal=%s coins=%d/%s gems=%d/%s" % [
 		name, id, runs.size(), cleared_levels.size(), unlock_rules_version,
 		unlocked_plants.size(), unlocked_features.size(),
-		unlocked_zombies.size(), unlocked_codex_entries.size(),
+		unlocked_zombies.size(), unlocked_almanac_entries.size(),
 		str(formal_adventure_unlocked),
 		coins, str(coins_unlocked), gems, str(gems_unlocked)]

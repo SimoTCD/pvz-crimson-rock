@@ -1,0 +1,17 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://core/data/almanac_entry.gd" id="1_almanac_entry"]
+
+[resource]
+script = ExtResource("1_almanac_entry")
+id = &"extra_mower"
+kind = &"perk"
+name_key = "name.almanac.extra_mower"
+brief_key = "brief.almanac.extra_mower"
+detail_key = "detail.almanac.extra_mower"
+display_order = 1
+icon_color = Color(0.78, 0.30, 0.26, 1)
+icon_shape = &"circle"
+icon_size = Vector2(28, 28)
+perk_enabled_by_default = false
+design_note = "图鉴「增益」第二条。每行多一台小推车 —— **尚未接入玩法**，图鉴只记录启用 / 禁用。perk_enabled_by_default = false，因此界面上能看到「已禁用」状态（与第一条刚好一正一反）。"

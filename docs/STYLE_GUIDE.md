@@ -223,10 +223,10 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 | 右下角**调试读数** | `ui/debug_overlay.gd` | `_build_text()` | `FONT_SIZE_DEBUG = 5`（同上，`Label`） |
 | 主菜单 / 设置面板 / 档案面板 / 暂停界面的按钮与标签 | `ui/main_menu.gd`、`ui/settings_panel.gd`、`ui/profile_panel.gd`、`ui/game_flow_ui.gd`、`ui/speed_controls.gd`、`ui/shovel_button.gd` | 各自的 `_draw()` / `Label` | `Fonts.black()` / `Fonts.regular()` 等，见各文件顶部常量 |
 | **关卡开场那句台词**（`XX 的房子`） | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | **`Fonts.of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`**（业主第 43 轮续指定："下面的台词字体应当改为选用 burbank 风格（bold 字重）"；第 42 轮是 `WEIGHT_REGULAR`），字号 `INTRO_TEXT_FONT = 14`，**白字 + 黑描边**（描边 = 2×GUI 缩放），贴屏幕底部 `INTRO_TEXT_BOTTOM = 18` |
-| **僵尸简介框**（选卡界面右侧：悬停 / 按住僵尸时弹出） | `ui/seed_select_panel.gd`（⚠ 第 42 轮续起**不在** `level_intro.gd`） | `_draw_zombie_info()` | 标题 = 僵尸名 `_name_font()`（粗体）/ `LABEL_FONT_SIZE`；正文 = 简介 `Fonts.regular()` / `DESC_FONT_SIZE`；框的留白与"名字 ↔ 简介"间隔 = `ZOMBIE_BOX_PADDING` / `ZOMBIE_INFO_TITLE_GAP`（第 43 轮续从 2 调到 7）。⚠ **"查看图鉴"按钮第 44 轮起不在这个框里**，而在预览块右下角（`CODEX_BUTTON_WIDTH` / `INFO_BUTTON_HEIGHT`） |
+| **僵尸简介框**（选卡界面右侧：悬停 / 按住僵尸时弹出） | `ui/seed_select_panel.gd`（⚠ 第 42 轮续起**不在** `level_intro.gd`） | `_draw_zombie_info()` | 标题 = 僵尸名 `_name_font()`（粗体）/ `LABEL_FONT_SIZE`；正文 = 简介 `Fonts.regular()` / `DESC_FONT_SIZE`；框的留白与"名字 ↔ 简介"间隔 = `ZOMBIE_BOX_PADDING` / `ZOMBIE_INFO_TITLE_GAP`（第 43 轮续从 2 调到 7）。⚠ **"查看图鉴"按钮第 44 轮起不在这个框里**，而在预览块右下角（`ALMANAC_BUTTON_WIDTH` / `INFO_BUTTON_HEIGHT`） |
 | **选卡界面**（三段式：左卡槽 / 中预览与卡网格 / 右僵尸） | `ui/seed_select_panel.gd` | `_draw_plant_block()` / `_draw_grid()` / `_draw_slots()` / `_draw_zombies()` / `_draw_cost()` / `_draw_button()` | 植物名与僵尸名 `NAME_FONT_SIZE` / `LABEL_FONT_SIZE`（粗体）；卡槽里的小字 `SLOT_FONT_SIZE = 6`；消耗数字 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`** / `COST_FONT_SIZE = 7` + `draw_centered_in_ink(snap=false)`；简介与红字 `DESC_FONT_SIZE` / `WARN_FONT_SIZE = 6`；按钮 `TAB_FONT_SIZE = 8` |
 | **开场那句地图台词 + 地图名** | `gameplay/battle/level_intro.gd` | `_draw_intro_text()` | 台词 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`** / `INTRO_TEXT_FONT = 14`、白字黑描边；上面一小行地图名 `MAP_NAME_FONT = 7`（`Fonts.WEIGHT_BOLD`） |
-| **图鉴**（总览 / 分类列表 / 详情页，第 53 轮） | `ui/codex_panel.gd` | `_draw_index_page()` / `_draw_list_page()` / `_draw_detail_page()` / `_draw_portrait_layer()` | 石质标题与大类名 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`**（11 / 10）；条目名与页签 `of_style(STYLE_DEFAULT, WEIGHT_BOLD)`（8 / 7）；正文 `Fonts.regular()`（7 / 6）。**全部走 `core/text_draw.gd`**，没有新增字体样式（详见 6.15） |
+| **图鉴**（总览 / 分类列表 / 详情页，第 53 轮） | `ui/almanac_panel.gd` | `_draw_index_page()` / `_draw_list_page()` / `_draw_detail_page()` / `_draw_portrait_layer()` | 石质标题与大类名 **`of_style(STYLE_BURBANK_BIG, WEIGHT_BOLD)`**（11 / 10）；条目名与页签 `of_style(STYLE_DEFAULT, WEIGHT_BOLD)`（8 / 7）；正文 `Fonts.regular()`（7 / 6）。**全部走 `core/text_draw.gd`**，没有新增字体样式（详见 6.15） |
 
 > ⚠ **两类文字的实现不同**，这一点很重要：
 > - **世界里的字**（血条、名字、倒计时、伤害数字、卡牌）是自己 `_draw()` +
@@ -358,7 +358,7 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 | 前摇渐变的目标色（绿→黄的那个黄） | `gameplay/entities/plant.gd` 的 `PRE_CAST_TINT_COLOR` |
 | **爆炸范围调试图形**的颜色（按伤害类型） | `core/damage_types.gd` 的 `BRIGHT_COLORS`（经 `core/effects.gd::debug_color()`）—— 不造成伤害时用**无类型**的亮色 |
 | 提示（阳光不足 / 没有叶绿素 / 尚未开放）的颜色 | **关卡内提示**（第 60 轮起）：`ui/level_tip.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE` / `COLOR_BAR`；**其余界面**的提示：`core/fading_message.gd` 的 `COLOR_TEXT` / `COLOR_OUTLINE`（各自单一来源） |
-| **图鉴**的底色 / 石头标题 / 纸张 / 强调色 / 翻页箭头 | `ui/codex_panel.gd` 顶部的 `COLOR_BOARD` / `COLOR_TEAL` / `COLOR_PAPER` / `COLOR_STONE` / `COLOR_ACCENT` / `COLOR_ARROW` 等（见 6.15） |
+| **图鉴**的底色 / 石头标题 / 纸张 / 强调色 / 翻页箭头 | `ui/almanac_panel.gd` 顶部的 `COLOR_BOARD` / `COLOR_TEAL` / `COLOR_PAPER` / `COLOR_STONE` / `COLOR_ACCENT` / `COLOR_ARROW` 等（见 6.15） |
 | **草坪底色与格线描边**（草坪行 / 裸泥土地行） | `ui/debug_paint.gd` 顶部的 `COLOR_LAWN` / `COLOR_LAWN_STROKE` / `COLOR_DIRT` / `COLOR_DIRT_STROKE`（第 61 轮新增后两个：泥土棕 `#80684b` + 泥土系描边 `#6a5a40`；"哪一行是裸泥土地"的判据在 `LevelData.is_lawn_row()`，可视化不另立判据） |
 | **波次进度条**的填充绿 / 普通波刻痕（33% 白）/ **旗帜波刻痕（不透明淡黄）** / 红旗 / 深色描边 | `ui/wave_progress_bar.gd` 顶部的 `COLOR_FILL` / `COLOR_TICK` / **`COLOR_TICK_FLAG`（第 62 轮新增）** / `COLOR_FLAG` / `COLOR_BORDER`（见 6.20） |
 
@@ -393,7 +393,7 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 | **僵尸名单的站位密度** | 同文件的 `COLUMN_MIN_GAP` / `MAX_COLUMNS` / `EXTRA_ROWS_EACH_SIDE` / `LAYOUT_SEED` |
 | **选卡界面**的三段比例 / 卡槽与卡片尺寸 / 右侧僵尸行 | `ui/seed_select_panel.gd` 的 `RATIO_LEFT` / `RATIO_MIDDLE` / `RATIO_RIGHT`（⚠ **三者之和必须是 1.0**，右段是 **0.20** 不是 0.30）/ `MIDDLE_TOP_BLANK_RATIO` / `MIDDLE_PREVIEW_RATIO` / `SLOT_SIZE` / `CARD_SIZE` / `ZOMBIE_ROW_HEIGHT` |
 | **植物卡的悬停简介**要不要显示 | `ui/seed_select_panel.gd` 的 `SHOW_PLANT_INFO`（第 42 轮续**置 false**：业主正在改这一块的逻辑，一行可恢复） |
-| **图鉴**的配色 / 尺寸 / 排版 | `ui/codex_panel.gd` 顶部的 `COLOR_*` 与 `MARGIN` / `TITLE_HEIGHT` / `GRID_COLS` 等常量（见 **6.15**；图鉴没有新增字体样式） |
+| **图鉴**的配色 / 尺寸 / 排版 | `ui/almanac_panel.gd` 顶部的 `COLOR_*` 与 `MARGIN` / `TITLE_HEIGHT` / `GRID_COLS` 等常量（见 **6.15**；图鉴没有新增字体样式） |
 | 改**草坪 / 裸泥土地**的颜色（哪一行是泥土由关卡数据决定） | `ui/debug_paint.gd` 顶部的四个 `COLOR_*` 常量（第 61 轮；`centered_lawn_rows` 之外的行 = 裸泥土地） |
 | 改**波次条**的填充 / 刻痕 / 旗的颜色，或提示框的上下边距 | `ui/wave_progress_bar.gd` 顶部的 `COLOR_*`（`COLOR_TICK_FLAG` = 旗帜波淡黄刻痕，第 62 轮）；`ui/level_tip.gd` 的 `PAD_TOP` / `PAD_BOTTOM`（见 6.20 / 6.22） |
 | 改**任何**玩家可见的文案 | 同上（找不到键就在文件里搜中文） |
@@ -773,7 +773,7 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 > （数据里是 64×32）；不造成伤害的那一场是**白**（无类型亮色）。
 
 
-### 6.15 图鉴：`ui/codex_panel.gd`（第 53 轮）
+### 6.15 图鉴：`ui/almanac_panel.gd`（第 53 轮）
 
 图鉴是**整块手绘**的界面（与主菜单 / 档案面板同一套做法）：颜色、尺寸、字体全部集中在一个
 文件里，文字一律走 `core/text_draw.gd`。**没有新增字体样式**。
@@ -792,9 +792,9 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 | 关闭 / 返回按钮（普通 + 悬停） | `COLOR_BUTTON_RED(_HOVER)` / `COLOR_BUTTON_DARK(_HOVER)` | 红 / 深褐两套 |
 | 增益开关的"已启用" | `COLOR_OK` | 绿 `(0.42,0.78,0.32)`（禁用是灰） |
 
-> ⚠ **条目自己的主题色不在这个文件里**：大类主题色 / 图标在 `core/codex.gd` 的
-> `category_color()` / `category_icon()`，详情页左栏的 accent 在 `CodexPanel._detail_accent()`。
-> 改"植物卡片是什么绿"请动 `core/codex.gd`（它是唯一出处，界面不再挑色）。
+> ⚠ **条目自己的主题色不在这个文件里**：大类主题色 / 图标在 `core/almanac.gd` 的
+> `category_color()` / `category_icon()`，详情页左栏的 accent 在 `AlmanacPanel._detail_accent()`。
+> 改"植物卡片是什么绿"请动 `core/almanac.gd`（它是唯一出处，界面不再挑色）。
 
 **(b) 尺寸（文件顶部；全部是设计像素，使用时乘 `_k()`）**
 
@@ -967,7 +967,7 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 
 ---
 
-### 6.18 图鉴的滚动正文与存档栏的绘制：`ui/codex_panel.gd` + `ui/profile_panel.gd`（第 57 轮新增）
+### 6.18 图鉴的滚动正文与存档栏的绘制：`ui/almanac_panel.gd` + `ui/profile_panel.gd`（第 57 轮新增）
 
 #### (a) 图鉴详情页的**滚动正文**
 
@@ -1006,7 +1006,7 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 > ⚠ **奖杯图标必须手绘**：emoji（U+1F3C6）在**正文字体**下是缺字框
 >   （正文链里没有 emoji 家族，见 2.1 的说明）—— 与第 55 轮的骰子是同一个坑。
 
-### 6.19 图鉴的"锁定"视觉与第 58 轮的解锁：`ui/codex_panel.gd` + `core/codex.gd`
+### 6.19 图鉴的"锁定"视觉与第 58 轮的解锁：`ui/almanac_panel.gd` + `core/almanac.gd`
 
 > 规则见设计文档 **11.16.3**；本节只讲**颜色 / 尺寸 / 透明度**这些"想改 X 去哪"的表。
 
@@ -1016,7 +1016,7 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 |---|---|---|---|
 | ① 底色 | 条目**类型色**照旧（植物=卡牌底色 / 僵尸红 / 场景青 / 增益金） | `icon["color"].darkened(0.18)` | `_draw_entry_card()` |
 | ② 遮罩 | **半透明黑**盖住整张卡 | `Color(0.1, 0.1, 0.1, 0.45)` | 同上（最后画） |
-| ③ 文字 | `ui.codex.locked` 居中，**亮黄** | `COLOR_ACCENT`，字号 `_fs(6)` | 同上 |
+| ③ 文字 | `ui.almanac.locked` 居中，**亮黄** | `COLOR_ACCENT`，字号 `_fs(6)` | 同上 |
 
 > ⚠ 底色**不改成灰色** —— 业主要的是"这里有个没被解锁的东西"，
 >   玩家应该看得出"这是一张僵尸卡 / 一张植物卡"，只是点不了、看不出细节。
@@ -1035,8 +1035,8 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 
 | 想改什么 | 去哪 |
 |---|---|
-| 名字为空串的判据 | `core/codex.gd::entry_display_name()`（**僵尸 / 场地**锁定时返回 `""`） |
-| 不画形状的判据 | `core/codex.gd::entry_preview_allowed()` |
+| 名字为空串的判据 | `core/almanac.gd::entry_display_name()`（**僵尸 / 场地**锁定时返回 `""`） |
+| 不画形状的判据 | `core/almanac.gd::entry_preview_allowed()` |
 | 占位形状本身的画法 | `_draw_shape()`（复用 `gameplay/placeholder_visual.gd` 的 `SHAPE_*` 记号） |
 
 > ⚠ **植物锁定时名字照旧显示** —— 业主只对僵尸 / 场地提了"玩家不知道具体是什么"。
@@ -1046,12 +1046,12 @@ Godot 逐字回退：内置字体里没有的字 → 顺着链往下 → 落到�
 
 | 条目 | 文件 | 图标 | 位置 |
 |---|---|---|---|
-| **铲子** | `data/codex/codex_shovel.tres` | `rect`，`Color(0.72, 0.76, 0.82)`，24×20 | `display_order = 10` |
-| **割草机** | `data/codex/codex_mower_perk.tres` | `rect`，`Color(0.78, 0.30, 0.26)`，28×28 | `display_order = 11` |
+| **铲子** | `data/almanac/almanac_shovel.tres` | `rect`，`Color(0.72, 0.76, 0.82)`，24×20 | `display_order = 10` |
+| **割草机** | `data/almanac/almanac_mower_perk.tres` | `rect`，`Color(0.78, 0.30, 0.26)`，28×28 | `display_order = 11` |
 
 ⚠ 割草机那条的 id 是 **`mower_perk`** 而不是 `lawn_mower` ——
 后者已经是一条 `scene_mechanic`（介绍"草坪通道里那台小推车"这个**场地**），
-而 `data/codex/` 的 id **必须全局唯一**（`CodexRegistry` 遇到重复会整条忽略后加载的那份）。
+而 `data/almanac/` 的 id **必须全局唯一**（`AlmanacRegistry` 遇到重复会整条忽略后加载的那份）。
 "玩法开关"与"场地介绍"是两件事。
 
 ---
@@ -1464,7 +1464,7 @@ var drag_controller: DragController = null    # ← 这样推断才有类型
 
 | 想改什么 | 常量 / 出处 | 现在的值 |
 |---|---|---|
-| 徽章**位置** | `ui/codex_panel.gd::_draw_card_badge()` | 卡片**左上角**（第 69 轮从右上角挪过来） |
+| 徽章**位置** | `ui/almanac_panel.gd::_draw_card_badge()` | 卡片**左上角**（第 69 轮从右上角挪过来） |
 | 徽章**圆色** | **引用选卡界面那一支**：`SeedPack.SUN_COLOR`（黄）/ `SeedPack.PLANT_FOOD_COST_COLOR`（紫） | `#f5d21a` / `#8b2fd6` |
 | 数字**颜色** | `SeedPack.COST_COLOR_OK`（阳光 = **黑**）/ `SeedPack.COST_COLOR_PLANT_FOOD`（叶绿素 = **白**） | 黑 / 白 |
 | 数字**字号** | `BADGE_DIGIT_FONT_SIZE` | 7（= 选卡界面 `SeedPack.COST_FONT_SIZE`） |
@@ -1483,17 +1483,17 @@ var drag_controller: DragController = null    # ← 这样推断才有类型
 
 | 想改什么 | 出处 | 说明 |
 |---|---|---|
-| 「简介」页**属性条目**的排版 | `ui/codex_panel.gd::_draw_attribute_list()` | 标题用 `font_bold`（`STYLE_DEFAULT` 粗体）、内容用 `font_body`，字号 `_fs(7)`，内容色 `COLOR_INK_DIM` |
-| 「详细」页**机制详解**的排版 | `ui/codex_panel.gd::_draw_mechanics()` | 字号 `_fs(6)`、色 `COLOR_INK_DIM`；上面一条 `COLOR_BORDER_SOFT` 分隔线 |
-| **属性条目显示什么** | `core/codex.gd::attribute_entries()` / `attribute_value()` | **取值与缺省都在模型层**，界面只画 |
-| **机制详解的文本** | `translations/strings.csv` 的 `ui.codex.mech.*` | 纯文本，不在代码里 |
+| 「简介」页**属性条目**的排版 | `ui/almanac_panel.gd::_draw_attribute_list()` | 标题用 `font_bold`（`STYLE_DEFAULT` 粗体）、内容用 `font_body`，字号 `_fs(7)`，内容色 `COLOR_INK_DIM` |
+| 「详细」页**机制详解**的排版 | `ui/almanac_panel.gd::_draw_mechanics()` | 字号 `_fs(6)`、色 `COLOR_INK_DIM`；上面一条 `COLOR_BORDER_SOFT` 分隔线 |
+| **属性条目显示什么** | `core/almanac.gd::attribute_entries()` / `attribute_value()` | **取值与缺省都在模型层**，界面只画 |
+| **机制详解的文本** | `translations/strings.csv` 的 `ui.almanac.mech.*` | 纯文本，不在代码里 |
 
 **(d) 图鉴自己的提示条**（第 69 轮：点锁定的东西时给一句话）
 
 | 想改什么 | 出处 | 现在的值 |
 |---|---|---|
 | 提示**时长** | `HINT_HOLD_CS` / `HINT_FADE_CS` | 250 厘秒定住 + 50 厘秒淡出（与主菜单 `core/fading_message.gd` 同一套） |
-| 提示**颜色** | `ui/codex_panel.gd::_draw_hint()` | 字 `COLOR_TEXT_LIGHT` + 投影 `COLOR_TEXT_SHADOW`，字号 `_fs(8)` |
+| 提示**颜色** | `ui/almanac_panel.gd::_draw_hint()` | 字 `COLOR_TEXT_LIGHT` + 投影 `COLOR_TEXT_SHADOW`，字号 `_fs(8)` |
 | 提示**位置** | 同上 | 屏幕**底部**（别挡住正在看的内容） |
 
 > ⚠ 图鉴**没有**用 `core/fading_message.gd` —— 那个对象是 `Resource`，

@@ -33,7 +33,7 @@ extends Control
 ##   └──────────────────────────────────────────────────────────┘
 ##   ```
 ##
-## ── 工程约定（与 `ui/codex_panel.gd` 同一套）──────────────────
+## ── 工程约定（与 `ui/almanac_panel.gd` 同一套）──────────────────
 ##   · 几何量一律写成**设计像素**再乘 `_k()`；字号走 `_screen_ui.font_size()`；
 ##   · 所有矩形都从 `_xxx_rect()` 出来，**绘制与命中判定共用**（HANDOFF 4.41）；
 ##   · 整屏 `Control` 必须把自身铺满可见矩形，否则鼠标完全点不动（HANDOFF 4.84）；
@@ -64,7 +64,7 @@ const ProfileManager = preload("res://core/profile_manager.gd")
 
 const ACTION_BACK := &"back"
 const ACTION_SETTINGS := &"settings"
-const ACTION_CODEX := &"codex"
+const ACTION_ALMANAC := &"almanac"
 const ACTION_SHOP := &"shop"
 
 # ---------------------------------------------------------------------------
@@ -435,9 +435,9 @@ func _right_button_rects() -> Array:
 	# ⚠ **第 58 轮：图鉴按钮受功能解锁约束**（业主：*"图鉴功能不解锁"*，
 	#   它要到通关教程-3 才解锁）。未解锁时这一格**不出现**，其余按钮左移
 	#   —— 与主菜单左下角那格的处理**同一套口径**（见 `ui/main_menu.gd::_visible_squares()`）。
-	var actions: Array = [ACTION_SETTINGS, ACTION_SHOP, ACTION_CODEX]
-	if not _feature_unlocked(Unlocks.CODEX):
-		actions.erase(ACTION_CODEX)
+	var actions: Array = [ACTION_SETTINGS, ACTION_SHOP, ACTION_ALMANAC]
+	if not _feature_unlocked(Unlocks.ALMANAC):
+		actions.erase(ACTION_ALMANAC)
 	var x := board.end.x - size.x
 	for action in actions:
 		result.append({"action": action, "rect": Rect2(Vector2(x, y), size)})
@@ -478,7 +478,7 @@ func _currency_rects() -> Array:
 	if _profile == null:
 		return result
 	# ⚠ 没有 `is_feature_unlocked` 方法时（无头自测的替身档案）按"已解锁"处理，
-	#   与 `core/codex.gd::entry_locked()` 同一口径。
+	#   与 `core/almanac.gd::entry_locked()` 同一口径。
 	var feature_on := true
 	if _profile.has_method("is_feature_unlocked"):
 		feature_on = bool(_profile.is_feature_unlocked(Unlocks.CURRENCY))
@@ -614,7 +614,7 @@ func _hint_rect() -> Rect2:
 # ---------------------------------------------------------------------------
 
 ## 热区 id 的前缀（写成常量：避免 `substr("level:".length())` 里恰好含 `tr(`
-## 被 `--verify` 的翻译键扫描误判，见 `ui/codex_panel.gd` 同一条注释）
+## 被 `--verify` 的翻译键扫描误判，见 `ui/almanac_panel.gd` 同一条注释）
 const HID_TAB := "tab:"
 const HID_LEVEL := "level:"
 const HID_SCENE_PREV := "scene:prev"
@@ -622,7 +622,7 @@ const HID_SCENE_NEXT := "scene:next"
 const HID_BACK := "back"
 const HID_SETTINGS := "settings"
 const HID_SHOP := "shop"
-const HID_CODEX := "codex"
+const HID_ALMANAC := "almanac"
 const HID_COINS := "coins"
 const HID_GEMS := "gems"
 
@@ -708,13 +708,13 @@ func _gui_input(event: InputEvent) -> void:
 ##
 ## ⚠ 第 69 轮修：**必须判 `visible`**。
 ##   业主需求 4 要在图鉴详情页用方向键翻条目，而从**选关界面**打开图鉴时，
-##   `scenes/main.gd::_open_codex()` 只是把本面板 `visible = false`
+##   `scenes/main.gd::_open_almanac()` 只是把本面板 `visible = false`
 ##   （`_open` 仍是 true，因为图鉴关掉后还要把它放回来）。
 ##
 ##   ⚠ Godot 的 `_unhandled_key_input` 是**逆树序分发**（后加的兄弟先收到），
 ##     **隐藏的节点照样收得到键**；而本函数对 LEFT/RIGHT 调了 `accept_event()`，
 ##     一旦先收到就把事件吃掉 —— 图鉴再也收不到方向键。
-##   （`scenes/main.gd` 里 codex_panel 先加、level_select 后加 ⇒ 选关先收。）
+##   （`scenes/main.gd` 里 almanac_panel 先加、level_select 后加 ⇒ 选关先收。）
 ##   ⇒ 隐藏时直接不处理。
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not _open or not visible or not (event is InputEventKey):
@@ -739,7 +739,7 @@ func _activate(id_text: String) -> void:
 	if id_text == HID_BACK:
 		action_requested.emit(ACTION_BACK)
 		return
-	if id_text == HID_SETTINGS or id_text == HID_SHOP or id_text == HID_CODEX:
+	if id_text == HID_SETTINGS or id_text == HID_SHOP or id_text == HID_ALMANAC:
 		action_requested.emit(StringName(id_text))
 		return
 	if id_text == HID_SCENE_PREV:
@@ -788,7 +788,7 @@ func show_message(text: String) -> void:
 	if font != null:
 		# ⚠ 动态键与"前缀 + 变量"的键都走 `TranslationServer.translate()`，
 		#   不要写 `tr("前缀" + 变量)` —— `--verify` 的翻译键扫描会把
-		#   `tr("前缀"` 当成一条不存在的键误报（见 ui/codex_panel.gd 同一条约定）。
+		#   `tr("前缀"` 当成一条不存在的键误报（见 ui/almanac_panel.gd 同一条约定）。
 		for line in TextDraw.wrap_lines(font, text, size, _message_max_width()):
 			_message_lines.append(line)
 	else:
@@ -868,7 +868,7 @@ func _draw_top_bar() -> void:
 	# 右侧按钮
 	for item in _right_button_rects():
 		var action := String(item["action"])
-		var label := tr("ui.levelselect.codex")
+		var label := tr("ui.levelselect.almanac")
 		match action:
 			HID_SETTINGS:
 				label = tr("ui.levelselect.settings")
@@ -914,7 +914,7 @@ func _draw_tabs() -> void:
 		draw_rect(rect.grow(-1.0 * k), fill, true)
 		# 页签名走 name.scene.<场景 id>（命名规范见设计文档 2.17 / 11.14）。
 		# ⚠ 键是"前缀 + 变量"拼出来的，必须走 `TranslationServer.translate()`
-		#   （`tr("前缀" + 变量)` 会被 `--verify` 的键扫描误报，见 codex_panel 的约定）。
+		#   （`tr("前缀" + 变量)` 会被 `--verify` 的键扫描误报，见 almanac_panel 的约定）。
 		var scene_name := TranslationServer.translate("name.scene." + scene_id)
 		TextDraw.draw_centered_on(self, font, scene_name,
 			rect.position.x + rect.size.x * 0.5,

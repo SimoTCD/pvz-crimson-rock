@@ -4,11 +4,10 @@
 
 [resource]
 script = ExtResource("1_zombie_data")
-tags = Array[StringName]([&"coalcarrier"])
+tags = Array[StringName]([])
 id = &"barbecuingzombie"
 name_key = "name.zombie.barbecuingzombie"
 health = 350
-size = &"medium"
 move_speed_px_per_cs = 0.1
 has_braised_coal = true
 coal_attack_interval_cs = 33

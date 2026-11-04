@@ -368,7 +368,7 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
   ```
 - **注意**：这是纯展示，不参与任何玩法判定。
 
-### `--codex` — 启动后直接打开图鉴
+### `--almanac` — 启动后直接打开图鉴
 
 - **作用**：启动后跳过"点主菜单"这一步，直接打开**图鉴**（第 53 轮新增的整屏界面）。
 - **生效条件**：写在 `--` 之后；**无参数**；需要窗口才看得到画面（`--headless` 下也能跑，只是不画）。
@@ -376,17 +376,17 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
   与 `--verify` 同时写时 **`--verify` 先赢**：自检跑完就退出，图鉴根本不会打开。
 - **示例**：
   ```powershell
-  & $gui --path $root -- --codex
+  & $gui --path $root -- --almanac
   ```
 - **注意**：
   - 它只是"打开一个界面"，**不进入关卡**；关掉图鉴就回到主菜单，之后照常玩。
   - 与演示类参数（`--stage-demo` 等）互不干扰，但那些参数要进关才有画面，所以一般不一起用。
-  - **验收 / 截图用**：`tools/capture_gui.ps1 -UserArgs "--codex"` 可以直接截到图鉴。
-  - 实现见 `scenes/main.gd::_open_codex_if_requested()`（在 `_ready()` 末尾、`_show_main_menu()`
+  - **验收 / 截图用**：`tools/capture_gui.ps1 -UserArgs "--almanac"` 可以直接截到图鉴。
+  - 实现见 `scenes/main.gd::_open_almanac_if_requested()`（在 `_ready()` 末尾、`_show_main_menu()`
     之后读参数）。
 - ⚠ **第 58 轮起：图鉴本身是一个"可解锁功能"**（业主：*"图鉴功能不解锁"*）。
-  - **`--codex` 仍然能打开图鉴** —— 它是验收用的调试入口，**不受功能解锁约束**
-    （`_open_codex_if_requested()` 直接调 `codex_panel.open()`，不经过主菜单那个按钮）。
+  - **`--almanac` 仍然能打开图鉴** —— 它是验收用的调试入口，**不受功能解锁约束**
+    （`_open_almanac_if_requested()` 直接调 `almanac_panel.open()`，不经过主菜单那个按钮）。
   - 因此**验收置灰效果时要特别小心**：一个刚建的新档案里图鉴四类**全是灰的**
     （没有已解锁的僵尸 / 场地 / 增益），这不是 bug。
     想截"有内容"的图鉴，请用**调试开关**（`core/beta_mode.gd` + 设置里的
@@ -418,7 +418,7 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
 6. **`--wait-intro` / `--wait-ready` 只在无头下有区别**；两个可以一起写。
 7. **`--difficulty`、`--quit-after-cs`、`--spawn-samples` 与上面互不干扰**，可以任意组合。
 8. **演示与波次加速可以叠加**：例如 `--stage-demo --wave-demo` 会既摆场景又加速波次。
-9. **`--codex` 与 `--verify` 同时写时 `--verify` 先赢**（自检完就退出，图鉴不会打开）；
+9. **`--almanac` 与 `--verify` 同时写时 `--verify` 先赢**（自检完就退出，图鉴不会打开）；
    它与其它参数**互不干扰** —— 它只在启动的最后一步打开一个界面，不改任何游戏状态。
 
 > 建议：**一次只用一个演示**。除了上面明确说明的组合，多个演示混用没有专门处理，
@@ -521,9 +521,9 @@ $root  = "E:\Simo\Game Projects\pvz-cr"
 - **示例**：
   ```bat
   :: 逻辑探针（无头）
-  & $godot --headless --path $root --script res://probes/probe69/verify_codex_nav.gd
+  & $godot --headless --path $root --script res://probes/probe69/verify_almanac_nav.gd
   :: 取证探针（带窗口，会存 PNG）
-  & $godot --path $root --script res://probes/probe69/capture_codex_attr.gd
+  & $godot --path $root --script res://probes/probe69/capture_almanac_attr.gd
   ```
 - **注意**：探针**不要**用 `ProfileManager` 的真实档案 —— 它们用**假档案**
   （`FakeProfile`），且**必须在 `panel.open()` 之后**才设

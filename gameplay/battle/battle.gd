@@ -1541,8 +1541,8 @@ func _canvas_size() -> Vector2:
 ##   而 `Battle._input()` 在最外层，只要窗口有焦点就能收到 —— 快捷键必须放在这里
 ##   才不会被"谁恰好有焦点"影响（第 19 轮的数字键选卡也是同一个理由）。
 func _handle_ui_input(event: InputEvent) -> bool:
-	# ⚠ **第 53 轮**：覆盖式图鉴开着时，本函数一个事件都不吃（见 `_codex_overlay_open()`）
-	if _codex_overlay_open():
+	# ⚠ **第 53 轮**：覆盖式图鉴开着时，本函数一个事件都不吃（见 `_almanac_overlay_open()`）
+	if _almanac_overlay_open():
 		return false
 	# ⚠ **第 32 轮的一条硬要求**：把视口**先取下来**再用，而且每次用之前判空。
 	#
@@ -1698,14 +1698,14 @@ func _handle_ui_input(event: InputEvent) -> bool:
 ##   因此图鉴**关不掉**（点关闭被 0×0 尺寸挡住、ESC 打开暂停菜单、再 ESC 回到图鉴）。
 ##   现在图鉴开着时：`_input()` 直接 return，事件原样交给最上层 GUI。
 ##
-## `level_intro` 是覆盖层的唯一负责人（见 `level_intro.gd::is_codex_open()`），
+## `level_intro` 是覆盖层的唯一负责人（见 `level_intro.gd::is_almanac_open()`），
 ## 这里只问一句，不自己记状态。
-func _codex_overlay_open() -> bool:
+func _almanac_overlay_open() -> bool:
 	if level_intro == null or not is_instance_valid(level_intro):
 		return false
-	if not level_intro.has_method("is_codex_open"):
+	if not level_intro.has_method("is_almanac_open"):
 		return false
-	return bool(level_intro.is_codex_open())
+	return bool(level_intro.is_almanac_open())
 
 
 func _input(event: InputEvent) -> void:
@@ -1739,7 +1739,7 @@ func _input(event: InputEvent) -> void:
 	# ── 第 53 轮：覆盖式图鉴开着时，键鼠全部让给最上层的图鉴 ─────────
 	#   （不能只让 `_handle_ui_input()` 放行：本函数后面还有中键喂叶绿素、草坪点击
 	#     等分支，它们会"穿透"到图鉴背后。）
-	if _codex_overlay_open():
+	if _almanac_overlay_open():
 		return
 
 	# ── 第 64 轮：拖曳操作（**必须在 `_handle_ui_input()` 之前**）──────
@@ -2633,7 +2633,7 @@ func toggle_shovel() -> void:
 ## **某个玩法功能解锁了吗**（第 58 轮新增；本关的铲子 / 小推车 / 叶绿素 / 奇兵栏
 ## 与图鉴、货币、融合都由它判）。
 ##
-## ⚠ **没有档案时按"未解锁"处理**（与 `core/codex.gd::entry_locked()` 同一口径）：
+## ⚠ **没有档案时按"未解锁"处理**（与 `core/almanac.gd::entry_locked()` 同一口径）：
 ##   无头自测直接实例化战斗场景时 `ProfileManager` 未必有活动档案，
 ##   那种情况下"什么都不解锁"最安全（玩家看不到铲子与割草机，
 ##   但自测可以显式建一个档案来测它们）。

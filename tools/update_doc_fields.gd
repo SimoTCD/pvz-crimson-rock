@@ -46,8 +46,8 @@ const CLASSES: Array = [
 	["关卡表 CampaignData", "res://core/data/campaign_data.gd"],
 	["融合配方 FusionRecipe", "res://core/data/fusion_recipe.gd"],
 	["预制爆炸范围 ExplosionRange（第 47 轮）", "res://core/data/explosion_range.gd"],
-	["图鉴条目 CodexEntry（第 53 轮；场景 / 增益）", "res://core/data/codex_entry.gd"],
-	["图鉴属性条目 CodexAttribute（第 69 轮新需求 3）", "res://core/data/codex_attribute.gd"],
+	["图鉴条目 AlmanacEntry（第 53 轮；场景 / 增益）", "res://core/data/almanac_entry.gd"],
+	["图鉴属性条目 AlmanacAttribute（第 69 轮新需求 3）", "res://core/data/almanac_attribute.gd"],
 	["通关奖励 LevelReward（第 58 轮）", "res://core/data/level_reward.gd"],
 ]
 

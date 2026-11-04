@@ -62,7 +62,7 @@ const Tags = preload("res://core/tags.gd")
 
 ## ── **图鉴里的背景故事**（第 53 轮新增）──────────────────────
 ##
-## 图鉴详情页有四个页签：简介 / 详细 / 融合 / 故事（`ui/codex_panel.gd`）。
+## 图鉴详情页有四个页签：简介 / 详细 / 融合 / 故事（`ui/almanac_panel.gd`）。
 ##    * 「简介」用的就是上面的 `description` / `description_key`；
 ##    * 「详细」由图鉴**从数值字段自动生成**（生命值、攻击形态、伤害……），
 ##      不需要在这里再写一份；
@@ -72,7 +72,7 @@ const Tags = preload("res://core/tags.gd")
 ## ⚠ 与简介的一处**有意不同**：本字段**没有**中文缺省文案。
 ##   简介的缺省是业主第 42 轮指定的「暂无简介」（一句中文，任何语言下都显示它）；
 ##   而故事只是图鉴里的一段可缺省内容，缺省时由界面层显示翻译键
-##   `ui.codex.story_empty`（中英各一份），因此数据层返回空串即可。
+##   `ui.almanac.story_empty`（中英各一份），因此数据层返回空串即可。
 @export var story: String = ""
 
 ## 故事的国际化键（推荐；空 = 用上面的字面文本）
@@ -105,7 +105,7 @@ func resolved_description() -> String:
 ## **这一份数据最终要显示给玩家的背景故事**（**唯一**读取入口；第 53 轮）。
 ##
 ## 优先级：`story_key` 的译文 -> `story` 字面文本 -> **空串**（没有故事）。
-## 空串的兜底由界面层负责（图鉴显示 `ui.codex.story_empty`）—— 与简介不同，
+## 空串的兜底由界面层负责（图鉴显示 `ui.almanac.story_empty`）—— 与简介不同，
 ## 这里刻意**不给**中文缺省句，见 `story` 字段的说明。
 func resolved_story() -> String:
 	if story_key != "":
@@ -246,23 +246,23 @@ func is_immune(damage_type: StringName) -> bool:
 
 ## **图鉴「简介」页要展示的属性条目**（**可选**；不写就用"按类型标签的缺省"）。
 ##
-## 每一条 = **标题（必选）** + **内容（可选）**，见 `core/data/codex_attribute.gd`。
-@export var codex_attributes: Array[Resource] = []
+## 每一条 = **标题（必选）** + **内容（可选）**，见 `core/data/almanac_attribute.gd`。
+@export var almanac_attributes: Array[Resource] = []
 
 ## **图鉴「简介」页的假属性**（第 69 轮新需求 4）。
 ##
 ## ⚠ **键必须带 `fake_` 前缀**（业主：*"变量名前面要有一个一眼看出来的前缀"*）
-##   —— `fake_xxx` 的标题键是 `ui.codex.attr.xxx`。
+##   —— `fake_xxx` 的标题键是 `ui.almanac.attr.xxx`。
 ## ⚠ **值是一个翻译键**（这样能随语言切换）；译文里可以带 `%s`，
 ##   实参数值取**同名预定义属性**的实际值（`fake_attack_interval` -> `attack_interval`）。
 ## ⚠ **只给图鉴显示用**，**不影响任何实际玩法数据**。
 @export var fake_attributes: Dictionary = {}
 
-## **显式指定的属性条目**（给 `core/codex.gd` 用）。
-func codex_attribute_list() -> Array:
-	return codex_attributes
+## **显式指定的属性条目**（给 `core/almanac.gd` 用）。
+func almanac_attribute_list() -> Array:
+	return almanac_attributes
 
 
-## **某个假属性的原始值**（给 `core/codex.gd` 用；没有就是空串）。
+## **某个假属性的原始值**（给 `core/almanac.gd` 用；没有就是空串）。
 func fake_attribute(field: String) -> String:
 	return String(fake_attributes.get(field, ""))

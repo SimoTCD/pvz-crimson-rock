@@ -134,9 +134,9 @@ ui.attack_form.straight,平射,Straight
 ui.bullet.on_hit.explode,爆炸,Explode
 ui.bullet.on_hit.pierce,穿透,Pierce
 ui.bullet.on_hit.vanish,消失,Vanish
-ui.codex.page_first,最前,First
-ui.codex.page_last,最后,Last
-ui.codex.scroll_hint,可滚动查看更多内容,Scroll for more
+ui.almanac.page_first,最前,First
+ui.almanac.page_last,最后,Last
+ui.almanac.scroll_hint,可滚动查看更多内容,Scroll for more
 ui.combat.immune,免疫,Immunized
 ui.cooldown.fast,快（5 秒）,Fast (5 s)
 ui.cooldown.medium,中（10 秒）,Medium (10 s)
@@ -174,7 +174,7 @@ ui.lifecycle.set,预备……,Set...
 ui.map_type.lawn,草坪,Lawn
 ui.levelselect.back,返回,Back
 ui.levelselect.cleared,已通关,Cleared
-ui.levelselect.codex,图鉴,Almanac
+ui.levelselect.almanac,图鉴,Almanac
 ui.levelselect.coins,金币 %d,Coins %d
 ui.levelselect.current,当前,Current
 ui.levelselect.gems,宝石 %d,Gems %d
@@ -186,7 +186,7 @@ ui.levelselect.shop,商店,Shop
 ui.levelselect.title,选关,Select Level
 ui.menu.achievement,成就,Achievements
 ui.menu.challenge,挑战,Challenge
-ui.menu.codex,图鉴,Almanac
+ui.menu.almanac,图鉴,Almanac
 ui.menu.coming_soon,这个功能还在做，敬请期待,Coming soon
 ui.menu.continue_adventure,继续冒险,Continue Adventure
 ui.menu.data_error,工程数据有问题：%s,Data error: %s
@@ -262,7 +262,7 @@ ui.seedpack.no_selection,未选择植物,Select a plant first
 ui.seedselect.auto_all,已解锁的植物不超过卡槽数，全部自动带上,Everything unlocked fits in your slots — all brought along
 ui.seedselect.banned_hint,当前关卡不能使用%s,Not available in this level: %s
 ui.seedselect.clear,清空,Clear
-ui.seedselect.codex,查看图鉴,Almanac
+ui.seedselect.almanac,查看图鉴,Almanac
 ui.seedselect.empty,上一次的选卡在这一关一株都用不上,None of your last picks are available here
 ui.seedselect.full,%s 的卡槽已经满了,%s's slots are full
 ui.seedselect.hint,点卡片把它加进来，再点一次拿掉,Click a card to add it — click again to remove it
@@ -357,155 +357,155 @@ ui.wave.final_wave,最后一波！,FINAL WAVE!
 ui.wave.flag_warning,一大波僵尸正在接近！,A HUGE WAVE OF ZOMBIES IS APPROACHING!
 ui.wave.label,第 %d / %d 波,Wave %d / %d
 ui.wave.legend,空格/鼠标: 跳过开局动画,
-ui.codex.title,图鉴,Almanac
-ui.codex.index_title,郊区图鉴 · 索引,Suburban Almanac · Index
-ui.codex.category.plants,植物,Plants
-ui.codex.category.zombies,僵尸,Zombies
-ui.codex.category.scenes,场景,Scenes
-ui.codex.category.perks,增益,Perks
-ui.codex.entry_total,共 %d 个条目,%d entries
-ui.codex.tab.plants.ordinary,常规植物,Regular Plants
-ui.codex.tab.plants.fusional,融合植物,Fusion Plants
-ui.codex.tab.plants.special,奇兵植物,Special Plants
-ui.codex.tab.zombies.regular,常规僵尸,Regular Zombies
-ui.codex.tab.zombies.boss,BOSS,Bosses
-ui.codex.tab.scenes.environment,场景环境,Environments
-ui.codex.tab.scenes.mechanic,场景机制,Mechanics
-ui.codex.tab.perks.all,已解锁增益,Unlocked Perks
-ui.codex.detail.brief,简介,Brief
-ui.codex.detail.detail,详细,Detail
-ui.codex.detail.fusion,融合,Fusion
-ui.codex.detail.story,故事,Story
-ui.codex.close,关闭,Close
-ui.codex.back,返回,Back
-ui.codex.empty,这里还没有条目,No entries here yet
-ui.codex.empty_hint,后续版本会加入更多内容。,More content will be added in a later version.
-ui.codex.page_indicator,第 %d / %d 页,Page %d / %d
-ui.codex.text_missing,暂无简介,No description yet
-ui.codex.story_empty,暂无故事。,No story yet.
-ui.codex.fusion_empty,这一条没有融合配方。,No fusion recipe for this entry.
-ui.codex.fusion_heading_result,作为产物,As a result
-ui.codex.fusion_heading_ingredient,作为原料,As an ingredient
-ui.codex.fusion_formula,%s + %s = %s,%s + %s = %s
-ui.codex.fusion_unknown,未知,Unknown
-ui.codex.perk.enabled,已启用,Enabled
-ui.codex.perk.disabled,已禁用,Disabled
-ui.codex.perk.toggle,点击切换启用 / 禁用,Click to enable or disable
-ui.codex.perk.locked,未解锁,Locked
-ui.codex.perk.not_wired,此增益尚未接入玩法，目前只会记录你的选择。,This perk is not wired into gameplay yet — your choice is only recorded.
-ui.codex.locked,未解锁,Locked
-ui.codex.locked_hint,解锁后才能查看详细数据。,Unlock it to see the details.
-ui.codex.detail.type,类型,Type
-ui.codex.detail.tags,标签,Tags
-ui.codex.detail.health,生命值,Health
-ui.codex.detail.sun_cost,阳光消耗,Sun cost
-ui.codex.detail.plant_food_cost,叶绿素消耗,Plant Food cost
-ui.codex.detail.cooldown,冷却时间,Cooldown
-ui.codex.detail.use_limit,每关使用次数,Uses per level
-ui.codex.detail.attack_form,攻击形态,Attack form
-ui.codex.detail.damage,伤害,Damage
-ui.codex.detail.attack_interval,攻击间隔,Attack interval
-ui.codex.detail.size,体型,Size
-ui.codex.detail.speed,移动速度,Speed
-ui.codex.detail.eat_damage,啃食伤害,Bite damage
-ui.codex.detail.eat_interval,啃食间隔,Bite interval
-ui.codex.detail.armor,防具,Armor
-ui.codex.detail.none,无,None
-ui.codex.detail.seconds,%s 秒,%s s
-ui.codex.detail.cells_per_second,%s 格/秒,%s tiles/s
-ui.codex.detail.damage_value,%s（%s）,%s (%s)
-ui.codex.mech.peashooter,直线发射豌豆：每 1.5 秒向前方射出一颗豌豆，每颗造成 20 点钝击伤害，命中一个敌人后消失。它不挑目标，只沿自己那一行向前打；同一行的敌人越多，它的存在就越有价值。,Fires peas in a straight line: one pea every 1.5 seconds, each dealing 20 bludgeoning damage and vanishing after it hits a zombie. It never picks a target — it simply shoots down its own row, so the more zombies share that row, the better it pays off.
-ui.codex.mech.repeater,每 1.5 秒**连发两颗**豌豆，每颗同样是 20 点钝击伤害。它是豌豆射手的加强版：同样的阳光与冷却，换来双倍的火力，因此特别适合守在僵尸最多的那一行。,Fires **two peas** every 1.5 seconds, each dealing 20 bludgeoning damage. A straight upgrade to the Peashooter: the same sun and cooldown for double the damage, which makes it a natural pick for whichever row is the busiest.
-ui.codex.mech.snowpea,直线发射冰豌豆：造成 20 点钝击伤害，并让目标陷入 6 秒的寒冷状态（移动与啃食都变慢）。注意这一发仍然是钝击伤害，寒冷是命中时附带的**效应**，不是伤害类型。,Fires frozen peas in a straight line: 20 bludgeoning damage plus a 6-second chilled condition that slows movement and biting. The damage itself is still bludgeoning — the chill is an on-hit *effect*, not a damage type.
-ui.codex.mech.threepeater,一次同时向**上一行、本行、下一行**各射出一颗豌豆，每颗 20 点钝击伤害。它用三倍的阳光换来三行的火力，因此更适合摆在僵尸成群推进的中段。,Fires one pea each at the row above, its own row, and the row below at the same time — 20 bludgeoning damage per pea. It trades three times the sun for coverage of three rows, so it belongs in the middle of a zombie horde.
-ui.codex.mech.starfruit,朝正上、正下、正左、2 点钟与 4 点钟方向**各发一颗星星**，每颗 20 点光耀伤害，共 5 颗。五个方向只要有一个能打到敌人，就同时朝所有方向发射；斜向的星星会真的打进相邻行。,Fires a star in each of five directions — up, down, left, and the 2 and 4 o'clock diagonals — for 20 radiant damage apiece. If any one of those directions can reach a zombie, all five are released at once, and the diagonal stars genuinely travel into the neighbouring rows.
-ui.codex.mech.sunflower,每隔 24 秒产出 1 阳光。它自己几乎不能防守，却能稳定供应后续所有植物所需的阳光，因此是前期布局里最先要种下的一株。,Produces 1 sun every 24 seconds. It offers almost no defence of its own, but it steadily supplies the sun every later plant needs — which makes it the first thing to plant in an early layout.
-ui.codex.mech.cabbagepult,把卷心菜**抛射**到前方落点，落地造成 50 点钝击伤害。抛射可以越过挡在前面的僵尸，因此适合对付缩在一堆铁桶与路障后面的目标。,Lobs a cabbage onto a spot ahead, dealing 50 bludgeoning damage where it lands. Because it arcs over whatever stands in the way, it is the answer to targets sheltering behind cones and buckets.
-ui.codex.mech.kernelpult,把玉米粒抛射到前方落点，落地造成 20 点钝击伤害。和卷心菜投手一样是抛射，但单发伤害低得多、冷却与阳光也更省，适合用来清理成排推进的普通僵尸。,Lobs a kernel onto a spot ahead for 20 bludgeoning damage. Like the Cabbage-pult it arcs over obstacles, but each shot is far weaker and it costs less sun and cools down faster — a cheap way to thin out a column of ordinary zombies.
-ui.codex.mech.bambooshoots,发射竹笋火箭弹：每 12.5 秒射出一枚，造成 100 点穿刺伤害并**在命中处爆炸**。竹笋本身会爆炸，所以它清场很快，但装填极慢，不适合当主力火力。,Launches bamboo rockets: one every 12.5 seconds dealing 100 piercing damage and **exploding on impact**. The rocket itself detonates, so it clears a crowd quickly — but the reload is so slow that it cannot carry a line on its own.
-ui.codex.mech.buttercup,被啃食时会**反击**：把啃它的僵尸糊一脸黄油，造成 50 点钝击伤害并让它短时间内无法行动。她不主动攻击，但任何想啃她的僵尸都要先付出代价。,Retaliates when bitten: she flings butter at the attacker for 50 bludgeoning damage and leaves it helpless for a moment. She never attacks on her own, but any zombie that tries to chew her pays for it first.
-ui.codex.mech.cherrybomb,**奇兵植物**：消耗 2 叶绿素（不消耗阳光），每关只能用 1 次。种下后立刻点燃引信，经过 0.5 秒前摇便引爆自己，对以它为中心、半径 1.5 格的圆形范围（**可跨行**）造成 1800 点爆炸伤害，范围内所有敌人都会被清空。,A **special plant**: costs 2 plant food (no sun) and may be used only once per level. The moment it is planted its fuse lights; after a 0.5-second wind-up it detonates, dealing 1800 explosion damage in a circle of radius 1.5 tiles centred on it — the blast **spreads across rows** and clears everything caught inside it.
-ui.codex.mech.potatomine,便宜到只要 1 阳光。种下后先埋 0.5 秒，僵尸踩上去才引爆，对触发点周围**同一行**的敌人造成 1800 点爆炸伤害。埋设时间很短，所以要放在僵尸必经的那一格。,Costs a single sun. It burrows for half a second and only detonates once a zombie steps on it, dealing 1800 explosion damage to enemies in the **same row** around the trigger point. The short fuse means it has to be planted exactly where the zombies will walk.
-ui.codex.mech.iceberglettuce,像土豆地雷一样埋设等待触发，但它的爆炸范围覆盖**相邻行**，并在爆炸时冻结范围内的僵尸。范围更大、控制更久，代价是 2 阳光与更慢的冷却。,Waits to be triggered just like the Potato-mine, but its blast reaches the **adjacent rows** as well and freezes every zombie caught in it. It covers more ground and holds the line longer, at the cost of 2 sun and a slower reload.
-ui.codex.mech.wallnut,3000 点生命值的**肉盾**，并且每点穿刺伤害减免 10 点。啃它很费时间，而它自己既不产阳光也不攻击 —— 它的价值就是替后排挡住那些时间。喂它叶绿素还能让它**套上一层护甲**，再多扛一会儿。,A 3000-health **wall**: it also soaks 10 piercing damage from every hit. Biting it is a waste of time, and it neither makes sun nor attacks — its whole purpose is to buy time for the plants behind it. Feeding it plant food wraps it in **armour** for a while longer.
-ui.codex.mech.tallnut,坚果墙的强化版：5500 点生命值，同样减免 10 点穿刺伤害，而且**会挡住空中的飞行物**（比如蹦极僵尸跳进来的路线）。它体形更高，也更贵、更慢。,The upgraded wall-nut: 5500 health, the same 10-point piercing reduction, and it **blocks flying attackers** as well. It stands taller, and costs more sun and more cooldown to plant.
-ui.codex.mech.pumpkin,套在其他植物外面的**硬壳**，4000 点生命值，血量极厚而自己不做任何事。它的作用是给身下的植物再套一层缓冲，代价是占掉一格。,A hard **shell** you place around another plant: 4000 health, extremely tough, and it does nothing on its own. Its value is the extra buffer it gives the plant inside — at the cost of occupying a tile.
-ui.codex.mech.doomshroom,**奇兵植物**：消耗 5 叶绿素（不消耗阳光）。它目前**还没有实现任何行为** —— 是业主为了充数而引入的占位实例（关卡设计师说不一定会引入毁灭菇这个植物）。,A **special plant**: costs 5 plant food (no sun). It has **no behaviour implemented yet** — it is a placeholder instance the owner added to fill space, since the level designers may not even include the Doom-shroom.
-ui.codex.mech.torchwood,本身**不攻击**，但它站在哪里，射过那里的豌豆就会被**点燃**，变成伤害更高的火焰豌豆。它是纯粹的增益型植物，摆在火力线中间收益最大。,It does **not** attack, but any pea that passes through it is **set alight**, becoming a far more powerful flame pea. It is a pure support plant, and the more firepower you route through it, the better it pays off.
-ui.codex.mech.puffshroom,小喷菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Puff-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.sunshroom,阳光菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Sun-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.fumeshroom,大喷菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Fume-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.scaredyshroom,胆小菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Scaredy-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.hypnoshroom,魅惑菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Hypno-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.iceshroom,寒冰菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Ice-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.chomper,大嘴花目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Chomper has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.squash,窝瓜目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Squash has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.spikeweed,地刺目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Spikeweed has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.lilypad,睡莲目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Lily Pad has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.tanglekelp,缠绕水草目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Tangle Kelp has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.gravebuster,墓碑吞噬者目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Grave Buster has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.lightningreed,电水草目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Lightning Reed has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
-ui.codex.mech.zombie,最普通的僵尸：慢吞吞地往前走，看见植物就啃。没什么特别之处，也正因为如此，一株坚果墙就能拖住它很久。,The most ordinary zombie: it shambles forward and chews whatever plant it meets. Nothing special about it — and precisely for that reason, a single wall-nut can hold it up for a long time.
-ui.codex.mech.coneheadzombie,头上顶着一个路障，比普通僵尸**更耐啃** —— 那层路障会先替它挨伤害，挡路的植物要把它和路障一起对付。,A zombie with a traffic cone on its head, and therefore much tougher to chew through: the cone absorbs damage first, so whatever plant blocks it has to deal with both the cone and the zombie.
-ui.codex.mech.bucketheadzombie,头上顶着的是**铁桶**，比路障硬得多。想快速解决它，就得用能打穿护具的手段 —— 穿刺伤害对它尤其有效。,A zombie wearing a bucket, far tougher than a cone. To take one down quickly you need something that punches through armour — piercing damage in particular.
-ui.codex.mech.newspaperzombie,举着报纸的僵尸**走得很慢**。但报纸被打烂之后它会**暴怒**，速度一下子快起来，同时伤害也更高 —— 所以先把它打疼反而更危险。,A zombie behind a newspaper that walks very slowly. Once the paper is destroyed it flies into a **rage**, moving far faster and hitting harder — so hurting it first is what makes it dangerous.
-ui.codex.mech.flagzombie,举旗的僵尸，是一支僵尸队伍里的领队。战斗力与普通僵尸相当，但它出现的意义在于**标记了后面那一大波**。,The flag-carrying zombie that leads a horde. Its fighting power is that of an ordinary zombie, but its real significance is that it **marks the wave behind it**.
-ui.codex.mech.imp,体型很小、速度很快，一口就能把小植物整个吞掉。啃食间隔极短，所以只要让它靠近，它清掉一格的速度非常惊人。,Small and fast, and it swallows small plants whole. Its bite interval is extremely short, so once it gets close it clears a tile alarmingly fast.
-ui.codex.mech.skateboardimp,踩着滑板的小僵尸：速度和啃食间隔与普通小僵尸一样，但那块**滑板是独立防具** —— 滑板被打掉之后它就只剩本体了。,A little zombie on a skateboard: same speed and bite interval as the ordinary imp, but the **skateboard is a separate piece of armour** — once it is knocked off, only the imp remains.
-ui.codex.mech.screendoorzombie,扛着铁栅栏门当盾牌的僵尸。铁栅栏门**特别硬**，普通的伤害很难啃动，需要爆发力或者能绕开它的手段。,A zombie carrying a screen door as a shield. The door is **extremely tough** and ordinary damage struggles against it, so it takes real burst damage — or a way to get around it.
-ui.codex.mech.barbecuingzombie,举着烧烤叉的僵尸：它会把**点燃的煤炭**甩向面前的植物，每次造成 100 点火焰伤害。它**怕冷**（受到冰冻伤害时伤害会减半），而且举着煤炭时移动很慢。,A zombie with a barbecue fork: it hurls **lit coals** at the plant in front of it for 100 fire damage per hit. It is **vulnerable to cold** (chilled hits are halved), and it moves slowly while the coal is raised.
-ui.codex.mech.lawn,后院草坪：每一关的主体地形。草坪可以正常种植，泳池与屋顶各有各的限制 —— 池子里要铺睡莲，屋顶上的植物得是能飞的。,The backyard lawn: the main terrain of every level. Ordinary planting works here, but the pool and the roof each impose their own rules — a Lily Pad for the water, a flying plant for the roof.
-ui.codex.mech.house,屋子的正面，玩家据点所在的位置，也是僵尸最终要啃穿的地方。守住这里，别的都白搭。,The face of the house — the player's base and the place the zombies are ultimately trying to chew through. Everything else is wasted effort if this falls.
-ui.codex.mech.fog,浓雾天气：视野被遮住，你看不到远处正在发生什么。雾本身没有额外规则，只是让防守更难预判。,Foggy weather: the view is obscured and you cannot see what is happening far away. The fog adds no rule of its own — it simply makes defence harder to anticipate.
-ui.codex.mech.tide,涨潮的泳池：水位会周期性升降，把种在浅水里的植物淹掉或让它们重新露出来。趁退潮时布置是个好主意。,A rising tide in the pool: the water level rises and falls on a cycle, drowning what you plant in the shallows and bringing it back out. Laying out your plants while the tide is out is a sound idea.
-ui.codex.mech.gravestone,墓碑挡住的地面：墓碑本身没法种植，也不能穿过。要在这里布防，得先用墓碑吞噬者把墓碑清掉。,Ground blocked by gravestones: the stones cannot be planted on and cannot be shot through. To defend here you first have to clear the stones with a Grave Buster.
-ui.codex.mech.lawn_mower,每行草坪末端的小车：僵尸走到那里就会**被小车撞死**，等于给每行一次免费的机会。小车只有一辆，用掉就没了。,The little mower at the end of each lawn row: a zombie that reaches it is **mowed down**, which is one free chance per row. There is only one mower, and once it is spent it is gone.
-ui.codex.attr.fake_attack_interval,攻击节奏,Attack pace
-ui.codex.attr.fake_pace,中（%s）,Medium (%s)
-ui.codex.attr.sun_produce,产阳光量,Sun produced
-ui.codex.attr.sun_produce_interval,产阳光间隔,Sun interval
-ui.codex.attr.defenses,防御,Defense
-ui.codex.attr.resistance,抗性,Resistance
-ui.codex.attr.immunities,免疫,Immunity
-ui.codex.fusion_chip_locked,该植物尚未解锁。,That plant is not unlocked yet.
-ui.codex.fusion_locked_hint,没有解锁植物融合功能。,Plant fusion is not unlocked yet.
-ui.codex.open_hint,图鉴可以从主菜单打开。,The almanac is available from the main menu.
-name.codex.lawn,草坪,The Lawn
-brief.codex.lawn,5 行 × 9 列的草坪，是你家后院全部的战场。,A five-row nine-column lawn — the whole battlefield in your backyard.
-detail.codex.lawn,每格 32 像素，共 5 行 × 9 列。左侧是房屋，右侧是迷雾区，僵尸从右往左走。这是目前唯一的地图，已经实现。,Thirty-two pixels per tile — five rows by nine columns. House on the left and fog on the right with zombies marching right to left. This is the only map so far and it is fully playable.
-story.codex.lawn,这块草坪的历史，从第一次有人决定「在这儿种点东西挡住僵尸」开始算起。邻居们至今不明白，为什么这家人把后院修得像要塞，却始终只装了一盏灯。,Historians date the lawn from the day someone decided to plant something in front of the zombies. The neighbours still cannot understand why this family builds a fortress out back and keeps only one lamp.
-name.codex.house,房屋,The House
-brief.codex.house,画面左侧的房子。僵尸走到它面前，这一关就结束了。,The house on the left. If a zombie reaches it the level is over.
-detail.codex.house,僵尸走到房屋前即判负；开场演出里可以看到这条判定。已经实现。,A zombie reaching the house ends the level — the opening cutscene shows exactly where that line is. This is implemented.
-story.codex.house,房子最坚固的部分不是墙，是门前那条看不见的线。只要僵尸的脚碰到它，这一关就会结束，然后你会在结算画面里听见那句熟悉的话。,The sturdiest part of the house is not the walls but the invisible line in front of them. One zombie foot over that line and the level is over — along with the usual announcement about your brains.
-name.codex.lawn_mower,小推车,Lawn Mower
-brief.codex.lawn_mower,每行一台，只能救你一次。被僵尸触发后碾过整行。,One per row and only one rescue each. Trip it and it flattens the whole row.
-detail.codex.lawn_mower,每行一台，每台只能用一次。被僵尸触发后，它会沿着这一行一路碾过去，清空整行的僵尸。已经实现。,One mower per row and each one works exactly once. Triggered by a zombie it drives the length of the row and clears everything in it. This is implemented.
-story.codex.lawn_mower,这排小推车是房主某个周日下午冲动买下的。他本来只想整理草坪，后来发现它们整理僵尸也挺在行。每台用完都会安静退休，从不抱怨加班。,The mowers were an impulse purchase on a Sunday afternoon. The owner only meant to tidy the lawn and later discovered they are excellent at tidying zombies too. Each one retires quietly after a single shift and never complains about overtime.
-name.codex.gravestone,墓碑,Gravestone
-brief.codex.gravestone,占住一个格子，挡住种植，还可能钻出僵尸。,Takes up a tile and blocks planting — and something may claw its way out.
-detail.codex.gravestone,墓碑会占住格子、让植物无法种下，并且可能从中钻出僵尸。目前尚未实现。,A gravestone occupies a tile so nothing can be planted there and zombies may rise from it. Not implemented yet.
-story.codex.gravestone,没人记得后院埋过谁。但每到深夜，那些石碑就会悄悄换位置——第二天早上，草坪上又多了一块地，少了两个能种东西的格子。,Nobody remembers who is buried out back. Yet every night the stones quietly change places and by morning there is one more patch of lawn and two fewer tiles to plant on.
-name.codex.fog,迷雾,Fog
-brief.codex.fog,遮住画面右侧的视野，你只能听见脚步声。,Blinds the right side of the screen. You only hear the footsteps.
-detail.codex.fog,迷雾会遮住右侧的视野，让你看不清那里正在发生什么。目前尚未实现。,Fog hides the right side of the field so you cannot see what is coming. Not implemented yet.
-story.codex.fog,迷雾原本只是附近工厂的排放物。后来工厂倒闭了，雾却没有走。它现在住在这里，专门负责让最吓人的事情发生你看不见的地方。,The fog started as smoke from a nearby factory. The factory closed and the fog stayed. It lives here now and its job is making sure the scariest things happen where you cannot see them.
-name.codex.tide,潮汐,The Tide
-brief.codex.tide,水位周期涨落，低洼的格子会被淹没。,The water rises and falls and low tiles go under.
-detail.codex.tide,潮汐会让水位周期性地涨落，淹没地势较低的格子。目前尚未实现。,The tide raises and lowers the water level and floods the lower tiles. Not implemented yet.
-story.codex.tide,潮汐很有礼貌：它总在你要种下最贵的植物之前涨起来，又在你刚放弃之后退回去。地质学家说是月球的责任，房主说它是故意的。,The tide is very polite. It rises just before you plant something expensive and retreats right after you give up. Geologists blame the moon. The owner blames the tide.
-name.codex.extra_starting_sun,开局额外阳光,Extra Starting Sun
-brief.codex.extra_starting_sun,开局多给一些阳光，让你更快布下第一道防线。,Start with extra sun and get your first line of defence out sooner.
-detail.codex.extra_starting_sun,让每一局开始时获得额外的阳光。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Grants extra sun at the start of every level. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
-name.codex.extra_mower,每行额外小推车,Extra Lawn Mower
-brief.codex.extra_mower,每行多一台小推车，多一层保险。,One more mower per row — an extra layer of insurance.
-detail.codex.extra_mower,每行额外多出一台小推车。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Adds one extra mower to every row. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
-name.codex.extra_seed_slot,额外常规卡槽,Extra Seed Slot
-brief.codex.extra_seed_slot,常规卡槽 +1，让你带更多植物上场。,One extra regular seed slot so you can bring more plants.
-detail.codex.extra_seed_slot,让常规卡槽数量 +1。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Adds one slot to your regular seed loadout. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
-name.codex.starting_plant_food,开局叶绿素,Starting Plant Food
-brief.codex.starting_plant_food,开局送一份叶绿素，让某株植物提前进入状态。,Start with plant food and give one plant a head start.
-detail.codex.starting_plant_food,每一局开始时赠送一定数量的叶绿素。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Grants a little plant food at the start of every level. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
+ui.almanac.title,图鉴,Almanac
+ui.almanac.index_title,郊区图鉴 · 索引,Suburban Almanac · Index
+ui.almanac.category.plants,植物,Plants
+ui.almanac.category.zombies,僵尸,Zombies
+ui.almanac.category.scenes,场景,Scenes
+ui.almanac.category.perks,增益,Perks
+ui.almanac.entry_total,共 %d 个条目,%d entries
+ui.almanac.tab.plants.ordinary,常规植物,Regular Plants
+ui.almanac.tab.plants.fusional,融合植物,Fusion Plants
+ui.almanac.tab.plants.special,奇兵植物,Special Plants
+ui.almanac.tab.zombies.regular,常规僵尸,Regular Zombies
+ui.almanac.tab.zombies.boss,BOSS,Bosses
+ui.almanac.tab.scenes.environment,场景环境,Environments
+ui.almanac.tab.scenes.mechanic,场景机制,Mechanics
+ui.almanac.tab.perks.all,已解锁增益,Unlocked Perks
+ui.almanac.detail.brief,简介,Brief
+ui.almanac.detail.detail,详细,Detail
+ui.almanac.detail.fusion,融合,Fusion
+ui.almanac.detail.story,故事,Story
+ui.almanac.close,关闭,Close
+ui.almanac.back,返回,Back
+ui.almanac.empty,这里还没有条目,No entries here yet
+ui.almanac.empty_hint,后续版本会加入更多内容。,More content will be added in a later version.
+ui.almanac.page_indicator,第 %d / %d 页,Page %d / %d
+ui.almanac.text_missing,暂无简介,No description yet
+ui.almanac.story_empty,暂无故事。,No story yet.
+ui.almanac.fusion_empty,这一条没有融合配方。,No fusion recipe for this entry.
+ui.almanac.fusion_heading_result,作为产物,As a result
+ui.almanac.fusion_heading_ingredient,作为原料,As an ingredient
+ui.almanac.fusion_formula,%s + %s = %s,%s + %s = %s
+ui.almanac.fusion_unknown,未知,Unknown
+ui.almanac.perk.enabled,已启用,Enabled
+ui.almanac.perk.disabled,已禁用,Disabled
+ui.almanac.perk.toggle,点击切换启用 / 禁用,Click to enable or disable
+ui.almanac.perk.locked,未解锁,Locked
+ui.almanac.perk.not_wired,此增益尚未接入玩法，目前只会记录你的选择。,This perk is not wired into gameplay yet — your choice is only recorded.
+ui.almanac.locked,未解锁,Locked
+ui.almanac.locked_hint,解锁后才能查看详细数据。,Unlock it to see the details.
+ui.almanac.detail.type,类型,Type
+ui.almanac.detail.tags,标签,Tags
+ui.almanac.detail.health,生命值,Health
+ui.almanac.detail.sun_cost,阳光消耗,Sun cost
+ui.almanac.detail.plant_food_cost,叶绿素消耗,Plant Food cost
+ui.almanac.detail.cooldown,冷却时间,Cooldown
+ui.almanac.detail.use_limit,每关使用次数,Uses per level
+ui.almanac.detail.attack_form,攻击形态,Attack form
+ui.almanac.detail.damage,伤害,Damage
+ui.almanac.detail.attack_interval,攻击间隔,Attack interval
+ui.almanac.detail.size,体型,Size
+ui.almanac.detail.speed,移动速度,Speed
+ui.almanac.detail.eat_damage,啃食伤害,Bite damage
+ui.almanac.detail.eat_interval,啃食间隔,Bite interval
+ui.almanac.detail.armor,防具,Armor
+ui.almanac.detail.none,无,None
+ui.almanac.detail.seconds,%s 秒,%s s
+ui.almanac.detail.cells_per_second,%s 格/秒,%s tiles/s
+ui.almanac.detail.damage_value,%s（%s）,%s (%s)
+ui.almanac.mech.peashooter,直线发射豌豆：每 1.5 秒向前方射出一颗豌豆，每颗造成 20 点钝击伤害，命中一个敌人后消失。它不挑目标，只沿自己那一行向前打；同一行的敌人越多，它的存在就越有价值。,Fires peas in a straight line: one pea every 1.5 seconds, each dealing 20 bludgeoning damage and vanishing after it hits a zombie. It never picks a target — it simply shoots down its own row, so the more zombies share that row, the better it pays off.
+ui.almanac.mech.repeater,每 1.5 秒**连发两颗**豌豆，每颗同样是 20 点钝击伤害。它是豌豆射手的加强版：同样的阳光与冷却，换来双倍的火力，因此特别适合守在僵尸最多的那一行。,Fires **two peas** every 1.5 seconds, each dealing 20 bludgeoning damage. A straight upgrade to the Peashooter: the same sun and cooldown for double the damage, which makes it a natural pick for whichever row is the busiest.
+ui.almanac.mech.snowpea,直线发射冰豌豆：造成 20 点钝击伤害，并让目标陷入 6 秒的寒冷状态（移动与啃食都变慢）。注意这一发仍然是钝击伤害，寒冷是命中时附带的**效应**，不是伤害类型。,Fires frozen peas in a straight line: 20 bludgeoning damage plus a 6-second chilled condition that slows movement and biting. The damage itself is still bludgeoning — the chill is an on-hit *effect*, not a damage type.
+ui.almanac.mech.threepeater,一次同时向**上一行、本行、下一行**各射出一颗豌豆，每颗 20 点钝击伤害。它用三倍的阳光换来三行的火力，因此更适合摆在僵尸成群推进的中段。,Fires one pea each at the row above, its own row, and the row below at the same time — 20 bludgeoning damage per pea. It trades three times the sun for coverage of three rows, so it belongs in the middle of a zombie horde.
+ui.almanac.mech.starfruit,朝正上、正下、正左、2 点钟与 4 点钟方向**各发一颗星星**，每颗 20 点光耀伤害，共 5 颗。五个方向只要有一个能打到敌人，就同时朝所有方向发射；斜向的星星会真的打进相邻行。,Fires a star in each of five directions — up, down, left, and the 2 and 4 o'clock diagonals — for 20 radiant damage apiece. If any one of those directions can reach a zombie, all five are released at once, and the diagonal stars genuinely travel into the neighbouring rows.
+ui.almanac.mech.sunflower,每隔 24 秒产出 1 阳光。它自己几乎不能防守，却能稳定供应后续所有植物所需的阳光，因此是前期布局里最先要种下的一株。,Produces 1 sun every 24 seconds. It offers almost no defence of its own, but it steadily supplies the sun every later plant needs — which makes it the first thing to plant in an early layout.
+ui.almanac.mech.cabbagepult,把卷心菜**抛射**到前方落点，落地造成 50 点钝击伤害。抛射可以越过挡在前面的僵尸，因此适合对付缩在一堆铁桶与路障后面的目标。,Lobs a cabbage onto a spot ahead, dealing 50 bludgeoning damage where it lands. Because it arcs over whatever stands in the way, it is the answer to targets sheltering behind cones and buckets.
+ui.almanac.mech.kernelpult,把玉米粒抛射到前方落点，落地造成 20 点钝击伤害。和卷心菜投手一样是抛射，但单发伤害低得多、冷却与阳光也更省，适合用来清理成排推进的普通僵尸。,Lobs a kernel onto a spot ahead for 20 bludgeoning damage. Like the Cabbage-pult it arcs over obstacles, but each shot is far weaker and it costs less sun and cools down faster — a cheap way to thin out a column of ordinary zombies.
+ui.almanac.mech.bambooshoots,发射竹笋火箭弹：每 12.5 秒射出一枚，造成 100 点穿刺伤害并**在命中处爆炸**。竹笋本身会爆炸，所以它清场很快，但装填极慢，不适合当主力火力。,Launches bamboo rockets: one every 12.5 seconds dealing 100 piercing damage and **exploding on impact**. The rocket itself detonates, so it clears a crowd quickly — but the reload is so slow that it cannot carry a line on its own.
+ui.almanac.mech.buttercup,被啃食时会**反击**：把啃它的僵尸糊一脸黄油，造成 50 点钝击伤害并让它短时间内无法行动。她不主动攻击，但任何想啃她的僵尸都要先付出代价。,Retaliates when bitten: she flings butter at the attacker for 50 bludgeoning damage and leaves it helpless for a moment. She never attacks on her own, but any zombie that tries to chew her pays for it first.
+ui.almanac.mech.cherrybomb,**奇兵植物**：消耗 2 叶绿素（不消耗阳光），每关只能用 1 次。种下后立刻点燃引信，经过 0.5 秒前摇便引爆自己，对以它为中心、半径 1.5 格的圆形范围（**可跨行**）造成 1800 点爆炸伤害，范围内所有敌人都会被清空。,A **special plant**: costs 2 plant food (no sun) and may be used only once per level. The moment it is planted its fuse lights; after a 0.5-second wind-up it detonates, dealing 1800 explosion damage in a circle of radius 1.5 tiles centred on it — the blast **spreads across rows** and clears everything caught inside it.
+ui.almanac.mech.potatomine,便宜到只要 1 阳光。种下后先埋 0.5 秒，僵尸踩上去才引爆，对触发点周围**同一行**的敌人造成 1800 点爆炸伤害。埋设时间很短，所以要放在僵尸必经的那一格。,Costs a single sun. It burrows for half a second and only detonates once a zombie steps on it, dealing 1800 explosion damage to enemies in the **same row** around the trigger point. The short fuse means it has to be planted exactly where the zombies will walk.
+ui.almanac.mech.iceberglettuce,像土豆地雷一样埋设等待触发，但它的爆炸范围覆盖**相邻行**，并在爆炸时冻结范围内的僵尸。范围更大、控制更久，代价是 2 阳光与更慢的冷却。,Waits to be triggered just like the Potato-mine, but its blast reaches the **adjacent rows** as well and freezes every zombie caught in it. It covers more ground and holds the line longer, at the cost of 2 sun and a slower reload.
+ui.almanac.mech.wallnut,3000 点生命值的**肉盾**，并且每点穿刺伤害减免 10 点。啃它很费时间，而它自己既不产阳光也不攻击 —— 它的价值就是替后排挡住那些时间。喂它叶绿素还能让它**套上一层护甲**，再多扛一会儿。,A 3000-health **wall**: it also soaks 10 piercing damage from every hit. Biting it is a waste of time, and it neither makes sun nor attacks — its whole purpose is to buy time for the plants behind it. Feeding it plant food wraps it in **armour** for a while longer.
+ui.almanac.mech.tallnut,坚果墙的强化版：5500 点生命值，同样减免 10 点穿刺伤害，而且**会挡住空中的飞行物**（比如蹦极僵尸跳进来的路线）。它体形更高，也更贵、更慢。,The upgraded wall-nut: 5500 health, the same 10-point piercing reduction, and it **blocks flying attackers** as well. It stands taller, and costs more sun and more cooldown to plant.
+ui.almanac.mech.pumpkin,套在其他植物外面的**硬壳**，4000 点生命值，血量极厚而自己不做任何事。它的作用是给身下的植物再套一层缓冲，代价是占掉一格。,A hard **shell** you place around another plant: 4000 health, extremely tough, and it does nothing on its own. Its value is the extra buffer it gives the plant inside — at the cost of occupying a tile.
+ui.almanac.mech.doomshroom,**奇兵植物**：消耗 5 叶绿素（不消耗阳光）。它目前**还没有实现任何行为** —— 是业主为了充数而引入的占位实例（关卡设计师说不一定会引入毁灭菇这个植物）。,A **special plant**: costs 5 plant food (no sun). It has **no behaviour implemented yet** — it is a placeholder instance the owner added to fill space, since the level designers may not even include the Doom-shroom.
+ui.almanac.mech.torchwood,本身**不攻击**，但它站在哪里，射过那里的豌豆就会被**点燃**，变成伤害更高的火焰豌豆。它是纯粹的增益型植物，摆在火力线中间收益最大。,It does **not** attack, but any pea that passes through it is **set alight**, becoming a far more powerful flame pea. It is a pure support plant, and the more firepower you route through it, the better it pays off.
+ui.almanac.mech.puffshroom,小喷菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Puff-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.sunshroom,阳光菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Sun-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.fumeshroom,大喷菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Fume-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.scaredyshroom,胆小菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Scaredy-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.hypnoshroom,魅惑菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Hypno-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.iceshroom,寒冰菇目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Ice-shroom has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.chomper,大嘴花目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Chomper has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.squash,窝瓜目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Squash has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.spikeweed,地刺目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Spikeweed has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.lilypad,睡莲目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Lily Pad has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.tanglekelp,缠绕水草目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Tangle Kelp has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.gravebuster,墓碑吞噬者目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Grave Buster has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.lightningreed,电水草目前**还没有实现任何行为** —— 它是业主为了测试选卡界面而引入的占位实例（业主规格：「他们暂时都只是用于测试用的无实际功能的植物实例」），因此它在图鉴里只是占一个位置。,Lightning Reed has **no behaviour implemented yet** — it is a placeholder instance the owner added to test the seed-selection screen ("for now they are only test instances with no real function"), so in the almanac it merely takes up a slot.
+ui.almanac.mech.zombie,最普通的僵尸：慢吞吞地往前走，看见植物就啃。没什么特别之处，也正因为如此，一株坚果墙就能拖住它很久。,The most ordinary zombie: it shambles forward and chews whatever plant it meets. Nothing special about it — and precisely for that reason, a single wall-nut can hold it up for a long time.
+ui.almanac.mech.coneheadzombie,头上顶着一个路障，比普通僵尸**更耐啃** —— 那层路障会先替它挨伤害，挡路的植物要把它和路障一起对付。,A zombie with a traffic cone on its head, and therefore much tougher to chew through: the cone absorbs damage first, so whatever plant blocks it has to deal with both the cone and the zombie.
+ui.almanac.mech.bucketheadzombie,头上顶着的是**铁桶**，比路障硬得多。想快速解决它，就得用能打穿护具的手段 —— 穿刺伤害对它尤其有效。,A zombie wearing a bucket, far tougher than a cone. To take one down quickly you need something that punches through armour — piercing damage in particular.
+ui.almanac.mech.newspaperzombie,举着报纸的僵尸**走得很慢**。但报纸被打烂之后它会**暴怒**，速度一下子快起来，同时伤害也更高 —— 所以先把它打疼反而更危险。,A zombie behind a newspaper that walks very slowly. Once the paper is destroyed it flies into a **rage**, moving far faster and hitting harder — so hurting it first is what makes it dangerous.
+ui.almanac.mech.flagzombie,举旗的僵尸，是一支僵尸队伍里的领队。战斗力与普通僵尸相当，但它出现的意义在于**标记了后面那一大波**。,The flag-carrying zombie that leads a horde. Its fighting power is that of an ordinary zombie, but its real significance is that it **marks the wave behind it**.
+ui.almanac.mech.imp,体型很小、速度很快，一口就能把小植物整个吞掉。啃食间隔极短，所以只要让它靠近，它清掉一格的速度非常惊人。,Small and fast, and it swallows small plants whole. Its bite interval is extremely short, so once it gets close it clears a tile alarmingly fast.
+ui.almanac.mech.skateboardimp,踩着滑板的小僵尸：速度和啃食间隔与普通小僵尸一样，但那块**滑板是独立防具** —— 滑板被打掉之后它就只剩本体了。,A little zombie on a skateboard: same speed and bite interval as the ordinary imp, but the **skateboard is a separate piece of armour** — once it is knocked off, only the imp remains.
+ui.almanac.mech.screendoorzombie,扛着铁栅栏门当盾牌的僵尸。铁栅栏门**特别硬**，普通的伤害很难啃动，需要爆发力或者能绕开它的手段。,A zombie carrying a screen door as a shield. The door is **extremely tough** and ordinary damage struggles against it, so it takes real burst damage — or a way to get around it.
+ui.almanac.mech.barbecuingzombie,举着烧烤叉的僵尸：它会把**点燃的煤炭**甩向面前的植物，每次造成 100 点火焰伤害。它**怕冷**（受到冰冻伤害时伤害会减半），而且举着煤炭时移动很慢。,A zombie with a barbecue fork: it hurls **lit coals** at the plant in front of it for 100 fire damage per hit. It is **vulnerable to cold** (chilled hits are halved), and it moves slowly while the coal is raised.
+ui.almanac.mech.lawn,后院草坪：每一关的主体地形。草坪可以正常种植，泳池与屋顶各有各的限制 —— 池子里要铺睡莲，屋顶上的植物得是能飞的。,The backyard lawn: the main terrain of every level. Ordinary planting works here, but the pool and the roof each impose their own rules — a Lily Pad for the water, a flying plant for the roof.
+ui.almanac.mech.house,屋子的正面，玩家据点所在的位置，也是僵尸最终要啃穿的地方。守住这里，别的都白搭。,The face of the house — the player's base and the place the zombies are ultimately trying to chew through. Everything else is wasted effort if this falls.
+ui.almanac.mech.fog,浓雾天气：视野被遮住，你看不到远处正在发生什么。雾本身没有额外规则，只是让防守更难预判。,Foggy weather: the view is obscured and you cannot see what is happening far away. The fog adds no rule of its own — it simply makes defence harder to anticipate.
+ui.almanac.mech.tide,涨潮的泳池：水位会周期性升降，把种在浅水里的植物淹掉或让它们重新露出来。趁退潮时布置是个好主意。,A rising tide in the pool: the water level rises and falls on a cycle, drowning what you plant in the shallows and bringing it back out. Laying out your plants while the tide is out is a sound idea.
+ui.almanac.mech.gravestone,墓碑挡住的地面：墓碑本身没法种植，也不能穿过。要在这里布防，得先用墓碑吞噬者把墓碑清掉。,Ground blocked by gravestones: the stones cannot be planted on and cannot be shot through. To defend here you first have to clear the stones with a Grave Buster.
+ui.almanac.mech.lawn_mower,每行草坪末端的小车：僵尸走到那里就会**被小车撞死**，等于给每行一次免费的机会。小车只有一辆，用掉就没了。,The little mower at the end of each lawn row: a zombie that reaches it is **mowed down**, which is one free chance per row. There is only one mower, and once it is spent it is gone.
+ui.almanac.attr.fake_attack_interval,攻击节奏,Attack pace
+ui.almanac.attr.fake_pace,中（%s）,Medium (%s)
+ui.almanac.attr.sun_produce,产阳光量,Sun produced
+ui.almanac.attr.sun_produce_interval,产阳光间隔,Sun interval
+ui.almanac.attr.defenses,防御,Defense
+ui.almanac.attr.resistance,抗性,Resistance
+ui.almanac.attr.immunities,免疫,Immunity
+ui.almanac.fusion_chip_locked,该植物尚未解锁。,That plant is not unlocked yet.
+ui.almanac.fusion_locked_hint,没有解锁植物融合功能。,Plant fusion is not unlocked yet.
+ui.almanac.open_hint,图鉴可以从主菜单打开。,The almanac is available from the main menu.
+name.almanac.lawn,草坪,The Lawn
+brief.almanac.lawn,5 行 × 9 列的草坪，是你家后院全部的战场。,A five-row nine-column lawn — the whole battlefield in your backyard.
+detail.almanac.lawn,每格 32 像素，共 5 行 × 9 列。左侧是房屋，右侧是迷雾区，僵尸从右往左走。这是目前唯一的地图，已经实现。,Thirty-two pixels per tile — five rows by nine columns. House on the left and fog on the right with zombies marching right to left. This is the only map so far and it is fully playable.
+story.almanac.lawn,这块草坪的历史，从第一次有人决定「在这儿种点东西挡住僵尸」开始算起。邻居们至今不明白，为什么这家人把后院修得像要塞，却始终只装了一盏灯。,Historians date the lawn from the day someone decided to plant something in front of the zombies. The neighbours still cannot understand why this family builds a fortress out back and keeps only one lamp.
+name.almanac.house,房屋,The House
+brief.almanac.house,画面左侧的房子。僵尸走到它面前，这一关就结束了。,The house on the left. If a zombie reaches it the level is over.
+detail.almanac.house,僵尸走到房屋前即判负；开场演出里可以看到这条判定。已经实现。,A zombie reaching the house ends the level — the opening cutscene shows exactly where that line is. This is implemented.
+story.almanac.house,房子最坚固的部分不是墙，是门前那条看不见的线。只要僵尸的脚碰到它，这一关就会结束，然后你会在结算画面里听见那句熟悉的话。,The sturdiest part of the house is not the walls but the invisible line in front of them. One zombie foot over that line and the level is over — along with the usual announcement about your brains.
+name.almanac.lawn_mower,小推车,Lawn Mower
+brief.almanac.lawn_mower,每行一台，只能救你一次。被僵尸触发后碾过整行。,One per row and only one rescue each. Trip it and it flattens the whole row.
+detail.almanac.lawn_mower,每行一台，每台只能用一次。被僵尸触发后，它会沿着这一行一路碾过去，清空整行的僵尸。已经实现。,One mower per row and each one works exactly once. Triggered by a zombie it drives the length of the row and clears everything in it. This is implemented.
+story.almanac.lawn_mower,这排小推车是房主某个周日下午冲动买下的。他本来只想整理草坪，后来发现它们整理僵尸也挺在行。每台用完都会安静退休，从不抱怨加班。,The mowers were an impulse purchase on a Sunday afternoon. The owner only meant to tidy the lawn and later discovered they are excellent at tidying zombies too. Each one retires quietly after a single shift and never complains about overtime.
+name.almanac.gravestone,墓碑,Gravestone
+brief.almanac.gravestone,占住一个格子，挡住种植，还可能钻出僵尸。,Takes up a tile and blocks planting — and something may claw its way out.
+detail.almanac.gravestone,墓碑会占住格子、让植物无法种下，并且可能从中钻出僵尸。目前尚未实现。,A gravestone occupies a tile so nothing can be planted there and zombies may rise from it. Not implemented yet.
+story.almanac.gravestone,没人记得后院埋过谁。但每到深夜，那些石碑就会悄悄换位置——第二天早上，草坪上又多了一块地，少了两个能种东西的格子。,Nobody remembers who is buried out back. Yet every night the stones quietly change places and by morning there is one more patch of lawn and two fewer tiles to plant on.
+name.almanac.fog,迷雾,Fog
+brief.almanac.fog,遮住画面右侧的视野，你只能听见脚步声。,Blinds the right side of the screen. You only hear the footsteps.
+detail.almanac.fog,迷雾会遮住右侧的视野，让你看不清那里正在发生什么。目前尚未实现。,Fog hides the right side of the field so you cannot see what is coming. Not implemented yet.
+story.almanac.fog,迷雾原本只是附近工厂的排放物。后来工厂倒闭了，雾却没有走。它现在住在这里，专门负责让最吓人的事情发生你看不见的地方。,The fog started as smoke from a nearby factory. The factory closed and the fog stayed. It lives here now and its job is making sure the scariest things happen where you cannot see them.
+name.almanac.tide,潮汐,The Tide
+brief.almanac.tide,水位周期涨落，低洼的格子会被淹没。,The water rises and falls and low tiles go under.
+detail.almanac.tide,潮汐会让水位周期性地涨落，淹没地势较低的格子。目前尚未实现。,The tide raises and lowers the water level and floods the lower tiles. Not implemented yet.
+story.almanac.tide,潮汐很有礼貌：它总在你要种下最贵的植物之前涨起来，又在你刚放弃之后退回去。地质学家说是月球的责任，房主说它是故意的。,The tide is very polite. It rises just before you plant something expensive and retreats right after you give up. Geologists blame the moon. The owner blames the tide.
+name.almanac.extra_starting_sun,开局额外阳光,Extra Starting Sun
+brief.almanac.extra_starting_sun,开局多给一些阳光，让你更快布下第一道防线。,Start with extra sun and get your first line of defence out sooner.
+detail.almanac.extra_starting_sun,让每一局开始时获得额外的阳光。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Grants extra sun at the start of every level. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
+name.almanac.extra_mower,每行额外小推车,Extra Lawn Mower
+brief.almanac.extra_mower,每行多一台小推车，多一层保险。,One more mower per row — an extra layer of insurance.
+detail.almanac.extra_mower,每行额外多出一台小推车。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Adds one extra mower to every row. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
+name.almanac.extra_seed_slot,额外常规卡槽,Extra Seed Slot
+brief.almanac.extra_seed_slot,常规卡槽 +1，让你带更多植物上场。,One extra regular seed slot so you can bring more plants.
+detail.almanac.extra_seed_slot,让常规卡槽数量 +1。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Adds one slot to your regular seed loadout. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
+name.almanac.starting_plant_food,开局叶绿素,Starting Plant Food
+brief.almanac.starting_plant_food,开局送一份叶绿素，让某株植物提前进入状态。,Start with plant food and give one plant a head start.
+detail.almanac.starting_plant_food,每一局开始时赠送一定数量的叶绿素。此项尚未接入玩法，图鉴里只会记录你启用还是禁用了它。,Grants a little plant food at the start of every level. This perk is not wired into gameplay yet — the almanac only records whether you have it enabled.
 story.plant.bambooshoots,竹筒炮手出身于一个世代制作竹制品的家族。他的祖辈做过竹席、竹篮、竹笛，甚至做过能给老虎坐的竹椅。他的父母希望他继承传统手艺，做一个安分守己的竹匠。直到那天，他宣布自己决定用竹子制作火器。饭桌安静了整整三分钟。最终，他的父亲叹了口气，“至少你没忘记咱们家的老本行。”如今，竹筒炮手每逢春节都会给老家带去两箱礼物——一箱爆竹，以及一箱安全使用说明书。,Bamboo Shoots insists it is a gardening tool and not a weapon. Before every shot it politely asks may I fire and gives nobody time to answer. Its only regret is that its plant food move is still unfinished so the big one has to wait.
 story.plant.buttercup,黄油毛茛经营着一家黄油主题的法餐餐厅。她很少亲自下厨，但每一块黄油在被送进厨房之前都得先过一遍她的眼睛。她能分辨出几十种黄油之间的细微差别，并因“油”制宜地设计相应的菜式。她的金凤土豆泥浓郁细腻得近乎奢侈，蒜香焗虾的香气能绕梁三日，法式小羊排更是招牌中的招牌。就连任何法餐餐厅里都会有的洋葱汤，在她的餐厅里都毫不含糊。一些顾客偶尔会问她有没有适合需要控制身材的人士的低热量菜式。黄油毛茛通常会礼貌地回答：“当然有。您可以点一杯温热的无糖柠檬水，然后慢慢欣赏菜单。”,Buttercup was raised to be gentle so she expresses kindness with butter. Every zombie she has looked after reports that a hot pat of butter on the face is indeed hard to walk off. She considers it a baking accident.
 story.plant.cabbagepult,卷心菜投手从不浪费一颗菜。它的抛物线是自学的，命中率是练出来的，而被砸中的僵尸都承认：蔬菜也能很有说服力。,The Cabbage-Pult never wastes a cabbage. It taught itself the arc and practiced the aim — and every zombie it has hit agrees that vegetables can be very persuasive.
@@ -579,16 +579,16 @@ name.level.1_8,关卡 1-8,Level 1-8
 name.zombie.barbecuingzombie,烧烤僵尸,Barbecuing Zombie
 desc.zombie.barbecuingzombie,手持烧红火炭的僵尸。它不会啃食，而是把火炭按在植物上，每 33 厘秒造成 100 点火焰伤害。任何冰霜伤害或寒冷、冻结状态都会让它的火炭熄灭（熄灭后不会自行复燃，它只能像普通僵尸那样啃食）；火焰伤害则会让火炭重新燃起。,"A zombie carrying a glowing coal. It never bites — it presses the coal onto your plants for 100 fire damage every 33 centiseconds. Any cold damage, or being chilled or frozen, extinguishes the coal for good (after which it bites like an ordinary zombie); fire damage relights it."
 story.zombie.barbecuingzombie,别人告诉它，炭火只要一直吹着就永远不会灭。它不太确定这话是什么意思，但它记住了前半句。,"Someone told it that a coal never goes out as long as you keep blowing on it. It was never sure what that meant, but it remembered the first half."
-name.codex.shovel,铲子,Shovel
-brief.codex.shovel,挖掉一株你已经不需要的植物。,Dig up a plant you no longer need.
-detail.codex.shovel,解锁后，战斗界面右下角会出现铲子按钮（快捷键 D）。点它再点一株植物即可挖掉它；点不合法位置或再次点击按钮即可取消选择。挖掉植物不返还阳光与叶绿素。,"Once unlocked, a shovel button appears in the bottom-right of the battle screen (shortcut D). Click it and then click a plant to dig it up; click an invalid spot or the button again to cancel. Digging up a plant refunds neither sun nor plant food."
-name.codex.mower_perk,割草机,Lawn Mower
-brief.codex.mower_perk,每关一次性的最后防线：一只僵尸走到最左端时启动。,A one-use last line of defence per level: it fires when a zombie reaches the far left.
-detail.codex.mower_perk,解锁后，每一关的草坪左侧都会停着一台割草机。当有僵尸走进最左边三列时它会跟到那一行；一旦僵尸真的走到草坪左边缘，它就冲出去碾死沿途所有僵尸，然后离场且不会恢复。一关只有一台，用完就没了。,"Once unlocked, every level starts with a lawn mower parked at the left of the lawn. It tracks the row of the closest zombie within the leftmost three columns; the moment a zombie actually reaches the lawn's left edge it launches, crushes every zombie in its path, and leaves the field for good. There is one per level and it does not come back."
+name.almanac.shovel,铲子,Shovel
+brief.almanac.shovel,挖掉一株你已经不需要的植物。,Dig up a plant you no longer need.
+detail.almanac.shovel,解锁后，战斗界面右下角会出现铲子按钮（快捷键 D）。点它再点一株植物即可挖掉它；点不合法位置或再次点击按钮即可取消选择。挖掉植物不返还阳光与叶绿素。,"Once unlocked, a shovel button appears in the bottom-right of the battle screen (shortcut D). Click it and then click a plant to dig it up; click an invalid spot or the button again to cancel. Digging up a plant refunds neither sun nor plant food."
+name.almanac.mower_perk,割草机,Lawn Mower
+brief.almanac.mower_perk,每关一次性的最后防线：一只僵尸走到最左端时启动。,A one-use last line of defence per level: it fires when a zombie reaches the far left.
+detail.almanac.mower_perk,解锁后，每一关的草坪左侧都会停着一台割草机。当有僵尸走进最左边三列时它会跟到那一行；一旦僵尸真的走到草坪左边缘，它就冲出去碾死沿途所有僵尸，然后离场且不会恢复。一关只有一台，用完就没了。,"Once unlocked, every level starts with a lawn mower parked at the left of the lawn. It tracks the row of the closest zombie within the leftmost three columns; the moment a zombie actually reaches the lawn's left edge it launches, crushes every zombie in its path, and leaves the field for good. There is one per level and it does not come back."
 ui.unlock.shovel,铲子,Shovel
 ui.unlock.mower,割草机,Lawn Mower
 ui.unlock.plant_food,叶绿素,Plant Food
 ui.unlock.special_plants,奇兵植物,Special Plants
 ui.unlock.currency,货币,Currency
-ui.unlock.codex,图鉴,Almanac
+ui.unlock.almanac,图鉴,Almanac
 ui.unlock.fusion,融合种植,Fusion

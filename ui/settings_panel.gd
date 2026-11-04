@@ -1652,7 +1652,7 @@ func _gui_input(event: InputEvent) -> void:
 ##
 ## ⚠ 第 69 轮：判据加上 **`visible`** —— Godot 的 `_unhandled_key_input`
 ##   **逆树序分发**且**隐藏节点照样收得到键**；本面板被图鉴盖住时
-##   （`scenes/main.gd::_open_codex()` 只把它 `visible = false`，
+##   （`scenes/main.gd::_open_almanac()` 只把它 `visible = false`，
 ##   `_open` 仍是 true），若不判 `visible`，它会先收到键并 `accept_event()`，
 ##   把键吃掉（图鉴就收不到了）。
 func _unhandled_key_input(event: InputEvent) -> void:

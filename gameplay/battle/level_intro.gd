@@ -112,7 +112,7 @@ const PlayerProfile = preload("res://core/player_profile.gd")
 const ScreenUiLayer = preload("res://ui/screen_ui_layer.gd")
 ## **图鉴**（第 53 轮）：选卡界面的「查看图鉴」按钮不再是一句"还没做"的提示，
 ## 而是真的把图鉴叠在选卡界面之上打开（只读浏览 + 增益开关；关闭后回到选卡）。
-const CodexPanel = preload("res://ui/codex_panel.gd")
+const AlmanacPanel = preload("res://ui/almanac_panel.gd")
 ## **会自己消失的提示**（第 41 轮）：图鉴占位提示共用它
 const FadingMessage = preload("res://core/fading_message.gd")
 ## 选卡界面（第 42 轮）
@@ -516,11 +516,11 @@ var _lineup_alpha_now: float = 0.0
 var _empty_slot_alpha_now: float = 1.0
 ## 过渡开始那一刻的空卡槽不透明度（从**实际值**出发，理由同 `_start_lineup_alpha`）
 var _start_empty_slot_alpha: float = 1.0
-var _codex_hint := FadingMessage.new()
+var _almanac_hint := FadingMessage.new()
 ## **选卡界面里打开的图鉴**（第 53 轮；null = 没开）。
 ## 它住在 `_screen_ui` 上、`z_index = 30`（高于选卡面板 0 与按钮层 21），
 ## 打开期间把本类 `set_paused(true)` 冻住时间轴、并让选卡面板不再吃点击。
-var _codex_overlay: Control = null
+var _almanac_overlay: Control = null
 
 ## 名单里每一只的：节点 / 数据 / 中心点 / 尺寸
 ## （`node` 是战斗层那批真僵尸里的一个，由 `Battle.dismiss_lineup_zombies()` 收掉）
@@ -1720,7 +1720,7 @@ func _intro_text() -> String:
 
 
 func _draw_hint() -> void:
-	if _hint_layer == null or not _codex_hint.is_visible():
+	if _hint_layer == null or not _almanac_hint.is_visible():
 		return
 	var font := Fonts.of_style(Fonts.STYLE_DEFAULT, Fonts.WEIGHT_BOLD)
 	if font == null:
@@ -1728,13 +1728,13 @@ func _draw_hint() -> void:
 	var visible := get_viewport().get_visible_rect()
 	var k := ScreenUiLayer.scale_of(_screen_ui)
 	var fill := FadingMessage.COLOR_TEXT
-	fill.a *= _codex_hint.alpha()
+	fill.a *= _almanac_hint.alpha()
 	var outline := FadingMessage.COLOR_OUTLINE
-	outline.a *= _codex_hint.alpha()
+	outline.a *= _almanac_hint.alpha()
 	var rect := Rect2(Vector2(visible.position.x + 10.0 * k,
 		visible.position.y + visible.size.y * 0.5),
 		Vector2(visible.size.x - 20.0 * k, 12.0 * k))
-	TextDraw.draw_centered_in(_hint_layer, font, _codex_hint.text, rect, _font_size(7),
+	TextDraw.draw_centered_in(_hint_layer, font, _almanac_hint.text, rect, _font_size(7),
 		fill, maxi(1, int(round(2.0 * k))), outline)
 
 
@@ -1750,8 +1750,8 @@ func _draw_hint() -> void:
 ##   *"预览战场按钮被丢掉了"* 有一半就是这个原因）。
 func _on_panel_action(action: StringName) -> void:
 	match action:
-		SeedSelectPanel.ACTION_CODEX:
-			_request_codex()
+		SeedSelectPanel.ACTION_ALMANAC:
+			_request_almanac()
 		&"last_choice":
 			_apply_last_choice()
 		_:
@@ -2007,31 +2007,31 @@ func _ids_of(plants: Array) -> Array:
 ##     因此不会改动这一局的任何东西。
 ##
 ## ⚠ 没有屏幕 UI 层（自测里单独实例化本类）时退回一句如实的提示，不静默无视。
-func _request_codex() -> void:
-	if is_codex_open():
+func _request_almanac() -> void:
+	if is_almanac_open():
 		return
 	if _screen_ui == null:
-		_codex_hint.show(tr("ui.codex.open_hint"))
+		_almanac_hint.show(tr("ui.almanac.open_hint"))
 		if _hint_layer != null:
 			_hint_layer.queue_redraw()
 		set_process(true)
 		return
-	var panel := CodexPanel.new()
-	panel.name = "BattleCodex"
+	var panel := AlmanacPanel.new()
+	panel.name = "BattleAlmanac"
 	panel.setup(_screen_ui)
 	panel.z_index = 30
-	panel.closed.connect(_on_codex_overlay_closed)
+	panel.closed.connect(_on_almanac_overlay_closed)
 	_screen_ui.add_child(panel)
-	_codex_overlay = panel
+	_almanac_overlay = panel
 	set_paused(true)
 	panel.open()
 
 
 ## 图鉴关掉了 -> 收掉覆盖控件、把选卡界面恢复成可交互
-func _on_codex_overlay_closed() -> void:
-	if _codex_overlay != null and is_instance_valid(_codex_overlay):
-		_codex_overlay.queue_free()
-	_codex_overlay = null
+func _on_almanac_overlay_closed() -> void:
+	if _almanac_overlay != null and is_instance_valid(_almanac_overlay):
+		_almanac_overlay.queue_free()
+	_almanac_overlay = null
 	set_paused(false)
 
 
@@ -2040,13 +2040,13 @@ func _on_codex_overlay_closed() -> void:
 ## 战斗层在它的 `_input()` 里要用它决定"要不要把键鼠让给图鉴"：那一步在 GUI 派发
 ## 之前跑，ESC / 空格会被当成"暂停"并标记已处理 —— 第 53 轮独立验收实测，
 ## 那会让覆盖式图鉴变成**软锁**（点关没用、ESC 打开暂停菜单、退出只能退出关卡）。
-func is_codex_open() -> bool:
-	return _codex_overlay != null and is_instance_valid(_codex_overlay)
+func is_almanac_open() -> bool:
+	return _almanac_overlay != null and is_instance_valid(_almanac_overlay)
 
 
 func _process(delta: float) -> void:
-	if _codex_hint.is_visible():
-		_codex_hint.age(delta * 100.0)
+	if _almanac_hint.is_visible():
+		_almanac_hint.age(delta * 100.0)
 		if _hint_layer != null:
 			_hint_layer.queue_redraw()
 	else:
@@ -2064,14 +2064,14 @@ func _process(delta: float) -> void:
 ##   （业主："等到正式开始游戏、迷雾出现……后再被瞬间直接移除"）。
 ##   这里只丢掉引用。
 func _teardown_ui() -> void:
-	for node in [_text_layer, _hint_layer, _button_layer, _panel, _codex_overlay]:
+	for node in [_text_layer, _hint_layer, _button_layer, _panel, _almanac_overlay]:
 		if node != null and is_instance_valid(node):
 			node.queue_free()
 	_text_layer = null
 	_hint_layer = null
 	_button_layer = null
 	_panel = null
-	_codex_overlay = null
+	_almanac_overlay = null
 	_lineup.clear()
 
 

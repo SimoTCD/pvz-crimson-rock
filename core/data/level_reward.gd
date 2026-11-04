@@ -112,7 +112,7 @@ func target_id_text() -> String:
 ##
 ## ⚠ `feature` 走 `Unlocks.is_valid()`（功能记号**认错 = 不解锁**，不能猜）；
 ##   `plant` / `perk` 不在这里校验 —— 它们要问各自的注册表（`ContentRegistry` /
-##   `CodexRegistry`），那是 `core/progression.gd` 的事（它手上有那两个注册表）。
+##   `AlmanacRegistry`），那是 `core/progression.gd` 的事（它手上有那两个注册表）。
 func is_applicable() -> bool:
 	if target_id_text() == "":
 		return false

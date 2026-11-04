@@ -435,6 +435,42 @@ func open_detail(index: int) -> void:
 	_refresh()
 
 
+## **跳到「融合」页里某个芯片对应的植物条目**（第 69 轮新需求 2）。
+##
+## 业主：*"点击融合配方中的一个植物，可以跳转到对应页面，前提是那个植物已经解锁、
+## 可以查看。"* 跳过去之后**停在「简介」页**（业主确认）。
+##
+## ⚠ 不可查看的芯片**给提示**（"该植物尚未解锁"），**不跳**。
+func _jump_to_fusion_chip(plant_id: String) -> void:
+	if plant_id == "":
+		return
+	var plant: Resource = ContentRegistry.plant_by_id(plant_id)
+	if plant == null:
+		return
+	if not _fusion_chip_clickable(plant_id):
+		_show_hint(tr("ui.codex.fusion_chip_locked"))
+		return
+	# 找到它在哪个小类、那个小类的第几个 —— 然后跳过去
+	for tab in Codex.tabs(Codex.CATEGORY_PLANTS):
+		var tab_entries: Array = tab["entries"]
+		var index := tab_entries.find(plant)
+		if index < 0:
+			continue
+		_tab_id = StringName(tab["id"])
+		_detail_index = index
+		# ⚠ 跳过去**停在「简介」页**（业主确认）
+		var tabs := Codex.detail_tabs(_category, _profile)
+		if not tabs.is_empty():
+			_detail_tab = StringName(tabs[0]["id"])
+		_view = VIEW_DETAIL
+		_idle_t = 0.0
+		_hover_id = ""
+		_detail_scroll = 0.0
+		_sliding = false
+		_refresh()
+		return
+
+
 ## 详情页翻页（`delta` = -1 上一只 / +1 下一只）
 ##
 ## ⚠ 第 69 轮：**跨小类**翻条目。
@@ -1077,6 +1113,10 @@ func _rebuild_hotspots() -> void:
 			_add_hotspot(HID_ARROW_NEXT, pager["next"], has_entries)
 			_add_hotspot(HID_FIRST, pager["first"], has_entries)
 			_add_hotspot(HID_FIRST_LAST, pager["last"], has_entries)
+			# ⚠ 第 69 轮（新需求 2）：「融合」页里配方上的植物芯片**可点击**
+			#   （跳到那株植物的条目；不可查看的不可点）。
+			if _detail_tab == Codex.DETAIL_FUSION:
+				_add_fusion_chip_hotspots()
 			var entry := _current_entry()
 			if entry != null and Codex.entry_kind(_category, entry) == Codex.KIND_PERK:
 				var locked: bool = Codex.entry_locked(_category, entry, _profile)
@@ -1464,6 +1504,8 @@ const HID_PAGE_PREV := "page:prev"
 const HID_PAGE_NEXT := "page:next"
 const HID_ARROW_PREV := "arrow:prev"
 const HID_ARROW_NEXT := "arrow:next"
+## 第 69 轮新需求 2：**融合配方里的植物芯片**（后接植物 id）
+const HID_FUSION_CHIP := "fusion_chip:"
 ## 第 57 轮：**"翻到最前 / 翻到最后"**两个按钮的热区
 const HID_FIRST := "first"
 const HID_FIRST_LAST := "first_last"
@@ -1496,6 +1538,11 @@ func _activate(id_text: String) -> void:
 		return
 	if id_text.begins_with(HID_DETAIL_TAB):
 		set_detail_tab(StringName(id_text.substr(HID_DETAIL_TAB.length())))
+		return
+	# ⚠ 第 69 轮（新需求 2）：点「融合」页里的植物芯片 -> **跳到那株植物的条目**。
+	#   跳过去之后**停在「简介」页**（业主确认）。
+	if id_text.begins_with(HID_FUSION_CHIP):
+		_jump_to_fusion_chip(String(id_text.substr(HID_FUSION_CHIP.length())))
 		return
 	# ⚠ 第 69 轮（需求 2）：这四个按钮**切换条目**了（不再是"滚动正文一定范围"）。
 	#   「上一条 / 下一条」= 上一条 / 下一条（跨小类时连续）；
@@ -2707,36 +2754,127 @@ func _draw_fusion_content(entry: Resource, body: Rect2, font_body: Font,
 		_draw_line(font_body, tr("ui.codex.fusion_empty"), body, _fs(7), COLOR_INK_DIM)
 
 
+## **「融合」页里所有芯片的布局**（第 69 轮新需求 2）。
+##
+## 返回 `[{plant_id, rect}]` —— `rect` 是**裁剪层内**的坐标
+## （与 `_draw_fusion_content()` 画的位置完全一致）。
+##
+## ⚠ 绘制与热区**必须用同一个布局** —— 否则"看到的"与"点得到的"会错位。
+##   所以这里抽出这一个函数，两边共用。
+func _fusion_chip_layout(entry: Resource, body: Rect2) -> Array:
+	var k := _k()
+	var result: Array = []
+	var fusions := Codex.fusion_entries(entry)
+	if fusions.is_empty():
+		return result
+	var chip_height := minf(46.0 * k, body.size.y * 0.42)
+	var gap := 5.0 * k
+	var y := body.position.y
+	for role in ["result", "ingredient"]:
+		var matches: Array = []
+		for item in fusions:
+			if String(item["role"]) == role:
+				matches.append(item)
+		if matches.is_empty():
+			continue
+		if y + 10.0 * k > body.end.y:
+			break
+		y += 11.0 * k
+		for item in matches:
+			if y + chip_height > body.end.y + 2.0 * k:
+				break
+			var row := Rect2(Vector2(body.position.x, y), Vector2(body.size.x, chip_height))
+			var slots := _fusion_slots(item)
+			var chip_rects := _fusion_chip_rects(item, row)
+			for index in 3:
+				result.append({"plant_id": String(slots[index]),
+					"rect": chip_rects[index]})
+			y += chip_height + gap
+	return result
+
+
+## **把「融合」页的芯片热区加进去**（第 69 轮新需求 2）。
+##
+## ⚠ 正文画在**裁剪层**里（层内坐标以层的左上角为原点），
+##   而热区是**面板坐标** ⇒ 要加上层的位置。
+##   还要算上**滚动偏移**（正文可能被滚过）。
+func _add_fusion_chip_hotspots() -> void:
+	if _detail_body_layer == null:
+		return
+	var entry := _current_entry()
+	if entry == null:
+		return
+	var body := Rect2(Vector2.ZERO, _detail_body_layer.size)
+	var shifted := Rect2(
+		Vector2(body.position.x, body.position.y - _detail_scroll),
+		Vector2(body.size.x, maxf(body.size.y, body.size.y)))
+	for item in _fusion_chip_layout(entry, shifted):
+		var plant_id := String(item["plant_id"])
+		if plant_id == "":
+			continue
+		# ⚠ 不可查看的芯片**不可点**（`enabled = false` 让 `_hit_test()` 跳过它）。
+		var clickable := _fusion_chip_clickable(plant_id)
+		var local_rect: Rect2 = item["rect"]
+		var panel_rect := Rect2(
+			local_rect.position + _detail_body_layer.position, local_rect.size)
+		_add_hotspot(HID_FUSION_CHIP + plant_id, panel_rect, clickable)
+
+
 ## 一条融合配方的公式行：三个小卡片 + `+` / `=`
 func _draw_fusion_formula(item: Dictionary, rect: Rect2, font_body: Font,
 		font_bold: Font) -> void:
 	var k := _k()
+	var slots := _fusion_slots(item)
+	var chip_rects := _fusion_chip_rects(item, rect)
+	var symbols := [" + ", " = "]
+	for index in 3:
+		_draw_plant_chip(String(slots[index]), chip_rects[index], index == 2,
+			font_body, font_bold)
+		if index < 2:
+			var gap_rect := Rect2(
+				Vector2(chip_rects[index].end.x, rect.position.y),
+				Vector2(22.0 * k, rect.size.y))
+			_draw_line(font_bold, String(symbols[index]), gap_rect, _fs(8), COLOR_INK)
+
+
+## **一条配方里的三个槽位**（`[原料1, 原料2, 产物]`；缺的原料是空串）。
+func _fusion_slots(item: Dictionary) -> Array:
 	var ingredients: Array = item["ingredients"]
-	var result_id := String(item["result"])
 	var slots: Array = []
 	for ingredient in ingredients:
 		slots.append(String(ingredient))
 	while slots.size() < 2:
 		slots.append("")
-	slots.append(result_id)
+	slots.append(String(item["result"]))
+	return slots
+
+
+## **一条配方里三个芯片的矩形**（与 `_draw_fusion_formula()` 同一套算法）。
+##
+## ⚠ 第 69 轮新需求 2：芯片**可点击**（跳到对应的植物条目），
+##   所以热区与绘制**必须用同一个几何** —— 抽成这一个函数，两边共用。
+func _fusion_chip_rects(item: Dictionary, rect: Rect2) -> Array:
+	var k := _k()
 	# 芯片宽度按"整行放得下"算：5 个字符宽的符号 + 3 张卡
 	var chip_width := minf(56.0 * k, (rect.size.x - 34.0 * k) / 3.0)
 	var total := chip_width * 3.0 + 2.0 * 22.0 * k
 	var x := rect.position.x + (rect.size.x - total) * 0.5
-	var symbols := [" + ", " = "]
+	var result: Array = []
 	for index in 3:
-		var chip_rect := Rect2(Vector2(x, rect.position.y), Vector2(chip_width,
-			rect.size.y))
-		_draw_plant_chip(String(slots[index]), chip_rect, index == 2, font_body, font_bold)
+		result.append(Rect2(Vector2(x, rect.position.y),
+			Vector2(chip_width, rect.size.y)))
 		x += chip_width
 		if index < 2:
-			_draw_line(font_bold, String(symbols[index]),
-				Rect2(Vector2(x, rect.position.y), Vector2(22.0 * k, rect.size.y)),
-				_fs(8), COLOR_INK)
 			x += 22.0 * k
+	return result
 
 
 ## 融合配方里的一株植物小卡（占位图形 + 名字）
+##
+## ⚠ 第 69 轮新需求 2：**可点击**（跳到那株植物的条目）——
+##   前提是那株植物**已解锁、可以查看**（判据走 `Codex.entry_locked()`）。
+##   不可查看的芯片**不可点**（点了给提示）。
+##   悬停 / 手指按住时**高亮**，样式与其它地方统一（底色 `lightened(0.14)`）。
 func _draw_plant_chip(plant_id: String, rect: Rect2, is_result: bool, font_body: Font,
 		font_bold: Font) -> void:
 	var k := _k()
@@ -2755,7 +2893,12 @@ func _draw_plant_chip(plant_id: String, rect: Rect2, is_result: bool, font_body:
 		shape = StringName(icon["shape"])
 		body_size = Vector2(icon["size"])
 	var border := COLOR_BORDER if is_result else COLOR_BORDER_SOFT
-	_draw_round(rect, color.darkened(0.18), 3.0 * k, border,
+	# ⚠ 第 69 轮：**悬停高亮**（与卡片悬停同一套做法：`lightened(0.14)`）
+	var chip_fill := color.darkened(0.18)
+	var hovered := _hover_id == HID_FUSION_CHIP + plant_id
+	if hovered and _fusion_chip_clickable(plant_id):
+		chip_fill = chip_fill.lightened(0.14)
+	_draw_round(rect, chip_fill, 3.0 * k, border,
 		maxf(1.0, 2.0 * k if is_result else 1.2 * k))
 	# 小图标
 	var icon_box := Vector2(rect.size.x * 0.42, rect.size.y * 0.46)
@@ -2771,6 +2914,19 @@ func _draw_plant_chip(plant_id: String, rect: Rect2, is_result: bool, font_body:
 	if plant != null:
 		name_text = Codex.entry_name(Codex.CATEGORY_PLANTS, plant)
 	_draw_wrapped_centered(font_bold, name_text, name_rect, _fs(5), COLOR_TEXT_LIGHT, 1)
+
+
+## **这个融合芯片能不能点**（第 69 轮新需求 2）。
+##
+## 前提：那株植物**已解锁、可以查看**（`Codex.entry_locked()` 为 false）。
+## 不可查看的芯片**不可点**（点了给提示"该植物尚未解锁"）。
+func _fusion_chip_clickable(plant_id: String) -> bool:
+	if plant_id == "":
+		return false
+	var plant: Resource = ContentRegistry.plant_by_id(plant_id)
+	if plant == null:
+		return false
+	return not Codex.entry_locked(Codex.CATEGORY_PLANTS, plant, _profile)
 
 
 # ---------------------------------------------------------------------------

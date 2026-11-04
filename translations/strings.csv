@@ -414,6 +414,7 @@ ui.codex.detail.none,无,None
 ui.codex.detail.seconds,%s 秒,%s s
 ui.codex.detail.cells_per_second,%s 格/秒,%s tiles/s
 ui.codex.detail.damage_value,%s（%s）,%s (%s)
+ui.codex.fusion_chip_locked,该植物尚未解锁。,That plant is not unlocked yet.
 ui.codex.fusion_locked_hint,没有解锁植物融合功能。,Plant fusion is not unlocked yet.
 ui.codex.open_hint,图鉴可以从主菜单打开。,The almanac is available from the main menu.
 name.codex.lawn,草坪,The Lawn

@@ -435,20 +435,63 @@ func open_detail(index: int) -> void:
 	_refresh()
 
 
-## 详情页翻页（`delta` = -1 上一只 / +1 下一只；到头就不再动）
+## 详情页翻页（`delta` = -1 上一只 / +1 下一只）
+##
+## ⚠ 第 69 轮：**跨小类**翻条目。
+##   业主：*"如果在最后一个条目向下翻，那么直接翻到下一个部分的第一个条目
+##   （例如当前正在浏览最后一个常规植物时向下翻到下一个常规植物，
+##   那么翻到第一个奇兵植物）。如果在第一个条目向上翻，那么直接翻到
+##   最后一个部分的最后一个条目。"*
+##
+##   判据与顺序都在 `core/codex.gd::navigable_step()` 里（**唯一读取模型**）——
+##   它给的是"可查看条目扁平序列"上的前后一格，**跨小类时自动连续**，
+##   并且**跳过锁定（不可查看）的条目**。
+##
+## ⚠ 跨到别的小类时，**列表页的小类标签页也要跟着切**（否则
+##   "第 N / M 个"和缩略图会对不上）。
 func navigate_detail(delta: int) -> void:
-	var entries := current_entries()
-	if entries.is_empty():
+	var entry := _current_entry()
+	if entry == null:
 		return
-	var wanted := clampi(_detail_index + delta, 0, entries.size() - 1)
-	if wanted == _detail_index:
+	var target: Variant = Codex.navigable_step(_category, entry, delta, _profile)
+	if target == null or target == entry:
 		return
-	_detail_index = wanted
-	_idle_t = 0.0
-	# 第 57 轮：换条目 -> 滚动归零（每条内容各从头看）
-	_detail_scroll = 0.0
-	_sliding = false
-	_refresh()
+	_goto_detail_entry(target)
+
+
+## **跳到当前小类的第一个 / 最后一个可查看条目**（Shift + 方向键 /「翻到最左 / 最右」按钮）。
+##
+## ⚠ 第 69 轮：业主明确说「翻到最左 / 最右」按钮与 **Shift + 方向键**
+##   **完全相同**，所以两者走**同一个函数**。
+##   判据在 `core/codex.gd::navigable_subclass_end()`：
+##   已经在当前小类端点 -> 跨到相邻小类的另一端；跨到头尾 -> 回绕。
+func navigate_detail_to_subclass_end(to_last: bool) -> void:
+	var entry := _current_entry()
+	if entry == null:
+		return
+	var target: Variant = Codex.navigable_subclass_end(
+		_category, _tab_id, entry, to_last, _profile)
+	if target == null or target == entry:
+		return
+	_goto_detail_entry(target)
+
+
+## **跳到某一条详情**（内部用：换条目 + 必要时切小类标签页）。
+func _goto_detail_entry(target: Resource) -> void:
+	# 找到它属于哪个小类，并把小类标签页切过去
+	for tab in Codex.tabs(_category):
+		var tab_entries: Array = tab["entries"]
+		var index := tab_entries.find(target)
+		if index < 0:
+			continue
+		_tab_id = StringName(tab["id"])
+		_detail_index = index
+		_idle_t = 0.0
+		# 第 57 轮：换条目 -> 滚动归零（每条内容各从头看）
+		_detail_scroll = 0.0
+		_sliding = false
+		_refresh()
+		return
 
 
 ## 切详情页的页签（简介 / 详细 / 融合 / 故事）
@@ -1135,13 +1178,57 @@ func _gui_input(event: InputEvent) -> void:
 ## ⚠ 第 57 轮：详情页不再用滚轮"切换条目"了 —— 业主要求详细介绍界面
 ##   **可以滚动**（滚轮 / 拖曳），翻页改由**翻页按钮**负责（并带滑动动画）。
 ##   切换条目仍然可以用**左右方向键**（见 `_unhandled_key_input()`）。
+## 滚轮。
+##
+## ⚠ 第 69 轮（业主答复）：**滚轮的分工**由**修饰键**决定 ——
+##   | 按住 | 滚轮 |
+##   |---|---|
+##   | **什么都不按** | **滚动详情页正文**（第 57 轮的行为，保留） |
+##   | **空格** | **翻条目**（同 A / D） |
+##   | **Ctrl** | **翻页签**（同 ↑ / ↓） |
+##   | **Shift** | **跳到当前小类的首 / 末**（同 Shift + 方向键） |
+##
+##   业主原话：*"空格 / Ctrl / Shift **都没按** → 滚轮**滚正文**；
+##   **空格**按住 → 滚轮**翻条目**；Ctrl / Shift 按住 → 翻页签 / 首末。"*
+##
+## ⚠ 滚轮**向上**（`delta < 0`）= **上一条 / 上一页签 / 最前**；
+##   **向下**（`delta > 0`）= **下一条 / 下一页签 / 最后**。
 func _on_wheel(delta: int) -> void:
 	match _view:
 		VIEW_LIST:
 			if page_count() > 1:
 				change_page(delta)
 		VIEW_DETAIL:
+			# ↑ 修饰键分支（与方向键**同一套**逻辑）
+			if _shift_held():
+				# Shift + 滚轮 = 跳到当前小类的首 / 末（向上=最前，向下=最后）
+				navigate_detail_to_subclass_end(delta > 0)
+				return
+			if _ctrl_held():
+				# Ctrl + 滚轮 = 翻页签（向上=上一页，向下=下一页）
+				_step_detail_tab(1 if delta > 0 else -1)
+				return
+			if _space_held():
+				# 空格 + 滚轮 = 翻条目（向上=上一条，向下=下一条）
+				navigate_detail(1 if delta > 0 else -1)
+				return
+			# 什么都不按 -> **滚正文**（第 57 轮的行为）
 			_scroll_by(-float(delta) * _scroll_step())
+
+
+## **空格键当前按着吗**（滚轮的"翻条目"分支要用）。
+func _space_held() -> bool:
+	return Input.is_key_pressed(KEY_SPACE)
+
+
+## **Ctrl 当前按着吗**（滚轮的"翻页签"分支要用）。
+func _ctrl_held() -> bool:
+	return Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META)
+
+
+## **Shift 当前按着吗**（滚轮的"跳首末"分支要用）。
+func _shift_held() -> bool:
+	return Input.is_key_pressed(KEY_SHIFT)
 
 
 ## **滚轮滚一格的距离**（虚拟像素）。
@@ -1196,30 +1283,152 @@ func _page_scroll(delta: int) -> void:
 	_start_slide_to(_detail_scroll + float(delta) * body.size.y * 0.8)
 
 
-## 键盘：Esc 返回上一层；左右方向键 = 翻页 / 上一条下一条
+## 键盘（**第 69 轮重新分工**）。
+##
+## ⚠ 业主第 69 轮的新需求 1：
+##   *"方向键：改成上下键（或者W、S键）用来切换页签。左右键（或者A、D键）
+##     用来切换条目。Shift+方向键（或WASD）依然是切换到最前/最后一个。"*
+##   以及业主对 Ctrl 的答复：**Ctrl 保留**为"切页签"的别名。
+##
+## | 输入 | 行为 |
+## |---|---|
+## | `←` / `A` | **上一条**条目（跨小类时连续） |
+## | `→` / `D` | **下一条**条目（跨小类时连续） |
+## | `↑` / `W` | **上一个**页签（简介 / 详细 / 融合(若有) / 故事） |
+## | `↓` / `S` | **下一个**页签 |
+## | `Ctrl` + 上面任意 | **同 ↑ / ↓**（Ctrl 是页签切换的别名） |
+## | `Shift` + `←` / `→` / `A` / `D` | 跳到当前小类的**最后一个**条目 |
+## | `Shift` + `↑` / `↓` / `W` / `S` | 跳到当前小类的**第一个**条目 |
+## | `Esc` | 返回上一层 |
+##
+## ⚠ **页签切换在两端时的溢出**（业主第 69 轮）：
+##   *"如果在第一页（通常是"简介"）向上翻 / 在最后一页（通常是"故事"）向下翻，
+##     那么翻到上/下一个植物（或僵尸、场景等）。"*
+##   ⇒ `↑` 到头 -> 上一条条目（**停在同一个页签** —— 业主答复："停在最近的"）；
+##     `↓` 到头 -> 下一条条目。
+##
+## ⚠ **锁住的页签要跳过**（业主：*"Ctrl 翻页跳过"*）——
+##   「融合」页签没解锁时，`↑` / `↓` 直接跳过它。
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not _open or not (event is InputEventKey):
 		return
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:
 		return
+	if key.keycode == KEY_ESCAPE:
+		back()
+		accept_event()
+		return
+	# ── 修饰键 ──────────────────────────────────────────────────
+	var ctrl := key.ctrl_pressed
+	var shift := key.shift_pressed
+	# ── 方向：上 / 下 = 切页签；左 / 右 = 切条目 ─────────────────
+	# ⚠ `W` / `S` / `A` / `D` 与方向键**等价**（业主新需求 1）。
 	match key.keycode:
-		KEY_ESCAPE:
-			back()
+		KEY_LEFT, KEY_A:
+			if _view != VIEW_DETAIL:
+				# ⚠ 列表页：左右键**翻页**（既有行为，第 69 轮没要求改它）。
+				#   详情页里左右键才是"切换条目"（新需求 1）。
+				if _view == VIEW_LIST:
+					change_page(-1)
+					accept_event()
+				return
+			if ctrl:
+				# Ctrl + 左 = **上一个页签**（Ctrl 是"切页签"的别名，见上）
+				_step_detail_tab(-1)
+			elif shift:
+				# Shift + 左 = 当前小类的**最前**（第一个）
+				navigate_detail_to_subclass_end(false)
+			else:
+				navigate_detail(-1)
 			accept_event()
-		KEY_LEFT:
-			if _view == VIEW_DETAIL:
-				# 第 57 轮：详情页的方向键也改成**滚动**（与滚轮、翻页按钮同一套）
-				_page_scroll(-1)
-			elif _view == VIEW_LIST:
-				change_page(-1)
+		KEY_RIGHT, KEY_D:
+			if _view != VIEW_DETAIL:
+				if _view == VIEW_LIST:
+					change_page(1)
+					accept_event()
+				return
+			if ctrl:
+				# Ctrl + 右 = **下一个页签**
+				_step_detail_tab(1)
+			elif shift:
+				# Shift + 右 = 当前小类的**最后**（最后一个）
+				navigate_detail_to_subclass_end(true)
+			else:
+				navigate_detail(1)
 			accept_event()
-		KEY_RIGHT:
-			if _view == VIEW_DETAIL:
-				_page_scroll(1)
-			elif _view == VIEW_LIST:
-				change_page(1)
+		KEY_UP, KEY_W:
+			if _view != VIEW_DETAIL:
+				return
+			if shift:
+				# Shift + 上 = 当前小类的**最前**（第一个）
+				#   ⚠ 口径统一：**上 / 左 = 最前，下 / 右 = 最后**。
+				navigate_detail_to_subclass_end(false)
+			else:
+				_step_detail_tab(-1)
 			accept_event()
+		KEY_DOWN, KEY_S:
+			if _view != VIEW_DETAIL:
+				return
+			if shift:
+				# Shift + 下 = 当前小类的**最后**（最后一个）
+				navigate_detail_to_subclass_end(true)
+			else:
+				_step_detail_tab(1)
+			accept_event()
+
+
+## **在详情页的页签之间翻一格**（`delta` = -1 上一页 / +1 下一页）。
+##
+## ⚠ 业主第 69 轮：
+##   *"如果在第一页（通常是"简介"）向上翻 / 在最后一页（通常是"故事"）向下翻，
+##     那么翻到上/下一个植物（或僵尸、场景等）。"*
+##   ⇒ **到头就溢出到相邻条目**，并且**停在同一个页签**
+##   （业主答复："停在最近的"那一个页签）。
+##
+## ⚠ **锁住的页签要跳过**（业主：*"Ctrl 翻页跳过"*）——
+##   「融合」页签没解锁时，`↑` / `↓` 直接跳过它。
+func _step_detail_tab(delta: int) -> void:
+	var tabs := Codex.detail_tabs(_category, _profile)
+	if tabs.is_empty():
+		return
+	# ① 当前页签在清单里的下标
+	var index := -1
+	for i in tabs.size():
+		if tabs[i]["id"] == _detail_tab:
+			index = i
+			break
+	if index < 0:
+		set_detail_tab(tabs[0]["id"])
+		return
+	# ② 往目标方向找第一个**能看**的页签
+	# ⚠ **不环绕** —— 到了头就该**溢出到相邻条目**（业主第 69 轮），
+	#   而不是绕回另一头。所以扫描范围只在"方向那一侧"。
+	var step := 1 if delta > 0 else -1
+	var scan := index
+	for i in tabs.size():
+		scan += step
+		if scan < 0 or scan >= tabs.size():
+			break
+		var wanted: StringName = tabs[scan]["id"]
+		if Codex.detail_tab_locked(_category, wanted, _profile):
+			continue
+		if wanted == _detail_tab:
+			continue
+		set_detail_tab(wanted)
+		return
+	# ③ 所有页签都跳过了（只剩当前这一个能看）-> 维持现状
+	# ④ **到头了**：溢出到相邻条目（**停在同一个页签**）
+	var entry := _current_entry()
+	if entry == null:
+		return
+	var target: Variant = Codex.navigable_step(_category, entry, delta, _profile)
+	if target == null or target == entry:
+		return
+	# 记住当前页签（跨条目后仍然是它）
+	var keep_tab := _detail_tab
+	_goto_detail_entry(target)
+	set_detail_tab(keep_tab)
 
 
 ## 热区 id 的前缀。

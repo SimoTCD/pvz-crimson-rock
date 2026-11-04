@@ -312,6 +312,149 @@ static func default_tab_id(category_value) -> StringName:
 
 
 # ---------------------------------------------------------------------------
+# 第 69 轮：**跨小类的条目导航模型**
+# ---------------------------------------------------------------------------
+#
+# ── 大类 / 小类的定义（业主第 69 轮确认）──────────────────────────
+#   **大类** = 植物 / 僵尸 / 场景 / 增益
+#   **小类** = 常规植物 / 融合植物 / 奇兵植物（僵尸则是 常规 / BOSS …）
+#
+# ── 模型 ───────────────────────────────────────────────────────
+#   一个大类 = **一条按小类标签页顺序排开的扁平序列**，只含
+#   **玩家已解锁、可以查看**的条目：
+#
+#       植物：常规植物(可查看的) -> 融合植物(可查看的) -> 奇兵植物(可查看的)
+#
+#   于是"上一条 / 下一条"就是在这条序列上前后挪一格，**跨小类时自动连续**。
+#
+# ── 为什么在这里算（不在界面里）────────────────────────────────
+#   `core/codex.gd` 是图鉴的**唯一读取模型**（界面只画、不算）。
+#   "图鉴里有什么、按什么顺序、现在能不能看"都必须在这里回答一次。
+
+## **一个大类里"可查看"的条目扁平序列**（按小类标签页顺序）。
+##
+## 返回 `[{tab_id, entry}]`：
+##   * `tab_id` —— 这一条属于哪个小类（界面据此切小类标签页）；
+##   * `entry`  —— 条目本身。
+##
+## ⚠ **只含可查看的条目**（`entry_locked()` 为 false 的那些）。
+##   业主第 69 轮：*"上述翻页功能都忽略（跳过）不可查看的条目。"*
+##
+## ⚠ `profile` 为 null 时**全部可查看**（无头自测与调试演示走这条路），
+##   与本文件"`profile` 为 null = 全部解锁"的既有约定一致。
+static func navigable_entries(category_value, profile = null) -> Array:
+	var result: Array = []
+	for tab in tabs(category_value):
+		for entry in (tab["entries"] as Array):
+			if entry_locked(category_value, entry, profile):
+				continue
+			result.append({"tab_id": tab["id"], "entry": entry})
+	return result
+
+
+## **在"可查看条目扁平序列"里找某一条的下标**（找不到返回 -1）。
+static func navigable_index(category_value, entry, profile = null) -> int:
+	var list := navigable_entries(category_value, profile)
+	for i in list.size():
+		if list[i]["entry"] == entry:
+			return i
+	return -1
+
+
+## **这一条在扁平序列里的下标**（界面用来算"第 N / M 个"）。
+static func navigable_position(category_value, entry, profile = null) -> int:
+	return navigable_index(category_value, entry, profile)
+
+
+## **扁平序列的长度**（= 这个大类里一共有多少条可查看的条目）。
+static func navigable_count(category_value, profile = null) -> int:
+	return navigable_entries(category_value, profile).size()
+
+
+## **从某一条出发，往前 / 往后挪 `delta` 格**（跨小类自动连续；到头**回绕**）。
+##
+## ⚠ **回绕**是业主第 69 轮明确要求的：
+##   *"如果在最后一个条目向下翻，那么直接翻到下一个部分的第一个条目"*
+##   （"部分"= 小类），
+##   *"如果在第一个条目向上翻，那么直接翻到最后一个部分的最后一个条目。"*
+##
+## 返回 `null` = 这一串里一条可查看的都没有（无从翻起）。
+static func navigable_step(category_value, entry, delta: int, profile = null) -> Variant:
+	var list := navigable_entries(category_value, profile)
+	if list.is_empty():
+		return null
+	var index := navigable_index(category_value, entry, profile)
+	if index < 0:
+		# 不在序列里（例：刚解锁 / 刚被锁定）-> 从头（或从尾）算起
+		index = 0 if delta >= 0 else list.size() - 1
+	else:
+		index = posmod(index + delta, list.size())
+	return list[index]["entry"]
+
+
+## **跳到当前小类的第一个 / 最后一个可查看条目**（Shift + 方向键 /「翻到最左 / 最右」按钮）。
+##
+## 业主第 69 轮的原文：
+##   *"直接翻到当前类别中的第一个或最后一个条目。如果已经是当前类别中的第一个 /
+##    最后一个条目，那么翻到上一个类别中的最后一个条目 / 下一个类别中的第一个条目。
+##    如果已经是第一个类别中的第一个条目 / 最后一个类别中的最后一个条目，
+##    那么翻到最后一个类别中的最后一个条目 / 第一个类别中的第一个条目。"*
+##
+## 拆成三步（`to_last` = true 表示要"最后一个"，否则"第一个"）：
+##   ① **已经在当前小类的端点上了** -> 跨到**相邻**小类的**另一端**：
+##      要"最后一个" -> **下一个**小类的**第一个**；
+##      要"第一个"   -> **上一个**小类的**最后一个**；
+##   ② 跨到头尾（小类序列的第一个 / 最后一个）-> **回绕**到另一头：
+##      要"最后一个" -> **第一个**小类的**第一个**；
+##      要"第一个"   -> **最后一个**小类的**最后一个**；
+##   ③ 否则 -> 当前小类的端点。
+##
+## ⚠ 与 `navigable_step()` 的区别：这个函数**先在当前小类里找端点**，
+##   找不到才跨到相邻小类；`navigable_step()` 是在整条扁平序列上挪一格。
+##
+## 返回 `null` = 这一串里一条可查看的都没有（无从翻起）。
+static func navigable_subclass_end(category_value, tab_id, entry, to_last: bool,
+		profile = null) -> Variant:
+	var list := navigable_entries(category_value, profile)
+	if list.is_empty():
+		return null
+	# 当前小类里的可查看条目（按扁平序列的顺序）
+	var same: Array = []
+	for item in list:
+		if item["tab_id"] == tab_id:
+			same.append(item["entry"])
+	if not same.is_empty():
+		var edge = same[same.size() - 1] if to_last else same[0]
+		# ① 已经在端点上了 -> 跨到相邻小类的另一端
+		if entry != edge:
+			return edge
+	# 小类顺序（按标签页顺序）
+	var tab_ids: Array = []
+	for tab in tabs(category_value):
+		tab_ids.append(tab["id"])
+	var pos := tab_ids.find(StringName(tab_id))
+	if pos < 0:
+		pos = 0
+	# ① 跨到相邻小类（要"最后一个"就往后找，要"第一个"就往前找）
+	var step := 1 if to_last else -1
+	for i in range(1, tab_ids.size()):
+		var scan := posmod(pos + step * i, tab_ids.size())
+		var tid: StringName = tab_ids[scan]
+		var sub: Array = []
+		for item in list:
+			if item["tab_id"] == tid:
+				sub.append(item["entry"])
+		if sub.is_empty():
+			continue
+		# 跨过去时取**另一端**（要"最后一个"-> 取第一个；要"第一个"-> 取最后一个）
+		return sub[0] if to_last else sub[sub.size() - 1]
+	# ② 所有相邻小类都没有可查看的条目 -> 回绕到序列的另一头
+	#    （要"最后一个"-> 第一个小类的第一个；要"第一个"-> 最后一个小类的最后一个）
+	var other: Resource = list[0]["entry"] if to_last else list[list.size() - 1]["entry"]
+	return other
+
+
+# ---------------------------------------------------------------------------
 # 单个条目 -> 界面需要的一切
 # ---------------------------------------------------------------------------
 

@@ -1026,7 +1026,14 @@ if level.has_method("waves"):          # ❌ waves 是 @export var（属性）�
 
 ## 8. ★ 下一步该干什么（这是你接手后的第一件事）
 
-> **最近一轮是第 69 轮（2026-11-05）**（设计文档 **16.72**；交付状态见**第 29 节**）。
+> **最近一轮是第 70 轮（2026-11-06）**（设计文档 **16.73**；交付状态见**第 29 节**）。
+> 第 70 轮做了五件事：① 图鉴一词的英文统一为 **almanac**；② 翻页签溢出到相邻条目时
+> 落在**端点页签**；③ 图鉴「简介」页新增**「特性」**项目（植物 / 僵尸 / 场景都有，
+> 0..N 条，只影响显示）；④ **简化 `.tres` 里写假属性的语法**（一个字典 `almanac_brief`
+> + 一个数组 `almanac_features`，**不需要 `ext_resource` / `sub_resource`**）；
+> ⑤ 给**全部 16 株已实装植物**写出简介内容与特性（业主给了 4 个范例）。
+> ⚠ 附带修了一个**老问题**：翻译文件里 **43 行英文译文被逗号截断**
+> （Godot 的 CSV 导入器按逗号硬切，只有加引号的字段才整体读入 —— 见 **16.73 ⑧③**）。
 > ⚠ 下面这段是**第 64 轮**的原始记录（拖曳操作那一轮），**保留作参考**。业主要求给关卡内的
 > **拖曳操作** + 一个**「允许拖曳操作」设置** + **手上东西的指针预览**：
 > ① ★★ **拖曳操作**（植物卡 / 铲子 / 叶绿素 全支持，**常规卡与奇兵卡都包括**）：
@@ -3910,3 +3917,80 @@ Ctrl / Shift 按住 → 翻页签 / 首末。
    **整页都锁定的小类切不过去**（`select_tab()` 会拒绝）。
 5. 改完 `translations/strings.csv` **必须** `--headless --import`，
    否则新键在游戏里显示成键名本身。
+
+---
+
+## 30. ★★★ 第 70 轮（2026-11-06）：图鉴「特性」+ 简化的写法 + 全部内容
+
+> 业主本轮提了**五件事**。规则见设计文档 **16.73**；这里记**交接要点**。
+
+### 30.1 五件事与落地位置
+
+| # | 业主的需求 | 落在哪 |
+|---|---|---|
+| 1 | 图鉴一词的英文统一为 **almanac** | 全工程改名（`codex` → `almanac`） |
+| 2 | 翻页签溢出到相邻条目时落在**端点页签** | `core/almanac.gd` + `ui/almanac_panel.gd` |
+| 3 | 简介页新增**「特性」**（植物/僵尸/场景，0..N 条，只影响显示） | `core/data/almanac_brief_data.gd` + `core/almanac.gd` + `ui/almanac_panel.gd` |
+| 4 | **简化 `.tres` 里写假属性的语法** | `core/data/almanac_brief_data.gd`（旧的 `almanac_attribute.gd` 已删） |
+| 5 | 给**全部已实装植物**写出简介内容与特性 | 16 株植物的 `.tres` + `translations/strings.csv` |
+
+### 30.2 ★ 新语法（业主第 4 条要的就是这个）
+
+```ini
+almanac_brief = {
+"explosion_range": "",
+"damage": ""
+}
+almanac_features = Array[String](["ui.almanac.feature.potatomine.arm_time"])
+```
+
+* **一条属性一行**；**没有 `ext_resource`、没有 `sub_resource`**；
+* **键** = 属性名（标题自动取）；**值留空** = 内容自动读实际数据；
+* **三种键写法**：属性名 / `key:<翻译键>` / `fake_<属性名>`（详见 `core/almanac.gd` 的章节）；
+* ⚠ `.tres` 的字典语法**条目之间要逗号**（少一个就是整份文件加载失败）。
+
+### 30.3 ★ 三处"踩过的坑"（改这块之前先读）
+
+1. ⭐ **`Object.get()` 只收一个参数**（`Dictionary.get()` 才收两个）——
+   读 `Resource` 上的字段时 `res.get("shape", "")` **直接编译不过**。
+2. ⭐ **场景的简介页以前会崩**（`Invalid access to property or key 'health'`）——
+   `attribute_value()` 直接访问 `entity.health`，而场景的数据类没这个字段。
+   ⇒ 全部改成 `entity.get()` + null 判断（**任何**读数据字段的地方都要这样）。
+3. ⭐ **`PlantData` 永远有 `line_shots_for()`** ⇒ 判"是不是投掷型"要看**攻击形态**，
+   不能靠"有没有那个方法"。
+
+### 30.4 ★★ 翻译文件的老问题（**写新译文前必读**）
+
+Godot 的 `csv_translation` **按逗号硬切**，只有加了**双引号**的字段才整体读入。
+⇒ 凡是**英文句子中间带 ASCII 逗号**的行，**英文译文都被截断**
+（中文用全角「，」，不受影响）。本工程原有 **43 行**中招。
+
+* 修法：`tools/fix_csv_quotes.py`（**只动需要动的行**，其余逐字保留）；
+* ⚠ **写新译文时**：英文里带逗号就**加双引号**，否则新写的也会被截断；
+* ⚠ 改完 `strings.csv` **必须** `--headless --import`（否则显示成键名本身）。
+
+### 30.5 本轮的交付物
+
+| 东西 | 在哪 |
+|---|---|
+| 新基类（属性条目 + 特性的字段定义） | `core/data/almanac_brief_data.gd` |
+| 模型层 | `core/almanac.gd`（`feature_entries()` / `attribute_entries()` / 四个新指标） |
+| 界面层 | `ui/almanac_panel.gd`（`_draw_attribute_rows()` / `_draw_feature_rows()`） |
+| 内容 | 16 株植物 + 9 只僵尸 + 12 个场景/增益的 `.tres` 与 `translations/strings.csv` |
+| 探针 | `probes/probe69/verify_almanac_attr.gd`（44 项断言）/ `capture_almanac_feature.gd`（截图） |
+| 工具 | `tools/write_round70_briefs.py` 等四个 + `tools/fix_csv_quotes.py` |
+
+**实测**：`-- --verify` **59 项通过**；`verify_almanac_attr.gd` **44 项断言 0 失败**；
+其余 12 个图鉴探针全部通过；五张截图逐张确认。
+
+### 30.6 ⚠ 下一位接手的人请先读这几条
+
+1. **`core/almanac.gd` 仍是图鉴的唯一读取模型** —— 别在界面里算。
+2. **业主的四个范例是"逐字"的验收标准**（`verify_almanac_attr.gd` 就在比对它们）——
+   改任何一处措辞或数字，那个探针会立刻报出来。
+3. **特性是纯显示** —— `almanac_features` 只被数据层与模型层引用，
+   `gameplay/` 下**一处都没有**；别把它接到玩法上。
+4. **占位的 15 株植物没有简介内容** —— 业主只要求写"已实装功能的"；
+   等哪一株实装了，再按同样的写法补上。
+5. **基准（"1.0 倍"相对谁）是本工程自己定的** —— 在 `core/almanac.gd` 的
+   `BASE_SUN_PER_INTERVAL_CS` / `BASE_SINGLE_HIT_DAMAGE` 两处，**只有那两处**。

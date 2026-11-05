@@ -136,6 +136,32 @@ story_key = "story.plant.<id>"
 `strings.csv` 加那一行，`-- --verify` 会报（否则「故事」页签永远是"暂无故事"）。
 它和简介 `description_key` 是**两个独立字段**：简介出现在选卡 / 开场展示，故事只出现在图鉴。
 
+**图鉴「简介」页的属性条目与特性**（第 70 轮新增；植物 / 僵尸 / 场景都有）：
+
+```ini
+almanac_brief = {
+"explosion_range": "",
+"damage": ""
+}
+almanac_features = Array[String](["ui.almanac.feature.potatomine.arm_time"])
+```
+
+* `almanac_brief` 是**一个字典**：**键 = 那一行的属性名**（标题自动从翻译文件取），
+  **值留空 = 内容自动读实际数据**。
+  ⇒ 一条属性**一行**，**不需要 `ext_resource`、不需要 `sub_resource`**。
+  ⚠ `.tres` 的字典语法**条目之间要逗号**（最后一项可以不要）。
+* `almanac_features` 是**特性清单**：每条一个**翻译键**，**0..N 条**。
+  特性排在属性条目**之后**；**没有声明 ⇒ 一条都没有**（那一整块不显示）。
+  它**只影响图鉴显示**，任何玩法逻辑都不读它。
+* ⚠ 两个字段都写在**共同基类** `core/data/almanac_brief_data.gd` 里
+  （植物 / 僵尸走 `entity_data.gd`，场景 / 增益走 `almanac_entry.gd`，
+  两个类**没有共同的祖先**，所以专门建了这个基类）。
+* 常用的属性名（`health` / `defenses` / `damage` / `sun_efficiency` /
+  `damage_efficiency` / `attack_range` / `explosion_range` / `bite_counter_damage` …）
+  标题都是现成的；想自定义标题就在键前面写 `key:` + 翻译键。
+* ⚠ 特性与属性的**翻译键都要往 `strings.csv` 加一行** ——
+  `-- --verify` 会逐条核对（缺一个报一次）。
+
 **`behaviors` 的约定（很重要）**：开关名就是 `gameplay/plant_behaviors/` 下的**文件名**。
 `gameplay/entities/plant.gd` 按名字去 load 同名脚本，因此**加一个新行为不需要改任何分派代码**：
 

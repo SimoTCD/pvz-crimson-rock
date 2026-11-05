@@ -2360,6 +2360,23 @@ func _require_key(translations: Dictionary, key: String, what: String) -> void:
 		_problem("%s：翻译键「%s」不在 %s 里" % [what, key, STRINGS_CSV])
 
 
+## **图鉴里全部的条目**（第 70 轮新增；植物 + 僵尸 + 场景 / 增益）。
+##
+## ⚠ 三类条目的**数据类不一样**（植物/僵尸走 `entity_data.gd`、
+##   场景/增益走 `almanac_entry.gd`），但第 70 轮起它们**都继承**
+##   `core/data/almanac_brief_data.gd` ⇒ **都有** `almanac_brief_map()`
+##   与 `almanac_feature_list()`。
+func _all_almanac_entries() -> Array:
+	var result: Array = []
+	for plant in ContentRegistry.plants():
+		result.append(plant)
+	for zombie in ContentRegistry.zombies():
+		result.append(zombie)
+	for entry in AlmanacRegistry.entries():
+		result.append(entry)
+	return result
+
+
 ## **详情页的页签清单里有没有某一个页签**（第 69 轮新增）。
 func _has_detail_tab(tabs: Array, tab_id) -> bool:
 	for tab in tabs:
@@ -3095,6 +3112,42 @@ func _check_almanac(translations: Dictionary) -> void:
 	# 「详细」数值表的行标签（它们不经 `tr("字面量")`，代码扫描看不到，见 Almanac 的清单）
 	for label_key in Almanac.DETAIL_LABEL_KEYS:
 		_require_key(translations, label_key, "图鉴数值表的行标签")
+	# ── 第 70 轮：「简介」页那些键（行标题 + 值格式 + 伤害等级）────
+	#   同样不经 `tr("字面量")` ⇒ 代码扫描抓不到，必须逐条核对。
+	for label_key in Almanac.BRIEF_LABEL_KEYS:
+		_require_key(translations, label_key, "图鉴简介页的行标签 / 值格式")
+	# ── 第 70 轮：**特性**的翻译键必须真的存在 ──────────────────
+	#   特性是**翻译键数组**（`almanac_features`）⇒ 键缺了那条特性就不显示。
+	#   这里逐条核对：**缺一个键就报一次**（好定位）。
+	for entry in _all_almanac_entries():
+		var features: Array = []
+		if entry.has_method("almanac_feature_list"):
+			features = entry.almanac_feature_list()
+		for key in features:
+			_require_key(translations, String(key),
+				"条目 %s 的特性" % String(entry.id))
+	# ── 第 70 轮：**简介条目的行标题键**也要存在 ────────────────
+	#   `almanac_brief` 的键是**属性名**（不是翻译键）——
+	#   属性名到标题键的映射在 `Almanac.ATTR_TITLE_KEYS` 里。
+	for entry in _all_almanac_entries():
+		if not entry.has_method("almanac_brief_map"):
+			continue
+		var brief: Dictionary = entry.almanac_brief_map()
+		for raw_key in brief.keys():
+			var key := String(raw_key)
+			if key.begins_with(Almanac.ATTR_KEY_PREFIX):
+				# `key:<翻译键>` —— 自定义标题 ⇒ 那个键必须有译文。
+				_require_key(translations, key.substr(Almanac.ATTR_KEY_PREFIX.length()),
+					"条目 %s 的自定义标题" % String(entry.id))
+				continue
+			if key.begins_with(Almanac.ATTR_FAKE_PREFIX):
+				# `fake_<属性名>` —— 假属性 ⇒ 标题键是 `ui.almanac.attr.fake_<属性名>`。
+				_require_key(translations, Almanac.ATTR_FAKE_TITLE_PREFIX + key,
+					"条目 %s 的假属性标题" % String(entry.id))
+				continue
+			if not Almanac.ATTR_TITLE_KEYS.has(key):
+				_problem("条目 %s 的简介行「%s」不是已知的属性名"
+					% [String(entry.id), key])
 	# 图鉴的「详细」会显示标签名 -> `core/tags.gd` 的显示名键必须真的写了译文
 	# （在这些键出现之前，标签以前从不出现在玩家界面上，因此这是第 53 轮新增的要求）
 	for token in Tags.ALL:

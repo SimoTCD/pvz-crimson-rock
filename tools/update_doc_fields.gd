@@ -47,7 +47,7 @@ const CLASSES: Array = [
 	["融合配方 FusionRecipe", "res://core/data/fusion_recipe.gd"],
 	["预制爆炸范围 ExplosionRange（第 47 轮）", "res://core/data/explosion_range.gd"],
 	["图鉴条目 AlmanacEntry（第 53 轮；场景 / 增益）", "res://core/data/almanac_entry.gd"],
-	["图鉴属性条目 AlmanacAttribute（第 69 轮新需求 3）", "res://core/data/almanac_attribute.gd"],
+	["图鉴简介内容 AlmanacBriefData（第 70 轮；属性条目 + 特性，三类条目共用）", "res://core/data/almanac_brief_data.gd"],
 	["通关奖励 LevelReward（第 58 轮）", "res://core/data/level_reward.gd"],
 ]
 

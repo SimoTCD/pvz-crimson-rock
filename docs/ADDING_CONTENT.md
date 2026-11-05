@@ -790,8 +790,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `almanac_attributes` | Array | （空数组） |  |
-| `fake_attributes` | Dictionary | （空字典） |  |
+| `almanac_brief` | Dictionary | （空字典） |  |
+| `almanac_features` | Array | （空数组） |  |
 
 ### 植物 PlantData
 
@@ -864,8 +864,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `almanac_attributes` | Array | （空数组） |  |
-| `fake_attributes` | Dictionary | （空字典） |  |
+| `almanac_brief` | Dictionary | （空字典） |  |
+| `almanac_features` | Array | （空数组） |  |
 
 ### 僵尸 ZombieData
 
@@ -916,8 +916,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `almanac_attributes` | Array | （空数组） |  |
-| `fake_attributes` | Dictionary | （空字典） |  |
+| `almanac_brief` | Dictionary | （空字典） |  |
+| `almanac_features` | Array | （空数组） |  |
 
 ### 防具 ArmorData
 
@@ -946,8 +946,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `almanac_attributes` | Array | （空数组） |  |
-| `fake_attributes` | Dictionary | （空字典） |  |
+| `almanac_brief` | Dictionary | （空字典） |  |
+| `almanac_features` | Array | （空数组） |  |
 
 ### 子弹 BulletData
 
@@ -976,8 +976,8 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `resistance_multipliers` | Dictionary | （空字典） |  |
 | `vulnerability_multipliers` | Dictionary | （空字典） |  |
 | `immunities` | Array | （空数组） |  |
-| `almanac_attributes` | Array | （空数组） |  |
-| `fake_attributes` | Dictionary | （空字典） |  |
+| `almanac_brief` | Dictionary | （空字典） |  |
+| `almanac_features` | Array | （空数组） |  |
 
 ### 关卡 LevelData
 
@@ -1108,15 +1108,17 @@ centered_lawn_rows = 3   # 5 行草坪里只有索引 1/2/3 是草坪（教程-1
 | `icon_size` | Vector2 | `(40.0, 40.0)` |  |
 | `perk_enabled_by_default` | bool | `false` |  |
 | `design_note` | String | （空字符串） |  |
+| `almanac_brief` | Dictionary | （空字典） |  |
+| `almanac_features` | Array | （空数组） |  |
 
-### 图鉴属性条目 AlmanacAttribute（第 69 轮新需求 3）
+### 图鉴简介内容 AlmanacBriefData（第 70 轮；属性条目 + 特性，三类条目共用）
 
-`res://core/data/almanac_attribute.gd`
+`res://core/data/almanac_brief_data.gd`
 
 | 字段 | 类型 | 缺省值 | 可选取值 / 单位 |
 | --- | --- | --- | --- |
-| `title` | String | （空字符串） |  |
-| `content` | String | （空字符串） |  |
+| `almanac_brief` | Dictionary | （空字典） |  |
+| `almanac_features` | Array | （空数组） |  |
 
 ### 通关奖励 LevelReward（第 58 轮）
 

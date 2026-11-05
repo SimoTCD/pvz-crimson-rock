@@ -5,6 +5,11 @@
 [resource]
 script = ExtResource("1_plant_data")
 tags = Array[StringName]([&"trap", &"explosive", &"icetype", &"leafy"])
+almanac_brief = {
+"explosion_range": "",
+"damage": ""
+}
+almanac_features = Array[String](["ui.almanac.feature.iceberglettuce.freeze", "ui.almanac.feature.iceberglettuce.no_arm"])
 sun_cost = 2
 cooldown_cs = &"slow"
 cooldown_initial_progress = 0.5

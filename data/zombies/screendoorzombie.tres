@@ -9,6 +9,7 @@ tags = Array[StringName]([&"browncollar"])
 spawn_cost = 2
 armors = Array[Resource]([ExtResource("2_armor")])
 id = &"screendoorzombie"
+almanac_features = Array[String](["ui.almanac.feature.screendoorzombie.door"])
 name_key = "name.zombie.screendoorzombie"
 design_note = "第 43 轮业主规格：带铁丝网门（data/armors/screendoor.tres：550 生命、只防前方、独立于僵尸、有磁性）、体型 medium、**其余字段全部用僵尸字段表缺省值** —— 移动 0.068、啃食 50 伤害 / 50 厘秒、本体生命 200 与普通僵尸一致。spawn_cost = 2 与路障僵尸同一档（占位值）。"
 description_key = "desc.zombie.screendoorzombie"

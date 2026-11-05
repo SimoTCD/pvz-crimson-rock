@@ -5,6 +5,9 @@
 [resource]
 script = ExtResource("1_plant_data")
 tags = Array[StringName]([&"producer", &"flower"])
+almanac_brief = {
+"sun_efficiency": ""
+}
 sun_cost = 2
 cooldown_cs = &"fast"
 cooldown_initial_progress = 1.0

@@ -6,6 +6,7 @@
 script = ExtResource("1_zombie_data")
 tags = Array[StringName]([&"browncollar"])
 id = &"zombie"
+almanac_features = Array[String](["ui.almanac.feature.zombie.ordinary"])
 name_key = "name.zombie.zombie"
 design_note = "第 16 轮起本文件仍**一个数值都不写**（全部用字段表缺省值），这一点是有意的：它同时是「.tres 只写覆写值」这条约定的回归样本（自测里有一条断言检查本文件确实没写数值字段）。缺省值一览（见 2.6）：本体生命 200（取自 8.3 的已确认举例）、体型 medium（碰撞箱 18x34）、移动 0.068 像素/厘秒（约 6.8 秒走一格、约 61 秒走完 9 格）、啃食 10 伤害/10 厘秒、生成点数消耗 1、生成权重 1、不带防具、寒冷抗性无（chilled_speed_multiplier 0.5）。移动与啃食的数值仍是占位值（14.2 第 7 项）。"
 description_key = "desc.zombie.zombie"

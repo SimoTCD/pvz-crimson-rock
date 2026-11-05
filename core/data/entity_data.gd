@@ -1,4 +1,4 @@
-extends Resource
+extends "res://core/data/almanac_brief_data.gd"
 
 ## **所有有生命值的实体的共同字段表**（植物 / 僵尸 / 防具都继承它）。
 ##
@@ -15,6 +15,9 @@ extends Resource
 ##   `.tres` 里**只写需要覆写的字段**，没写的字段自动等于这里（子类）的缺省值。
 ##   例：绝大部分植物生命值都是 300，于是 `data/plants/wallnut.tres` 里写了
 ##   `health = 4000`，而 `peashooter.tres` 里根本不写 `health`。
+##
+##   ⚠ 第 70 轮：本类还从 `core/data/almanac_brief_data.gd` 继承
+##     **图鉴「简介」页的展示字段**（`almanac_brief` / `almanac_features`）。
 ##
 ## 实现约定：不使用 class_name，一律通过
 ##   const EntityData = preload("res://core/data/entity_data.gd")
@@ -241,28 +244,24 @@ func is_immune(damage_type: StringName) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 第 69 轮新需求 3 / 4：图鉴「简介」页的**属性条目**
+# 第 70 轮新需求 2 / 3：图鉴「简介」页的**属性条目**与**特性**
 # ---------------------------------------------------------------------------
+#
+# ⚠ **这两个字段不在本文件里** —— 它们定义在 `core/data/almanac_brief_data.gd`
+#   （图鉴展示内容的**唯一定义处**），本类继承它。
+#   为什么那样放：植物 / 僵尸走 `entity_data.gd`，而**场景 / 增益**走
+#   `almanac_entry.gd` —— 两个类**没有共同的祖先**，但第 70 轮的新需求
+#   （业主：*"不论植物、僵尸、场景……"*）要求**三类都有**这两个字段。
+#   放进共同基类 ⇒ 只写一遍，改一处就够。
+#
+# ── 第 70 轮为什么改成「一个字典」──────────────────────────────
+#   第 69 轮的属性条目是一个**独立的 Resource 类**（`core/data/almanac_attribute.gd`），
+#   于是每写一条属性，`.tres` 里要动**三个地方**：
+#     ① `[ext_resource]` 指向那个脚本；
+#     ② `[sub_resource]` 写一条 `{title, content}`；
+#     ③ `[resource]` 里写 `almanac_attributes = Array[Resource]([SubResource(...)])`，
+#        假属性还要**再加一个** `fake_attributes = {...}` 字典。
+#   对 project owner（设计者）来说这非常不友好 —— 改一条属性要改三个地方。
+#   第 70 轮起**全部合并进一个字典** `almanac_brief`（见基类里的完整说明）：
+#   写一条属性只要**一行**，**没有 ext_resource、没有 sub_resource**。
 
-## **图鉴「简介」页要展示的属性条目**（**可选**；不写就用"按类型标签的缺省"）。
-##
-## 每一条 = **标题（必选）** + **内容（可选）**，见 `core/data/almanac_attribute.gd`。
-@export var almanac_attributes: Array[Resource] = []
-
-## **图鉴「简介」页的假属性**（第 69 轮新需求 4）。
-##
-## ⚠ **键必须带 `fake_` 前缀**（业主：*"变量名前面要有一个一眼看出来的前缀"*）
-##   —— `fake_xxx` 的标题键是 `ui.almanac.attr.xxx`。
-## ⚠ **值是一个翻译键**（这样能随语言切换）；译文里可以带 `%s`，
-##   实参数值取**同名预定义属性**的实际值（`fake_attack_interval` -> `attack_interval`）。
-## ⚠ **只给图鉴显示用**，**不影响任何实际玩法数据**。
-@export var fake_attributes: Dictionary = {}
-
-## **显式指定的属性条目**（给 `core/almanac.gd` 用）。
-func almanac_attribute_list() -> Array:
-	return almanac_attributes
-
-
-## **某个假属性的原始值**（给 `core/almanac.gd` 用；没有就是空串）。
-func fake_attribute(field: String) -> String:
-	return String(fake_attributes.get(field, ""))

@@ -1,4 +1,4 @@
-extends Resource
+extends "res://core/data/almanac_brief_data.gd"
 
 ## **图鉴条目数据**（第 53 轮新增）。
 ##
@@ -27,6 +27,12 @@ extends Resource
 ##     * `story_key`  —— 故事（一段；增益没有故事页签，可以不填）。
 ##   键都写在 `translations/strings.csv` 里，中英双语由 CSV 保证。
 ##   `-- --verify` 会逐条检查这四个键是否真的存在（`_check_almanac_entries()`）。
+##
+## ⚠ 第 70 轮：本类从 `core/data/almanac_brief_data.gd` 继承**图鉴「简介」页的
+##   展示字段**（`almanac_brief` / `almanac_features`）——
+##   业主要求场景与增益**也能写属性条目与特性**（*"不论植物、僵尸、场景"*），
+##   而植物 / 僵尸走的是 `entity_data.gd`（另一条继承线），
+##   所以字段定义在**共同基类**里，两边都继承。
 ##
 ## 实现约定：不使用 class_name，一律通过
 ##   const AlmanacEntry = preload("res://core/data/almanac_entry.gd")

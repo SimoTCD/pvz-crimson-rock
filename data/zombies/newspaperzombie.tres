@@ -9,6 +9,7 @@ tags = Array[StringName]([])
 spawn_cost = 2
 armors = Array[Resource]([ExtResource("2_armor")])
 id = &"newspaperzombie"
+almanac_features = Array[String](["ui.almanac.feature.newspaperzombie.rage"])
 name_key = "name.zombie.newspaperzombie"
 move_speed_px_per_cs = 0.05
 eat_interval_cs = 100

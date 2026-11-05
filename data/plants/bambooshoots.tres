@@ -7,6 +7,11 @@
 [resource]
 script = ExtResource("1_plant_data")
 tags = Array[StringName]([&"attacker", &"explosive"])
+almanac_brief = {
+"damage_efficiency": "",
+"attack_range": ""
+}
+almanac_features = Array[String](["ui.almanac.feature.bambooshoots.explode", "ui.almanac.feature.bambooshoots.slow_reload"])
 sun_cost = 5
 cooldown_cs = &"medium"
 attack_form = &"straight"

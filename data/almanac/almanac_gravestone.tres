@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("1_almanac_entry")
 id = &"gravestone"
+almanac_features = Array[String](["ui.almanac.feature.gravestone.block"])
 kind = &"scene_mechanic"
 name_key = "name.almanac.gravestone"
 brief_key = "brief.almanac.gravestone"

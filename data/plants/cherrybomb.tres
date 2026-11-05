@@ -5,6 +5,11 @@
 [resource]
 script = ExtResource("1_plant_data")
 tags = Array[StringName]([&"special", &"explosive", &"fruit"])
+almanac_brief = {
+"explosion_range": "",
+"damage": ""
+}
+almanac_features = Array[String](["ui.almanac.feature.cherrybomb.plant_food", "ui.almanac.feature.cherrybomb.once_per_level", "ui.almanac.feature.cherrybomb.fuse"])
 plant_type = &"special"
 plant_food_cost = 2
 use_limit_per_level = 1

@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("1_almanac_entry")
 id = &"shovel"
+almanac_features = Array[String](["ui.almanac.feature.shovel.remove"])
 kind = &"perk"
 name_key = "name.almanac.shovel"
 brief_key = "brief.almanac.shovel"

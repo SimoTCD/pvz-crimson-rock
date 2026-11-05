@@ -9,6 +9,7 @@ tags = Array[StringName]([&"imp"])
 spawn_cost = 2
 armors = Array[Resource]([ExtResource("2_armor")])
 id = &"skateboardimp"
+almanac_features = Array[String](["ui.almanac.feature.skateboardimp.skateboard"])
 name_key = "name.zombie.skateboardimp"
 health = 150
 size = &"small"

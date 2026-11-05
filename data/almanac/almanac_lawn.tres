@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("1_almanac_entry")
 id = &"lawn"
+almanac_features = Array[String](["ui.almanac.feature.lawn.grid"])
 kind = &"scene_environment"
 name_key = "name.almanac.lawn"
 brief_key = "brief.almanac.lawn"

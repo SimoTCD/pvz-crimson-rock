@@ -2678,26 +2678,38 @@ func _draw_scrollable_body(entry: Resource, kind: StringName, body: Rect2,
 	_draw_scroll_edge_masks(body)
 
 
-## **「简介」页描述文字下方的**属性条目列表**（第 69 轮新需求 3）。
+## **「简介」页描述文字下方的**属性条目列表** + **特性**（第 69 / 70 轮）。
 ##
-## 每一条 = **标题 · 内容**（标题加粗，内容跟着正文颜色）。
+## 每一条属性 = **标题 · 内容**（标题加粗，内容跟着正文颜色）。
 ## ⚠ **画在裁剪层里**（`_target()`）—— 理由同 `_draw_paragraph()`。
-## ⚠ `offset` = 描述文字**占掉的高度**（列表紧跟在它下面）。
+## ⚠ `offset` = 描述文字**占掉的行数**（列表紧跟在它下面）。
+##
+## ⚠ **第 70 轮**：`特性` 排在**所有属性条目之后**（业主：*"在假属性之后
+##   需要显示一个新的项目：特性"*）。特性是**一个小标题 + 若干行**，
+##   0 条就**整块不出现**（业主：*"没有显式声明特点的植物就是没有任何特性"*）。
 func _draw_attribute_list(entry: Resource, kind: StringName, body: Rect2,
 		offset: int, font_body: Font, font_bold: Font) -> void:
-	var entries := Almanac.attribute_entries(_category, entry, _profile)
-	if entries.is_empty():
-		return
 	var k := _k()
 	var advance := TextDraw.line_advance(_fs(7))
 	var y := body.position.y + advance * float(offset) + 4.0 * k
+	y = _draw_attribute_rows(entry, body, y, advance, font_body, font_bold)
+	_draw_feature_rows(entry, body, y, advance, font_body, font_bold)
+
+
+## **属性条目那几行**（返回**下一行的 y**）。
+##
+## ⚠ 一行画不下就**停**（后面的滚出去看），与第 69 轮的行为一致。
+func _draw_attribute_rows(entry: Resource, body: Rect2, y: float,
+		advance: float, font_body: Font, font_bold: Font) -> float:
+	var entries := Almanac.attribute_entries(_category, entry, _profile)
+	var k := _k()
 	for item in entries:
 		var title := String(item["title"])
 		var content := String(item["content"])
 		if title == "" and content == "":
 			continue
 		if y + advance > body.end.y:
-			break
+			return y
 		var line := Rect2(Vector2(body.position.x, y), Vector2(body.size.x, advance))
 		TextDraw.draw(_target(), font_bold, title,
 			TextDraw.baseline_left_aligned(font_bold, title, line.position.x,
@@ -2711,6 +2723,46 @@ func _draw_attribute_list(entry: Resource, kind: StringName, body: Rect2,
 				TextDraw.baseline_left_aligned(font_body, content, content_x,
 					line.position.y + font_body.get_ascent(_fs(7)), _fs(7)),
 				_fs(7), COLOR_INK_DIM)
+		y += advance
+	return y
+
+
+## **特性那几行**（第 70 轮新需求 3）。
+##
+## 版式：**一行加粗的小标题「特性」** + **每条特性一行**（前面带一个 `·`）。
+## ⚠ **0 条特性 ⇒ 整块不画**（连小标题都没有）。
+func _draw_feature_rows(entry: Resource, body: Rect2, y: float,
+		advance: float, font_body: Font, font_bold: Font) -> void:
+	var features := Almanac.feature_entries(_category, entry, _profile)
+	if features.is_empty():
+		return
+	var k := _k()
+	var title := Almanac.feature_title()
+	# 小标题（没有译文就不画标题，但**特性本身照样画**）
+	if title != "":
+		if y + advance > body.end.y:
+			return
+		TextDraw.draw(_target(), font_bold, title,
+			TextDraw.baseline_left_aligned(font_bold, title, body.position.x,
+				y + font_bold.get_ascent(_fs(7)), _fs(7)),
+			_fs(7), COLOR_INK)
+		y += advance
+	# 每条特性一行（缩进 + 一个 `·` 记号）
+	var bullet_x := body.position.x + 10.0 * k
+	for item in features:
+		var content := String(item["content"])
+		if content == "":
+			continue
+		if y + advance > body.end.y:
+			return
+		TextDraw.draw(_target(), font_body, "·",
+			TextDraw.baseline_left_aligned(font_body, "·", body.position.x,
+				y + font_body.get_ascent(_fs(7)), _fs(7)),
+			_fs(7), COLOR_INK_DIM)
+		TextDraw.draw(_target(), font_body, content,
+			TextDraw.baseline_left_aligned(font_body, content, bullet_x,
+				y + font_body.get_ascent(_fs(7)), _fs(7)),
+			_fs(7), COLOR_INK_DIM)
 		y += advance
 
 
@@ -2801,15 +2853,29 @@ func _mechanics_height(entry: Resource, body: Rect2, advance: float) -> float:
 	return _text_height(Fonts.regular(), text, body.size.x, _fs(6)) + 4.0 * _k()
 
 
-## **属性条目列表占掉的高度**（第 69 轮新需求 3）。
+## **属性条目列表 + 特性**占掉的高度（第 69 / 70 轮）。
 ##
-## ⚠ 与 `_draw_attribute_list()` **同一套行高算法**（`advance` 一行一条），
-##   否则滚到底时最后一条会被裁掉。
+## ⚠ 与 `_draw_attribute_rows()` / `_draw_feature_rows()` **同一套行高算法**
+##   （`advance` 一行一条），否则滚到底时最后一行会被裁掉。
 func _attribute_list_height(entry: Resource, body: Rect2, advance: float) -> float:
-	var entries := Almanac.attribute_entries(_category, entry, _profile)
-	if entries.is_empty():
+	var count := Almanac.attribute_entries(_category, entry, _profile).size()
+	count += _feature_list_height(entry, advance)
+	if count == 0:
 		return 0.0
-	return advance * float(entries.size()) + 4.0 * _k()
+	return advance * float(count) + 4.0 * _k()
+
+
+## **特性那几行**占掉的高度（第 70 轮）。
+##
+## = 小标题 1 行 + 每条特性 1 行（**0 条 ⇒ 0**）。
+func _feature_list_height(entry: Resource, advance: float) -> int:
+	var features := Almanac.feature_entries(_category, entry, _profile)
+	if features.is_empty():
+		return 0
+	var lines := features.size()
+	if Almanac.feature_title() != "":
+		lines += 1
+	return lines
 
 
 ## **一段长文本换行后的总高度**。
@@ -2938,7 +3004,10 @@ func _draw_detail_content(entry: Resource, kind: StringName, body: Rect2,
 		_draw_line(font_body, String(row["value"]), value_rect, _fs(7), COLOR_INK, false)
 		if index < row_count - 1:
 			var line_y := y + row_height - 1.0 * k
-			draw_line(Vector2(body.position.x, line_y),
+			# ⚠ 第 70 轮修：**必须画到 `_target()`**（= 裁剪层）——
+			#   这段正文是在 `_detail_body_layer` 的 draw 信号里画的，
+			#   写死 `self.draw_line()` 会被引擎**静默丢弃**（见 `_draw_shape()` 的说明）。
+			_target().draw_line(Vector2(body.position.x, line_y),
 				Vector2(body.end.x, line_y), Color(COLOR_BORDER_SOFT, 0.25),
 				maxf(1.0, k))
 	# ⚠ 第 69 轮新需求 3 追加：**数值表下面**再来一段「机制详解」。
@@ -2963,7 +3032,8 @@ func _draw_mechanics(entry: Resource, rect: Rect2, font_body: Font) -> void:
 	if text == "":
 		return
 	# 上面先来一条分隔线（与数值表区分开）
-	draw_line(Vector2(rect.position.x, rect.position.y - 2.0 * _k()),
+	# ⚠ 第 70 轮修：**必须画到 `_target()`**（= 裁剪层），理由同 `_draw_detail_content()`。
+	_target().draw_line(Vector2(rect.position.x, rect.position.y - 2.0 * _k()),
 		Vector2(rect.end.x, rect.position.y - 2.0 * _k()),
 		Color(COLOR_BORDER_SOFT, 0.35), maxf(1.0, _k()))
 	_draw_paragraph(font_body, text,

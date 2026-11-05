@@ -9,6 +9,7 @@ tags = Array[StringName]([&"browncollar"])
 spawn_cost = 2
 armors = Array[Resource]([ExtResource("2_armor")])
 id = &"bucketheadzombie"
+almanac_features = Array[String](["ui.almanac.feature.bucketheadzombie.bucket"])
 name_key = "name.zombie.bucketheadzombie"
 design_note = "第 43 轮业主规格：带铁桶（data/armors/bucket.tres）、体型 medium、**其余字段全部用僵尸字段表缺省值** —— 于是移动 0.068、啃食 50 伤害 / 50 厘秒、本体生命 200 与普通僵尸完全一致，只有铁桶（550 生命、钝击防御 10 + 穿刺防御 5）挡在前面。spawn_cost = 2 与路障僵尸同一档（占位值，出怪机制未定见路线图 E1）。"
 description_key = "desc.zombie.bucketheadzombie"

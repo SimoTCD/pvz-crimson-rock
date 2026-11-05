@@ -6,6 +6,11 @@
 [resource]
 script = ExtResource("1_plant_data")
 tags = Array[StringName]([&"attacker", &"fruit"])
+almanac_brief = {
+"damage_efficiency": "",
+"attack_range": ""
+}
+almanac_features = Array[String](["ui.almanac.feature.starfruit.five_ways", "ui.almanac.feature.starfruit.diagonal"])
 sun_cost = 5
 cooldown_cs = &"fast"
 attack_form = &"straight"

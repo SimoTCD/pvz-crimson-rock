@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("1_almanac_entry")
 id = &"extra_mower"
+almanac_features = Array[String](["ui.almanac.feature.extra_mower.mower"])
 kind = &"perk"
 name_key = "name.almanac.extra_mower"
 brief_key = "brief.almanac.extra_mower"

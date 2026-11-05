@@ -6,6 +6,7 @@
 script = ExtResource("1_zombie_data")
 tags = Array[StringName]([])
 id = &"barbecuingzombie"
+almanac_features = Array[String](["ui.almanac.feature.barbecuingzombie.coal"])
 name_key = "name.zombie.barbecuingzombie"
 health = 350
 move_speed_px_per_cs = 0.1

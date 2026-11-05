@@ -467,6 +467,73 @@ ui.almanac.attr.sun_produce_interval,产阳光间隔,Sun interval
 ui.almanac.attr.defenses,防御,Defense
 ui.almanac.attr.resistance,抗性,Resistance
 ui.almanac.attr.immunities,免疫,Immunity
+ui.almanac.attr.bite_damage,啃食伤害,Bite damage
+ui.almanac.feature.zombie.ordinary,看见植物就啃，没有别的本事,"It chews whatever plant it meets, and that is all"
+ui.almanac.feature.coneheadzombie.cone,头顶的路障会先替它挨伤害,The traffic cone on its head takes the hits first
+ui.almanac.feature.bucketheadzombie.bucket,铁桶比路障硬得多，需要能打穿护具的手段,A bucket is far tougher than a cone — bring something that pierces armour
+ui.almanac.feature.screendoorzombie.door,铁栅栏门极硬，普通伤害很难啃动,The screen door is extremely tough — ordinary damage barely dents it
+ui.almanac.feature.newspaperzombie.rage,报纸被打烂后会暴怒，速度与伤害一起提高,Smash the newspaper and it goes berserk — faster and harder-hitting
+ui.almanac.feature.flagzombie.leader,它出现就意味着后面跟着一大波,Its arrival means a whole horde is coming behind it
+ui.almanac.feature.imp.small,体型很小、速度很快，啃食间隔极短,"Small, fast, and it bites again almost immediately"
+ui.almanac.feature.skateboardimp.skateboard,滑板是独立防具，打掉之后它就只剩本体,The skateboard is a separate armour — destroy it and only the body is left
+ui.almanac.feature.barbecuingzombie.coal,会把点燃的煤炭甩向面前的植物，并**怕冷**,It hurls lit coals at the plant ahead — and it is vulnerable to cold
+ui.almanac.feature.lawn.grid,每格 32 像素，共 5 行 × 9 列,"Thirty-two pixels per tile, five rows by nine columns"
+ui.almanac.feature.house.lose,僵尸走到房屋前即判负,A zombie reaching the house ends the level
+ui.almanac.feature.fog.blind,视野被遮住，看不到远处正在发生什么,The view is obscured — you cannot see what is happening far away
+ui.almanac.feature.gravestone.block,墓碑本身没法种植，也不能穿过,Gravestones cannot be planted on and cannot be shot through
+ui.almanac.feature.tide.cycle,水位周期性升降，把种在浅水里的植物淹掉,"The water rises and falls on a cycle, drowning what you plant in the shallows"
+ui.almanac.feature.lawn_mower.one,每行只有一辆，用掉就没了,"One mower per row, and once it is spent it is gone"
+ui.almanac.feature.shovel.remove,用来铲掉已经种下的植物,Used to dig up a plant you have already placed
+ui.almanac.feature.starting_plant_food.count,决定开局能带多少叶绿素,Decides how much plant food you start the level with
+ui.almanac.feature.extra_seed_slot.slot,多一个卡槽，可以多带一株植物,One more seed slot — one more plant to bring
+ui.almanac.feature.extra_starting_sun.sun,开局多带一些阳光,Start the level with extra sun
+ui.almanac.feature.extra_mower.mower,多一辆割草机，等于多一次补救的机会,One more mower — one more chance to save the line
+ui.almanac.feature.mower_perk.keep,开局就带着割草机，而不是从零开始,You begin the level with a mower in hand
+ui.almanac.attr.sun_efficiency,阳光生产效率,Sun output efficiency
+ui.almanac.attr.damage_efficiency,对单伤害效率,Single-target damage efficiency
+ui.almanac.attr.attack_range,攻击范围,Attack range
+ui.almanac.attr.explosion_range,爆炸范围,Explosion range
+ui.almanac.attr.feature,特性,Feature
+ui.almanac.attr.bite_counter_damage,反击伤害,Counter damage
+ui.almanac.value.multiplier,%s 倍,%s×
+ui.almanac.value.damage_tiered,%s（%s %s）,%s (%s %s)
+ui.almanac.value.defense,%s伤害 %d,%s damage %d
+ui.almanac.value.range_front_row,正前方一行,One row ahead
+ui.almanac.value.range_front_rows,正前方 %s 行,%s rows ahead
+ui.almanac.value.range_directions,%s 个方向,%s directions
+ui.almanac.value.range_lob,抛射到前方目标处,Lobbed onto a spot ahead
+ui.almanac.value.range_area,自身周围一圈,All around itself
+ui.almanac.value.range_melee,紧贴身前,Right in front of it
+ui.almanac.value.explosion_rect,宽 %s 格，高 %s 格,"%s wide, %s tall"
+ui.almanac.value.explosion_circle,半径 %s 格,Radius of %s tiles
+ui.almanac.value.explosion_screen,全屏,The whole screen
+ui.almanac.attr.tier.extreme,极高,Extreme
+ui.almanac.attr.tier.very_high,很高,Very high
+ui.almanac.attr.tier.high,高,High
+ui.almanac.attr.tier.medium,中,Medium
+ui.almanac.attr.tier.low,低,Low
+ui.almanac.attr.tier.very_low,很低,Very low
+ui.almanac.feature.potatomine.arm_time,种下后需要准备一段时间,Needs time to arm itself after planting
+ui.almanac.feature.snowpea.chill,命中敌人时施加寒冷状态,Applies a chilled condition to the zombie it hits
+ui.almanac.feature.peashooter.vanish,豌豆命中一个敌人后就会消失,Each pea vanishes after it hits one zombie
+ui.almanac.feature.repeater.double_shot,一次攻击连续射出两颗豌豆,Fires two peas in a row with every attack
+ui.almanac.feature.threepeater.three_rows,一次同时射击三行,Shoots three rows at once
+ui.almanac.feature.threepeater.edge_compensation,种在边缘行时，越界的射击会打回本行,"When planted on an edge row, shots that would leave the lawn are fired at its own row instead"
+ui.almanac.feature.starfruit.five_ways,同时朝五个方向发射,Fires in five directions at once
+ui.almanac.feature.starfruit.diagonal,斜向的星星会打进相邻行,Its diagonal stars reach the neighbouring rows
+ui.almanac.feature.bambooshoots.explode,命中后爆炸,Explodes on impact
+ui.almanac.feature.bambooshoots.slow_reload,装填很慢,Takes a long time to reload
+ui.almanac.feature.cabbagepult.lob_over,抛射可以越过挡在前面的僵尸,Lobs over whatever blocks the way
+ui.almanac.feature.kernelpult.butter,有四分之一的机会改投黄油,A one-in-four chance to lob butter instead
+ui.almanac.feature.buttercup.counter,被僵尸啃到时会立刻反击,Strikes back the instant a zombie bites it
+ui.almanac.feature.iceberglettuce.freeze,爆炸时会冻结范围内的僵尸,Freezes every zombie caught in the blast
+ui.almanac.feature.iceberglettuce.no_arm,不需要准备时间，僵尸踩上就炸,Needs no arming time — it detonates the moment a zombie steps on it
+ui.almanac.feature.cherrybomb.plant_food,消耗 2 叶绿素（不消耗阳光）,Costs 2 plant food instead of sun
+ui.almanac.feature.cherrybomb.once_per_level,每关只能使用一次,May only be used once per level
+ui.almanac.feature.cherrybomb.fuse,种下后立刻点燃引信,Lights its fuse the moment it is planted
+ui.almanac.feature.tallnut.air_block,能挡住从空中扑下来的敌人,Blocks attackers that come at it from the air
+ui.almanac.feature.pumpkin.needs_company,需要种在其他植物的同一格上,Must be planted on the same tile as another plant
+ui.almanac.feature.pumpkin.buffer,为身下的植物多挡一层伤害,Adds an extra layer of protection for the plant beneath it
 ui.almanac.fusion_chip_locked,该植物尚未解锁。,That plant is not unlocked yet.
 ui.almanac.fusion_locked_hint,没有解锁植物融合功能。,Plant fusion is not unlocked yet.
 ui.almanac.open_hint,图鉴可以从主菜单打开。,The almanac is available from the main menu.

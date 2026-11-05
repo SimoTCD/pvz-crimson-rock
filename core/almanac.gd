@@ -55,6 +55,10 @@ const AttackForm = preload("res://core/attack_form.gd")
 const EntitySize = preload("res://core/entity_size.gd")
 const DamageTypes = preload("res://core/damage_types.gd")
 const GameConstants = preload("res://core/game_constants.gd")
+## **预制爆炸范围**（第 70 轮：简介页的"爆炸范围"要读它的几何）
+const ExplosionRanges = preload("res://core/explosion_ranges.gd")
+## **预制爆炸范围的数据类**（要读它的 `shape` / 尺寸字段）
+const ExplosionRange = preload("res://core/data/explosion_range.gd")
 ## **玩法功能记号**（第 58 轮：图鉴的「铲子 / 割草机 / 叶绿素」三条增益与功能同锁）
 const Unlocks = preload("res://core/unlocks.gd")
 
@@ -142,6 +146,50 @@ const LABEL_DEFENSES := "ui.almanac.attr.defenses"
 const LABEL_RESISTANCE := "ui.almanac.attr.resistance"
 const LABEL_IMMUNITIES := "ui.almanac.attr.immunities"
 
+## ── 第 70 轮新需求 2 / 3：**简介页的属性条目与特性**的新键 ──────────
+##
+## 业主第 70 轮给了四个**范例**（向日葵 / 土豆地雷 / 寒冰射手 / 坚果墙），
+## 由此定下了这一批**面向玩家的措辞**（不再是裸字段名）：
+##   * `阳光生产效率` —— 生产型的关键指标（"1.0 倍"）。
+##   * `对单伤害效率` —— 攻击型的关键指标（"1.0 倍"）。
+##   * `攻击范围`     —— 攻击型打得着几行 / 几个方向。
+##   * `爆炸范围`     —— 陷阱型炸得到多大。
+##   * `特性`         —— 第 70 轮新需求 3 的那个**新项目**（0..N 条）。
+const LABEL_SUN_EFFICIENCY := "ui.almanac.attr.sun_efficiency"
+const LABEL_DAMAGE_EFFICIENCY := "ui.almanac.attr.damage_efficiency"
+const LABEL_ATTACK_RANGE := "ui.almanac.attr.attack_range"
+const LABEL_EXPLOSION_RANGE := "ui.almanac.attr.explosion_range"
+const LABEL_FEATURE := "ui.almanac.attr.feature"
+## **被啃反击**的伤害（第 70 轮；黄油毛茛那一类）。
+const LABEL_BITE_COUNTER_DAMAGE := "ui.almanac.attr.bite_counter_damage"
+## **僵尸啃人**的伤害（第 70 轮；僵尸那侧的"伤害"）。
+const LABEL_BITE_DAMAGE := "ui.almanac.attr.bite_damage"
+
+## **"X 倍"**这个措辞（"1.0 倍"）。
+const LABEL_VALUE_MULTIPLIER := "ui.almanac.value.multiplier"
+## **"极高（1800 爆炸）"**这种写法：`等级（数值 类型）`。
+const LABEL_VALUE_DAMAGE_TIERED := "ui.almanac.value.damage_tiered"
+## **防御**那一栏的写法（"穿刺伤害 -10"）。
+const LABEL_VALUE_DEFENSE := "ui.almanac.value.defense"
+## **攻击范围**的几种措辞。
+const LABEL_VALUE_RANGE_FRONT_ROW := "ui.almanac.value.range_front_row"
+const LABEL_VALUE_RANGE_FRONT_ROWS := "ui.almanac.value.range_front_rows"
+const LABEL_VALUE_RANGE_DIRECTIONS := "ui.almanac.value.range_directions"
+const LABEL_VALUE_RANGE_LOB := "ui.almanac.value.range_lob"
+const LABEL_VALUE_RANGE_AREA := "ui.almanac.value.range_area"
+const LABEL_VALUE_RANGE_MELEE := "ui.almanac.value.range_melee"
+## **爆炸范围**的几种措辞。
+const LABEL_VALUE_EXPLOSION_RECT := "ui.almanac.value.explosion_rect"
+const LABEL_VALUE_EXPLOSION_CIRCLE := "ui.almanac.value.explosion_circle"
+const LABEL_VALUE_EXPLOSION_SCREEN := "ui.almanac.value.explosion_screen"
+## **伤害等级**（"极高" / "很高" / …）：按"相当于几发豌豆"分档。
+const LABEL_TIER_EXTREME := "ui.almanac.attr.tier.extreme"
+const LABEL_TIER_VERY_HIGH := "ui.almanac.attr.tier.very_high"
+const LABEL_TIER_HIGH := "ui.almanac.attr.tier.high"
+const LABEL_TIER_MEDIUM := "ui.almanac.attr.tier.medium"
+const LABEL_TIER_LOW := "ui.almanac.attr.tier.low"
+const LABEL_TIER_VERY_LOW := "ui.almanac.attr.tier.very_low"
+
 ## 上面全部标签键的清单（`--verify` 用它逐条核对）
 const DETAIL_LABEL_KEYS: Array[String] = [
 	LABEL_TYPE, LABEL_TAGS, LABEL_HEALTH, LABEL_SUN_COST, LABEL_PLANT_FOOD_COST,
@@ -150,6 +198,24 @@ const DETAIL_LABEL_KEYS: Array[String] = [
 	LABEL_EAT_INTERVAL, LABEL_ARMOR, LABEL_NONE, LABEL_SECONDS,
 	LABEL_CELLS_PER_SECOND, LABEL_DAMAGE_VALUE,
 ]
+
+## 第 70 轮：简介页那些键的清单（`--verify` 用它逐条核对 CSV 里真的有译文）。
+const BRIEF_LABEL_KEYS: Array[String] = [
+	LABEL_SUN_PRODUCE, LABEL_SUN_PRODUCE_INTERVAL, LABEL_DEFENSES,
+	LABEL_RESISTANCE, LABEL_IMMUNITIES,
+	LABEL_SUN_EFFICIENCY, LABEL_DAMAGE_EFFICIENCY, LABEL_ATTACK_RANGE,
+	LABEL_EXPLOSION_RANGE, LABEL_FEATURE, LABEL_BITE_COUNTER_DAMAGE,
+	LABEL_BITE_DAMAGE,
+	LABEL_VALUE_MULTIPLIER, LABEL_VALUE_DAMAGE_TIERED, LABEL_VALUE_DEFENSE,
+	LABEL_VALUE_RANGE_FRONT_ROW, LABEL_VALUE_RANGE_FRONT_ROWS,
+	LABEL_VALUE_RANGE_DIRECTIONS, LABEL_VALUE_RANGE_LOB,
+	LABEL_VALUE_RANGE_AREA, LABEL_VALUE_RANGE_MELEE,
+	LABEL_VALUE_EXPLOSION_RECT, LABEL_VALUE_EXPLOSION_CIRCLE,
+	LABEL_VALUE_EXPLOSION_SCREEN,
+	LABEL_TIER_EXTREME, LABEL_TIER_VERY_HIGH, LABEL_TIER_HIGH, LABEL_TIER_MEDIUM,
+	LABEL_TIER_LOW, LABEL_TIER_VERY_LOW,
+]
+
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +238,38 @@ const DETAIL_LABEL_KEYS: Array[String] = [
 #   ⚠ **类型标签清单直接用 `core/tags.gd` 的 `ROLE_TAGS`**（业主点名的五个），
 #     不另写一份（否则"哪些是类型标签"就有了两个出处）。
 
-## **自定义标题**的前缀：`key:ui.almanac.attr.my_cool` = 直接用这个翻译键。
+## ── 第 70 轮：**属性条目**的"标题写法"与"内容写法" ────────────────
+##
+## ⚠ **这是第 70 轮新需求 2 的核心**。业主的原话：
+##   *"目前的假属性……的写法（在一个植物或僵尸的tres文件里）有些繁杂：
+##     需要先从 codex_attribute.gd 中进行 ext_resource，然后再 sub_resource，
+##     然后再在 resource 里写一遍 codex_attributes = ..., fake_attributes = ...
+##     这对 project owner（设计者）来说很不友好，修改和维护一个植物在图鉴里
+##     展现哪些东西都很麻烦。请设法让它变得更简单。"*
+##
+## ⇒ 第 70 轮的答复：**删掉 `core/data/almanac_attribute.gd` 这个子资源类**，
+##   改成一个**字典**（`almanac_brief`），键 = 标题写法，值 = 内容写法。
+##   一条属性 = **一行**，**没有 ext_resource、没有 sub_resource**。
+##
+## ── 键（标题）的三种写法 ───────────────────────────────────────
+##   ① **属性名**（`health` / `defenses` / `sun_efficiency` …）
+##      标题自动从翻译文件取（`ATTR_TITLE_KEYS`），内容**自动读实际数据**。
+##      ⇒ 值留空（`""`）即可。
+##   ② `key:<翻译键>` —— **自定义标题**（内容写在值里）。
+##   ③ `fake_<属性名>` —— **假属性**：标题自动取 `ui.almanac.attr.fake_<属性名>`，
+##      内容取**值**（翻译键，可带 `%s`），
+##      而 `%s` 由**同名去掉 `fake_` 前缀**那个属性填上
+##      （`fake_attack_interval` ⇒ `attack_interval`）。
+##
+## ── 值（内容）的三种写法 ───────────────────────────────────────
+##   * `""`（留空）⇒ 自动取实际值（只有 ① 有实际值）。
+##   * `"<翻译键>"` ⇒ 取该译文；译文里的 `%s` 由**同一行的关联属性**填上
+##     （① 用它自己、③ 用去掉 `fake_` 前缀的那个）。
+##   * 其它文字 ⇒ **原样显示**（业主可以手写死一句话）。
+##
+## ⚠ **为什么 `fake_` 前缀还在**：它是"这一行的数字要跟着另一个属性走"的
+##   **约定**（业主第 69 轮明确要"一眼看出来的前缀"）。第 70 轮只是把
+##   **存法**从"一个子资源 + 一个字典"简化成"一个字典"，**语义一字未改**。
 const ATTR_KEY_PREFIX := "key:"
 ## **假属性**的前缀：`fake_xxx`（第 69 轮新需求 4）。
 const ATTR_FAKE_PREFIX := "fake_"
@@ -197,23 +294,69 @@ const ATTR_TITLE_KEYS := {
 	"defenses": LABEL_DEFENSES,
 	"resistance": LABEL_RESISTANCE,
 	"immunities": LABEL_IMMUNITIES,
+	# ── 第 70 轮新增的四个"面向玩家"的指标 ──
+	"sun_efficiency": LABEL_SUN_EFFICIENCY,
+	"damage_efficiency": LABEL_DAMAGE_EFFICIENCY,
+	"attack_range": LABEL_ATTACK_RANGE,
+	"explosion_range": LABEL_EXPLOSION_RANGE,
+	"bite_counter_damage": LABEL_BITE_COUNTER_DAMAGE,
+	"bite_damage": LABEL_BITE_DAMAGE,
 }
+
+## ── **效率类**指标的两个基准（第 70 轮）─────────────────────────
+##
+## 业主的范例里"1.0 倍"是**相对于某个基准**说的：
+##   * 阳光生产效率 1.0 倍  ⇒ 基准 = **向日葵**（1 阳光 / 24 秒）。
+##   * 对单伤害效率 1.0 倍  ⇒ 基准 = **豌豆射手的一发豌豆**（20 点钝击）。
+##
+## ⚠ 这两个基准是**本工程自己定的**（业主只给了"1.0 倍"这个结果，没说基准是谁）。
+##   换句话说：**基准 = 本工程里那个"最普通"的同类植物**。
+##   写在这里是为了**只有一处**定义 —— 改了这里，全部"倍"跟着变。
+##
+## 基准阳光产出：**1 阳光 / 2400 厘秒**（= 向日葵的实际值）。
+const BASE_SUN_PER_INTERVAL_CS := 2400.0
+const BASE_SUN_AMOUNT := 1.0
+## 基准单发伤害：**20 点**（= 豌豆射手 `data/bullets/pea.tres` 的实际值）。
+const BASE_SINGLE_HIT_DAMAGE := 20.0
+
+## **伤害等级**的分档（按"相当于几发基准豌豆"算；业主范例：1800 爆炸 = 极高）。
+const TIER_THRESHOLDS: Array = [
+	{"min_ratio": 50.0, "key": LABEL_TIER_EXTREME},
+	{"min_ratio": 10.0, "key": LABEL_TIER_VERY_HIGH},
+	{"min_ratio": 4.0, "key": LABEL_TIER_HIGH},
+	{"min_ratio": 2.0, "key": LABEL_TIER_MEDIUM},
+	{"min_ratio": 1.0, "key": LABEL_TIER_LOW},
+	{"min_ratio": 0.0, "key": LABEL_TIER_VERY_LOW},
+]
 
 ## **类型标签 -> 缺省展示的属性清单**（业主：按"最重要的那些属性"选）。
 ##
 ## ⚠ **多类型标签**（如 `torchwood` = defender + supporter）——
 ##   按 `Tags.ROLE_TAGS` 的顺序**依次合并**，重复的只留第一个。
+##
+## ⚠ 第 70 轮：业主给了四个**范例**（向日葵 / 土豆地雷 / 寒冰射手 / 坚果墙），
+##   并说 *"然后仿照我的例子写出所有其他已实装功能的植物的这些内容"* ——
+##   于是缺省清单**按范例重排**：
+##   生产型 ⇒ 阳光生产效率；攻击型 ⇒ 对单伤害效率 + 攻击范围；
+##   陷阱型 ⇒ 爆炸范围 + 伤害；防御型 ⇒ 生命值 + 防御。
+##   （范例里的"特性"是**另一份清单** `almanac_features`，不在这里。）
 const ATTR_DEFAULTS_BY_ROLE := {
-	Tags.ATTACKER: ["damage", "attack_interval", "attack_form"],
-	Tags.PRODUCER: ["sun_produce", "sun_produce_interval", "health"],
-	Tags.DEFENDER: ["health", "defenses", "resistance"],
-	Tags.SUPPORTER: ["attack_form", "health"],
-	Tags.TRAP: ["attack_form", "health"],
+	Tags.ATTACKER: ["damage_efficiency", "attack_range"],
+	Tags.PRODUCER: ["sun_efficiency"],
+	Tags.DEFENDER: ["health", "defenses"],
+	Tags.SUPPORTER: ["attack_range", "health"],
+	Tags.TRAP: ["explosion_range", "damage"],
 }
 
 ## **没有分工标签**时的**通用缺省**（业主第 69 轮拍板：cherrybomb / doomshroom
 ## 用这一份，**不改业主的数据**）。
-const ATTR_DEFAULTS_GENERIC := ["health", "attack_form", "sun_cost"]
+const ATTR_DEFAULTS_GENERIC := ["health", "damage"]
+
+## **僵尸**的**通用缺省**（第 70 轮）。
+##
+## ⚠ 僵尸**没有子弹** —— 它的伤害就是**啃食伤害**（`eat_damage`），
+##   所以那一栏要用 `bite_damage`（而不是植物的 `damage`，那个取的是子弹）。
+const ATTR_DEFAULTS_ZOMBIE := ["health", "bite_damage"]
 
 
 
@@ -907,7 +1050,7 @@ static func entry_detail_rows(category_value, entry) -> Array:
 
 ## **这一条的属性条目**：`[{title, content}]`（都已是给玩家看的字符串）。
 ##
-## ① 这一条**显式指定**了属性条目（`.tres` 里的 `almanac_attributes`）⇒ 用它；
+## ① 这一条**显式指定**了属性条目（`.tres` 里的 `almanac_brief`）⇒ 用它；
 ## ② 没指定 ⇒ 按**类型标签**取**缺省**（`ATTR_DEFAULTS_BY_ROLE`）；
 ## ③ 没有分工标签（`cherrybomb` / `doomshroom`）⇒ 用**通用缺省**
 ##    （`ATTR_DEFAULTS_GENERIC`，业主第 69 轮拍板：*不改业主的数据*）。
@@ -920,7 +1063,7 @@ static func attribute_entries(category_value, entry, profile = null) -> Array:
 	if not explicit.is_empty():
 		return explicit
 	var result: Array = []
-	for field in _default_attribute_fields(entry):
+	for field in _default_attribute_fields(category_value, entry):
 		var value := attribute_value(category_value, entry, field)
 		if value == "":
 			continue
@@ -929,44 +1072,84 @@ static func attribute_entries(category_value, entry, profile = null) -> Array:
 	return result
 
 
-## **这一条**显式指定的那些**属性条目**（`.tres` 里的 `almanac_attributes`）。
+## **特性那一个小标题**（"特性"；没有译文时返回空串 —— 界面就不画标题）。
+static func feature_title() -> String:
+	return _t(LABEL_FEATURE)
+
+
+## **这一条**的**特性条目**（第 70 轮新需求 3）。
 ##
-## ⚠ 每一项的**标题**有两种写法（见 `core/data/almanac_attribute.gd`）：
-##   * 属性名（`health`）⇒ 标题自动从翻译文件取，内容自动读实际值；
-##   * `key:` + 翻译键 ⇒ 自定义标题（内容留空时没有"实际值"，可不显示）。
-## ⚠ **内容**留空 = 自动读实际值；写了 = 一个翻译键（可带 `%s`）。
+## 特性是**写给玩家看的一句话**（业主：*"它只是写给玩家看的一个东西，
+## 不承担任何的实际游戏功能"*），因此它：
+##   * **一个条目 0..N 条**（`.tres` 里的 `almanac_features` 是一个字符串数组）；
+##   * **排在属性条目之后**（业主：*"在假属性之后需要显示一个新的项目：特性"*）；
+##   * 只影响图鉴里的显示，**任何玩法逻辑都不读它**。
+##
+## 每条特性的内容 = 该条**翻译键**的译文（缺键就**不显示这一条**）。
+##
+## ⚠ **返回值的形状**：`[{title, content}]` —— 与属性条目同形。
+##   * **第一条**的 `title` = "特性"（它是一个**小标题**）；
+##   * **其余各条**的 `title` = 空串（**续行**）。
+##   ⇒ 界面上呈现为「**特性** / 第一条 / 第二条……」的缩进列表。
+static func feature_entries(category_value, entry, profile = null) -> Array:
+	var result: Array = []
+	if entry == null or not entry.has_method("almanac_feature_list"):
+		return result
+	var title := feature_title()
+	if title == "":
+		return result
+	for key in entry.almanac_feature_list():
+		var content := _t(String(key))
+		if content == "":
+			continue
+		result.append({
+			"title": title if result.is_empty() else "",
+			"content": content,
+		})
+	return result
+
+
+## **这一条**显式指定的那些**属性条目**（`.tres` 里的 `almanac_brief` 字典）。
+##
+## ⚠ 键的写法（三种）与值的写法（三种）见文件上方 `ATTR_KEY_PREFIX` /
+##   `ATTR_FAKE_PREFIX` 那两段的说明。
 static func _explicit_attribute_entries(category_value, entry,
 		profile) -> Array:
 	var result: Array = []
-	if not entry.has_method("almanac_attribute_list"):
+	if not entry.has_method("almanac_brief_map"):
 		return result
-	for attribute in entry.almanac_attribute_list():
-		if attribute == null:
+	var brief: Dictionary = entry.almanac_brief_map()
+	# ⚠ 字典**保持插入顺序** ⇒ 显示顺序 = 书写顺序（业主写 `.tres` 时可控）。
+	for raw_key in brief.keys():
+		var key := String(raw_key)
+		if key == "":
 			continue
-		var field := String(attribute.title)
-		if field == "":
-			continue
+		var value_spec := String(brief[raw_key])
 		var title := ""
 		var actual := ""
-		if field.begins_with(ATTR_KEY_PREFIX):
-			title = _t(field.substr(ATTR_KEY_PREFIX.length()))
-		elif field.begins_with(ATTR_FAKE_PREFIX):
+		if key.begins_with(ATTR_KEY_PREFIX):
+			# 自定义标题：内容**由值决定**，没有"实际值"可填。
+			title = _t(key.substr(ATTR_KEY_PREFIX.length()))
+		elif key.begins_with(ATTR_FAKE_PREFIX):
 			# ⚠ 标题键**保留 `fake_` 前缀**（`fake_xxx` -> `ui.almanac.attr.fake_xxx`）
 			#   —— 与字段名**一一对应**，不会与预定义字段的键撞车。
-			title = _t(ATTR_FAKE_TITLE_PREFIX + field)
-			# ⚠ 假属性的**内容**就是它自己的值（`.tres` 里写的那个翻译键）。
-			actual = _fake_attribute_value(entry, field)
+			title = _t(ATTR_FAKE_TITLE_PREFIX + key)
+			# 假属性的内容是**它自己**的值（翻译键，可带 `%s`），
+			# 而 `%s` 由**同名去掉 `fake_` 前缀**那个属性填上。
+			actual = attribute_value(category_value, entry,
+				key.substr(ATTR_FAKE_PREFIX.length()))
 		else:
-			title = _t(String(ATTR_TITLE_KEYS.get(field, "")))
-			actual = attribute_value(category_value, entry, field)
+			title = _t(String(ATTR_TITLE_KEYS.get(key, "")))
 			if title == "":
 				continue
+			actual = attribute_value(category_value, entry, key)
+		if title == "":
+			continue
 		# ── 内容：显式给了翻译键就用它（`%s` 自动带实际值），
 		#    否则用实际值。
-		var content_key := String(attribute.content)
 		var content := actual
-		if content_key != "":
-			content = format_text_key(content_key, [actual] if actual != "" else [])
+		if value_spec != "":
+			content = format_text_key(value_spec, [actual] if actual != "" else [])
 		elif actual == "":
 			# 没有内容也没有实际值 -> 这一项没什么可显示的
 			continue
@@ -975,7 +1158,13 @@ static func _explicit_attribute_entries(category_value, entry,
 
 
 ## **这一条**的**缺省属性清单**（按类型标签；多标签按 `ROLE_TAGS` 顺序合并）。
-static func _default_attribute_fields(entry: Resource) -> Array:
+##
+## ⚠ **僵尸**走另一份缺省（`ATTR_DEFAULTS_ZOMBIE`）——
+##   僵尸的伤害是**啃食伤害**，不是子弹伤害。
+static func _default_attribute_fields(category_value, entry: Resource) -> Array:
+	# 僵尸：没有分工标签，但有专门的缺省清单。
+	if _category(category_value) == CATEGORY_ZOMBIES:
+		return ATTR_DEFAULTS_ZOMBIE.duplicate()
 	var fields: Array = []
 	for role in Tags.ROLE_TAGS:
 		if not entry.has_method("has_tag") or not entry.has_tag(role):
@@ -991,23 +1180,28 @@ static func _default_attribute_fields(entry: Resource) -> Array:
 ## **属性名 -> 它的"实际值"**（给玩家看的字符串；取不到 = 空串）。
 ##
 ## ⚠ **这一处是"属性条目"的唯一取值口** —— 显式指定的与缺省的两条路都走它。
+##
+## ⚠ **第 70 轮：全部改成 `entity.get(...)` 取值。**
+##   场景 / 增益的数据类（`core/data/almanac_entry.gd`）**没有** `health` / `tags`
+##   这些字段，直接访问会刷 "Invalid access to property" 错误（实测）。
+##   ⇒ 场景的简介页因此只显示它**真的有**的那几项。
 static func attribute_value(category_value, entity: Resource, field: String) -> String:
 	if entity == null or field == "":
 		return ""
-	# ── 假属性（`fake_xxx`）：值写在 `.tres` 里，**本身是一个翻译键**
-	#    （这样能随语言切换；缺键就原样显示）。
-	if field.begins_with(ATTR_FAKE_PREFIX):
-		return _fake_attribute_value(entity, field)
-	# ⚠ **这一段对植物与僵尸都要能跑** ⇒ 植物专属的字段**先确认存在**再用
-	#   （僵尸数据里没有 `attack_form` / `has_sun_cost` 这些 ——
-	#    实测：直接访问会刷 "Invalid access to property" 错误）。
 	match field:
 		"type":
-			return _t(PlantTypes.name_key(entity.plant_type))
+			var plant_type = entity.get("plant_type")
+			if plant_type == null:
+				return ""
+			return _t(PlantTypes.name_key(plant_type))
 		"tags":
-			return _tags_text(entity)
+			var tag_list = entity.get("tags")
+			if tag_list == null:
+				return ""
+			return _tags_text(tag_list)
 		"health":
-			return str(entity.health)
+			var health_value = entity.get("health")
+			return str(health_value) if health_value != null else ""
 		"sun_cost":
 			if not entity.has_method("has_sun_cost"):
 				return ""
@@ -1038,19 +1232,25 @@ static func attribute_value(category_value, entity: Resource, field: String) -> 
 			var form := AttackForm.normalize(raw_form)
 			return _t(AttackForm.name_key(form)) if form != AttackForm.NONE else ""
 		"damage":
-			if not entity.has_method("bullet"):
+			# ⚠ **这一栏是"打一个目标要吃多少伤害"**（第 70 轮）：
+			#   ① 植物**自己配了子弹** ⇒ 用子弹的伤害；
+			#   ② 植物靠**亡语爆炸**打伤害（陷阱 / 炸弹）⇒ 用那次爆炸的伤害；
+			#   ③ 都没有 ⇒ **空串**（不显示这一栏）——
+			#      绝不拿"缺省豌豆"（20 点）凑数，那对没实装行为的植物是假话。
+			var damage_info := _effective_damage(entity)
+			if damage_info.is_empty():
 				return ""
-			var bullet = entity.bullet()
-			if bullet == null or bullet.total_damage() <= 0:
-				return ""
-			return format_key(LABEL_DAMAGE_VALUE, [
-				str(bullet.total_damage()),
-				_t(DamageTypes.name_key(bullet.primary_damage_type()))])
+			return format_key(LABEL_VALUE_DAMAGE_TIERED, [
+				_t(String(damage_info["tier"])),
+				str(int(damage_info["amount"])),
+				_t(DamageTypes.name_key(StringName(damage_info["type"]))),
+			])
 		"attack_interval":
 			var interval = entity.get("attack_interval_cs")
 			return _seconds_text(int(interval)) if interval != null and int(interval) > 0 else ""
 		"size":
-			return _t(EntitySize.name_key(entity.size))
+			var size_value = entity.get("size")
+			return _t(EntitySize.name_key(size_value)) if size_value != null else ""
 		"sun_produce":
 			var produce = entity.get("sun_produce_amount")
 			return str(int(produce)) if produce != null and int(produce) > 0 else ""
@@ -1062,43 +1262,332 @@ static func attribute_value(category_value, entity: Resource, field: String) -> 
 			# ⚠ **没有就显示"无"**，不是"不显示这一项" ——
 			#   防御型植物的缺省里**就包含**防御 / 抗性（业主："防御型植物展示
 			#   生命值和防御、抗性等"）；整项消失会让玩家看不到"它没有防御"。
-			return _damage_type_values(entity.defenses) if not entity.defenses.is_empty() \
+			var defenses = entity.get("defenses")
+			if defenses == null:
+				return ""
+			return _defense_text(defenses) if not (defenses as Dictionary).is_empty() \
 				else _t(LABEL_NONE)
 		"resistance":
-			return _damage_type_multipliers(entity.resistance_multipliers) \
-				if not entity.resistance_multipliers.is_empty() else _t(LABEL_NONE)
+			var resistance = entity.get("resistance_multipliers")
+			if resistance == null:
+				return ""
+			return _damage_type_multipliers(resistance) \
+				if not (resistance as Dictionary).is_empty() else _t(LABEL_NONE)
 		"immunities":
+			var immunity_list = entity.get("immunities")
+			if immunity_list == null:
+				return ""
 			var names := PackedStringArray()
-			for damage_type in entity.immunities:
+			for damage_type in immunity_list:
 				names.append(_t(DamageTypes.name_key(damage_type)))
 			return " · ".join(names) if not names.is_empty() else _t(LABEL_NONE)
+		# ── 第 70 轮新增的四个"面向玩家"的指标 ──
+		"sun_efficiency":
+			return _sun_efficiency_value(entity)
+		"damage_efficiency":
+			return _damage_efficiency_value(entity)
+		"attack_range":
+			return _attack_range_value(entity)
+		"explosion_range":
+			return _explosion_range_value(entity)
+		"bite_counter_damage":
+			# **被啃反击**的伤害（黄油毛茛那一类）。
+			# ⚠ 单独一栏，不混进 `damage` —— 它是"被咬到才发生"的事。
+			return _bite_counter_damage_value(entity)
+		"bite_damage":
+			# **僵尸啃人**的伤害（僵尸那侧的"伤害"）。
+			return _bite_damage_value(entity)
 	return ""
 
 
-## **假属性的值**（第 69 轮新需求 4）。
+## **被啃反击**的伤害（第 70 轮；黄油毛茛那一类）。
 ##
-## ⚠ `.tres` 里写的是一个**翻译键**（这样能随语言切换）；译文里可以带 `%s`，
-##   实参数值 = **同名预定义属性**的实际值（`fake_attack_interval` -> `attack_interval`），
-##   于是"中（1.5 秒）"里的数字**跟着实际数据走**
-##   （业主第 69 轮拍板：*默认自动取*）。
-static func _fake_attribute_value(entity: Resource, field: String) -> String:
-	if not entity.has_method("fake_attribute"):
+## = `bite_counter_bullet` 那颗子弹的伤害（走与 `damage` 同一套措辞）。
+static func _bite_counter_damage_value(entity: Resource) -> String:
+	if entity == null:
 		return ""
-	var raw := String(entity.fake_attribute(field))
-	if raw == "":
+	var counter = entity.get("bite_counter_bullet")
+	if not (counter is Resource):
 		return ""
-	var template := _t(raw)
-	if template == "":
-		# 不是翻译键（键缺失）-> 原样显示（业主：*"可以手写死"*）
-		return raw
-	var companion := field.substr(ATTR_FAKE_PREFIX.length())
-	var arg := attribute_value(CATEGORY_PLANTS, entity, companion)
-	if arg == "":
-		return template
-	return format_text_key(raw, [arg])
+	var amount := int(counter.total_damage())
+	if amount <= 0:
+		return ""
+	return format_key(LABEL_VALUE_DAMAGE_TIERED, [
+		_t(_damage_tier_key(amount)),
+		str(amount),
+		_t(DamageTypes.name_key(counter.primary_damage_type())),
+	])
 
 
-## **减算防御**那一栏的文字（`伤害类型: 减免值`）。
+## **僵尸啃人**的伤害（第 70 轮；僵尸那侧的"伤害"）。
+##
+## ⚠ 僵尸**没有子弹**，它的伤害就是**啃食伤害**（`eat_damage`）。
+##   伤害类型取 `bite_damage_type`（缺省是穿刺）。
+static func _bite_damage_value(entity: Resource) -> String:
+	if entity == null:
+		return ""
+	var amount_value = entity.get("eat_damage")
+	if amount_value == null:
+		return ""
+	var amount := int(amount_value)
+	if amount <= 0:
+		return ""
+	var type_value = entity.get("bite_damage_type")
+	var damage_type := StringName(type_value) if type_value != null else &""
+	return format_key(LABEL_VALUE_DAMAGE_TIERED, [
+		_t(_damage_tier_key(amount)),
+		str(amount),
+		_t(DamageTypes.name_key(damage_type)),
+	])
+
+
+## **这一条**打**一个目标**要吃多少伤害（第 70 轮；简介页的"伤害"栏）。
+##
+## 返回 `{amount, type, tier}`：
+##   * `amount` —— 伤害点数；
+##   * `type`   —— 伤害类型（`explosion` / `cold` / …）；
+##   * `tier`   —— **等级词**的翻译键（"极高" / "很高" / …）。
+##
+## ⚠ **取值的优先顺序**（业主第 70 轮的范例：土豆地雷 ⇒ "极高（1800 爆炸）"）：
+##   ① 植物**自己配了子弹** ⇒ 子弹的伤害（豌豆射手 ⇒ 20 钝击）；
+##   ② 植物靠**亡语爆炸**打伤害（陷阱 / 炸弹）⇒ 那次爆炸的伤害与类型；
+##   ③ 都没有 ⇒ **空**（这一栏不显示）——
+##      绝不拿"缺省豌豆"（20 点）凑数：那是**玩法**的兜底，
+##      对没实装行为的植物来说它是假话。
+static func _effective_damage(entity: Resource) -> Dictionary:
+	var bullet := _configured_bullet(entity)
+	if bullet != null:
+		var amount := int(bullet.total_damage())
+		if amount > 0:
+			return {
+				"amount": amount,
+				"type": bullet.primary_damage_type(),
+				"tier": _damage_tier_key(amount),
+			}
+	var explosion := _death_explosion(entity)
+	if not explosion.is_empty():
+		var amount := int(explosion.get("damage", 0))
+		if amount > 0:
+			return {
+				"amount": amount,
+				"type": StringName(explosion.get("damage_type", &"")),
+				"tier": _damage_tier_key(amount),
+			}
+	return {}
+
+
+## **这个植物自己配的子弹**（没有就是 null —— **不是** `PlantData.bullet()` 的缺省豌豆）。
+##
+## ⚠ **只认"主动攻击"的那颗子弹** —— 被啃反击用的子弹（`bite_counter_bullet`）
+##   **不算**：它是**另一件事**（"反击伤害"），单独一栏（见 `counter_damage`）。
+static func _configured_bullet(entity: Resource) -> Resource:
+	if entity == null:
+		return null
+	var attack = entity.get("projectile_attack")
+	if attack is Dictionary:
+		var bullet = attack.get("bullet", null)
+		if bullet is Resource:
+			return bullet
+	var legacy = entity.get("bullet_data")
+	if legacy is Resource:
+		return legacy
+	return null
+
+
+## **这个植物亡语（死掉时）的那次爆炸**（没有就是空字典）。
+##
+## ⚠ 陷阱 / 炸弹的伤害**全部**在这里（业主第 70 轮：土豆地雷 ⇒ 1800 爆炸）。
+static func _death_explosion(entity: Resource) -> Dictionary:
+	if entity == null:
+		return {}
+	var effects = entity.get("on_death_effects")
+	if not (effects is Array):
+		return {}
+	for spec in effects:
+		if not (spec is Dictionary):
+			continue
+		if String(spec.get("type", "")) != "explosion":
+			continue
+		return spec
+	return {}
+
+
+## **伤害等级**（第 70 轮；业主的范例：1800 爆炸 ⇒ "极高"）。
+##
+## ⚠ **分档按"相当于几发基准豌豆"算**（基准 = 20 点，见 `BASE_SINGLE_HIT_DAMAGE`），
+##   阈值集中在 `TIER_THRESHOLDS` 一处 —— 想改档位只改那一张表。
+static func _damage_tier_key(amount: int) -> String:
+	var ratio := float(amount) / BASE_SINGLE_HIT_DAMAGE
+	for tier in TIER_THRESHOLDS:
+		if ratio >= float(tier["min_ratio"]):
+			return String(tier["key"])
+	return LABEL_TIER_VERY_LOW
+
+
+## **阳光生产效率**（第 70 轮；业主的范例：向日葵 ⇒ "1.0 倍"）。
+##
+## = 实际产出速率 ÷ 基准产出速率（基准 = 向日葵：1 阳光 / 24 秒）。
+static func _sun_efficiency_value(entity: Resource) -> String:
+	var amount = entity.get("sun_produce_amount")
+	var interval = entity.get("sun_produce_interval_cs")
+	if amount == null or interval == null:
+		return ""
+	if int(amount) <= 0 or int(interval) <= 0:
+		return ""
+	var base_rate := BASE_SUN_AMOUNT / BASE_SUN_PER_INTERVAL_CS
+	var rate := float(amount) / float(interval)
+	return format_key(LABEL_VALUE_MULTIPLIER,
+		[String.num(rate / base_rate, 1)])
+
+
+## **对单伤害效率**（第 70 轮；业主的范例：寒冰射手 ⇒ "1.0 倍"）。
+##
+## = 打**一个**目标吃的伤害 ÷ 基准一发豌豆（20 点，见 `BASE_SINGLE_HIT_DAMAGE`）。
+##
+## ⚠ **"对单"的关键**：同一行里连发几发都打在那一个目标上
+##   （双发射手 = 2 发 ⇒ 40 点 ⇒ 2.0 倍）；
+##   而**多行 / 多方向**（三线射手、星星果）是各打各的 ⇒ 仍然是 1.0 倍。
+static func _damage_efficiency_value(entity: Resource) -> String:
+	var bullet := _configured_bullet(entity)
+	if bullet == null:
+		return ""
+	var per_hit := int(bullet.total_damage())
+	if per_hit <= 0:
+		return ""
+	var per_target := per_hit * _shots_at_one_target(entity)
+	return format_key(LABEL_VALUE_MULTIPLIER,
+		[String.num(float(per_target) / BASE_SINGLE_HIT_DAMAGE, 1)])
+
+
+## **打中一个目标时，有几发打上去**（第 70 轮；"对单伤害效率"的分子）。
+##
+## ⚠ 平射看**同一个单位**（行 × 方向）的连发数；
+##   多行 / 多方向是**各打各的**，所以取**最大值**而不是总和
+##   （三线射手 3 行 × 1 发 ⇒ 1；双发射手 1 行 × 2 发 ⇒ 2）。
+##
+## ⚠ **投掷**走另一条路：`PlantData` **永远有** `line_shots_for()` 这个方法，
+##   所以判据必须是**攻击形态**而不是"有没有那个方法" ——
+##   否则投掷型的"一次扔几颗"（`shots_per_lock`）就被算成了平射那套。
+static func _shots_at_one_target(entity: Resource) -> int:
+	if entity == null:
+		return 1
+	var raw_form = entity.get("attack_form")
+	if raw_form != null and AttackForm.normalize(raw_form) == AttackForm.LOB:
+		if entity.has_method("lob_shots_per_lock"):
+			return maxi(1, int(entity.lob_shots_per_lock()))
+		return 1
+	var unit_count := 1
+	if entity.has_method("line_directions") and entity.has_method("target_row_offsets"):
+		unit_count = maxi(1,
+			entity.line_directions().size() * entity.target_row_offsets().size())
+	var best := 1
+	for index in unit_count:
+		best = maxi(best, int(entity.line_shots_for(index)))
+	return best
+
+
+## **攻击范围**（第 70 轮；业主的范例：寒冰射手 ⇒ "正前方一行"）。
+static func _attack_range_value(entity: Resource) -> String:
+	var raw_form = entity.get("attack_form")
+	if raw_form == null:
+		return ""
+	var form := AttackForm.normalize(raw_form)
+	match form:
+		AttackForm.STRAIGHT:
+			var directions := 1
+			var rows := 1
+			if entity.has_method("line_directions"):
+				directions = maxi(1, entity.line_directions().size())
+			if entity.has_method("target_row_offsets"):
+				rows = maxi(1, entity.target_row_offsets().size())
+			if directions > 1:
+				return format_key(LABEL_VALUE_RANGE_DIRECTIONS, [str(directions)])
+			if rows > 1:
+				return format_key(LABEL_VALUE_RANGE_FRONT_ROWS, [str(rows)])
+			return _t(LABEL_VALUE_RANGE_FRONT_ROW)
+		AttackForm.LOB:
+			return _t(LABEL_VALUE_RANGE_LOB)
+		AttackForm.AREA:
+			return _t(LABEL_VALUE_RANGE_AREA)
+		AttackForm.MELEE:
+			return _t(LABEL_VALUE_RANGE_MELEE)
+	return ""
+
+
+## **爆炸范围**（第 70 轮；业主的范例：土豆地雷 ⇒ "宽 2 格，高 1 格"）。
+##
+## = 这一条**爆炸**覆盖的几何（从它的**亡语爆炸**引用的预制范围查）。
+static func _explosion_range_value(entity: Resource) -> String:
+	var explosion := _death_explosion(entity)
+	if explosion.is_empty():
+		return ""
+	var token = explosion.get("range", null)
+	if token == null:
+		return ""
+	var range_data: Resource = ExplosionRanges.get_range(token)
+	if range_data == null:
+		return ""
+	# ⚠ **`range_data` 是 Resource 不是 Dictionary** ⇒ `Object.get()` **只收一个参数**
+	#   （`Dictionary.get()` 才收两个）。取不到就是 null，下面一律按 0/空处理。
+	var shape_value = range_data.get("shape")
+	var shape := String(shape_value) if shape_value != null else ""
+	var cell := float(GameConstants.CELL_SIZE)
+	if shape == ExplosionRange.SHAPE_CIRCLE:
+		var radius_value = range_data.get("radius_px")
+		var radius := float(radius_value) if radius_value != null else 0.0
+		if radius <= 0.0:
+			return ""
+		return format_key(LABEL_VALUE_EXPLOSION_CIRCLE, [_cell_text(_round_half(radius / cell))])
+	if shape == ExplosionRange.SHAPE_SCREEN:
+		return _t(LABEL_VALUE_EXPLOSION_SCREEN)
+	var width_value = range_data.get("width_px")
+	var height_value = range_data.get("height_px")
+	var width_px := float(width_value) if width_value != null else 0.0
+	var height_px := float(height_value) if height_value != null else 0.0
+	if width_px <= 0.0 or height_px <= 0.0:
+		return ""
+	return format_key(LABEL_VALUE_EXPLOSION_RECT, [
+		_cell_text(width_px / cell), _cell_text(height_px / cell)])
+
+
+## **格数**的文字（"2" 而不是 "2.0"）。
+static func _cell_text(cells: float) -> String:
+	if absf(cells - roundf(cells)) < 0.01:
+		return str(int(roundf(cells)))
+	return String.num(cells, 1)
+
+
+## **四舍五入到最近的半格**（半径之类不好说"1.5625 格"）。
+static func _round_half(value: float) -> float:
+	return roundf(value * 2.0) / 2.0
+
+
+## **减算防御**那一栏的文字（业主第 70 轮的范例：坚果墙 ⇒ "穿刺伤害 -10"）。
+##
+## ⚠ **写成"伤害 -10"而不是"穿刺: 10"** —— 业主的原文就是前者：
+##   *"防御：`穿刺伤害 -10`"*。因此这一栏的读法是
+##   **"哪一种伤害被打少了多少"**，所以数字**带负号**。
+##
+## 减算的数值是**正数**存着的（`defenses = {&"puncturing": 10}` = 少 10 点），
+## 显示时取负。
+static func _defense_text(values: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for damage_type in values.keys():
+		var amount := int(values[damage_type])
+		if amount == 0:
+			continue
+		parts.append(format_key(LABEL_VALUE_DEFENSE, [
+			_t(DamageTypes.name_key(StringName(damage_type))),
+			-amount,
+		]))
+	return " · ".join(parts)
+
+
+## **减算防御**那一栏的旧写法（`伤害类型: 减免值`）。
+##
+## ⚠ 第 70 轮起**简介页不再用它**（改用 `_defense_text()`）；
+##   保留是因为「详细」页的历史口径还没统一，且它是**唯一**能算出
+##   "各伤害类型各减多少"的地方。
 static func _damage_type_values(values: Dictionary) -> String:
 	var parts := PackedStringArray()
 	for damage_type in values.keys():
@@ -1125,7 +1614,7 @@ static func _damage_type_multipliers(values: Dictionary) -> String:
 static func _plant_detail_rows(plant: Resource, rows: Array) -> void:
 	_add_row(rows, LABEL_TYPE,
 		_t(PlantTypes.name_key(plant.plant_type)))
-	_add_row(rows, LABEL_TAGS, _tags_text(plant))
+	_add_row(rows, LABEL_TAGS, _tags_text(plant.tags))
 	_add_row(rows, LABEL_HEALTH, str(plant.health))
 	if plant.has_sun_cost():
 		_add_row(rows, LABEL_SUN_COST, str(plant.sun_cost))
@@ -1157,7 +1646,7 @@ static func _plant_detail_rows(plant: Resource, rows: Array) -> void:
 
 static func _zombie_detail_rows(zombie: Resource, rows: Array) -> void:
 	_add_row(rows, LABEL_SIZE, _t(EntitySize.name_key(zombie.size)))
-	_add_row(rows, LABEL_TAGS, _tags_text(zombie))
+	_add_row(rows, LABEL_TAGS, _tags_text(zombie.tags))
 	_add_row(rows, LABEL_HEALTH, str(zombie.health))
 	var cell_speed := float(zombie.move_speed_px_per_cs) * 100.0 \
 		/ float(GameConstants.CELL_SIZE)
@@ -1239,9 +1728,9 @@ static func _count_placeholders(template: String) -> int:
 ##   **分工标签在前**（彼此按字母序），**其余标签在后**（按 id 字母序）。
 ##   例：土豆地雷（`trap` + `explosive` + `rhizome`）→ **陷阱型 · 爆炸 · 根茎**。
 ##   没有分工标签的植物就**不显示分工标签**（不是显示成空）。
-static func _tags_text(entity: Resource) -> String:
+static func _tags_text(tag_list: Array) -> String:
 	var parts := PackedStringArray()
-	for token in Tags.display_order(entity.tags):
+	for token in Tags.display_order(tag_list):
 		parts.append(Tags.display_name(token))
 	if parts.is_empty():
 		return _t(LABEL_NONE)

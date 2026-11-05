@@ -10,6 +10,12 @@ cooldown_cs = &"slow"
 cooldown_initial_progress = 0.5
 health = 750
 tags = Array[StringName]([&"defender", &"flower"])
+almanac_brief = {
+"health": "",
+"defenses": "",
+"bite_counter_damage": ""
+}
+almanac_features = Array[String](["ui.almanac.feature.buttercup.counter"])
 behaviors = Array[StringName]([&"counter_on_bite"])
 bite_counter_bullet = ExtResource("2_butter")
 bite_counter_cooldown_cs = 150

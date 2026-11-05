@@ -5,6 +5,11 @@
 [resource]
 script = ExtResource("1_plant_data")
 tags = Array[StringName]([&"trap", &"explosive", &"rhizome"])
+almanac_brief = {
+"explosion_range": "",
+"damage": ""
+}
+almanac_features = Array[String](["ui.almanac.feature.potatomine.arm_time"])
 sun_cost = 1
 cooldown_cs = &"slow"
 cooldown_initial_progress = 0.5

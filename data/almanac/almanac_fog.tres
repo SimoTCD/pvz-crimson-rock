@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("1_almanac_entry")
 id = &"fog"
+almanac_features = Array[String](["ui.almanac.feature.fog.blind"])
 kind = &"scene_mechanic"
 name_key = "name.almanac.fog"
 brief_key = "brief.almanac.fog"

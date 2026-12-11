@@ -39,13 +39,13 @@ plant_order = Array[StringName]([
 ])
 zombie_order = Array[StringName]([
     &"zombie", 
+    &"flagzombie",
     &"coneheadzombie", 
-    &"flagzombie", 
-    &"screendoorzombie", 
-    &"newspaperzombie", 
-    &"bucketheadzombie", 
+    &"barbecuingzombie", 
     &"imp", 
+    &"bucketheadzombie", 
     &"skateboardimp", 
-    &"barbecuingzombie"
+    &"screendoorzombie", 
+    &"newspaperzombie"
 ])
 design_note = "第 44 轮新增：**内容的显示顺序**（业主问的「可供选择的植物和出怪预览中的僵尸被显示的顺序在哪里定义」的答案）。两份有序 id 名单就是顺序本身：把某一行往上挪 = 把它提前。它服务三处：选卡界面的植物卡网格、选卡界面右段的出怪预览、以及**将来的图鉴**（业主明确要求图鉴用同一套顺序）。⚠ 没登记在这里的内容不会被丢掉：core/content_registry.gd 会把它们按 id 字典序追加到末尾，-- --verify 会为这种情况报一条警告。⚠ 顺序只影响显示，不影响任何玩法数值。"
